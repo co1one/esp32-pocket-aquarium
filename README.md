@@ -1,12 +1,20 @@
-# Pocket Aquarium — 开发原型
+# Pocket Aquarium（开发中）
 
-尚未达到可用产品状态：当前只实现共享C++场景和离屏渲染，LCD传输、横屏、触摸和所有养成/外设功能尚未完成。固件不显示鱼缸，不要烧录。
+项目位于当前工作区 `aquarium/`；历史来自原 `~/esp32/projects/aquarium`，原目录仍保留但不再同步，请以本目录为准。工具链和官方依赖仍在 `~/esp32`，可用环境变量 `ESP32_ROOT` 指定其他位置。
 
-`./build.sh` 使用上级目录已锁定的CLI、Core和FQBN编译；`./preview.sh` 生成来自同一渲染内核的 preview/prototype.png。桌面测试：
+## 已完成与验证
+- 基于 Core 3.0.7-cn 编译通过；未烧录，屏幕方向、颜色、触摸、PSRAM和实际帧率未验证。
+- C++共享场景：6条不同色鱼、加减速与追食、限量食物、动态水草和气泡。鱼种形状和行为尚不充分；不是最终美术。
+- SDL2桌面预览使用同一场景与RGB565图像，鼠标点击投食，空格暂停，Esc退出；无网络依赖。
+
+```sh
+./build.sh             # 编译；需要现有Arduino工具链
+./simulate.sh          # 桌面实时预览，需要SDL2开发库
+./preview.sh           # 导出共享渲染原型图
+./test.sh              # 主机测试和无窗口SDL冒烟测试
 ```
-c++ -std=c++17 -Wall -Wextra -fsanitize=address,undefined src/scene.cpp tests/scene_test.cpp -o build/scene_test
-env -u LD_PRELOAD ./build/scene_test
-```
-本机全局 LD_PRELOAD 会阻止ASan初始化，因此测试时临时移除，未修改全局配置。
 
-更新：已添加横屏ST7789帧传输并编译通过，但未经硬件验证，屏幕方向、颜色、帧率均未知。画面仍是粗糙原型，不是完整鱼缸；备份及明确烧录授权仍是上板前提。
+自动化测试通过不代表真实屏幕或交互已验证。固件含试验性横屏LCD输出，不可宣称可用产品。真实触摸坐标尚未接入；IMU、RTC、音频、存档、设置与完整养成均未实现。
+
+## 安全和资料
+原始官方示例及配套库在 `~/esp32`，本项目复制了相关驱动，不修改原件。出厂固件读取曾中断，尚无完整可用备份；首次烧录前必须完成备份、核对设备并取得明确授权。禁止eFuse操作和无必要擦除。详见 [开发计划](DEVELOPMENT_PLAN.md)、[进度](PROGRESS.md) 和 [硬件](HARDWARE.md)。
