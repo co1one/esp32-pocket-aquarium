@@ -236,3 +236,27 @@ void Set_Backlight(uint8_t Light)
 
 
 
+
+// Landscape framebuffer transfer. Blocking SPI keeps the DMA source valid.
+void LCD_DrawLandscape(const uint16_t *pixels)
+{
+  LCD_WriteCommand(0x2A);
+  LCD_WriteData(0); LCD_WriteData(0); LCD_WriteData(1); LCD_WriteData(63);
+  LCD_WriteCommand(0x2B);
+  LCD_WriteData(0); LCD_WriteData(0); LCD_WriteData(0); LCD_WriteData(239);
+  LCD_WriteCommand(0x2C);
+  uint8_t line[320 * 2];
+  for (int y = 0; y < 240; ++y) {
+    for (int x = 0; x < 320; ++x) {
+      const uint16_t pixel = pixels[y * 320 + x];
+      line[x * 2] = pixel >> 8;
+      line[x * 2 + 1] = pixel & 0xff;
+    }
+    LCD_WriteData_nbyte(line, nullptr, sizeof(line));
+  }
+}
+void LCD_SetLandscape()
+{
+  LCD_WriteCommand(0x36);
+  LCD_WriteData(0x60);
+}

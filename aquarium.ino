@@ -9,6 +9,7 @@ void setup() {
   Serial.begin(115200);
   Backlight_Init();
   LCD_Init();
+  LCD_SetLandscape();
   frame=(uint16_t*)heap_caps_malloc(aquarium::W*aquarium::H*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   if(!frame) Serial.println("PSRAM framebuffer allocation failed");
   lastFrame=millis();
@@ -21,5 +22,5 @@ void loop() {
   if(!frame) { delay(1000); return; }
   scene.step(dt);
   scene.draw(frame);
-  // Rotation and DMA-safe LCD transfer are not implemented yet.
+  LCD_DrawLandscape(frame);
 }
