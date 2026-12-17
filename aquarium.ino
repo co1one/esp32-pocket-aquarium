@@ -1,26 +1,173 @@
 #include <Arduino.h>
-#include "Display_ST7789.h"
-#include "src/scene.h"
+#include <Preferences.h>
 #include <esp_heap_caps.h>
+#include <esp_system.h>
+#include "Display_ST7789.h"
+#include "Touch_CST3530.h"
+#include "src/scene.h"
+#include "src/daylight.h"
+#include "src/touch_input.h"
+#include "src/progress_state.h"
+
 static aquarium::Scene scene;
+static aquarium::TapInput tapInput;
+static Preferences progressStore;
+static bool progressReady;
+static bool progressDirty;
+static uint32_t recordedMeals;
+static uint32_t lastSaveMs;
 static uint16_t *frame;
-static uint32_t lastFrame;
+static bool touchReady;
+static uint32_t lastFrameUs;
+static uint32_t lastClockMs;
+static int rtcMinutes = -1;
+static uint32_t lastReportMs;
+static uint32_t totalFrames;
+static uint32_t sampleFrames;
+static uint32_t renderTotalUs;
+static uint32_t transferTotalUs;
+static constexpr uint32_t FrameIntervalUs = 33333;
+static uint16_t workHistogram[101];
+
+static void reportRuntime(uint32_t nowMs) {
+  const uint32_t elapsed = nowMs - lastReportMs;
+  if (elapsed < 5000) return;
+
+  const uint32_t threshold = (sampleFrames * 95 + 99) / 100;
+  uint32_t p95Bucket = 0;
+  uint32_t counted = 0;
+  while (counted < threshold && p95Bucket < 100) {
+    counted += workHistogram[p95Bucket++];
+  }
+  Serial.printf(
+      "aquarium uptime_ms=%lu frames=%lu fps=%.2f render_avg_us=%lu "
+      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s rtc_min=%d\n",
+      (unsigned long)nowMs, (unsigned long)totalFrames, sampleFrames * 1000.0 / elapsed,
+      (unsigned long)(sampleFrames ? renderTotalUs / sampleFrames : 0),
+      (unsigned long)(sampleFrames ? transferTotalUs / sampleFrames : 0),
+      counted < threshold ? ">=" : "<=", (unsigned long)p95Bucket,
+      ESP.getFreeHeap(), ESP.getFreePsram(), touchReady ? "CST3530" : "unavailable", rtcMinutes);
+  lastReportMs = nowMs;
+  sampleFrames = renderTotalUs = transferTotalUs = 0;
+  memset(workHistogram, 0, sizeof(workHistogram));
+}
+
+static void pollTouch() {
+  if (!touchReady) return;
+  // Touch2_Get_XY consumes the current report. An I2C error is not a release.
+  if (!Touch2_Read_Data()) return;
+  uint16_t rawX, rawY;
+  uint8_t points = 0;
+  const bool pressed = Touch2_Get_XY(&rawX, &rawY, nullptr, &points, 1);
+  if (!tapInput.update(pressed)) return;
+  aquarium::TouchPoint location;
+  if (aquarium::landscapeTouch(rawX, rawY, location)) {
+    const bool fed = scene.feed(location.x, location.y);
+    Serial.printf("touch raw=%u,%u landscape=%d,%d fed=%d\n",
+                  rawX, rawY, location.x, location.y, fed);
+  }
+}
+
+static bool loadProgress() {
+  progressReady = progressStore.begin("aquarium", false);
+  aquarium::ProgressRecord record{};
+  return progressReady && progressStore.getBytesLength("progress") == sizeof(record)
+      && progressStore.getBytes("progress", record, sizeof(record)) == sizeof(record)
+      && aquarium::restoreProgress(scene, record);
+}
+
+static void saveProgressIfDue(uint32_t now) {
+  if (!progressReady || !progressDirty || now - lastSaveMs < 10000) return;
+  lastSaveMs = now;
+  aquarium::ProgressRecord record;
+  aquarium::encodeProgress(scene, record);
+  if (progressStore.putBytes("progress", record, sizeof(record)) == sizeof(record)) {
+    progressDirty = false;
+    Serial.printf("aquarium progress saved meals=%lu\n", (unsigned long)scene.meals);
+  } else {
+    Serial.println("aquarium progress save failed");
+  }
+}
+
+static bool rtcRead(uint8_t reg, uint8_t *data, size_t count) {
+  constexpr uint8_t Address = 0x51;
+  Wire.beginTransmission(Address);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(Address, count) != count) {
+    return false;
+  }
+  for (size_t i = 0; i < count; ++i) data[i] = static_cast<uint8_t>(Wire.read());
+  return true;
+}
+
+static void updateDaylight() {
+  uint8_t control;
+  uint8_t time[3];
+  if (rtcRead(0, &control, 1) && !(control & 0x22) && rtcRead(4, time, sizeof(time))) {
+    rtcMinutes = aquarium::clockMinutes(time[0], time[1], time[2]);
+  } else {
+    rtcMinutes = -1;
+  }
+  scene.setDaylight(aquarium::daylightForClock(rtcMinutes));
+  lastClockMs = millis();
+}
+
 void setup() {
   Serial.begin(115200);
-  Backlight_Init();
+  const bool restored = loadProgress();
   LCD_Init();
   LCD_SetLandscape();
-  frame=(uint16_t*)heap_caps_malloc(aquarium::W*aquarium::H*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-  if(!frame) Serial.println("PSRAM framebuffer allocation failed");
-  lastFrame=millis();
+  frame = static_cast<uint16_t *>(heap_caps_malloc(
+      aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (frame) {
+    scene.draw(frame);
+    LCD_DrawLandscape(frame);
+    ++totalFrames;
+    Backlight_Init();
+  }
+  touchReady = TOUCH2_Init();
+  Wire.begin(11, 10, 100000); // Board RTC/IMU bus; touch uses Wire1.
+  Wire.setTimeOut(10);
+  updateDaylight();
+  Serial.printf("aquarium boot reset=%d psram=%u framebuffer=%s touch=%s progress=%s\n",
+                esp_reset_reason(), ESP.getPsramSize(), frame ? "ok" : "unavailable",
+                touchReady ? "CST3530" : "unavailable",
+                restored ? "restored" : progressReady ? "default" : "unavailable");
+  lastFrameUs = micros();
+  lastReportMs = millis();
 }
+
 void loop() {
-  uint32_t now=millis();
-  if(now-lastFrame<33) { delay(1); return; }
-  float dt=(now-lastFrame)/1000.0f;
-  lastFrame=now;
-  if(!frame) { delay(1000); return; }
-  scene.step(dt);
+  reportRuntime(millis());
+  if (!frame) {
+    delay(100);
+    return;
+  }
+
+  const uint32_t now = micros();
+  const uint32_t elapsed = now - lastFrameUs;
+  if (elapsed < FrameIntervalUs) {
+    delay(1);
+    return;
+  }
+  lastFrameUs = now;
+  if (millis() - lastClockMs >= 60000) updateDaylight();
+  pollTouch();
+  saveProgressIfDue(millis());
+  const uint32_t renderStart = micros();
+  scene.step(elapsed / 1000000.0f);
+  if (scene.meals != recordedMeals) {
+    recordedMeals = scene.meals;
+    progressDirty = true;
+  }
   scene.draw(frame);
+  const uint32_t transferStart = micros();
   LCD_DrawLandscape(frame);
+  const uint32_t end = micros();
+  renderTotalUs += transferStart - renderStart;
+  transferTotalUs += end - transferStart;
+  const uint32_t workMs = (end - now) / 1000;
+  ++workHistogram[workMs < 100 ? workMs : 100];
+  ++totalFrames;
+  ++sampleFrames;
 }

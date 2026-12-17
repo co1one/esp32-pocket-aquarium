@@ -1,14 +1,70 @@
 #include "scene.h"
 #include <math.h>
+#include <algorithm>
 namespace aquarium {
 static uint16_t rgb(int r,int g,int b){return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);}
 static float clampf(float v,float a,float b){return v<a?a:v>b?b:v;}
 Scene::Scene(){const uint16_t colors[]={0xfd2c,0xff38,0x85dd,0xed7a,0xbdd9,0xfe54};for(int i=0;i<N;i++)fish[i]={float(35+i*47),float(65+(i%3)*43),float(i%2?-12-i:12+i),float(i*1.8),0,0.35f,colors[i]};}
-bool Scene::feed(float x,float y){if(x<0||x>=W||y<0||y>=H)return false;for(auto &f:food)if(!f.active){f={x,y,true};return true;}return false;}
-void Scene::step(float dt){if(!isfinite(dt)||dt<=0)return;dt=clampf(dt,0,.1f);time+=dt;for(auto &p:food)if(p.active){p.y+=dt*13;if(p.y>211)p.active=false;}for(int i=0;i<N;i++){auto &f=fish[i];f.phase+=dt*(2.6f+i*.13f);f.hunger=clampf(f.hunger+dt*.0007f,0,1);float targetY=82+(i%3)*40+12*sinf(time*.16f+i);Food *nearest=nullptr;float best=90000;for(auto &p:food)if(p.active){float dx=p.x-f.x,dy=p.y-f.y,d=dx*dx+dy*dy;if(d<best){best=d;nearest=&p;}}float desired=f.vx>0?14+i:-(14+i);if(nearest){float dx=nearest->x-f.x;desired=dx>0?26:-26;targetY=nearest->y;if(best<100){nearest->active=false;f.hunger=clampf(f.hunger-.18f,0,1);}}else if(f.x<35)desired=16+i;else if(f.x>285)desired=-16-i;f.vx+=(desired-f.vx)*clampf(dt*1.5f,0,1);f.vy+=(clampf((targetY-f.y)*.6f,-15,15)-f.vy)*clampf(dt,0,1);f.x=clampf(f.x+f.vx*dt,18,302);f.y=clampf(f.y+f.vy*dt,35,195);}}
-static void rect(uint16_t*p,int x,int y,int w,int h,uint16_t c){int x0=x<0?0:x,y0=y<0?0:y,x1=x+w>W?W:x+w,y1=y+h>H?H:y+h;for(int j=y0;j<y1;j++)for(int i=x0;i<x1;i++)p[j*W+i]=c;}
-static void ellipse(uint16_t*p,int cx,int cy,int rx,int ry,uint16_t c){for(int y=-ry;y<=ry;y++)for(int x=-rx;x<=rx;x++)if(x*x*ry*ry+y*y*rx*rx<=rx*rx*ry*ry)rect(p,cx+x,cy+y,1,1,c);}
-void Scene::draw(uint16_t*p)const{if(!p)return;for(int y=0;y<H;y++)for(int x=0;x<W;x++){int light=((x+y/2)%95<18)?7:0;p[y*W+x]=y>207?rgb(218-(y-207)/2,204-(y-207)/2,171-(y-207)/2):rgb(112-y/6+light,205-y/6+light,215-y/8+light);}for(int i=0;i<20;i++){int x=(i*97+13)%W,y=214+(i*17)%23;ellipse(p,x,y,2+i%4,1+i%2,rgb(185,177,147));}for(int i=0;i<11;i++){int x=i*31+5;int h=24+(i*13)%42;for(int j=0;j<h;j+=3){int sway=(int)(sinf(time*1.1f+j*.07f+i)*j*.055f);ellipse(p,x+sway,207-j,2+(j%8==0),4,rgb(58+i*2,137+i*3,120));}}for(int i=0;i<15;i++){int x=(i*73+17)%W;int y=202-(int)fmodf(time*(6+i%4)+i*31,190);ellipse(p,x+(int)(sinf(time+i)*3),y,2+i%2,3+i%2,rgb(193,234,231));ellipse(p,x-1+(int)(sinf(time+i)*3),y-1,1,1,rgb(237,250,239));}// Corals and shells are drawn behind the fish, above the sand.
+bool Scene::feed(float x, float y) {
+    if (!isfinite(x) || !isfinite(y) || x < 0 || x >= W || y < 0 || y >= H) return false;
+    for (auto &pellet : food) {
+        if (pellet.active) continue;
+        // Keep taps at the glass or substrate reachable by the fish.
+        pellet = {clampf(x, 18, 302), clampf(y, 24, 175), true};
+        return true;
+    }
+    return false;
+}
+void Scene::setDaylight(float value) {
+    if (isfinite(value)) daylightTarget = clampf(value, 0, 1);
+}
+void Scene::step(float dt){if(!isfinite(dt)||dt<=0)return;dt=clampf(dt,0,.1f);time+=dt;daylight+=(daylightTarget-daylight)*dt*.75f;for(auto &p:food)if(p.active){p.y+=dt*13;if(p.y>211)p.active=false;}for(int i=0;i<N;i++){auto &f=fish[i];f.phase+=dt*(2.6f+i*.13f);f.hunger=clampf(f.hunger+dt*.0007f,0,1);float targetY=82+(i%3)*40+12*sinf(time*.16f+i);Food *nearest=nullptr;float best=90000;for(auto &p:food)if(p.active){float dx=p.x-f.x,dy=p.y-f.y,d=dx*dx+dy*dy;if(d<best){best=d;nearest=&p;}}float desired=f.vx>0?14+i:-(14+i);if(nearest){float dx=nearest->x-f.x;desired=dx>0?26:-26;targetY=nearest->y;if(best<100){nearest->active=false;++meals;f.hunger=clampf(f.hunger-.18f,0,1);}}else if(f.x<35)desired=16+i;else if(f.x>285)desired=-16-i;f.vx+=(desired-f.vx)*clampf(dt*1.5f,0,1);f.vy+=(clampf((targetY-f.y)*.6f,-15,15)-f.vy)*clampf(dt,0,1);f.x=clampf(f.x+f.vx*dt,18,302);f.y=clampf(f.y+f.vy*dt,35,195);}}
+static void span(uint16_t *pixels, int y, int left, int right, uint16_t color) {
+    if (y < 0 || y >= H) return;
+    left = std::max(0, left);
+    right = std::min(W, right);
+    if (left < right) std::fill(pixels + y * W + left, pixels + y * W + right, color);
+}
+
+static void rect(uint16_t *pixels, int x, int y, int width, int height, uint16_t color) {
+    for (int row = y; row < y + height; ++row) span(pixels, row, x, x + width, color);
+}
+
+static void ellipse(uint16_t *pixels, int cx, int cy, int rx, int ry, uint16_t color) {
+    const int radiusX2 = rx * rx;
+    const int radiusY2 = ry * ry;
+    int halfWidth = rx;
+    for (int y = 0; y <= ry; ++y) {
+        const int limit = radiusX2 * (radiusY2 - y * y);
+        while (halfWidth * halfWidth * radiusY2 > limit) --halfWidth;
+        span(pixels, cy + y, cx - halfWidth, cx + halfWidth + 1, color);
+        if (y) span(pixels, cy - y, cx - halfWidth, cx + halfWidth + 1, color);
+    }
+}
+
+void Scene::draw(uint16_t *p) const {
+    if (!p) return;
+    const auto sceneColor = [this](int red, int green, int blue) {
+        const float night = 1.0f - daylight;
+        return rgb(red - static_cast<int>(red * .62f * night),
+                   green - static_cast<int>(green * .54f * night),
+                   blue - static_cast<int>(blue * .36f * night));
+    };
+    for (int y = 0; y < H; ++y) {
+        if (y > 207) {
+            const int shade = (y - 207) / 2;
+            span(p, y, 0, W, sceneColor(218 - shade, 204 - shade, 171 - shade));
+            continue;
+        }
+        const int red = 112 - y / 6;
+        const int green = 205 - y / 6;
+        const int blue = 215 - y / 8;
+        span(p, y, 0, W, sceneColor(red, green, blue));
+        const uint16_t light = sceneColor(red + 7, green + 7, blue + 7);
+        // Preserve the repeating 18-pixel beam without a modulo per pixel.
+        for (int x = -(y / 2) % 95; x < W; x += 95) span(p, y, x, x + 18, light);
+    }
+    for(int i=0;i<20;i++){int x=(i*97+13)%W,y=214+(i*17)%23;ellipse(p,x,y,2+i%4,1+i%2,rgb(185,177,147));}for(int i=0;i<11;i++){int x=i*31+5;int h=24+(i*13)%42;for(int j=0;j<h;j+=3){int sway=(int)(sinf(time*1.1f+j*.07f+i)*j*.055f);ellipse(p,x+sway,207-j,2+(j%8==0),4,rgb(58+i*2,137+i*3,120));}}for(int i=0;i<15;i++){int x=(i*73+17)%W;int y=202-(int)fmodf(time*(6+i%4)+i*31,190);ellipse(p,x+(int)(sinf(time+i)*3),y,2+i%2,3+i%2,rgb(193,234,231));ellipse(p,x-1+(int)(sinf(time+i)*3),y-1,1,1,rgb(237,250,239));}// Corals and shells are drawn behind the fish, above the sand.
 for(int k=0;k<3;k++){int cx=28+k*124;uint16_t coral=rgb(207,150+k*8,147+k*5);ellipse(p,cx,207,10,6,coral);for(int b=-1;b<=1;b++){int bx=cx+b*5;rect(p,bx-2,191-(k%2)*5,4,16+(k%2)*5,coral);ellipse(p,bx,191-(k%2)*5,3,3,coral);}}ellipse(p,278,215,8,4,rgb(242,226,193));ellipse(p,278,214,5,2,rgb(254,239,211));
 for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
 for(int i=0;i<N;i++){const auto &f=fish[i];int x=(int)f.x,y=(int)f.y,dir=f.vx>=0?1:-1;int tail=(int)(sinf(f.phase)*3);uint16_t outline=rgb(67,104,111);ellipse(p,x-dir*15,y+tail,8,8,outline);ellipse(p,x-dir*16,y+tail,6,6,f.color);int rx=14+(i%3), ry=9+((i+1)%3);ellipse(p,x,y,rx+1,ry+1,outline);ellipse(p,x,y-1,rx,ry,f.color);if(i==1||i==4){ellipse(p,x-dir*4,y-2,3,ry-3,rgb(246,230,190));}if(i==2||i==5){ellipse(p,x-dir*3,y-3,2,2,rgb(235,231,206));ellipse(p,x+dir*1,y+2,2,2,rgb(235,231,206));}ellipse(p,x-dir*3,y+6,6,4,rgb(247,207,171));ellipse(p,x-dir*2,y-8,6,4,f.color);if(fmodf(time+i*1.7f,7.0f)<.16f){rect(p,x+dir*8-2,y-3,4,1,outline);}else{ellipse(p,x+dir*8,y-3,3,3,outline);ellipse(p,x+dir*9,y-4,1,1,0xffff);}ellipse(p,x+dir*10,y+3,2,1,rgb(237,146,142));}}

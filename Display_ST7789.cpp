@@ -151,7 +151,6 @@ void LCD_Init(void)
 
   LCD_WriteCommand(0x2C);     
 
-  Touch_Init();
 }
 /******************************************************************************
 function: Set the cursor position
@@ -245,15 +244,20 @@ void LCD_DrawLandscape(const uint16_t *pixels)
   LCD_WriteCommand(0x2B);
   LCD_WriteData(0); LCD_WriteData(0); LCD_WriteData(0); LCD_WriteData(239);
   LCD_WriteCommand(0x2C);
-  uint8_t line[320 * 2];
+  alignas(4) uint8_t line[320 * 2];
+  LCDspi.beginTransaction(SPISettings(SPIFreq, MSBFIRST, SPI_MODE0));
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
   for (int y = 0; y < 240; ++y) {
     for (int x = 0; x < 320; ++x) {
       const uint16_t pixel = pixels[y * 320 + x];
       line[x * 2] = pixel >> 8;
       line[x * 2 + 1] = pixel & 0xff;
     }
-    LCD_WriteData_nbyte(line, nullptr, sizeof(line));
+    LCDspi.writeBytes(line, sizeof(line));
   }
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
+  LCDspi.endTransaction();
 }
 void LCD_SetLandscape()
 {
