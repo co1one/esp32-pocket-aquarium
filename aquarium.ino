@@ -23,6 +23,8 @@ static bool touchReady;
 static bool imuReady;
 static QmiMotion imu;
 static aquarium::MotionInput motion;
+static aquarium::ScreenAxes screenAxes;
+static int8_t pendingRight;
 static uint32_t touchEvents;
 static uint32_t imuSamples;
 static uint32_t shakeEvents;
@@ -50,14 +52,14 @@ static void reportRuntime(uint32_t nowMs) {
   }
   Serial.printf(
       "aquarium uptime_ms=%lu frames=%lu fps=%.2f render_avg_us=%lu "
-      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f\n",
+      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f tilt=%.2f,%.2f\n",
       (unsigned long)nowMs, (unsigned long)totalFrames, sampleFrames * 1000.0 / elapsed,
       (unsigned long)(sampleFrames ? renderTotalUs / sampleFrames : 0),
       (unsigned long)(sampleFrames ? transferTotalUs / sampleFrames : 0),
       counted < threshold ? ">=" : "<=", (unsigned long)p95Bucket,
       ESP.getFreeHeap(), ESP.getFreePsram(), touchReady ? "CST3530" : "unavailable",
       (unsigned long)touchEvents, rtcMinutes, (unsigned long)imuSamples,
-      (unsigned long)shakeEvents, ax, ay, az);
+      (unsigned long)shakeEvents, ax, ay, az, motion.tiltX(), motion.tiltY());
   lastReportMs = nowMs;
   sampleFrames = renderTotalUs = transferTotalUs = 0;
   memset(workHistogram, 0, sizeof(workHistogram));
@@ -84,6 +86,13 @@ static void pollTouch() {
 
 static bool loadProgress() {
   progressReady = progressStore.begin("aquarium", false);
+  if (progressReady) {
+    aquarium::ScreenAxes stored;
+    if (progressStore.getBytesLength("imu_axes") == sizeof(stored)) {
+      progressStore.getBytes("imu_axes", &stored, sizeof(stored));
+    }
+    if (motion.setAxes(stored)) screenAxes = stored;
+  }
   aquarium::ProgressRecord record{};
   return progressReady && progressStore.getBytesLength("progress") == sizeof(record)
       && progressStore.getBytes("progress", record, sizeof(record)) == sizeof(record)
@@ -114,6 +123,38 @@ static bool rtcRead(uint8_t reg, uint8_t *data, size_t count) {
   return true;
 }
 
+static void pollImuCalibration() {
+  if (!imuReady || !Serial.available()) return;
+  const int command = Serial.read();
+  if (command == 'Z') {
+    motion.recenter();
+    Serial.println("imu neutral reset");
+    return;
+  }
+  if (command != 'R' && command != 'D') return;
+  const int8_t capturedAxis = motion.captureDownhillAxis();
+  if (!capturedAxis) {
+    Serial.println("imu calibration: hold the requested edge downward more steeply");
+    return;
+  }
+  if (command == 'R') {
+    pendingRight = capturedAxis;
+    Serial.printf("imu calibration: screen right=%d; capture screen down with D\n", pendingRight);
+    return;
+  }
+  const aquarium::ScreenAxes candidate{pendingRight, capturedAxis};
+  if (!motion.setAxes(candidate)) {
+    Serial.println("imu calibration: capture distinct right and down axes (R then D)");
+    return;
+  }
+  screenAxes = candidate;
+  pendingRight = 0;
+  const bool saved = progressReady
+      && progressStore.putBytes("imu_axes", &screenAxes, sizeof(screenAxes)) == sizeof(screenAxes);
+  Serial.printf("imu calibration applied right=%d down=%d saved=%d; return to rest and send Z\n",
+                screenAxes.right, screenAxes.down, saved);
+}
+
 static void updateDaylight() {
   uint8_t control;
   uint8_t time[3];
@@ -142,7 +183,8 @@ void setup() {
   Wire.begin(11, 10, 100000); // Board RTC/IMU bus; touch uses Wire1.
   Wire.setTimeOut(10);
   imuReady = imu.begin();
-  Serial.printf("aquarium imu=%s\n", imuReady ? "QMI8658C" : "unavailable");
+  Serial.printf("aquarium imu=%s axes=%d,%d\n", imuReady ? "QMI8658C" : "unavailable",
+                screenAxes.right, screenAxes.down);
   updateDaylight();
   Serial.printf("aquarium boot reset=%d psram=%u framebuffer=%s touch=%s progress=%s\n",
                 esp_reset_reason(), ESP.getPsramSize(), frame ? "ok" : "unavailable",
@@ -181,6 +223,7 @@ void loop() {
   } else {
     scene.setTilt(0, 0);
   }
+  pollImuCalibration();
   scene.step(dt);
   if (scene.meals != recordedMeals) {
     recordedMeals = scene.meals;

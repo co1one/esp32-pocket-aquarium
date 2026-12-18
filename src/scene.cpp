@@ -46,7 +46,7 @@ void Scene::step(float dt) {
     for (auto &pellet : food) {
         if (!pellet.active) continue;
         pellet.x = clampf(pellet.x + (tiltX * 44 + sloshVelocity * .10f) * dt, 18, 302);
-        pellet.y += dt * 13;
+        pellet.y += dt * (13 + tiltY * 18);
         if (pellet.y > 211) pellet.active = false;
     }
     for (int i = 0; i < N; ++i) {
@@ -99,6 +99,19 @@ static void rect(uint16_t *pixels, int x, int y, int width, int height, uint16_t
     for (int row = y; row < y + height; ++row) span(pixels, row, x, x + width, color);
 }
 
+static void line(uint16_t *pixels, int x, int y, int endX, int endY, uint16_t color) {
+    const int dx = std::abs(endX - x), dy = -std::abs(endY - y);
+    const int stepX = x < endX ? 1 : -1, stepY = y < endY ? 1 : -1;
+    int error = dx + dy;
+    for (;;) {
+        rect(pixels, x, y, 2, 2, color);
+        if (x == endX && y == endY) break;
+        const int doubled = 2 * error;
+        if (doubled >= dy) { error += dy; x += stepX; }
+        if (doubled <= dx) { error += dx; y += stepY; }
+    }
+}
+
 static void ellipse(uint16_t *pixels, int cx, int cy, int rx, int ry, uint16_t color) {
     const int radiusX2 = rx * rx;
     const int radiusY2 = ry * ry;
@@ -143,7 +156,7 @@ for(int i=0;i<N;i++){const auto &f=fish[i];int x=(int)f.x,y=(int)f.y,dir=f.vx>=0
         const uint16_t foam = sceneColor(192, 238, 231);
         const uint16_t crest = sceneColor(139, 219, 223);
         for (int x = 0; x < W; x += 4) {
-            const float slope = (2.0f * x / (W - 1) - 1.0f) * slosh;
+            const float slope = (1.0f - 2.0f * x / (W - 1)) * slosh;
             const float wave = sinf(x * .058f - time * 9.0f) * disturbance;
             const int y = 13 + static_cast<int>(slope + 3 * wave);
             span(p, y, x, x + 4, foam);
@@ -159,6 +172,19 @@ for(int i=0;i<N;i++){const auto &f=fish[i];int x=(int)f.x,y=(int)f.y,dir=f.vx>=0
                 ellipse(p, x, y, 1 + i % 3, 2 + i % 3, color);
             }
         }
+    }
+    // Same screen-space vector used by fish and food. The arrow points to the
+    // side that is lower, not along the water surface (which rises on that side).
+    const float tiltMagnitude = hypotf(tiltX, tiltY);
+    if (tiltMagnitude > .08f) {
+        constexpr int cx = W - 19, cy = 19;
+        const float x = tiltX / tiltMagnitude, y = tiltY / tiltMagnitude;
+        const int tipX = cx + lroundf(9 * x), tipY = cy + lroundf(9 * y);
+        const auto ink = rgb(247, 252, 223);
+        ellipse(p, cx, cy, 13, 13, rgb(26, 72, 87));
+        line(p, cx - lroundf(6 * x), cy - lroundf(6 * y), tipX, tipY, ink);
+        line(p, tipX, tipY, tipX + lroundf(-5 * x + 4 * y), tipY + lroundf(-5 * y - 4 * x), ink);
+        line(p, tipX, tipY, tipX + lroundf(-5 * x - 4 * y), tipY + lroundf(-5 * y + 4 * x), ink);
     }
     // A glass ripple confirms the tap even if the food pool is full.
     if (rippleTime > 0) {
