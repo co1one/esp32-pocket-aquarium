@@ -96,9 +96,7 @@ int main(int argc, char **argv) {
         if (guide.opened()) {
             aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time, guide.position());
         } else {
-            scene.draw(pixels.data());
-            aquarium::drawGuideButton(pixels.data());
-            aquarium::drawQuietButton(pixels.data(), scene.isQuiet());
+            aquarium::drawAquarium(pixels.data(), scene);
         }
 
         SDL_UpdateTexture(texture, nullptr, pixels.data(), aquarium::W * sizeof(uint16_t));

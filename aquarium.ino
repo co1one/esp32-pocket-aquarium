@@ -198,9 +198,7 @@ void setup() {
   frame = static_cast<uint16_t *>(heap_caps_malloc(
       aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (frame) {
-    scene.draw(frame);
-    aquarium::drawGuideButton(frame);
-    aquarium::drawQuietButton(frame, scene.isQuiet());
+    aquarium::drawAquarium(frame, scene);
     LCD_DrawLandscape(frame);
     ++totalFrames;
     appliedBrightness = LCD_Backlight = scene.brightness();
@@ -269,8 +267,7 @@ void loop() {
   if (guide.opened()) {
     aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position());
   } else {
-    scene.draw(frame);
-    aquarium::drawGuideButton(frame);
+    aquarium::drawAquarium(frame, scene);
   }
   const uint32_t transferStart = micros();
   LCD_DrawLandscape(frame);

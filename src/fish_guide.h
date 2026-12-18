@@ -89,7 +89,6 @@ private:
     }
 };
 
-void drawGuideButton(uint16_t *pixels);
-void drawQuietButton(uint16_t *pixels, bool quiet);
+void drawAquarium(uint16_t *pixels, const Scene &scene);
 void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -1);
 }

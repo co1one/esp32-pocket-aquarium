@@ -20,9 +20,7 @@ int main() {
     aquarium::Scene scene;
     std::vector<uint16_t> pixels(aquarium::W * aquarium::H);
     for (int i = 0; i < 100; ++i) scene.step(.033f);
-    scene.draw(pixels.data());
-    aquarium::drawGuideButton(pixels.data());
-    aquarium::drawQuietButton(pixels.data(), scene.isQuiet());
+    aquarium::drawAquarium(pixels.data(), scene);
     if (!writePpm("preview/prototype.ppm", pixels.data())) return 1;
     for (unsigned i = 0; i < aquarium::SpeciesCount; ++i) {
         char path[40];

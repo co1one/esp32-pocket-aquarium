@@ -672,7 +672,7 @@ static void chevron(uint16_t *p, int x, int y, int direction, uint16_t color) {
     line(p, x + 3 * direction, y, x - 4 * direction, y + 5, color);
 }
 
-void drawQuietButton(uint16_t *p, bool quiet) {
+static void drawQuietButton(uint16_t *p, bool quiet) {
     // Kept separate from the tilt marker (left) and book button (right).
     const int x = W - 69, y = 21;
     const auto ink = rgb(33, 77, 96);
@@ -690,7 +690,7 @@ void drawQuietButton(uint16_t *p, bool quiet) {
     }
 }
 
-void drawGuideButton(uint16_t *p) {
+static void drawGuideButton(uint16_t *p) {
     const int x = W - 24, y = 21;
     const auto cover = rgb(32, 76, 91);
     const auto page = rgb(255, 247, 219);
@@ -719,6 +719,12 @@ void drawGuideButton(uint16_t *p) {
     rect(p, x + 9, y - 10, 3, 7, bookmark);
     rect(p, x + 9, y - 3, 1, 1, bookmark);
     rect(p, x + 11, y - 3, 1, 1, bookmark);
+}
+
+void drawAquarium(uint16_t *pixels, const Scene &scene) {
+    scene.draw(pixels);
+    drawGuideButton(pixels);
+    drawQuietButton(pixels, scene.isQuiet());
 }
 
 static void drawGuideCard(uint16_t *p, unsigned page, float time, int x) {
