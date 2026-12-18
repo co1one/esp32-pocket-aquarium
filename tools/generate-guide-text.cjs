@@ -39,6 +39,11 @@ function label(id, text, size) {
 }
 label('title', '小鱼图鉴', 16);
 label('hint', '左右滑动翻页', 13);
+label('mysteryMark', '?', 56);
+label('mysteryName', '？？？', 23);
+label('mysteryHabitat', '？？ · 尚未发现', 14);
+label('mysteryLine1', '一位神秘居民藏在水波之间。', 15);
+label('mysteryLine2', '继续观察鱼缸，也许会遇见它。', 15);
 cards.forEach((card, i) => card.forEach((text, j) => label('card' + i + '_' + j, text, [23, 14, 15, 15][j])));
 output.push('constexpr Label cards[][4] = {');
 cards.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'card' + i + '_' + j).join(', ') + '},'));

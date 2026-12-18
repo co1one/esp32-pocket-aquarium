@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
 
     aquarium::Scene scene(smokeTest ? 1 : static_cast<uint32_t>(SDL_GetPerformanceCounter()));
     aquarium::FishGuide guide;
-    aquarium::ShelterDragGesture shelterDrag;
+    aquarium::AquariumDragGesture dragGesture;
     std::vector<uint16_t> pixels(aquarium::W * aquarium::H);
     bool running = true, paused = false, night = false;
     Uint64 last = SDL_GetPerformanceCounter();
@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
     aquarium::TouchPoint mouse{};
     using Action = aquarium::FishGuide::Action;
     const auto touch = [&](const aquarium::TouchPoint *point) {
-        if (shelterDrag.sample(scene, point, !guide.opened())) return;
+        if (dragGesture.sample(scene, point, !guide.opened())) return;
         const Action action = guide.sample(point, SDL_GetTicks());
         const auto position = guide.feedingPoint();
         if (action == Action::Single && !scene.interactFish(position.x, position.y))
@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
                        mouseHeld) {
                 mouseHeld = false;
                 guide.cancel();
-                shelterDrag.cancel(scene);
+                dragGesture.cancel(scene);
             }
             if (event.type != SDL_KEYDOWN || event.key.repeat) continue;
             switch (event.key.keysym.sym) {

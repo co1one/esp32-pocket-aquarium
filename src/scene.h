@@ -4,6 +4,7 @@
 namespace aquarium {
 constexpr int W = 320, H = 240, N = 8, MAX_FOOD = 12;
 constexpr int SpeciesCount = 14, CaveCapacity = 2;
+constexpr int GuidePageCount = SpeciesCount + 1;
 constexpr int GrassPatchCount = 2;
 constexpr int MealHeartCapacity = 20;
 enum class FishActivity : uint8_t {
@@ -52,6 +53,10 @@ public:
     bool beginCaveDrag(int touchX, int touchY);
     void dragCaveTo(int touchX, int touchY);
     void endCaveDrag();
+    int waterPlantAtTouch(int x, int y) const;
+    bool beginWaterPlantDrag(int plant, int touchX, int touchY);
+    void dragWaterPlantTo(int touchX, int touchY);
+    void endWaterPlantDrag();
     bool beginGrassDrag(int patch, int touchX, int touchY);
     void dragGrassTo(int touchX, int touchY);
     void endGrassDrag();
@@ -78,6 +83,12 @@ private:
     bool caveDragged = false, caveSettling = false;
     float caveFallVelocity = 0;
     float caveExitX = 215, caveExitY = 185;
+    int waterPlantX[2] = {103, 293};
+    float waterPlantY[2] = {210, 202};
+    float waterPlantFallVelocity[2]{};
+    bool waterPlantSettling[2]{};
+    int draggedWaterPlant = -1, waterPlantDragOffsetX = 0;
+    int waterPlantDragOffsetY = 0;
     bool addPellet(float x, float y, float drift, float sink);
     void splash(float x, float y);
     float tiltX = 0, tiltY = 0, disturbance = 0;

@@ -22,7 +22,7 @@ int main() {
     for (int i = 0; i < 100; ++i) scene.step(.033f);
     aquarium::drawAquarium(pixels.data(), scene);
     if (!writePpm("preview/prototype.ppm", pixels.data())) return 1;
-    for (unsigned i = 0; i < aquarium::SpeciesCount; ++i) {
+    for (unsigned i = 0; i < aquarium::GuidePageCount; ++i) {
         char path[40];
         snprintf(path, sizeof(path), "preview/guide-%u.ppm", i);
         aquarium::drawFishGuide(pixels.data(), i, .7f);

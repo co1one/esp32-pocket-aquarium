@@ -19,7 +19,7 @@ public:
     }
     void next(int direction) {
         const int candidate = static_cast<int>(selected) + direction;
-        if (candidate >= 0 && candidate < SpeciesCount) selected = candidate;
+        if (candidate >= 0 && candidate < GuidePageCount) selected = candidate;
     }
 
     enum class Action { None, Single, Pinch, ToggleQuiet };
@@ -44,7 +44,7 @@ public:
             if (startedInGuide && open &&
                 (dragging || (std::abs(dx) >= 6 && std::abs(dx) > std::abs(dy)))) {
                 dragging = true;
-                visual = std::clamp(dragFrom - float(dx) / W, 0.0f, float(SpeciesCount - 1));
+                visual = std::clamp(dragFrom - float(dx) / W, 0.0f, float(GuidePageCount - 1));
             }
             if (waterPress && !moved && !pinchSent && nowMs - startedMs >= 525) {
                 pinchSent = true;

@@ -15,7 +15,7 @@
 
 static aquarium::Scene scene;
 static aquarium::FishGuide guide;
-static aquarium::ShelterDragGesture shelterDrag;
+static aquarium::AquariumDragGesture dragGesture;
 static Preferences progressStore;
 static bool progressReady;
 static uint8_t appliedBrightness;
@@ -87,10 +87,10 @@ static void pollTouch() {
   if (pressed && !aquarium::landscapeTouch(rawX, rawY, location)) return;
   const bool wasOpen = guide.opened();
   const unsigned oldPage = guide.page();
-  const bool wasCapturingShelter = shelterDrag.captured();
-  if (shelterDrag.sample(scene, pressed ? &location : nullptr, !guide.opened())) {
-    if (!wasCapturingShelter && shelterDrag.captured()) {
-      Serial.println(shelterDrag.dragging()
+  const bool wasCapturingShelter = dragGesture.captured();
+  if (dragGesture.sample(scene, pressed ? &location : nullptr, !guide.opened())) {
+    if (!wasCapturingShelter && dragGesture.captured()) {
+      Serial.println(dragGesture.dragging()
           ? "shelter drag started; release to settle"
           : "shelter/grass touch captured; move to drag");
     }

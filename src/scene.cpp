@@ -15,6 +15,10 @@ constexpr float FoodBottomHold = 4.0f;
 constexpr int CaveDefaultX = 252, CaveDefaultY = 189, CaveExitOffset = 37;
 bool isPuffer(uint8_t id) { return id == 6 || id == 12 || id == 13; }
 struct GrassPatch { int restY, exitDirection, nightSlots, root; };
+struct WaterPlant { int rootY, stalks; };
+// Fixed background weeds are separate from movable shelter clumps: their
+// light stems sway with tilt/current, while the foreground clumps can be dragged.
+constexpr WaterPlant WaterPlants[] = {{210, 5}, {202, 6}};
 // A low foreground meadow on the left and a higher, recessed garden to the
 // right create two distinct peek-out corners with opposing exit directions.
 constexpr GrassPatch Grass[] = {{184, 1, 2, 216}, {158, -1, 2, 207}};
@@ -274,8 +278,46 @@ bool Scene::caveAtTouch(int x, int y) const {
         && y >= caveY - 27 && y <= caveY + 25;
 }
 
+int Scene::waterPlantAtTouch(int x, int y) const {
+    int selected = -1;
+    for (int plant = 0; plant < 2; ++plant) {
+        const int rootX = waterPlantX[plant], rootY = int(waterPlantY[plant]);
+        const int reach = plant ? 61 : 54;
+        if (x >= rootX - 25 && x <= rootX + 25 && y >= rootY - reach && y <= rootY + 7)
+            selected = plant;
+    }
+    return selected;
+}
+
+bool Scene::beginWaterPlantDrag(int plant, int touchX, int touchY) {
+    if (plant < 0 || plant >= 2 || draggedWaterPlant >= 0 || waterPlantSettling[plant] ||
+        draggedGrass >= 0 || caveDragged) return false;
+    draggedWaterPlant = plant;
+    waterPlantDragOffsetX = waterPlantX[plant] - touchX;
+    waterPlantDragOffsetY = int(waterPlantY[plant] + .5f) - touchY;
+    return true;
+}
+
+void Scene::dragWaterPlantTo(int touchX, int touchY) {
+    if (draggedWaterPlant < 0) return;
+    waterPlantX[draggedWaterPlant] = std::max(24, std::min(W - 24, touchX + waterPlantDragOffsetX));
+    waterPlantY[draggedWaterPlant] = std::max(72.0f, std::min(float(H - 22),
+        float(touchY + waterPlantDragOffsetY)));
+}
+
+void Scene::endWaterPlantDrag() {
+    const int released = draggedWaterPlant;
+    draggedWaterPlant = -1;
+    waterPlantDragOffsetX = waterPlantDragOffsetY = 0;
+    if (released >= 0 && fabsf(waterPlantY[released] - WaterPlants[released].rootY) > 0.5f) {
+        waterPlantSettling[released] = true;
+        waterPlantFallVelocity[released] = 0;
+    }
+}
+
 bool Scene::beginCaveDrag(int touchX, int touchY) {
-    if (caveDragged || caveSettling || !caveAtTouch(touchX, touchY)) return false;
+    if (caveDragged || caveSettling || draggedGrass >= 0 || draggedWaterPlant >= 0 ||
+        !caveAtTouch(touchX, touchY)) return false;
     caveDragged = true;
     caveDragOffsetX = caveX - touchX;
     caveDragOffsetY = caveY - touchY;
@@ -313,10 +355,19 @@ void Scene::endCaveDrag() {
 }
 
 bool Scene::beginGrassDrag(int patch, int touchX, int touchY) {
-    if (patch < 0 || patch >= GrassCount || draggedGrass >= 0 || grassSettling[patch]) return false;
-    for (const auto &f : fish) {
-        // Keep an inhabited shelter anchored so its fish never loses its door.
-        if (f.grassPatch == patch) return false;
+    if (patch < 0 || patch >= GrassCount || draggedGrass >= 0 || grassSettling[patch] ||
+        caveDragged || draggedWaterPlant >= 0) return false;
+    for (auto &resident : fish) {
+        if (resident.grassPatch != patch) continue;
+        // Let the residents leave from the old position instead of locking
+        // the clump or dragging hidden fish through the water.
+        resident.activity = FishActivity::Swim;
+        resident.grassPatch = -1;
+        resident.hiding = false;
+        resident.x = grassX[patch] + Grass[patch].exitDirection * 10;
+        resident.y = grassY[patch] - 18;
+        resident.vx = Grass[patch].exitDirection * 18;
+        resident.nextRest = time + 12 + random() % 6;
     }
     draggedGrass = patch;
     grassDragOffset = grassX[patch] - touchX;
@@ -421,6 +472,20 @@ void Scene::step(float dt) {
             caveY = CaveDefaultY;
             caveFallVelocity = 0;
             caveSettling = false;
+        }
+    }
+    for (int plant = 0; plant < 2; ++plant) {
+        if (!waterPlantSettling[plant]) continue;
+        const float targetY = WaterPlants[plant].rootY;
+        const float acceleration = waterPlantY[plant] < targetY ? 150.0f : -105.0f;
+        waterPlantFallVelocity[plant] += (acceleration - waterPlantFallVelocity[plant] * 2.7f) * dt;
+        waterPlantY[plant] += waterPlantFallVelocity[plant] * dt;
+        const bool crossed = (waterPlantY[plant] <= targetY && waterPlantFallVelocity[plant] < 0)
+                          || (waterPlantY[plant] >= targetY && waterPlantFallVelocity[plant] > 0);
+        if (crossed || fabsf(waterPlantY[plant] - targetY) < .5f) {
+            waterPlantY[plant] = targetY;
+            waterPlantFallVelocity[plant] = 0;
+            waterPlantSettling[plant] = false;
         }
     }
     for (int patch = 0; patch < GrassCount; ++patch) {
@@ -996,6 +1061,34 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         ellipse(p, x + int(sinf(ambientTime + i) * 3), y, 2 + i % 2, 3 + i % 2, sceneColor(193, 234, 231));
         ellipse(p, x - 1 + int(sinf(ambientTime + i) * 3), y - 1, 1, 1, sceneColor(237, 250, 239));
     }
+    for (unsigned plant = 0; plant < sizeof(WaterPlants) / sizeof(WaterPlants[0]); ++plant) {
+        const auto &weed = WaterPlants[plant];
+        const int rootX = waterPlantX[plant];
+        const int rootY = int(waterPlantY[plant]);
+        for (int stalk = 0; stalk < weed.stalks; ++stalk) {
+            const int side = stalk - (weed.stalks - 1) / 2;
+            const int height = 27 + (stalk * 13 + int(plant) * 9) % 28;
+            const float wave = sinf(ambientTime * (.62f + stalk * .07f) + plant * 1.8f + stalk) * 3;
+            const int bend = int(tiltX * 13 + slosh * .12f + wave);
+            const int baseX = rootX + side * 4;
+            const int tipX = baseX + side * 2 + bend;
+            const int tipY = rootY - height;
+            const auto stem = sceneColor(58, 121, 119);
+            const auto blade = sceneColor(77 + stalk % 2 * 9, 151, 132 + plant * 5);
+            const auto highlight = sceneColor(148, 204, 153);
+            line(p, baseX, rootY, baseX + bend / 3, rootY - height / 2, stem);
+            triangle(p, {baseX - 2, rootY - height / 2}, {tipX, tipY},
+                     {baseX + 2, rootY - height / 2 + 4}, stem);
+            line(p, baseX, rootY - 7, tipX, tipY + 5, blade);
+            line(p, baseX + 1, rootY - 11, tipX - 1, tipY + 9, highlight);
+            if (stalk % 2 == 0) {
+                const int leafY = rootY - 13 - (stalk % 3) * 5;
+                const int leafX = baseX + (side < 0 ? -1 : 1) * (7 + bend / 4);
+                ellipse(p, leafX, leafY, 5, 2, blade);
+                line(p, baseX, leafY + 2, leafX, leafY, stem);
+            }
+        }
+    }
     for (auto &pellet : food) if (pellet.active) ellipse(p, int(pellet.x), int(pellet.y), 2, 2, sceneColor(205, 139, 79));
     const auto rockShade = sceneColor(116, 115, 142);
     const auto rock = sceneColor(157, 151, 174);
@@ -1281,9 +1374,32 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x) {
     drawLabel(p, x + 25, 169, card[3], dark);
 }
 
+static void drawMysteryCard(uint16_t *p, int x) {
+    const uint16_t paper = rgb(238, 250, 239), mint = rgb(161, 230, 201);
+    const uint16_t dark = rgb(26, 59, 73);
+    roundedCard(p, x + 12, 41, 296, 90, 11, rgb(36, 89, 104));
+    ellipse(p, x + 224, 85, 42, 36, rgb(47, 109, 118));
+    // A soft fish-shaped shadow keeps the entry mysterious without introducing
+    // another species or exposing its silhouette; the question mark is the clue.
+    ellipse(p, x + 224, 87, 25, 14, rgb(36, 79, 91));
+    triangle(p, {x + 198, 87}, {x + 186, 78}, {x + 186, 96}, rgb(36, 79, 91));
+    triangle(p, {x + 222, 72}, {x + 215, 65}, {x + 231, 66}, rgb(36, 79, 91));
+    drawLabel(p, x + 214, 59, guide_text::mysteryMark, paper);
+    drawLabel(p, x + 26, 51, guide_text::mysteryName, paper);
+    drawLabel(p, x + 26, 95, guide_text::mysteryHabitat, mint);
+    roundedCard(p, x + 12, 138, 296, 64, 9, paper);
+    drawLabel(p, x + 25, 144, guide_text::mysteryLine1, dark);
+    drawLabel(p, x + 25, 169, guide_text::mysteryLine2, dark);
+}
+
+static void drawGuidePage(uint16_t *p, unsigned page, float time, int x) {
+    if (page < SpeciesCount) drawGuideCard(p, page, time, x);
+    else drawMysteryCard(p, x);
+}
+
 void drawFishGuide(uint16_t *p, unsigned page, float time, float position) {
     static_assert(sizeof(guide_text::cards) / sizeof(guide_text::cards[0]) == SpeciesCount);
-    if (page >= SpeciesCount) return;
+    if (page >= GuidePageCount) return;
     const uint16_t paper = rgb(238, 250, 239), mint = rgb(161, 230, 201);
     const uint16_t dark = rgb(26, 59, 73), muted = rgb(102, 155, 159);
     std::fill(p, p + W * H, rgb(18, 47, 63));
@@ -1292,19 +1408,19 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position) {
     line(p, 22, 20, 39, 20, mint);
     drawLabel(p, (W - guide_text::title.w) / 2, 7, guide_text::title, paper);
 
-    const float cursor = position < 0 ? float(page) : clampf(position, 0, SpeciesCount - 1);
+    const float cursor = position < 0 ? float(page) : clampf(position, 0, GuidePageCount - 1);
     const unsigned left = static_cast<unsigned>(cursor);
     const int offset = -lroundf((cursor - left) * W);
-    drawGuideCard(p, left, time, offset);
-    if (offset != 0 && left + 1 < SpeciesCount) drawGuideCard(p, left + 1, time, offset + W);
+    drawGuidePage(p, left, time, offset);
+    if (offset != 0 && left + 1 < GuidePageCount) drawGuidePage(p, left + 1, time, offset + W);
 
     roundedCard(p, 13, 207, 37, 26, 6, dark);
     roundedCard(p, W - 50, 207, 37, 26, 6, dark);
     chevron(p, 31, 219, -1, page ? mint : muted);
-    chevron(p, W - 31, 219, 1, page + 1 < SpeciesCount ? mint : muted);
+    chevron(p, W - 31, 219, 1, page + 1 < GuidePageCount ? mint : muted);
     drawLabel(p, (W - guide_text::hint.w) / 2, 207, guide_text::hint, mint);
-    for (unsigned i = 0; i < SpeciesCount; ++i) {
-        ellipse(p, W / 2 + (int(i) - SpeciesCount / 2) * 10, 233,
+    for (unsigned i = 0; i < GuidePageCount; ++i) {
+        ellipse(p, W / 2 + (int(i) - GuidePageCount / 2) * 10, 233,
                 i == page ? 3 : 2, 2, i == page ? paper : muted);
     }
 }

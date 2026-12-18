@@ -244,7 +244,7 @@ static void testFishGuide() {
     release();
     assert(guide.page() == 0);
     for (int i = 0; i < SpeciesCount + 3; ++i) { sample(&next); release(); }
-    assert(guide.page() == SpeciesCount - 1);
+    assert(guide.page() == GuidePageCount - 1);
     sample(&back);
     release();
     assert(!guide.opened());
@@ -252,7 +252,7 @@ static void testFishGuide() {
 
     std::vector<uint16_t> pixels(W * H), first(W * H);
     drawFishGuide(first.data(), 0, 0);
-    for (unsigned i = 1; i < SpeciesCount; ++i) {
+    for (unsigned i = 1; i < GuidePageCount; ++i) {
         drawFishGuide(pixels.data(), i, 0);
         assert(!std::equal(first.begin() + 45 * W, first.begin() + 131 * W, pixels.begin() + 45 * W));
     }
