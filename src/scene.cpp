@@ -18,7 +18,7 @@ struct GrassPatch { int restY, exitDirection, nightSlots, root; };
 struct WaterPlant { int rootY, stalks; };
 // Fixed background weeds are separate from movable shelter clumps: their
 // light stems sway with tilt/current, while the foreground clumps can be dragged.
-constexpr WaterPlant WaterPlants[] = {{210, 5}, {202, 6}};
+constexpr WaterPlant WaterPlants[] = {{210, 3}, {202, 2}};
 // A low foreground meadow on the left and a higher, recessed garden to the
 // right create two distinct peek-out corners with opposing exit directions.
 constexpr GrassPatch Grass[] = {{184, 1, 2, 216}, {158, -1, 2, 207}};
@@ -282,7 +282,7 @@ int Scene::waterPlantAtTouch(int x, int y) const {
     int selected = -1;
     for (int plant = 0; plant < 2; ++plant) {
         const int rootX = waterPlantX[plant], rootY = int(waterPlantY[plant]);
-        const int reach = plant ? 61 : 54;
+        const int reach = plant ? 92 : 88;
         if (x >= rootX - 25 && x <= rootX + 25 && y >= rootY - reach && y <= rootY + 7)
             selected = plant;
     }
@@ -1076,26 +1076,28 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const int rootY = int(waterPlantY[plant]);
         for (int stalk = 0; stalk < weed.stalks; ++stalk) {
             const int side = stalk - (weed.stalks - 1) / 2;
-            const int height = 27 + (stalk * 13 + int(plant) * 9) % 28;
-            const float wave = sinf(ambientTime * (.62f + stalk * .07f) + plant * 1.8f + stalk) * 3;
-            const int bend = int(tiltX * 13 + slosh * .12f + wave);
+            const int height = 58 + (stalk * 17 + int(plant) * 13) % 34;
+            const float phase = ambientTime * (.57f + stalk * .06f) + plant * 1.8f + stalk;
+            const float wave = sinf(phase) * 5.0f;
+            const int bend = int(tiltX * 22 + slosh * .16f + wave);
             const int baseX = rootX + side * 4;
-            const int tipX = baseX + side * 2 + bend;
+            const int tipX = baseX + side * 3 + bend;
             const int tipY = rootY - height;
-            const auto stem = sceneColor(58, 121, 119);
-            const auto blade = sceneColor(77 + stalk % 2 * 9, 151, 132 + plant * 5);
-            const auto highlight = sceneColor(148, 204, 153);
-            line(p, baseX, rootY, baseX + bend / 3, rootY - height / 2, stem);
-            triangle(p, {baseX - 2, rootY - height / 2}, {tipX, tipY},
-                     {baseX + 2, rootY - height / 2 + 4}, stem);
-            line(p, baseX, rootY - 7, tipX, tipY + 5, blade);
-            line(p, baseX + 1, rootY - 11, tipX - 1, tipY + 9, highlight);
-            if (stalk % 2 == 0) {
-                const int leafY = rootY - 13 - (stalk % 3) * 5;
-                const int leafX = baseX + (side < 0 ? -1 : 1) * (7 + bend / 4);
-                ellipse(p, leafX, leafY, 5, 2, blade);
-                line(p, baseX, leafY + 2, leafX, leafY, stem);
-            }
+            const int quarterY = rootY - height / 4;
+            const int threeQuarterY = rootY - height * 3 / 4;
+            const int quarterX = baseX + bend / 6;
+            const int threeQuarterX = baseX + bend * 2 / 3 + int(sinf(phase - .5f) * 2.5f);
+            const auto stem = sceneColor(34, 99, 112);
+            const auto blade = sceneColor(38 + stalk % 2 * 5, 126 + int(plant) * 4, 137 + stalk % 2 * 7);
+            const auto highlight = sceneColor(113, 184, 169);
+            // Long, separate ribbon blades with no shared mound or round side
+            // leaves; this silhouette is deliberately unlike the shelter clumps.
+            line(p, baseX, rootY, quarterX, quarterY, stem);
+            line(p, quarterX, quarterY, threeQuarterX, threeQuarterY, blade);
+            line(p, threeQuarterX, threeQuarterY, tipX, tipY, blade);
+            line(p, baseX + 1, rootY - 5, quarterX + 1, quarterY + 4, highlight);
+            line(p, quarterX + 1, quarterY + 4, threeQuarterX + 1, threeQuarterY + 4, highlight);
+            line(p, threeQuarterX + 1, threeQuarterY + 4, tipX, tipY + 7, highlight);
         }
     }
     for (auto &pellet : food) if (pellet.active) ellipse(p, int(pellet.x), int(pellet.y), 2, 2, sceneColor(205, 139, 79));
@@ -1147,22 +1149,22 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const auto &patch = Grass[i];
         const int patchX = grassX[i];
         const auto rootShade = sceneColor(34, 81, 82);
-        const auto deepLeaf = sceneColor(i ? 43 : 48, i ? 119 : 132, i ? 103 : 111);
-        const auto leaf = sceneColor(i ? 74 : 85, i ? 158 : 176, i ? 116 : 129);
-        const auto highlight = sceneColor(147, 207, 154);
+        const auto deepLeaf = sceneColor(i ? 59 : 63, i ? 132 : 144, i ? 84 : 92);
+        const auto leaf = sceneColor(i ? 99 : 111, i ? 177 : 190, i ? 101 : 113);
+        const auto highlight = sceneColor(190, 226, 139);
         const int root = patch.root + int(grassY[i] - patch.restY);
         // Soft, overlapping ribbon leaves: varying heights and alternating
         // bends keep the silhouette garden-like instead of a row of spikes.
-        for (int blade = 0; blade < 9; ++blade) {
-            const int side = blade - 4;
-            const int baseX = patchX + side * (i ? 4 : 5);
-            const int height = (i ? 27 : 21) + ((blade * 17 + i * 11) % (i ? 36 : 31));
+        for (int blade = 0; blade < 13; ++blade) {
+            const int side = blade - 6;
+            const int baseX = patchX + side * 3;
+            const int height = (i ? 20 : 17) + ((blade * 11 + i * 13) % (i ? 18 : 16));
             const float phase = ambientTime * (i ? .72f : .91f) + blade * .63f + i * 1.7f;
             const int sway = int(4.2f * sinf(phase) + tiltX * 5);
             const int tipX = baseX + side * 2 + sway;
             const int tipY = root - height;
             const int shoulderY = root - height / 2;
-            const int leafWidth = 3 + (blade % 3 == 0);
+            const int leafWidth = 4 + (blade % 3 == 0);
             // A slender stalk with a tapered, gently bowed blade.
             line(p, baseX, root - 2, baseX + sway / 3, shoulderY, deepLeaf);
             triangle(p, {baseX - 2, shoulderY + 7}, {tipX, tipY},
@@ -1174,9 +1176,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             if (blade % 2 == 0) {
                 const int leafY = root - 18 - (blade % 3) * 5;
                 const int direction = (blade % 4 < 2) ? -1 : 1;
-                ellipse(p, baseX + direction * (7 + sway / 3), leafY,
-                        6, 3, blade % 3 ? leaf : highlight);
-                line(p, baseX, leafY + 2, baseX + direction * 5, leafY, deepLeaf);
+                ellipse(p, baseX + direction * (6 + sway / 3), leafY,
+                        7, 4, blade % 3 ? leaf : highlight);
+                line(p, baseX, leafY + 2, baseX + direction * 6, leafY, deepLeaf);
             }
         }
         // A small mossy mound visually anchors each garden in the substrate.
