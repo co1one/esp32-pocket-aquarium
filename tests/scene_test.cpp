@@ -36,8 +36,12 @@ static void testProgress() {
     assert(!restoreProgress(second, record));
     assert(second.fish[2].hunger == 0.25f);
     record[N] = 30;
-    record[0] = 2;
+    record[0] = 3;
     assert(!restoreProgress(second, record));
+    LegacyProgressRecord legacy{1, 10, 20, 30, 40, 50, 60};
+    assert(restoreProgress(second, legacy));
+    assert(std::abs(second.fish[5].hunger - .6f) < .001f);
+    assert(std::abs(second.fish[6].hunger - .35f) < .001f);
 }
 static void testDaylight() {
     using namespace aquarium;
@@ -137,4 +141,35 @@ static void testMotion() {
     shaken.draw(shakenFrame.data());
     assert(std::equal(calmFrame.begin(), calmFrame.begin() + 26 * W, shakenFrame.begin()));
 }
-int main(){testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testFishCave() {
+    using namespace aquarium;
+    Scene first(7), same(7), different(42);
+    bool seen[SpeciesCount]{};
+    bool changed = false;
+    for (int i = 0; i < N; ++i) {
+        const int species = first.fish[i].species;
+        assert(species < SpeciesCount && !seen[species]);
+        seen[species] = true;
+        assert(species == same.fish[i].species);
+        changed |= species != different.fish[i].species;
+    }
+    assert(changed);
+
+    first.shake();
+    bool hid = false, slept = false, left = false;
+    for (int frame = 0; frame < 900; ++frame) {
+        first.step(.1f);
+        unsigned reserved = 0;
+        for (const auto &fish : first.fish) {
+            if (fish.activity != FishActivity::Swim) ++reserved;
+            if (fish.activity == FishActivity::Hidden) {
+                hid |= fish.hiding;
+                slept |= !fish.hiding;
+            }
+            left |= fish.activity == FishActivity::LeaveCave;
+        }
+        assert(reserved <= CaveCapacity);
+    }
+    assert(hid && slept && left);
+}
+int main(){testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

@@ -2,6 +2,7 @@
 #include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
+#include <esp_random.h>
 #include "Display_ST7789.h"
 #include "Touch_CST3530.h"
 #include "src/scene.h"
@@ -50,16 +51,18 @@ static void reportRuntime(uint32_t nowMs) {
   while (counted < threshold && p95Bucket < 100) {
     counted += workHistogram[p95Bucket++];
   }
+  unsigned sheltered = 0;
+  for (const auto &fish : scene.fish) sheltered += fish.activity == aquarium::FishActivity::Hidden;
   Serial.printf(
       "aquarium uptime_ms=%lu frames=%lu fps=%.2f render_avg_us=%lu "
-      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f tilt=%.2f,%.2f\n",
+      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f tilt=%.2f,%.2f sheltered=%u\n",
       (unsigned long)nowMs, (unsigned long)totalFrames, sampleFrames * 1000.0 / elapsed,
       (unsigned long)(sampleFrames ? renderTotalUs / sampleFrames : 0),
       (unsigned long)(sampleFrames ? transferTotalUs / sampleFrames : 0),
       counted < threshold ? ">=" : "<=", (unsigned long)p95Bucket,
       ESP.getFreeHeap(), ESP.getFreePsram(), touchReady ? "CST3530" : "unavailable",
       (unsigned long)touchEvents, rtcMinutes, (unsigned long)imuSamples,
-      (unsigned long)shakeEvents, ax, ay, az, motion.tiltX(), motion.tiltY());
+      (unsigned long)shakeEvents, ax, ay, az, motion.tiltX(), motion.tiltY(), sheltered);
   lastReportMs = nowMs;
   sampleFrames = renderTotalUs = transferTotalUs = 0;
   memset(workHistogram, 0, sizeof(workHistogram));
@@ -93,10 +96,16 @@ static bool loadProgress() {
     }
     if (motion.setAxes(stored)) screenAxes = stored;
   }
+  if (!progressReady) return false;
+  const size_t size = progressStore.getBytesLength("progress");
   aquarium::ProgressRecord record{};
-  return progressReady && progressStore.getBytesLength("progress") == sizeof(record)
-      && progressStore.getBytes("progress", record, sizeof(record)) == sizeof(record)
-      && aquarium::restoreProgress(scene, record);
+  if (size == sizeof(record)) {
+    return progressStore.getBytes("progress", record, size) == size
+        && aquarium::restoreProgress(scene, record);
+  }
+  aquarium::LegacyProgressRecord legacy{};
+  return size == sizeof(legacy) && progressStore.getBytes("progress", legacy, size) == size
+      && aquarium::restoreProgress(scene, legacy);
 }
 
 static void saveProgressIfDue(uint32_t now) {
@@ -169,6 +178,7 @@ static void updateDaylight() {
 
 void setup() {
   Serial.begin(115200);
+  scene = aquarium::Scene(esp_random());
   const bool restored = loadProgress();
   LCD_Init();
   frame = static_cast<uint16_t *>(heap_caps_malloc(

@@ -4,7 +4,44 @@
 namespace aquarium {
 static uint16_t rgb(int r,int g,int b){return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);}
 static float clampf(float v,float a,float b){return v<a?a:v>b?b:v;}
-Scene::Scene(){const uint16_t colors[]={0xfd2c,0xff38,0x85dd,0xed7a,0xbdd9,0xfe54};for(int i=0;i<N;i++)fish[i]={float(35+i*47),float(65+(i%3)*43),float(i%2?-12-i:12+i),float(i*1.8),0,0.35f,colors[i]};}
+namespace {
+constexpr int CaveX = 252, CaveY = 189, CavePorchX = 215;
+struct Species {
+    uint16_t body, fins, accent;
+    uint8_t width, height, pattern;
+    float speed;
+};
+// Goldfish, tang, betta, clownfish, pearl, guppy, puffer, tetra, angelfish.
+const Species species[SpeciesCount] = {
+    {rgb(255,164,88), rgb(243,111,92), rgb(255,226,160), 15,11,0, 1.0f},
+    {rgb(105,187,249), rgb(250,224,106), rgb(58,110,175), 16,10,1, 1.2f},
+    {rgb(190,140,231), rgb(104,103,194), rgb(242,174,215), 13, 8,2, .84f},
+    {rgb(247,133,94), rgb(200,91,75), rgb(255,246,214), 15,10,3, 1.0f},
+    {rgb(250,223,230), rgb(177,157,209), rgb(255,248,244), 12,10,4, .91f},
+    {rgb(112,209,180), rgb(248,148,183), rgb(255,208,132), 12, 8,2, 1.3f},
+    {rgb(250,217,135), rgb(196,145,89), rgb(141,107,83),  12,12,4, .72f},
+    {rgb(104,184,217), rgb(246,141,129), rgb(179,248,241), 14, 6,1, 1.25f},
+    {rgb(245,236,185), rgb(145,169,185), rgb(105,129,157), 12,14,3, .80f},
+};
+}
+
+uint32_t Scene::random() {
+    randomState ^= randomState << 13;
+    randomState ^= randomState >> 17;
+    randomState ^= randomState << 5;
+    return randomState;
+}
+
+Scene::Scene(uint32_t seed) : randomState(seed ? seed : 0x1d5a0be5) {
+    uint8_t pool[SpeciesCount];
+    for (int i = 0; i < SpeciesCount; ++i) pool[i] = i;
+    for (int i = SpeciesCount - 1; i > 0; --i) std::swap(pool[i], pool[random() % (i + 1)]);
+    for (int i = 0; i < N; ++i) {
+        fish[i] = {float(35 + i * 35), float(65 + (i % 3) * 43),
+                   float(i % 2 ? -12 - i : 12 + i), float(i * 1.8), 0, .35f, pool[i]};
+        fish[i].nextRest = 10 + i * 5 + random() % 7;
+    }
+}
 bool Scene::feed(float x, float y) {
     if (!isfinite(x) || !isfinite(y) || x < 0 || x >= W || y < 0 || y >= H) return false;
     rippleX = x;
@@ -30,6 +67,23 @@ void Scene::setTilt(float x, float y) {
 void Scene::shake() {
     disturbance = 1;
     sloshVelocity = sloshVelocity > 0 ? -95.0f : 95.0f;
+    int reserved = 0;
+    for (const auto &f : fish) reserved += f.activity != FishActivity::Swim;
+    if (reserved >= CaveCapacity) return;
+
+    // One fish close to the shelter takes cover; the rest remain visible and scatter.
+    Fish *nearest = nullptr;
+    float best = 115 * 115;
+    for (auto &f : fish) {
+        if (f.activity != FishActivity::Swim) continue;
+        const float dx = f.x - CaveX, dy = f.y - CaveY;
+        const float distance = dx * dx + dy * dy;
+        if (distance < best) { nearest = &f; best = distance; }
+    }
+    if (nearest) {
+        nearest->activity = FishActivity::EnterCave;
+        nearest->hiding = true;
+    }
 }
 
 void Scene::step(float dt) {
@@ -49,8 +103,46 @@ void Scene::step(float dt) {
         pellet.y += dt * (13 + tiltY * 18);
         if (pellet.y > 211) pellet.active = false;
     }
+    int reserved = 0;
+    for (const auto &f : fish) reserved += f.activity != FishActivity::Swim;
     for (int i = 0; i < N; ++i) {
         auto &f = fish[i];
+        if (f.activity == FishActivity::Swim && reserved < CaveCapacity && time >= f.nextRest) {
+            f.activity = FishActivity::EnterCave;
+            f.hiding = false;
+            ++reserved;
+        }
+        if (f.activity == FishActivity::Hidden && time >= f.wakeTime) {
+            f.activity = FishActivity::LeaveCave;
+        }
+        if (f.activity != FishActivity::Swim) {
+            if (f.activity != FishActivity::Hidden) {
+                const bool entering = f.activity == FishActivity::EnterCave;
+                const float dx = (entering ? CaveX : CavePorchX) - f.x;
+                const float dy = CaveY - f.y;
+                const float length = hypotf(dx, dy);
+                const float distance = (f.hiding ? 67 : 42) * dt;
+                f.phase += 6 * dt;
+                if (length <= distance) {
+                    f.x += dx;
+                    f.y += dy;
+                    if (entering) {
+                        f.activity = FishActivity::Hidden;
+                        f.wakeTime = time + (f.hiding ? 3 : 10) + random() % 5;
+                    } else {
+                        f.activity = FishActivity::Swim;
+                        f.nextRest = time + 24 + random() % 24;
+                        --reserved;
+                    }
+                } else {
+                    f.vx = dx * distance / (length * dt);
+                    f.vy = dy * distance / (length * dt);
+                    f.x += f.vx * dt;
+                    f.y += f.vy * dt;
+                }
+            }
+            continue;
+        }
         f.phase += dt * (2.6f + i * .13f + disturbance * 8);
         f.hunger = clampf(f.hunger + dt * .0007f, 0, 1);
         float targetY = 82 + (i % 3) * 40 + 12 * sinf(time * .16f + i) + tiltY * 42;
@@ -66,7 +158,8 @@ void Scene::step(float dt) {
                 nearest = &pellet;
             }
         }
-        float desired = f.vx > 0 ? 14 + i : -(14 + i);
+        const float cruise = (14 + i) * species[f.species].speed;
+        float desired = f.vx > 0 ? cruise : -cruise;
         if (disturbance > .05f) {
             desired += (f.x < W / 2 ? -1 : 1) * disturbance * 105;
             targetY += (i % 2 ? -1 : 1) * disturbance * 60;
@@ -149,7 +242,75 @@ void Scene::draw(uint16_t *p) const {
     for(int i=0;i<20;i++){int x=(i*97+13)%W,y=214+(i*17)%23;ellipse(p,x,y,2+i%4,1+i%2,rgb(185,177,147));}for(int i=0;i<11;i++){int x=i*31+5;int h=24+(i*13)%42;for(int j=0;j<h;j+=3){int sway=(int)((sinf(time*1.1f+j*.07f+i)*.055f+tiltX*.37f+slosh*.006f)*j);ellipse(p,x+sway,207-j,2+(j%8==0),4,rgb(58+i*2,137+i*3,120));}}for(int i=0;i<15;i++){int x=(i*73+17)%W;int y=202-(int)fmodf(time*(6+i%4)+i*31,190);ellipse(p,x+(int)(sinf(time+i)*3),y,2+i%2,3+i%2,rgb(193,234,231));ellipse(p,x-1+(int)(sinf(time+i)*3),y-1,1,1,rgb(237,250,239));}// Corals and shells are drawn behind the fish, above the sand.
 for(int k=0;k<3;k++){int cx=28+k*124;uint16_t coral=rgb(207,150+k*8,147+k*5);ellipse(p,cx,207,10,6,coral);for(int b=-1;b<=1;b++){int bx=cx+b*5;rect(p,bx-2,191-(k%2)*5,4,16+(k%2)*5,coral);ellipse(p,bx,191-(k%2)*5,3,3,coral);}}ellipse(p,278,215,8,4,rgb(242,226,193));ellipse(p,278,214,5,2,rgb(254,239,211));
 for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
-for(int i=0;i<N;i++){const auto &f=fish[i];int x=(int)f.x,y=(int)f.y,dir=f.vx>=0?1:-1;int tail=(int)(sinf(f.phase)*3);uint16_t outline=rgb(67,104,111);ellipse(p,x-dir*15,y+tail,8,8,outline);ellipse(p,x-dir*16,y+tail,6,6,f.color);int rx=14+(i%3), ry=9+((i+1)%3);ellipse(p,x,y,rx+1,ry+1,outline);ellipse(p,x,y-1,rx,ry,f.color);if(i==1||i==4){ellipse(p,x-dir*4,y-2,3,ry-3,rgb(246,230,190));}if(i==2||i==5){ellipse(p,x-dir*3,y-3,2,2,rgb(235,231,206));ellipse(p,x+dir*1,y+2,2,2,rgb(235,231,206));}ellipse(p,x-dir*3,y+6,6,4,rgb(247,207,171));ellipse(p,x-dir*2,y-8,6,4,f.color);if(fmodf(time+i*1.7f,7.0f)<.16f){rect(p,x+dir*8-2,y-3,4,1,outline);}else{ellipse(p,x+dir*8,y-3,3,3,outline);ellipse(p,x+dir*9,y-4,1,1,0xffff);}ellipse(p,x+dir*10,y+3,2,1,rgb(237,146,142));} // fish
+    const auto rockShade = sceneColor(116, 115, 142);
+    const auto rock = sceneColor(157, 151, 174);
+    const auto entrance = sceneColor(48, 62, 88);
+    ellipse(p, CaveX + 4, CaveY + 19, 37, 8, sceneColor(140, 134, 115));
+    ellipse(p, CaveX + 4, CaveY, 34, 22, rockShade);
+    ellipse(p, CaveX + 2, CaveY - 3, 31, 19, rock);
+    ellipse(p, CaveX + 3, CaveY + 2, 18, 14, rockShade);
+    ellipse(p, CaveX, CaveY + 2, 15, 12, entrance);
+    ellipse(p, CaveX + 15, CaveY - 16, 8, 3, sceneColor(102, 170, 148));
+    ellipse(p, CaveX - 15, CaveY - 17, 9, 3, sceneColor(127, 184, 150));
+    ellipse(p, CaveX - 23, CaveY + 13, 9, 6, rock);
+
+    for (int i = 0; i < N; ++i) {
+        const auto &f = fish[i];
+        if (f.activity == FishActivity::Hidden) {
+            // Sleeping fish remain out of sight; a small Z drifts above the cave.
+            if (!f.hiding) {
+                const int x = CaveX - 5 + i % 3 * 9;
+                const int y = CaveY - 27 - int(fmodf(time * 5 + i * 4, 14));
+                const auto ink = sceneColor(216, 240, 229);
+                line(p, x, y, x + 5, y, ink);
+                line(p, x + 5, y, x, y + 5, ink);
+                line(p, x, y + 5, x + 5, y + 5, ink);
+            }
+            continue;
+        }
+        const auto &style = species[f.species];
+        const int x = int(f.x), y = int(f.y);
+        const int direction = f.vx >= 0 ? 1 : -1;
+        const bool movingThroughCave = f.activity != FishActivity::Swim
+                                   && x > CaveX - 30 && abs(y - CaveY) < 14;
+        const float size = movingThroughCave ? clampf((CaveX - f.x) / 25, .24f, 1) : 1;
+        const int rx = int(style.width * size), ry = int(style.height * size);
+        const int tail = int(sinf(f.phase) * 3 * size);
+        const int stem = x - direction * rx;
+        const int finWidth = std::max(2, int((style.pattern == 2 ? 9 : 6) * size));
+        const int finHeight = std::max(1, int((style.pattern == 2 ? 10 : ry * .7f) * size));
+        const auto outline = sceneColor(63, 91, 105);
+        ellipse(p, stem, y + tail, finWidth + 1, finHeight + 1, outline);
+        ellipse(p, stem, y + tail, finWidth, finHeight, style.fins);
+        if (style.pattern == 0 || style.pattern == 1) {
+            ellipse(p, stem - direction * (finWidth - 1), y + tail,
+                    std::max(1, finWidth / 2), std::max(1, finHeight / 3), outline);
+        }
+        ellipse(p, x, y, rx + 1, ry + 1, outline);
+        ellipse(p, x, y - 1, rx, ry, style.body);
+        if (size > .55f) {
+            if (style.pattern == 3) {
+                ellipse(p, x - direction * rx / 3, y - 1, 2, ry - 1, style.accent);
+                ellipse(p, x - direction * rx * 2 / 3, y - 1, 2, std::max(1, ry - 3), style.accent);
+            } else if (style.pattern == 4) {
+                ellipse(p, x - direction * rx / 3, y - 4, 2, 2, style.accent);
+                ellipse(p, x - direction * rx / 2, y + 2, 2, 1, style.accent);
+            } else {
+                ellipse(p, x - direction * rx / 4, y - ry / 2,
+                        std::max(1, rx / 3), std::max(1, ry / 4), style.accent);
+            }
+            ellipse(p, x - direction * rx / 6, y + ry / 2, 3 + rx / 5, 2, style.fins);
+        }
+        const int eyeX = x + direction * rx / 2, eyeY = y - ry / 4;
+        const int eyeRadius = size > .75f ? 3 : 1;
+        if (fmodf(time + i * 1.7f, 7.0f) < .16f) {
+            rect(p, eyeX - 1, eyeY, 3, 1, outline);
+        } else {
+            ellipse(p, eyeX, eyeY, eyeRadius, eyeRadius, outline);
+            rect(p, eyeX, eyeY - 1, 1, 1, 0xffff);
+        }
+        if (size > .75f) ellipse(p, eyeX + direction * 2, y + 3, 2, 1, rgb(237,146,142));
+    }
     // Render the water-surface swing as layered highlights. Leave the stable
     // scene untouched until there is motion (and keep the display window fixed).
     if (std::fabs(slosh) > .45f || disturbance > .02f) {

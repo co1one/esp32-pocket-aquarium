@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
     }
     SDL_RenderSetLogicalSize(renderer, aquarium::W, aquarium::H);
 
-    aquarium::Scene scene;
+    aquarium::Scene scene(smokeTest ? 1 : static_cast<uint32_t>(SDL_GetPerformanceCounter()));
     std::vector<uint16_t> pixels(aquarium::W * aquarium::H);
     bool running = true, paused = false, night = false;
     Uint64 last = SDL_GetPerformanceCounter();
