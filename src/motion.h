@@ -5,7 +5,9 @@
 namespace aquarium {
 // Signed, one-based sensor axes for screen-right and screen-down.
 struct ScreenAxes {
-    int8_t right = 2, down = -1;
+    // A stationary upright board reports roughly -1 g on Y; X is lateral.
+    // Keep explicit per-board R/D calibrations in preference to this default.
+    int8_t right = -1, down = -2;
 
     static bool validAxis(int axis) {
         return axis == 1 || axis == -1 || axis == 2 || axis == -2;
@@ -56,8 +58,31 @@ public:
         return true;
     }
 
-    float tiltX() const { return tilt(axes.right); }
-    float tiltY() const { return tilt(axes.down); }
+    float tiltX() const {
+        const float right = ScreenAxes::project(axes.right, gravityX, gravityY);
+        const float down = ScreenAxes::project(axes.down, gravityX, gravityY);
+        const float restRight = ScreenAxes::project(axes.right, neutralX, neutralY);
+        const float restDown = ScreenAxes::project(axes.down, neutralX, neutralY);
+        if (!upright(restRight, restDown)) return current(right - restRight);
+
+        // Tangent to the resting gravity vector: opposite rolls have opposite
+        // signs, even though both reduce the component on the resting axis.
+        const float lateral = (right * restDown - down * restRight)
+                            / std::hypot(restRight, restDown);
+        return current(restDown < 0 ? -lateral : lateral);
+    }
+
+    float tiltY() const {
+        const float right = ScreenAxes::project(axes.right, gravityX, gravityY);
+        const float down = ScreenAxes::project(axes.down, gravityX, gravityY);
+        const float restRight = ScreenAxes::project(axes.right, neutralX, neutralY);
+        const float restDown = ScreenAxes::project(axes.down, neutralX, neutralY);
+        if (!upright(restRight, restDown)) return current(down - restDown);
+
+        // Roll redistributes in-plane gravity without changing its magnitude.
+        const float pitch = std::hypot(right, down) - std::hypot(restRight, restDown);
+        return current(restDown < 0 ? -pitch : pitch);
+    }
 
     bool setAxes(ScreenAxes value) {
         if (!value.valid()) return false;
@@ -71,8 +96,8 @@ public:
     }
 private:
     ScreenAxes axes;
-    float tilt(int axis) const {
-        return current(ScreenAxes::project(axis, gravityX - neutralX, gravityY - neutralY));
+    static bool upright(float right, float down) {
+        return std::fabs(down) >= .55f && std::fabs(down) > std::fabs(right);
     }
 
     static float current(float displacement) {

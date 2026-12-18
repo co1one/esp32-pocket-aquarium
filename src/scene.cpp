@@ -177,7 +177,7 @@ for(int i=0;i<N;i++){const auto &f=fish[i];int x=(int)f.x,y=(int)f.y,dir=f.vx>=0
     // side that is lower, not along the water surface (which rises on that side).
     const float tiltMagnitude = hypotf(tiltX, tiltY);
     if (tiltMagnitude > .08f) {
-        constexpr int cx = W - 19, cy = 19;
+        constexpr int cx = 19, cy = 19;
         const float x = tiltX / tiltMagnitude, y = tiltY / tiltMagnitude;
         const int tipX = cx + lroundf(9 * x), tipY = cy + lroundf(9 * y);
         const auto ink = rgb(247, 252, 223);

@@ -78,7 +78,20 @@ static void testPanelLayout() {
 
 static void testMotion() {
     using namespace aquarium;
+    // Mirrored rotations from the observed upright pose both increase raw Y;
+    // that component alone cannot distinguish right from left.
+    MotionInput rollLeft, rollRight;
+    rollLeft.update(0, -1, 0, .033f);
+    rollRight.update(0, -1, 0, .033f);
+    for (int i = 0; i < 60; ++i) {
+        rollLeft.update(.4f, -.9165f, 0, .033f);
+        rollRight.update(-.4f, -.9165f, 0, .033f);
+    }
+    assert(rollLeft.tiltX() < -.5f && rollRight.tiltX() > .5f);
+    assert(rollLeft.tiltY() == 0 && rollRight.tiltY() == 0);
+
     MotionInput motion;
+    assert(motion.setAxes({2, -1}));
     assert(!motion.update(0, 0, 1, .033f));
     for (int i = 0; i < 60; ++i) assert(!motion.update(.01f, -.015f, 1, .033f));
     assert(motion.tiltX() == 0 && motion.tiltY() == 0);
@@ -107,7 +120,7 @@ static void testMotion() {
     std::vector<uint16_t> leftFrame(W * H), rightFrame(W * H);
     left.draw(leftFrame.data());
     right.draw(rightFrame.data());
-    constexpr int arrowY = 19, arrowX = W - 19;
+    constexpr int arrowY = 19, arrowX = 19;
     assert(leftFrame[arrowY * W + arrowX - 9] == rightFrame[arrowY * W + arrowX + 9]);
     assert(leftFrame[arrowY * W + arrowX - 9] != rightFrame[arrowY * W + arrowX - 9]);
     Scene calm, shaken;
