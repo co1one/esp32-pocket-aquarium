@@ -53,17 +53,22 @@ static void reportRuntime(uint32_t nowMs) {
     counted += workHistogram[p95Bucket++];
   }
   unsigned sheltered = 0;
-  for (const auto &fish : scene.fish) sheltered += fish.activity == aquarium::FishActivity::Hidden;
+  unsigned grass = 0, peeking = 0;
+  for (const auto &fish : scene.fish) {
+    sheltered += fish.activity == aquarium::FishActivity::Hidden;
+    grass += fish.activity == aquarium::FishActivity::HiddenGrass;
+    peeking += fish.activity == aquarium::FishActivity::PeekGrass;
+  }
   Serial.printf(
       "aquarium uptime_ms=%lu frames=%lu fps=%.2f render_avg_us=%lu "
-      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f tilt=%.2f,%.2f sheltered=%u quiet=%d brightness=%u\n",
+      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f tilt=%.2f,%.2f sheltered=%u grass=%u peeking=%u quiet=%d brightness=%u\n",
       (unsigned long)nowMs, (unsigned long)totalFrames, sampleFrames * 1000.0 / elapsed,
       (unsigned long)(sampleFrames ? renderTotalUs / sampleFrames : 0),
       (unsigned long)(sampleFrames ? transferTotalUs / sampleFrames : 0),
       counted < threshold ? ">=" : "<=", (unsigned long)p95Bucket,
       ESP.getFreeHeap(), ESP.getFreePsram(), touchReady ? "CST3530" : "unavailable",
       (unsigned long)touchEvents, rtcMinutes, (unsigned long)imuSamples,
-      (unsigned long)shakeEvents, ax, ay, az, motion.tiltX(), motion.tiltY(), sheltered, scene.isQuiet(), appliedBrightness);
+      (unsigned long)shakeEvents, ax, ay, az, motion.tiltX(), motion.tiltY(), sheltered, grass, peeking, scene.isQuiet(), appliedBrightness);
   lastReportMs = nowMs;
   sampleFrames = renderTotalUs = transferTotalUs = 0;
   memset(workHistogram, 0, sizeof(workHistogram));

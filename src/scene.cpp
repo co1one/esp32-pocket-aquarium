@@ -9,6 +9,31 @@ static float clampf(float v,float a,float b){return v<a?a:v>b?b:v;}
 namespace {
 constexpr float HeartLifetime = 1.5f;
 constexpr int CaveX = 252, CaveY = 189, CavePorchX = 215;
+struct GrassPatch { int x, y, exitDirection; };
+constexpr GrassPatch Grass[] = {{58, 174, 1}, {166, 178, -1}};
+constexpr int GrassCount = sizeof(Grass) / sizeof(Grass[0]);
+
+bool inCave(FishActivity activity) {
+    return activity == FishActivity::EnterCave || activity == FishActivity::Hidden
+        || activity == FishActivity::LeaveCave;
+}
+
+// Move at a fixed speed without overshooting a doorway or losing facing.
+bool swimTo(Fish &fish, float x, float y, float speed, float dt) {
+    const float dx = x - fish.x, dy = y - fish.y;
+    const float distance = hypotf(dx, dy);
+    if (distance <= speed * dt) {
+        fish.x = x;
+        fish.y = y;
+        return true;
+    }
+    fish.vx = dx * speed / distance;
+    fish.vy = dy * speed / distance;
+    fish.x += fish.vx * dt;
+    fish.y += fish.vy * dt;
+    return false;
+}
+
 struct Species {
     uint16_t body, fins, accent;
     uint8_t width, height;
@@ -71,7 +96,9 @@ void Scene::splash(float x, float y) {
     rippleTime = .45f;
     int wakeRank = 0;
     for (auto &f : fish) {
-        if (f.activity == FishActivity::Hidden) {
+        if (f.activity == FishActivity::HiddenGrass) {
+            f.wakeTime = std::min(f.wakeTime, time + .45f + wakeRank++ * .3f);
+        } else if (f.activity == FishActivity::Hidden) {
             const float wake = time + .45f + wakeRank++ * .65f + (f.hiding ? 1.1f : 0.0f);
             f.wakeTime = std::min(f.wakeTime, wake);
         } else if (f.activity == FishActivity::EnterCave && !f.hiding) {
@@ -137,8 +164,34 @@ void Scene::shake() {
     disturbance = 1 - .62f * quietBlend;
     const float impulse = 95 * (1 - .7f * quietBlend);
     sloshVelocity = sloshVelocity > 0 ? -impulse : impulse;
+    bool occupied[GrassCount]{};
+    for (auto &f : fish) {
+        if (f.grassPatch < 0) continue;
+        occupied[f.grassPatch] = true;
+        if (f.activity == FishActivity::PeekGrass || f.activity == FishActivity::LeaveGrass) {
+            f.activity = FishActivity::EnterGrass;
+        } else if (f.activity == FishActivity::HiddenGrass) {
+            f.wakeTime = time + .95f;
+        }
+    }
+    for (int patch = 0; patch < GrassCount; ++patch) {
+        if (occupied[patch]) continue;
+        Fish *timid = nullptr;
+        float best = 118 * 118;
+        for (auto &f : fish) {
+            if (f.activity != FishActivity::Swim || species[f.species].startle < .8f) continue;
+            const float dx = f.x - Grass[patch].x, dy = f.y - Grass[patch].y;
+            const float distance = dx * dx + dy * dy;
+            if (distance < best) { timid = &f; best = distance; }
+        }
+        if (timid) {
+            timid->activity = FishActivity::EnterGrass;
+            timid->grassPatch = patch;
+        }
+    }
+
     int reserved = 0;
-    for (const auto &f : fish) reserved += f.activity != FishActivity::Swim;
+    for (const auto &f : fish) reserved += inCave(f.activity);
     if (reserved >= CaveCapacity) return;
 
     // One fish close to the shelter takes cover; the rest remain visible and scatter.
@@ -235,9 +288,44 @@ void Scene::step(float dt) {
     }
 
     int reserved = 0;
-    for (const auto &f : fish) reserved += f.activity != FishActivity::Swim;
+    for (const auto &f : fish) reserved += inCave(f.activity);
     for (int i = 0; i < N; ++i) {
         auto &f = fish[i];
+        if (f.grassPatch >= 0) {
+            const auto &patch = Grass[f.grassPatch];
+            const float exitX = patch.x + patch.exitDirection * 40;
+            switch (f.activity) {
+                case FishActivity::EnterGrass:
+                    f.phase += 9 * dt;
+                    if (swimTo(f, patch.x, patch.y, 83, dt)) {
+                        f.activity = FishActivity::HiddenGrass;
+                        f.wakeTime = time + .65f + (random() % 8) * .10f;
+                    }
+                    break;
+                case FishActivity::HiddenGrass:
+                    if (time >= f.wakeTime && disturbance < .08f) {
+                        f.activity = FishActivity::PeekGrass;
+                        f.wakeTime = time + .62f + (random() % 6) * .07f;
+                    }
+                    break;
+                case FishActivity::PeekGrass:
+                    if (swimTo(f, patch.x + patch.exitDirection * 14, patch.y, 42, dt) &&
+                        time >= f.wakeTime) {
+                        f.activity = FishActivity::LeaveGrass;
+                    }
+                    break;
+                case FishActivity::LeaveGrass:
+                    f.phase += 4 * dt;
+                    if (swimTo(f, exitX, patch.y - 9, 35, dt)) {
+                        f.activity = FishActivity::Swim;
+                        f.grassPatch = -1;
+                        f.nextRest = std::max(f.nextRest, time + 4);
+                    }
+                    break;
+                default: break;
+            }
+            continue;
+        }
         if (f.activity == FishActivity::Swim && reserved < CaveCapacity && time >= f.nextRest && !foodAvailable) {
             f.activity = FishActivity::EnterCave;
             f.hiding = false;
@@ -578,12 +666,44 @@ for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
             }
             continue;
         }
+        if (f.activity == FishActivity::HiddenGrass || f.activity == FishActivity::PeekGrass) continue;
         const int x = int(f.x), y = int(f.y);
-        const bool atCave = f.activity != FishActivity::Swim
+        const bool atCave = inCave(f.activity)
                           && x > CaveX - 30 && abs(y - CaveY) < 14;
         const float size = atCave ? clampf((CaveX - f.x) / 25, .24f, 1) : 1;
         drawFish(p, f.species, x, y, f.vx >= 0 ? 1 : -1, size, f.phase,
                  fmodf(time + i * 1.7f, 7) < .16f);
+    }
+    // Foreground leaves are drawn after the fish so entering and leaving
+    // have real occlusion, without shrinking or teleporting the fish.
+    for (int i = 0; i < GrassCount; ++i) {
+        const auto &patch = Grass[i];
+        const auto shade = sceneColor(36, 105, 101);
+        const auto leaf = sceneColor(73, 166, 125);
+        const auto light = sceneColor(118, 193, 145);
+        for (int stem = -2; stem <= 2; ++stem) {
+            const int baseX = patch.x + stem * 6, root = 210;
+            const int height = 47 - abs(stem) * 5;
+            const int sway = int(5 * sinf(ambientTime * 1.3f + stem * .58f + i) + tiltX * 8);
+            const int tip = baseX + stem * 4 + sway;
+            triangle(p, {baseX - 8, root}, {tip, root - height}, {baseX + 8, root}, shade);
+            triangle(p, {baseX - 5, root - 2}, {tip, root - height + 3}, {baseX + 5, root - 2}, leaf);
+            line(p, baseX, root - 3, tip, root - height + 8, light);
+            ellipse(p, baseX + sway / 2, root - 17 - abs(stem) * 2, 5, 9, leaf);
+        }
+        ellipse(p, patch.x, 210, 18, 4, shade);
+    }
+    for (const auto &f : fish) {
+        if (f.activity != FishActivity::PeekGrass) continue;
+        const auto &patch = Grass[f.grassPatch];
+        if (fabsf(f.x - patch.x) < 10) continue;
+        const int x = int(f.x) + patch.exitDirection * 9;
+        const int y = int(f.y) + 3 + int(sinf(time * 5) * 2);
+        ellipse(p, x, y, 6, 4, species[f.species].body);
+        for (const int offset : {-2, 2}) {
+            ellipse(p, x + offset, y - 1, 2, 2, rgb(38, 56, 73));
+            rect(p, x + offset + patch.exitDirection, y - 2, 1, 1, rgb(250, 249, 227));
+        }
     }
     for (const auto &heart : hearts) {
         if (!heart.active) continue;

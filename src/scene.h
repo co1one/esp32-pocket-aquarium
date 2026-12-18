@@ -4,7 +4,10 @@
 namespace aquarium {
 constexpr int W = 320, H = 240, N = 8, MAX_FOOD = 12;
 constexpr int SpeciesCount = 9, CaveCapacity = 2;
-enum class FishActivity : uint8_t { Swim, EnterCave, Hidden, LeaveCave };
+enum class FishActivity : uint8_t {
+    Swim, EnterCave, Hidden, LeaveCave,
+    EnterGrass, HiddenGrass, PeekGrass, LeaveGrass,
+};
 
 struct Fish {
     float x, y, vx, phase, vy, hunger;
@@ -14,6 +17,7 @@ struct Fish {
     float wakeTime = 0;
     bool hiding = false;
     float fedUntil = 0;
+    int8_t grassPatch = -1;
 };
 struct Food { float x, y; bool active; int8_t owner = -1; float drift = 0, sink = 13, readyAt = 0; };
 

@@ -129,6 +129,7 @@ static void testMotion() {
     assert(leftFrame[arrowY * W + arrowX - 9] == rightFrame[arrowY * W + arrowX + 9]);
     assert(leftFrame[arrowY * W + arrowX - 9] != rightFrame[arrowY * W + arrowX - 9]);
     Scene calm, shaken;
+    calm.fish[0].species = shaken.fish[0].species = 0;
     shaken.shake();
     calm.step(.1f);
     shaken.step(.1f);
@@ -156,6 +157,8 @@ static void testFishCave() {
     }
     assert(changed);
 
+    // Isolate the cave from the separate grass-shelter test.
+    for (auto &fish : first.fish) fish.species = 0;
     first.shake();
     bool hid = false, slept = false, left = false;
     for (int frame = 0; frame < 900; ++frame) {
@@ -369,4 +372,39 @@ static void testAquariumQuietIconPersists() {
     drawAquarium(pixels.data(), scene);
     assert(pixels[iconCenter] != moon);
 }
-int main(){testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testGrassShelter() {
+    using namespace aquarium;
+    Scene scene(11);
+    for (auto &fish : scene.fish) {
+        fish.species = 0;
+        fish.nextRest = 100;
+    }
+    scene.fish[0].species = 6; // timid puffer
+    scene.fish[0].x = 52;
+    scene.fish[0].y = 148;
+    scene.fish[1].species = 7;
+    scene.fish[1].x = 163;
+    scene.fish[1].y = 146;
+    scene.fish[2].species = 6;
+    scene.fish[2].x = 27;
+    scene.fish[2].y = 120;
+    scene.shake();
+    assert(scene.fish[0].grassPatch == 0 && scene.fish[1].grassPatch == 1);
+    assert(scene.fish[2].grassPatch == -1);
+    bool hid = false, peeked = false, left = false;
+    for (int i = 0; i < 12; ++i) scene.step(.1f);
+    assert(scene.fish[0].activity == FishActivity::HiddenGrass);
+    scene.shake();
+    scene.step(.1f);
+    assert(scene.fish[0].activity == FishActivity::HiddenGrass);
+    for (int i = 0; i < 55; ++i) {
+        scene.step(.1f);
+        const auto &fish = scene.fish[0];
+        hid |= fish.activity == FishActivity::HiddenGrass;
+        peeked |= fish.activity == FishActivity::PeekGrass;
+        left |= fish.activity == FishActivity::LeaveGrass;
+    }
+    assert(hid && peeked && left && scene.fish[0].activity == FishActivity::Swim);
+    assert(scene.fish[0].grassPatch == -1);
+}
+int main(){testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
