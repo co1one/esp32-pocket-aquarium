@@ -172,4 +172,22 @@ static void testFishCave() {
     }
     assert(hid && slept && left);
 }
-int main(){testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testMealHeart() {
+    using namespace aquarium;
+    constexpr uint16_t pink = ((245 >> 3) << 11) | ((103 >> 2) << 5) | (151 >> 3);
+    Scene scene(7);
+    auto &fish = scene.fish[0];
+    std::vector<uint16_t> pixels(W * H);
+    const auto pinkPixelsAboveFish = [&]() {
+        scene.draw(pixels.data());
+        return std::count(pixels.begin(), pixels.begin() + 62 * W, pink);
+    };
+    assert(pinkPixelsAboveFish() == 0);
+    assert(scene.feed(fish.x, fish.y));
+    assert(pinkPixelsAboveFish() == 0); // tap alone is not a meal
+    scene.step(.033f);
+    assert(scene.meals == 1 && pinkPixelsAboveFish() > 0);
+    for (int i = 0; i < 20; ++i) scene.step(.1f);
+    assert(pinkPixelsAboveFish() == 0);
+}
+int main(){testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

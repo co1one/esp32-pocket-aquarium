@@ -5,6 +5,7 @@ namespace aquarium {
 static uint16_t rgb(int r,int g,int b){return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);}
 static float clampf(float v,float a,float b){return v<a?a:v>b?b:v;}
 namespace {
+constexpr float HeartLifetime = 1.5f;
 constexpr int CaveX = 252, CaveY = 189, CavePorchX = 215;
 struct Species {
     uint16_t body, fins, accent;
@@ -97,6 +98,11 @@ void Scene::step(float dt) {
     sloshVelocity += (44 * (targetSlosh - slosh) - 6 * sloshVelocity) * dt;
     slosh += sloshVelocity * dt;
     rippleTime = std::max(0.0f, rippleTime - dt);
+    for (auto &heart : hearts) {
+        if (!heart.active) continue;
+        heart.age += dt;
+        if (heart.age >= HeartLifetime) heart.active = false;
+    }
     for (auto &pellet : food) {
         if (!pellet.active) continue;
         pellet.x = clampf(pellet.x + (tiltX * 44 + sloshVelocity * .10f) * dt, 18, 302);
@@ -169,6 +175,7 @@ void Scene::step(float dt) {
             if (best < 100) {
                 nearest->active = false;
                 ++meals;
+                hearts[i] = {clampf(f.x, 11, W - 12), f.y - 13, 0, true};
                 f.hunger = clampf(f.hunger - .18f, 0, 1);
             }
         }
@@ -214,6 +221,39 @@ static void ellipse(uint16_t *pixels, int cx, int cy, int rx, int ry, uint16_t c
         while (halfWidth * halfWidth * radiusY2 > limit) --halfWidth;
         span(pixels, cy + y, cx - halfWidth, cx + halfWidth + 1, color);
         if (y) span(pixels, cy - y, cx - halfWidth, cx + halfWidth + 1, color);
+    }
+}
+
+static void drawHeart(uint16_t *pixels, int cx, int cy, int size, unsigned opacity) {
+    // One small original pixel sprite, with a highlight on the upper lobe.
+    static constexpr char sprite[7][10] = {
+        ".oo...oo.", "o*po.oppo", "opppopppo", ".opppppo.",
+        "..opppo..", "...opo...", "....o....",
+    };
+    const uint16_t colors[] = {rgb(159, 45, 91), rgb(245, 103, 151), rgb(255, 217, 225)};
+    for (int row = 0; row < 7; ++row) {
+        for (int col = 0; col < 9; ++col) {
+            const char mark = sprite[row][col];
+            if (mark == '.') continue;
+            const uint16_t color = colors[mark == '*' ? 2 : mark == 'p' ? 1 : 0];
+            int x = cx + (col - 4) * size;
+            int y = cy + (row - 3) * size;
+            if (opacity == 16) {
+                rect(pixels, x, y, size, size, color);
+                continue;
+            }
+            for (int py = std::max(0, y); py < std::min(H, y + size); ++py) {
+                for (int px = std::max(0, x); px < std::min(W, x + size); ++px) {
+                    auto &out = pixels[py * W + px];
+                    const unsigned base = out;
+                    const unsigned remaining = 16 - opacity;
+                    const unsigned red = ((color >> 11) * opacity + (base >> 11) * remaining) >> 4;
+                    const unsigned green = (((color >> 5) & 63) * opacity + ((base >> 5) & 63) * remaining) >> 4;
+                    const unsigned blue = ((color & 31) * opacity + (base & 31) * remaining) >> 4;
+                    out = (red << 11) | (green << 5) | blue;
+                }
+            }
+        }
     }
 }
 
@@ -311,6 +351,17 @@ for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
         }
         if (size > .75f) ellipse(p, eyeX + direction * 2, y + 3, 2, 1, rgb(237,146,142));
     }
+    for (const auto &heart : hearts) {
+        if (!heart.active) continue;
+        const int x = int(heart.x + sinf(heart.age * 5) * 4);
+        const int y = std::max(10, int(heart.y - heart.age * 21));
+        const auto opacity = static_cast<unsigned>(clampf((HeartLifetime - heart.age) * 32, 0, 16));
+        drawHeart(p, x, y, 2, opacity);
+        if (heart.age > .15f && heart.age < 1.13f) {
+            drawHeart(p, x + 9, y + 7, 1, opacity);
+        }
+    }
+
     // Render the water-surface swing as layered highlights. Leave the stable
     // scene untouched until there is motion (and keep the display window fixed).
     if (std::fabs(slosh) > .45f || disturbance > .02f) {

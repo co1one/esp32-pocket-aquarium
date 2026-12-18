@@ -31,6 +31,8 @@ public:
     bool feed(float x, float y);
 
 private:
+    struct MealHeart { float x = 0, y = 0, age = 0; bool active = false; };
+    MealHeart hearts[N]{};
     uint32_t randomState;
     uint32_t random();
     float tiltX = 0, tiltY = 0, disturbance = 0;
