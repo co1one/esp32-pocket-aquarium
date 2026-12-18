@@ -13,8 +13,9 @@ struct Fish {
     float nextRest = 0;
     float wakeTime = 0;
     bool hiding = false;
+    float fedUntil = 0;
 };
-struct Food { float x, y; bool active; };
+struct Food { float x, y; bool active; int8_t owner = -1; };
 
 class Scene {
 public:

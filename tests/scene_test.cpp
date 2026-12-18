@@ -206,8 +206,11 @@ static void testFishGuide() {
     guide.sample(&right);
     guide.sample(nullptr); // transient missed sample must not end the swipe
     guide.sample(&left);
+    assert(guide.position() > 0 && guide.position() < 1 && guide.page() == 0);
     release();
     assert(guide.page() == 1);
+    for (int i = 0; i < 30; ++i) guide.step(.016f);
+    assert(guide.position() == 1);
     guide.sample(&left);
     guide.sample(&tall);
     release();
@@ -229,4 +232,35 @@ static void testFishGuide() {
         assert(!std::equal(first.begin() + 45 * W, first.begin() + 131 * W, pixels.begin() + 45 * W));
     }
 }
-int main(){testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testFeedingBehavior() {
+    using namespace aquarium;
+    Scene scene(19);
+    for (int i = 0; i < 2; ++i) {
+        scene.fish[i].activity = FishActivity::Hidden;
+        scene.fish[i].wakeTime = 12;
+        scene.fish[i].x = 252;
+        scene.fish[i].y = 189;
+    }
+    assert(scene.feed(115, 85));
+    for (int i = 0; i < 6; ++i) scene.step(.1f);
+    assert(scene.fish[0].activity == FishActivity::LeaveCave);
+    assert(scene.fish[1].activity == FishActivity::Hidden);
+    for (int i = 0; i < 17; ++i) scene.step(.1f);
+    assert(scene.fish[0].activity == FishActivity::Swim);
+    assert(scene.fish[1].activity == FishActivity::Swim);
+
+    Scene swarm(7);
+    for (int i = 2; i < N; ++i) { swarm.fish[i].x = 200 + i * 10; swarm.fish[i].y = 150; }
+    swarm.fish[0].x = 110; swarm.fish[0].y = 65;
+    swarm.fish[1].x = 110; swarm.fish[1].y = 65;
+    assert(swarm.feed(140, 65));
+    swarm.step(.1f);
+    const int firstOwner = swarm.food[0].owner;
+    assert(firstOwner >= 0);
+    assert(swarm.fish[0].y != swarm.fish[1].y);
+    assert(swarm.feed(70, 89));
+    swarm.step(.1f);
+    assert(swarm.food[0].owner == firstOwner);
+    assert(swarm.food[1].owner >= 0 && swarm.food[1].owner != firstOwner);
+}
+int main(){testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

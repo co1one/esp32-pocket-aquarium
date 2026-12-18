@@ -76,9 +76,10 @@ int main(int argc, char **argv) {
         const Uint64 now = SDL_GetPerformanceCounter();
         const float elapsed = float(now - last) / SDL_GetPerformanceFrequency();
         last = now;
+        guide.step(std::min(elapsed, .1f));
         if (!paused) scene.step(std::min(elapsed, .1f));
         if (guide.opened()) {
-            aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time);
+            aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time, guide.position());
         } else {
             scene.draw(pixels.data());
             aquarium::drawGuideButton(pixels.data());

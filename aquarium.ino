@@ -215,7 +215,12 @@ void loop() {
     return;
   }
 
+  static uint32_t lastTouch = 0;
   const uint32_t now = micros();
+  if (now - lastTouch >= (guide.opened() ? 13000u : FrameIntervalUs)) {
+    lastTouch = now;
+    pollTouch();
+  }
   const uint32_t elapsed = now - lastFrameUs;
   if (elapsed < FrameIntervalUs) {
     delay(1);
@@ -223,7 +228,6 @@ void loop() {
   }
   lastFrameUs = now;
   if (millis() - lastClockMs >= 60000) updateDaylight();
-  pollTouch();
   saveProgressIfDue(millis());
   const uint32_t renderStart = micros();
   const float dt = elapsed / 1000000.0f;
@@ -238,13 +242,14 @@ void loop() {
     scene.setTilt(0, 0);
   }
   pollImuCalibration();
+  guide.step(dt);
   scene.step(dt);
   if (scene.meals != recordedMeals) {
     recordedMeals = scene.meals;
     progressDirty = true;
   }
   if (guide.opened()) {
-    aquarium::drawFishGuide(frame, guide.page(), scene.time);
+    aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position());
   } else {
     scene.draw(frame);
     aquarium::drawGuideButton(frame);

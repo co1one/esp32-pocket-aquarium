@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdlib>
+#include <algorithm>
+#include <cmath>
 #include "touch_input.h"
 
 namespace aquarium {
@@ -7,7 +9,13 @@ class FishGuide {
 public:
     bool opened() const { return open; }
     unsigned page() const { return selected; }
-    void close() { open = false; }
+    float position() const { return visual; }
+    void close() { open = false; visual = selected; }
+    void step(float dt) {
+        if (!open || dragging || dt <= 0) return;
+        visual += (selected - visual) * std::min(1.0f, dt * 13);
+        if (std::fabs(selected - visual) < .003f) visual = selected;
+    }
     void next(int direction) {
         const int candidate = static_cast<int>(selected) + direction;
         if (candidate >= 0 && candidate < SpeciesCount) selected = candidate;
@@ -19,6 +27,7 @@ public:
         if (!point) {
             if (held && ++emptySamples == 3) {
                 held = false;
+                dragging = false;
                 if (startedInGuide) finish();
             }
             return false;
@@ -26,11 +35,20 @@ public:
         emptySamples = 0;
         if (held) {
             end = *point;
+            const int dx = end.x - start.x, dy = end.y - start.y;
+            moved |= std::abs(dx) >= 10 || std::abs(dy) >= 10;
+            if (startedInGuide && open &&
+                (dragging || (std::abs(dx) >= 6 && std::abs(dx) > std::abs(dy)))) {
+                dragging = true;
+                visual = std::clamp(dragFrom - float(dx) / W, 0.0f, float(SpeciesCount - 1));
+            }
             return false;
         }
         held = true;
         start = end = *point;
         startedInGuide = open;
+        moved = false;
+        dragFrom = visual;
         if (open) return false;
         if (point->x >= W - 49 && point->y < 47) {
             open = true;
@@ -43,15 +61,17 @@ private:
     TouchPoint start{}, end{};
     unsigned selected = 0;
     unsigned emptySamples = 0;
+    float visual = 0, dragFrom = 0;
+    bool dragging = false, moved = false;
     bool open = false, held = false, startedInGuide = false;
 
     void finish() {
         if (!open) return;
         const int dx = end.x - start.x;
         const int dy = end.y - start.y;
-        if (std::abs(dx) >= 28 && std::abs(dx) > std::abs(dy)) {
+        if (std::abs(dx) >= 23 && std::abs(dx) > std::abs(dy)) {
             next(dx < 0 ? 1 : -1);
-        } else if (std::abs(dx) < 15 && std::abs(dy) < 15) {
+        } else if (!moved && std::abs(dx) < 10 && std::abs(dy) < 10) {
             if (start.x < 54 && start.y < 49) close();
             else if (start.y >= H - 37 && start.x < 58) next(-1);
             else if (start.y >= H - 37 && start.x >= W - 58) next(1);
@@ -60,5 +80,5 @@ private:
 };
 
 void drawGuideButton(uint16_t *pixels);
-void drawFishGuide(uint16_t *pixels, unsigned page, float time);
+void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -1);
 }

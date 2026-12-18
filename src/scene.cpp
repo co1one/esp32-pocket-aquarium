@@ -54,6 +54,21 @@ bool Scene::feed(float x, float y) {
         if (pellet.active) continue;
         // Keep taps at the glass or substrate reachable by the fish.
         pellet = {clampf(x, 18, 302), clampf(y, 24, 175), true};
+        // A splash wakes the sleepers in sequence, not all on the same frame.
+        int wakeRank = 0;
+        for (auto &f : fish) {
+            if (f.activity == FishActivity::Hidden) {
+                const float wake = time + .45f + wakeRank++ * .65f + (f.hiding ? 1.1f : 0.0f);
+                f.wakeTime = std::min(f.wakeTime, wake);
+            } else if (f.activity == FishActivity::EnterCave && !f.hiding) {
+                if (f.x > CaveX - 30 && fabsf(f.y - CaveY) < 14) {
+                    f.activity = FishActivity::LeaveCave;
+                } else {
+                    f.activity = FishActivity::Swim;
+                    f.nextRest = time + 12 + random() % 12;
+                }
+            }
+        }
         return true;
     }
     return false;
@@ -111,11 +126,58 @@ void Scene::step(float dt) {
         pellet.y += dt * (13 + tiltY * 18);
         if (pellet.y > 211) pellet.active = false;
     }
+    // Each pellet invites one fish. Keep its assignment until eaten or the
+    // owner leaves, so nearby fish don't all target the very same pixel.
+    Food *targets[N]{};
+    bool foodAvailable = false;
+    for (auto &pellet : food) {
+        if (!pellet.active) continue;
+        foodAvailable = true;
+        if (pellet.owner >= 0 && fish[pellet.owner].activity == FishActivity::Swim &&
+            time >= fish[pellet.owner].fedUntil && !targets[pellet.owner]) {
+            targets[pellet.owner] = &pellet;
+        } else {
+            pellet.owner = -1;
+        }
+    }
+    for (auto &pellet : food) {
+        if (!pellet.active || pellet.owner >= 0) continue;
+        float best = 90000;
+        for (int i = 0; i < N; ++i) {
+            const auto &f = fish[i];
+            if (targets[i] || f.activity != FishActivity::Swim || time < f.fedUntil) continue;
+            const float dx = pellet.x - f.x, dy = pellet.y - f.y;
+            const float distance = dx * dx + dy * dy - f.hunger * 2200;
+            if (distance < best) { best = distance; pellet.owner = i; }
+        }
+        if (pellet.owner >= 0) targets[pellet.owner] = &pellet;
+    }
+
+    float avoidX[N]{}, avoidY[N]{};
+    for (int i = 0; i < N; ++i) {
+        if (fish[i].activity != FishActivity::Swim) continue;
+        for (int j = i + 1; j < N; ++j) {
+            if (fish[j].activity != FishActivity::Swim) continue;
+            const float dx = fish[i].x - fish[j].x;
+            const float dy = fish[i].y - fish[j].y;
+            if (fabsf(dx) >= 39 || fabsf(dy) >= 25) continue;
+            const float distance = dx * dx / (39 * 39) + dy * dy / (25 * 25);
+            if (distance >= 1) continue;
+            const float push = (1 - distance) * 28;
+            // The closer two swimmers are, the more they yield vertically.
+            const float side = dy == 0 ? (dx < 0 ? -1 : 1) : copysignf(1, dy);
+            avoidY[i] += side * push;
+            avoidY[j] -= side * push;
+            avoidX[i] += dx * push / 39;
+            avoidX[j] -= dx * push / 39;
+        }
+    }
+
     int reserved = 0;
     for (const auto &f : fish) reserved += f.activity != FishActivity::Swim;
     for (int i = 0; i < N; ++i) {
         auto &f = fish[i];
-        if (f.activity == FishActivity::Swim && reserved < CaveCapacity && time >= f.nextRest) {
+        if (f.activity == FishActivity::Swim && reserved < CaveCapacity && time >= f.nextRest && !foodAvailable) {
             f.activity = FishActivity::EnterCave;
             f.hiding = false;
             ++reserved;
@@ -127,7 +189,7 @@ void Scene::step(float dt) {
             if (f.activity != FishActivity::Hidden) {
                 const bool entering = f.activity == FishActivity::EnterCave;
                 const float dx = (entering ? CaveX : CavePorchX) - f.x;
-                const float dy = CaveY - f.y;
+                const float dy = (entering ? CaveY : CaveY - 4 - (i % 3) * 7) - f.y;
                 const float length = hypotf(dx, dy);
                 const float distance = (f.hiding ? 67 : 42) * dt;
                 f.phase += 6 * dt;
@@ -154,38 +216,31 @@ void Scene::step(float dt) {
         f.phase += dt * (2.6f + i * .13f + disturbance * 8);
         f.hunger = clampf(f.hunger + dt * .0007f, 0, 1);
         float targetY = 82 + (i % 3) * 40 + 12 * sinf(time * .16f + i) + tiltY * 42;
-        Food *nearest = nullptr;
-        float best = 90000;
-        for (auto &pellet : food) {
-            if (!pellet.active) continue;
-            const float dx = pellet.x - f.x;
-            const float dy = pellet.y - f.y;
-            const float distance = dx * dx + dy * dy;
-            if (distance < best) {
-                best = distance;
-                nearest = &pellet;
-            }
-        }
+        Food *target = targets[i];
         const float cruise = (14 + i) * species[f.species].speed;
         float desired = f.vx > 0 ? cruise : -cruise;
         if (disturbance > .05f) {
             desired += (f.x < W / 2 ? -1 : 1) * disturbance * 105;
             targetY += (i % 2 ? -1 : 1) * disturbance * 60;
-        } else if (nearest) {
-            desired = clampf((nearest->x - f.x) * 3, -40, 40);
-            targetY = nearest->y;
-            if (best < 100) {
-                nearest->active = false;
+        } else if (target) {
+            const float dx = target->x - f.x, dy = target->y - f.y;
+            desired = clampf(dx * 3, -40, 40);
+            targetY = target->y;
+            if (dx * dx + dy * dy < 100) {
+                target->active = false;
+                f.fedUntil = time + .75f;
                 ++meals;
                 hearts[i] = {clampf(f.x, 11, W - 12), f.y - 13, 0, true};
                 f.hunger = clampf(f.hunger - .18f, 0, 1);
             }
         }
-        desired += tiltX * (nearest ? 22 : 54) + sloshVelocity * .14f;
+        const float yield = target ? .36f : 1.0f;
+        desired += tiltX * (target ? 22 : 54) + sloshVelocity * .14f
+                 + clampf(avoidX[i], -21, 21) * yield;
         if (f.x < 33 && desired < 0) desired = 16 + i;
         if (f.x > 287 && desired > 0) desired = -16 - i;
         f.vx += (desired - f.vx) * clampf(dt * (1.5f + disturbance * 4), 0, 1);
-        f.vy += (clampf((targetY - f.y) * .8f, -32, 32) - f.vy) * clampf(dt * 2, 0, 1);
+        f.vy += (clampf((targetY - f.y) * .8f + clampf(avoidY[i], -28, 28) * yield, -36, 36) - f.vy) * clampf(dt * 2, 0, 1);
         f.x = clampf(f.x + f.vx * dt, 18, 302);
         f.y = clampf(f.y + f.vy * dt, 35, 195);
     }
@@ -347,35 +402,42 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     }
 }
 
-static void drawHeart(uint16_t *pixels, int cx, int cy, int size, unsigned opacity) {
-    // One small original pixel sprite, with a highlight on the upper lobe.
-    static constexpr char sprite[7][10] = {
-        ".oo...oo.", "o*po.oppo", "opppopppo", ".opppppo.",
-        "..opppo..", "...opo...", "....o....",
+static void drawHeart(uint16_t *pixels, int cx, int cy, float size, unsigned opacity) {
+    // Crisp silhouette, a warm highlight and a darker lower edge.
+    static constexpr char sprite[11][14] = {
+        "..ooo...ooo..",
+        ".o**po.opppo.",
+        "o***ppopppppo",
+        "o*ppppppppppo",
+        "opppppppppppo",
+        ".oppppppppdo.",
+        "..opppppddo..",
+        "...opppddo...",
+        "....opddo....",
+        ".....odo.....",
+        "......o......",
     };
-    const uint16_t colors[] = {rgb(159, 45, 91), rgb(245, 103, 151), rgb(255, 217, 225)};
-    for (int row = 0; row < 7; ++row) {
-        for (int col = 0; col < 9; ++col) {
-            const char mark = sprite[row][col];
+    const uint16_t colors[] = {
+        rgb(172, 62, 98), rgb(245, 103, 151), rgb(255, 218, 227), rgb(222, 81, 128)
+    };
+    int width = std::max(1, int(13 * size + .5f)), height = std::max(1, int(11 * size + .5f));
+    const int left = cx - width / 2, top = cy - height / 2;
+    for (int row = 0; row < height; ++row) {
+        const int y = top + row;
+        if (y < 0 || y >= H) continue;
+        for (int col = 0; col < width; ++col) {
+            const int x = left + col;
+            if (x < 0 || x >= W) continue;
+            const char mark = sprite[row * 11 / height][col * 13 / width];
             if (mark == '.') continue;
-            const uint16_t color = colors[mark == '*' ? 2 : mark == 'p' ? 1 : 0];
-            int x = cx + (col - 4) * size;
-            int y = cy + (row - 3) * size;
-            if (opacity == 16) {
-                rect(pixels, x, y, size, size, color);
-                continue;
-            }
-            for (int py = std::max(0, y); py < std::min(H, y + size); ++py) {
-                for (int px = std::max(0, x); px < std::min(W, x + size); ++px) {
-                    auto &out = pixels[py * W + px];
-                    const unsigned base = out;
-                    const unsigned remaining = 16 - opacity;
-                    const unsigned red = ((color >> 11) * opacity + (base >> 11) * remaining) >> 4;
-                    const unsigned green = (((color >> 5) & 63) * opacity + ((base >> 5) & 63) * remaining) >> 4;
-                    const unsigned blue = ((color & 31) * opacity + (base & 31) * remaining) >> 4;
-                    out = (red << 11) | (green << 5) | blue;
-                }
-            }
+            const uint16_t color = colors[mark == '*' ? 2 : mark == 'p' ? 1 : mark == 'd' ? 3 : 0];
+            auto &out = pixels[y * W + x];
+            if (opacity == 16) { out = color; continue; }
+            const unsigned base = out, remaining = 16 - opacity;
+            const unsigned red = ((color >> 11) * opacity + (base >> 11) * remaining) >> 4;
+            const unsigned green = (((color >> 5) & 63) * opacity + ((base >> 5) & 63) * remaining) >> 4;
+            const unsigned blue = ((color & 31) * opacity + (base & 31) * remaining) >> 4;
+            out = (red << 11) | (green << 5) | blue;
         }
     }
 }
@@ -440,12 +502,16 @@ for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
     }
     for (const auto &heart : hearts) {
         if (!heart.active) continue;
-        const int x = int(heart.x + sinf(heart.age * 5) * 4);
-        const int y = std::max(10, int(heart.y - heart.age * 21));
-        const auto opacity = static_cast<unsigned>(clampf((HeartLifetime - heart.age) * 32, 0, 16));
-        drawHeart(p, x, y, 2, opacity);
-        if (heart.age > .15f && heart.age < 1.13f) {
-            drawHeart(p, x + 9, y + 7, 1, opacity);
+        const int x = int(heart.x + sinf(heart.age * 4) * 2);
+        const int y = std::max(10, int(heart.y - heart.age * 18));
+        const auto opacity = static_cast<unsigned>(clampf((HeartLifetime - heart.age) * 26, 0, 16));
+        float size = 1.0f + .22f * sinf(clampf(heart.age / .35f, 0, 1) * 3.14159f);
+        drawHeart(p, x, y, size, opacity);
+        if (heart.age > .09f && heart.age < .4f) {
+            const auto sparkle = rgb(255, 230, 184);
+            const int distance = 9 + int(heart.age * 9);
+            rect(p, x - distance, y + 1, 2, 2, sparkle);
+            rect(p, x + distance, y - 5, 2, 2, sparkle);
         }
     }
 
@@ -522,21 +588,44 @@ static void chevron(uint16_t *p, int x, int y, int direction, uint16_t color) {
 }
 
 void drawGuideButton(uint16_t *p) {
-    const uint16_t mint = rgb(220, 250, 225);
-    roundedCard(p, W - 42, 6, 35, 30, 7, rgb(26, 79, 91));
-    // Shared open-book icon, large touch target around the visible button.
-    roundedCard(p, W - 36, 13, 11, 15, 2, mint);
-    roundedCard(p, W - 24, 13, 11, 15, 2, mint);
-    for (int y : {17, 22}) {
-        rect(p, W - 34, y, 7, 1, rgb(61, 126, 120));
-        rect(p, W - 22, y, 7, 1, rgb(61, 126, 120));
-    }
+    // A quiet translucent-looking aqua medallion rather than a boxed menu.
+    const int x = W - 23, y = 21;
+    const uint16_t rim = rgb(177, 228, 208), ink = rgb(37, 107, 117), paper = rgb(239, 252, 233);
+    ellipse(p, x, y + 2, 17, 15, rgb(53, 114, 126));
+    ellipse(p, x, y, 16, 15, rim);
+    ellipse(p, x, y, 14, 13, rgb(204, 241, 223));
+    roundedCard(p, x - 10, y - 7, 19, 14, 3, paper);
+    line(p, x - 1, y - 6, x - 1, y + 6, rim);
+    ellipse(p, x + 4, y, 4, 2, ink);
+    triangle(p, {x + 2, y}, {x, y - 3}, {x, y + 3}, ink);
+    rect(p, x + 6, y - 1, 1, 1, paper);
+    line(p, x - 8, y - 2, x - 5, y - 2, ink);
+    line(p, x - 8, y + 2, x - 5, y + 2, ink);
 }
 
-void drawFishGuide(uint16_t *p, unsigned page, float time) {
+static void drawGuideCard(uint16_t *p, unsigned page, float time, int x) {
+    const auto *card = guide_text::cards[page];
+    const uint16_t paper = rgb(238, 250, 239), mint = rgb(161, 230, 201);
+    const uint16_t dark = rgb(26, 59, 73), muted = rgb(102, 155, 159);
+    roundedCard(p, x + 12, 41, 296, 90, 11, rgb(36, 89, 104));
+    ellipse(p, x + 224, 85, 63, 38, rgb(47, 109, 118));
+    for (int i = 0; i < 6; ++i) {
+        const int bubbleX = x + 159 + i * 23, y = 119 - int(fmodf(time * 5 + i * 11, 66));
+        ellipse(p, bubbleX, y, 2 + i % 2, 2 + i % 3, muted);
+        rect(p, bubbleX - 1, y - 1, 1, 1, mint);
+    }
+    drawFish(p, page, x + 223, 83 + int(sinf(time * 2) * 2), 1, 1.5f, time * 3, false);
+    drawLabel(p, x + 26, 51, card[0], paper);
+    drawLabel(p, x + 26, 95, card[1], mint);
+
+    roundedCard(p, x + 12, 138, 296, 64, 9, paper);
+    drawLabel(p, x + 25, 144, card[2], dark);
+    drawLabel(p, x + 25, 169, card[3], dark);
+}
+
+void drawFishGuide(uint16_t *p, unsigned page, float time, float position) {
     static_assert(sizeof(guide_text::cards) / sizeof(guide_text::cards[0]) == SpeciesCount);
     if (page >= SpeciesCount) return;
-    const auto *card = guide_text::cards[page];
     const uint16_t paper = rgb(238, 250, 239), mint = rgb(161, 230, 201);
     const uint16_t dark = rgb(26, 59, 73), muted = rgb(102, 155, 159);
     std::fill(p, p + W * H, rgb(18, 47, 63));
@@ -545,20 +634,12 @@ void drawFishGuide(uint16_t *p, unsigned page, float time) {
     line(p, 22, 20, 39, 20, mint);
     drawLabel(p, (W - guide_text::title.w) / 2, 7, guide_text::title, paper);
 
-    roundedCard(p, 12, 41, 296, 90, 11, rgb(36, 89, 104));
-    ellipse(p, 224, 85, 63, 38, rgb(47, 109, 118));
-    for (int i = 0; i < 6; ++i) {
-        const int x = 159 + i * 23, y = 119 - int(fmodf(time * 5 + i * 11, 66));
-        ellipse(p, x, y, 2 + i % 2, 2 + i % 3, muted);
-        rect(p, x - 1, y - 1, 1, 1, mint);
-    }
-    drawFish(p, page, 223, 83 + int(sinf(time * 2) * 2), 1, 1.5f, time * 3, false);
-    drawLabel(p, 26, 51, card[0], paper);
-    drawLabel(p, 26, 95, card[1], mint);
+    const float cursor = position < 0 ? float(page) : clampf(position, 0, SpeciesCount - 1);
+    const unsigned left = static_cast<unsigned>(cursor);
+    const int offset = -lroundf((cursor - left) * W);
+    drawGuideCard(p, left, time, offset);
+    if (offset != 0 && left + 1 < SpeciesCount) drawGuideCard(p, left + 1, time, offset + W);
 
-    roundedCard(p, 12, 138, 296, 64, 9, paper);
-    drawLabel(p, 25, 144, card[2], dark);
-    drawLabel(p, 25, 169, card[3], dark);
     roundedCard(p, 13, 207, 37, 26, 6, dark);
     roundedCard(p, W - 50, 207, 37, 26, 6, dark);
     chevron(p, 31, 219, -1, page ? mint : muted);
