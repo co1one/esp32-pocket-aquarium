@@ -1,6 +1,7 @@
 #include <SDL.h>
 #include "../src/scene.h"
 #include "../src/fish_guide.h"
+#include "../src/grass_drag.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -32,6 +33,7 @@ int main(int argc, char **argv) {
 
     aquarium::Scene scene(smokeTest ? 1 : static_cast<uint32_t>(SDL_GetPerformanceCounter()));
     aquarium::FishGuide guide;
+    aquarium::GrassDragGesture grassDrag;
     std::vector<uint16_t> pixels(aquarium::W * aquarium::H);
     bool running = true, paused = false, night = false;
     Uint64 last = SDL_GetPerformanceCounter();
@@ -40,9 +42,11 @@ int main(int argc, char **argv) {
     aquarium::TouchPoint mouse{};
     using Action = aquarium::FishGuide::Action;
     const auto touch = [&](const aquarium::TouchPoint *point) {
+        if (grassDrag.sample(scene, point, !guide.opened())) return;
         const Action action = guide.sample(point, SDL_GetTicks());
         const auto position = guide.feedingPoint();
-        if (action == Action::Single) scene.feed(position.x, position.y);
+        if (action == Action::Single && !scene.inflatePuffer(position.x, position.y))
+            scene.feed(position.x, position.y);
         else if (action == Action::Pinch) scene.scatterFood(position.x, position.y);
         else if (action == Action::ToggleQuiet) scene.setQuiet(!scene.isQuiet());
     };
@@ -65,6 +69,7 @@ int main(int argc, char **argv) {
                        mouseHeld) {
                 mouseHeld = false;
                 guide.cancel();
+                grassDrag.cancel(scene);
             }
             if (event.type != SDL_KEYDOWN || event.key.repeat) continue;
             switch (event.key.keysym.sym) {

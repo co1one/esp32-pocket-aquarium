@@ -7,11 +7,16 @@ namespace aquarium {
 static uint16_t rgb(int r,int g,int b){return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);}
 static float clampf(float v,float a,float b){return v<a?a:v>b?b:v;}
 namespace {
-constexpr float HeartLifetime = 1.5f;
+constexpr float HeartLifetime = 2.0f;
+constexpr float FoodLifetime = 12.0f;
+constexpr float FoodBottomHold = 4.0f;
 constexpr int CaveX = 252, CaveY = 189, CavePorchX = 215;
-struct GrassPatch { int x, y, exitDirection; };
-constexpr GrassPatch Grass[] = {{58, 174, 1}, {166, 178, -1}};
-constexpr int GrassCount = sizeof(Grass) / sizeof(Grass[0]);
+struct GrassPatch { int restY, exitDirection, nightSlots, root; };
+// A low foreground meadow on the left and a higher, recessed garden to the
+// right create two distinct peek-out corners with opposing exit directions.
+constexpr GrassPatch Grass[] = {{184, 1, 2, 216}, {158, -1, 2, 207}};
+constexpr int MaxGrassSlots = 2;
+constexpr int GrassCount = GrassPatchCount;
 
 bool inCave(FishActivity activity) {
     return activity == FishActivity::EnterCave || activity == FishActivity::Hidden
@@ -69,6 +74,10 @@ Scene::Scene(uint32_t seed) : randomState(seed ? seed : 0x1d5a0be5) {
     uint8_t pool[SpeciesCount];
     for (int i = 0; i < SpeciesCount; ++i) pool[i] = i;
     for (int i = SpeciesCount - 1; i > 0; --i) std::swap(pool[i], pool[random() % (i + 1)]);
+    bool pufferPresent = false;
+    for (int i = 0; i < N; ++i) pufferPresent |= pool[i] == 6;
+    // Keep the signature touch interaction available in every aquarium run.
+    if (!pufferPresent) std::swap(pool[N - 1], pool[SpeciesCount - 1]);
     for (int i = 0; i < N; ++i) {
         fish[i] = {float(35 + i * 35), float(65 + (i % 3) * 43),
                    float(i % 2 ? -12 - i : 12 + i), float(i * 1.8), 0, .35f, pool[i]};
@@ -118,6 +127,33 @@ bool Scene::feed(float x, float y) {
     return true;
 }
 
+bool Scene::inflatePuffer(float x, float y) {
+    if (!inside(x, y)) return false;
+    int selected = -1;
+    float closest = 1.0f;
+    for (int i = 0; i < N; ++i) {
+        const auto &f = fish[i];
+        if (f.species != 6 || f.activity == FishActivity::Hidden ||
+            f.activity == FishActivity::HiddenGrass || f.activity == FishActivity::PeekGrass) continue;
+        const bool atCave = inCave(f.activity) && f.x > CaveX - 30 && fabsf(f.y - CaveY) < 14;
+        const float visualScale = atCave ? clampf((CaveX - f.x) / 25, .24f, 1) : 1;
+        const float dx = (x - f.x) / (19.0f * visualScale);
+        const float dy = (y - f.y) / (17.0f * visualScale);
+        const float distance = dx * dx + dy * dy;
+        if (distance <= closest) { selected = i; closest = distance; }
+    }
+    if (selected < 0) return false;
+
+    auto &puffer = fish[selected];
+    puffer.puff = std::max(puffer.puff, .08f);
+    puffer.puffHold = 1.45f;
+    puffer.fedUntil = std::max(puffer.fedUntil, time + 2.8f);
+    rippleX = puffer.x;
+    rippleY = puffer.y;
+    rippleTime = .45f;
+    return true;
+}
+
 unsigned Scene::scatterFood(float x, float y) {
     if (!inside(x, y)) return 0;
     const float center = clampf(x, 70, W - 70);
@@ -140,7 +176,17 @@ void Scene::setQuiet(bool enabled, bool immediate) {
         for (int i = 0; i < N; ++i) {
             auto &f = fish[i];
             if (f.activity != FishActivity::Swim) continue;
-            f.nextRest = std::min(f.nextRest, time + 3 + i * 1.8f);
+            f.nextRest = std::min(f.nextRest, time + .8f + i * .65f);
+        }
+    }
+    if (quiet && !enabled) {
+        unsigned wakeRank = 0;
+        for (auto &f : fish) {
+            const bool asleep = f.activity == FishActivity::Hidden
+                             || f.activity == FishActivity::HiddenGrass;
+            if (asleep && !f.hiding) {
+                f.wakeTime = std::min(f.wakeTime, time + .4f + wakeRank++ * .65f);
+            }
         }
     }
     quiet = enabled;
@@ -160,6 +206,52 @@ void Scene::setTilt(float x, float y) {
     tiltY = clampf(y, -0.6f, 0.6f);
 }
 
+int Scene::grassAtTouch(int x, int y) const {
+    int selected = -1;
+    int foregroundRoot = -1;
+    for (int patch = 0; patch < GrassCount; ++patch) {
+        const int root = Grass[patch].root + int(grassY[patch] - Grass[patch].restY);
+        const bool withinCanopy = x >= grassX[patch] - 34 && x <= grassX[patch] + 34
+                               && y >= root - 72 && y <= root + 8;
+        if (withinCanopy && root > foregroundRoot) {
+            selected = patch;
+            foregroundRoot = root;
+        }
+    }
+    return selected;
+}
+
+bool Scene::beginGrassDrag(int patch, int touchX, int touchY) {
+    if (patch < 0 || patch >= GrassCount || draggedGrass >= 0 || grassSettling[patch]) return false;
+    for (const auto &f : fish) {
+        // Keep an inhabited shelter anchored so its fish never loses its door.
+        if (f.grassPatch == patch) return false;
+    }
+    draggedGrass = patch;
+    grassDragOffset = grassX[patch] - touchX;
+    grassDragOffsetY = int(grassY[patch] + .5f) - touchY;
+    return true;
+}
+
+void Scene::dragGrassTo(int touchX, int touchY) {
+    if (draggedGrass < 0) return;
+    grassX[draggedGrass] = std::max(30, std::min(W - 30, touchX + grassDragOffset));
+    const float minY = std::max(58, Grass[draggedGrass].restY - 92);
+    const float maxY = std::min(float(H - 24), float(Grass[draggedGrass].restY + 16));
+    grassY[draggedGrass] = std::max(minY, std::min(maxY, float(touchY + grassDragOffsetY)));
+}
+
+void Scene::endGrassDrag() {
+    const int releasedGrass = draggedGrass;
+    draggedGrass = -1;
+    grassDragOffset = 0;
+    grassDragOffsetY = 0;
+    if (releasedGrass >= 0 && fabsf(grassY[releasedGrass] - Grass[releasedGrass].restY) > .5f) {
+        grassSettling[releasedGrass] = true;
+        grassFallVelocity[releasedGrass] = 0;
+    }
+}
+
 void Scene::shake() {
     disturbance = 1 - .62f * quietBlend;
     const float impulse = 95 * (1 - .7f * quietBlend);
@@ -168,25 +260,30 @@ void Scene::shake() {
     for (auto &f : fish) {
         if (f.grassPatch < 0) continue;
         occupied[f.grassPatch] = true;
+        if (!f.hiding) continue;
         if (f.activity == FishActivity::PeekGrass || f.activity == FishActivity::LeaveGrass) {
             f.activity = FishActivity::EnterGrass;
         } else if (f.activity == FishActivity::HiddenGrass) {
-            f.wakeTime = time + .95f;
+            f.wakeTime = time + 1.5f;
         }
     }
     for (int patch = 0; patch < GrassCount; ++patch) {
-        if (occupied[patch]) continue;
+        if (occupied[patch] || draggedGrass == patch || grassSettling[patch]) continue;
         Fish *timid = nullptr;
-        float best = 118 * 118;
+        float best = 118;
         for (auto &f : fish) {
             if (f.activity != FishActivity::Swim || species[f.species].startle < .8f) continue;
-            const float dx = f.x - Grass[patch].x, dy = f.y - Grass[patch].y;
-            const float distance = dx * dx + dy * dy;
-            if (distance < best) { timid = &f; best = distance; }
+            const float distance = hypotf(f.x - grassX[patch], f.y - grassY[patch]);
+            // Fish settle into cover closer to their preferred water depth.
+            const float comfort = fabsf(species[f.species].preferredDepth - grassY[patch]) * .30f;
+            const float score = distance + comfort;
+            if (score < best) { timid = &f; best = score; }
         }
         if (timid) {
             timid->activity = FishActivity::EnterGrass;
             timid->grassPatch = patch;
+            timid->grassSlot = 0;
+            timid->hiding = true;
         }
     }
 
@@ -213,6 +310,22 @@ void Scene::step(float dt) {
     if (!isfinite(dt) || dt <= 0) return;
     dt = clampf(dt, 0, .1f);
     time += dt;
+    for (int patch = 0; patch < GrassCount; ++patch) {
+        if (!grassSettling[patch]) continue;
+        // Water resistance slows the return, so lifted grass visibly sinks
+        // instead of snapping straight back to its rooted rest position.
+        const float targetY = Grass[patch].restY;
+        const float acceleration = grassY[patch] < targetY ? 180.0f : -120.0f;
+        grassFallVelocity[patch] += (acceleration - grassFallVelocity[patch] * 3.0f) * dt;
+        grassY[patch] += grassFallVelocity[patch] * dt;
+        const bool crossedRest = (grassY[patch] <= targetY && grassFallVelocity[patch] < 0)
+                              || (grassY[patch] >= targetY && grassFallVelocity[patch] > 0);
+        if (crossedRest) {
+            grassY[patch] = targetY;
+            grassFallVelocity[patch] = 0;
+            grassSettling[patch] = false;
+        }
+    }
     const float quietTarget = quiet ? 1.0f : 0.0f;
     quietBlend += (quietTarget - quietBlend) * std::min(1.0f, dt * 2.6f);
     if (fabsf(quietTarget - quietBlend) < .002f) quietBlend = quietTarget;
@@ -232,10 +345,24 @@ void Scene::step(float dt) {
     }
     for (auto &pellet : food) {
         if (!pellet.active) continue;
+        if (time - pellet.readyAt >= FoodLifetime ||
+            (pellet.settledAt >= 0 && time - pellet.settledAt >= FoodBottomHold)) {
+            pellet.active = false;
+            continue;
+        }
+        if (pellet.settledAt >= 0) continue;
         pellet.x = clampf(pellet.x + (tiltX * 44 + sloshVelocity * .10f + pellet.drift) * dt, 18, 302);
         pellet.drift *= 1 - dt * .9f;
-        pellet.y += dt * (pellet.sink + tiltY * 15);
-        if (pellet.y > 211) pellet.active = false;
+        const float nextY = pellet.y + dt * (pellet.sink + tiltY * 15);
+        // Don't let food pass through the fishes' reachable depth band.
+        // It settles just above the sand and remains available for a while.
+        if (nextY >= 203) {
+            pellet.y = 203;
+            pellet.settledAt = time;
+            pellet.drift = 0;
+        } else {
+            pellet.y = nextY;
+        }
     }
     // Each pellet invites one fish. Keep its assignment until eaten or the
     // owner leaves, so nearby fish don't all target the very same pixel.
@@ -287,39 +414,84 @@ void Scene::step(float dt) {
         }
     }
 
+    // Reserve individual spots as the fish start swimming toward cover.
+    // At night the two cave spots plus three grass spots leave three fish out.
+    bool grassOccupied[GrassCount][MaxGrassSlots]{};
+    for (const auto &f : fish) {
+        if (f.grassPatch >= 0) grassOccupied[f.grassPatch][f.grassSlot] = true;
+    }
     int reserved = 0;
     for (const auto &f : fish) reserved += inCave(f.activity);
     for (int i = 0; i < N; ++i) {
         auto &f = fish[i];
+        if (f.puffHold > 0) {
+            f.puffHold = std::max(0.0f, f.puffHold - dt);
+            f.puff += (1.0f - f.puff) * std::min(1.0f, dt * 8.0f);
+        } else if (f.puff > 0) {
+            f.puff = std::max(0.0f, f.puff - dt * .72f);
+        }
+        if (quiet && f.activity == FishActivity::Swim && time >= f.nextRest && !foodAvailable) {
+            int bestPatch = -1, bestSlot = 0;
+            const float caveDistance = hypotf(f.x - CaveX, f.y - CaveY);
+            float closest = reserved < CaveCapacity ? caveDistance : 1000;
+            for (int patch = 0; patch < GrassCount; ++patch) {
+                if (draggedGrass == patch || grassSettling[patch]) continue;
+                const float distance = hypotf(f.x - grassX[patch], f.y - grassY[patch])
+                    + fabsf(species[f.species].preferredDepth - grassY[patch]) * .30f;
+                for (int slot = 0; slot < Grass[patch].nightSlots; ++slot) {
+                    if (grassOccupied[patch][slot] || distance >= closest) continue;
+                    closest = distance;
+                    bestPatch = patch;
+                    bestSlot = slot;
+                }
+            }
+            if (bestPatch >= 0) {
+                f.activity = FishActivity::EnterGrass;
+                f.grassPatch = bestPatch;
+                f.grassSlot = bestSlot;
+                f.hiding = false;
+                grassOccupied[bestPatch][bestSlot] = true;
+            }
+        }
         if (f.grassPatch >= 0) {
             const auto &patch = Grass[f.grassPatch];
-            const float exitX = patch.x + patch.exitDirection * 40;
+            const int patchX = grassX[f.grassPatch];
+            const float patchY = grassY[f.grassPatch];
+            const float exitX = patchX + patch.exitDirection * 40;
             switch (f.activity) {
-                case FishActivity::EnterGrass:
+                case FishActivity::EnterGrass: {
                     f.phase += 9 * dt;
-                    if (swimTo(f, patch.x, patch.y, 83, dt)) {
+                    const int bedX = patchX - f.grassSlot * 10;
+                    const int bedY = int(patchY + f.grassSlot * 7);
+                    if (swimTo(f, bedX, bedY, f.hiding ? 83 : 38, dt)) {
                         f.activity = FishActivity::HiddenGrass;
-                        f.wakeTime = time + .65f + (random() % 8) * .10f;
+                        // Startled fish stay tucked away long enough to feel
+                        // hidden, then cautiously peek instead of popping out.
+                        f.wakeTime = f.hiding ? time + 4.0f + (random() % 36) * .10f
+                                             : time + (quiet ? 58 : 4) + random() % 23;
                     }
                     break;
+                }
                 case FishActivity::HiddenGrass:
                     if (time >= f.wakeTime && disturbance < .08f) {
                         f.activity = FishActivity::PeekGrass;
-                        f.wakeTime = time + .62f + (random() % 6) * .07f;
+                        // Let the fish linger at the edge and watch for a
+                        // while before deciding the water is safe.
+                        f.wakeTime = time + 2.5f + (random() % 16) * .15f;
                     }
                     break;
                 case FishActivity::PeekGrass:
-                    if (swimTo(f, patch.x + patch.exitDirection * 14, patch.y, 42, dt) &&
+                    if (swimTo(f, patchX + patch.exitDirection * 14, patchY, 42, dt) &&
                         time >= f.wakeTime) {
                         f.activity = FishActivity::LeaveGrass;
                     }
                     break;
                 case FishActivity::LeaveGrass:
                     f.phase += 4 * dt;
-                    if (swimTo(f, exitX, patch.y - 9, 35, dt)) {
+                    if (swimTo(f, exitX, patchY - 9, 35, dt)) {
                         f.activity = FishActivity::Swim;
                         f.grassPatch = -1;
-                        f.nextRest = std::max(f.nextRest, time + 4);
+                        f.nextRest = std::max(f.nextRest, time + (quiet ? 6u + random() % 7 : 6u));
                     }
                     break;
                 default: break;
@@ -347,7 +519,7 @@ void Scene::step(float dt) {
                     f.y += dy;
                     if (entering) {
                         f.activity = FishActivity::Hidden;
-                        f.wakeTime = time + (f.hiding ? 3 : quiet ? 17 : 10) + random() % 5;
+                        f.wakeTime = time + (f.hiding ? 3 : quiet ? 53 : 10) + random() % (quiet && !f.hiding ? 23 : 5);
                     } else {
                         f.activity = FishActivity::Swim;
                         f.nextRest = time + (quiet ? 12 + random() % 12 : 24 + random() % 24);
@@ -367,7 +539,8 @@ void Scene::step(float dt) {
         const auto &profile = species[f.species];
         float targetY = profile.preferredDepth + 13 * sinf(time * .16f + i) + tiltY * 42;
         Food *target = targets[i];
-        const float cruise = (14 + i) * profile.speed * (1 - .36f * quietBlend);
+        const float cruise = (14 + i) * profile.speed * (1 - .36f * quietBlend)
+                           * (1 - .38f * f.puff);
         float desired = f.vx > 0 ? cruise : -cruise;
         if (disturbance > .05f) {
             desired += (f.x < W / 2 ? -1 : 1) * disturbance * (47 + 70 * profile.startle);
@@ -376,11 +549,26 @@ void Scene::step(float dt) {
             const float dx = target->x - f.x, dy = target->y - f.y;
             desired = clampf(dx * 3, -40, 40);
             targetY = target->y;
-            if (dx * dx + dy * dy < 100) {
+            // Match the visible body + pellet footprint instead of requiring
+            // near-perfect center-to-center overlap.
+            if (dx * dx + dy * dy < 196) {
                 target->active = false;
                 f.fedUntil = time + .75f;
                 ++meals;
-                hearts[i] = {clampf(f.x, 11, W - 12), f.y - 13, 0, true};
+                MealHeart *heart = nullptr;
+                for (auto &candidate : hearts) {
+                    if (!candidate.active) { heart = &candidate; break; }
+                }
+                if (!heart) {
+                    heart = &hearts[0];
+                    for (auto &candidate : hearts) {
+                        if (candidate.age > heart->age) heart = &candidate;
+                    }
+                }
+                const int offset = int(heartSequence % 5) - 2;
+                *heart = {clampf(f.x + offset * 3.0f, 12, W - 13),
+                          f.y - 14 - int(heartSequence % 2) * 3, 0, true};
+                ++heartSequence;
                 f.hunger = clampf(f.hunger - .18f, 0, 1);
             }
         } else if (profile.schooling > 0) {
@@ -406,6 +594,10 @@ void Scene::step(float dt) {
             const float home = f.species == 2 ? 85 : f.species == 3 ? 228 : 215;
             if (f.x < home - 48) desired = cruise;
             if (f.x > home + 48) desired = -cruise;
+        }
+        if (f.puffHold > 0) {
+            desired = f.vx * .14f;
+            targetY = f.y;
         }
         const float yield = target ? .36f : 1.0f;
         desired += tiltX * (target ? 22 : 54) + sloshVelocity * .14f
@@ -472,9 +664,10 @@ static void triangle(uint16_t *p, PixelPoint a, PixelPoint b, PixelPoint c, uint
 }
 
 static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
-                     float size, float phase, bool blink) {
+                     float size, float phase, bool blink, float puff = 0) {
     const auto &style = species[id];
     const int rx = style.width, ry = style.height;
+    if (id == 6) size *= 1.0f + .55f * clampf(puff, 0, 1);
     const int flick = int(sinf(phase) * 3);
     const uint16_t ink = rgb(57, 78, 101);
     const auto pt = [=](int dx, int dy) {
@@ -516,6 +709,19 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         fin(tail + 1, 0, tail - 14, flick + spread, tail - 9, flick - 1, ink);
         fin(tail + 1, 0, tail - 12, flick - spread + 2, tail - 8, flick + 1, style.fins);
         fin(tail + 1, 0, tail - 12, flick + spread - 2, tail - 8, flick - 1, style.fins);
+    }
+    if (id == 6 && puff > .06f) {
+        // Fine, short spines radiate from the swelling body as it inflates.
+        for (int spine = 0; spine < 8; ++spine) {
+            const float angle = spine * .785398f;
+            const int innerX = int(cosf(angle) * (rx - 1));
+            const int innerY = int(sinf(angle) * (ry - 1));
+            const int outerX = int(cosf(angle) * (rx + 3 + puff * 4));
+            const int outerY = int(sinf(angle) * (ry + 3 + puff * 4));
+            const auto from = pt(innerX, innerY);
+            const auto to = pt(outerX, outerY);
+            line(p, from.x, from.y, to.x, to.y, ink);
+        }
     }
     if (id == 8) {
         fin(-9, -6, -4, -26, 11, -5, ink);
@@ -573,6 +779,10 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         oval(eye + 1, 3, 2, 1, rgb(247, 153, 157));
         stroke(rx - 3, 2, rx - 1, 2, ink);
     }
+    if (id == 6 && puff > .18f) {
+        oval(rx - 4, 4, 2, 2, ink);
+        oval(rx - 4, 4, 1, 1, style.body);
+    }
 }
 
 static void drawHeart(uint16_t *pixels, int cx, int cy, float size, unsigned opacity) {
@@ -615,7 +825,7 @@ static void drawHeart(uint16_t *pixels, int cx, int cy, float size, unsigned opa
     }
 }
 
-void Scene::draw(uint16_t *p) const {
+void Scene::draw(uint16_t *p, bool includeHearts) const {
     if (!p) return;
     const auto sceneColor = [this](int red, int green, int blue) {
         const float night = 1.0f - daylight;
@@ -672,54 +882,86 @@ for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
                           && x > CaveX - 30 && abs(y - CaveY) < 14;
         const float size = atCave ? clampf((CaveX - f.x) / 25, .24f, 1) : 1;
         drawFish(p, f.species, x, y, f.vx >= 0 ? 1 : -1, size, f.phase,
-                 fmodf(time + i * 1.7f, 7) < .16f);
+                 fmodf(time + i * 1.7f, 7) < .16f, f.puff);
     }
     // Foreground leaves are drawn after the fish so entering and leaving
     // have real occlusion, without shrinking or teleporting the fish.
-    for (int i = 0; i < GrassCount; ++i) {
+    // Lower roots are farther back in the aquarium. Draw them first so
+    // overlapping gardens keep consistent foreground occlusion.
+    const int grassOrder[GrassCount] = {
+        Grass[0].root + int(grassY[0] - Grass[0].restY) < Grass[1].root + int(grassY[1] - Grass[1].restY) ? 0 : 1,
+        Grass[0].root + int(grassY[0] - Grass[0].restY) < Grass[1].root + int(grassY[1] - Grass[1].restY) ? 1 : 0,
+    };
+    for (int order = 0; order < GrassCount; ++order) {
+        const int i = grassOrder[order];
         const auto &patch = Grass[i];
-        const auto shade = sceneColor(36, 105, 101);
-        const auto leaf = sceneColor(73, 166, 125);
-        const auto light = sceneColor(118, 193, 145);
-        for (int stem = -2; stem <= 2; ++stem) {
-            const int baseX = patch.x + stem * 6, root = 210;
-            const int height = 47 - abs(stem) * 5;
-            const int sway = int(5 * sinf(ambientTime * 1.3f + stem * .58f + i) + tiltX * 8);
-            const int tip = baseX + stem * 4 + sway;
-            triangle(p, {baseX - 8, root}, {tip, root - height}, {baseX + 8, root}, shade);
-            triangle(p, {baseX - 5, root - 2}, {tip, root - height + 3}, {baseX + 5, root - 2}, leaf);
-            line(p, baseX, root - 3, tip, root - height + 8, light);
-            ellipse(p, baseX + sway / 2, root - 17 - abs(stem) * 2, 5, 9, leaf);
+        const int patchX = grassX[i];
+        const auto rootShade = sceneColor(34, 81, 82);
+        const auto deepLeaf = sceneColor(i ? 43 : 48, i ? 119 : 132, i ? 103 : 111);
+        const auto leaf = sceneColor(i ? 74 : 85, i ? 158 : 176, i ? 116 : 129);
+        const auto highlight = sceneColor(147, 207, 154);
+        const int root = patch.root + int(grassY[i] - patch.restY);
+        // Soft, overlapping ribbon leaves: varying heights and alternating
+        // bends keep the silhouette garden-like instead of a row of spikes.
+        for (int blade = 0; blade < 9; ++blade) {
+            const int side = blade - 4;
+            const int baseX = patchX + side * (i ? 4 : 5);
+            const int height = (i ? 27 : 21) + ((blade * 17 + i * 11) % (i ? 36 : 31));
+            const float phase = ambientTime * (i ? .72f : .91f) + blade * .63f + i * 1.7f;
+            const int sway = int(4.2f * sinf(phase) + tiltX * 5);
+            const int tipX = baseX + side * 2 + sway;
+            const int tipY = root - height;
+            const int shoulderY = root - height / 2;
+            const int leafWidth = 3 + (blade % 3 == 0);
+            // A slender stalk with a tapered, gently bowed blade.
+            line(p, baseX, root - 2, baseX + sway / 3, shoulderY, deepLeaf);
+            triangle(p, {baseX - 2, shoulderY + 7}, {tipX, tipY},
+                     {baseX + 3, shoulderY + 5}, deepLeaf);
+            triangle(p, {baseX - 1, shoulderY + 5}, {tipX, tipY + 2},
+                     {baseX + leafWidth, shoulderY + 5}, leaf);
+            line(p, baseX + 1, root - 7, tipX, tipY + 5, highlight);
+            // Paired rounded side leaves make the lower canopy lush and soft.
+            if (blade % 2 == 0) {
+                const int leafY = root - 18 - (blade % 3) * 5;
+                const int direction = (blade % 4 < 2) ? -1 : 1;
+                ellipse(p, baseX + direction * (7 + sway / 3), leafY,
+                        6, 3, blade % 3 ? leaf : highlight);
+                line(p, baseX, leafY + 2, baseX + direction * 5, leafY, deepLeaf);
+            }
         }
-        ellipse(p, patch.x, 210, 18, 4, shade);
+        // A small mossy mound visually anchors each garden in the substrate.
+        ellipse(p, patchX, root, i ? 25 : 28, 5, rootShade);
+        ellipse(p, patchX - 3, root - 2, i ? 15 : 17, 3, deepLeaf);
+        // Tiny night-glow seed pods are restrained by day and softly visible
+        // in quiet mode, giving the dark scene a readable, cozy focal point.
+        const int glow = int((1.0f - daylight) * 90.0f);
+        const auto bud = rgb(126 + glow / 2, 193 + glow / 4, 160 + glow / 2);
+        for (int pod = 0; pod < 3; ++pod) {
+            const int x = patchX + (pod - 1) * (i ? 11 : 13);
+            const int y = root - 16 - ((pod + i) % 2) * 5;
+            ellipse(p, x, y, 3, 4, bud);
+            rect(p, x, y - 2, 1, 2, sceneColor(221, 243, 194));
+        }
     }
     for (const auto &f : fish) {
         if (f.activity != FishActivity::PeekGrass) continue;
         const auto &patch = Grass[f.grassPatch];
-        if (fabsf(f.x - patch.x) < 10) continue;
-        const int x = int(f.x) + patch.exitDirection * 9;
-        const int y = int(f.y) + 3 + int(sinf(time * 5) * 2);
+        const int patchX = grassX[f.grassPatch];
+        if (fabsf(f.x - patchX) < 10) continue;
+        const int x = int(f.x) + patch.exitDirection * 9
+                    + int(sinf(time * 2.4f + f.phase) * 2.0f);
+        const int y = int(f.y) + 3 + int(sinf(time * 3.1f + f.phase) * 2.0f);
+        const bool blinking = fmodf(time + f.phase * .17f, 4.1f) > 3.88f;
         ellipse(p, x, y, 6, 4, species[f.species].body);
         for (const int offset : {-2, 2}) {
-            ellipse(p, x + offset, y - 1, 2, 2, rgb(38, 56, 73));
-            rect(p, x + offset + patch.exitDirection, y - 2, 1, 1, rgb(250, 249, 227));
+            if (blinking) {
+                line(p, x + offset - 1, y - 1, x + offset + 1, y - 1, rgb(38, 56, 73));
+            } else {
+                ellipse(p, x + offset, y - 1, 2, 2, rgb(38, 56, 73));
+                rect(p, x + offset + patch.exitDirection, y - 2, 1, 1, rgb(250, 249, 227));
+            }
         }
     }
-    for (const auto &heart : hearts) {
-        if (!heart.active) continue;
-        const int x = int(heart.x + sinf(heart.age * 4) * 2);
-        const int y = std::max(10, int(heart.y - heart.age * 18));
-        const auto opacity = static_cast<unsigned>(clampf((HeartLifetime - heart.age) * 26, 0, 16));
-        float size = 1.0f + .22f * sinf(clampf(heart.age / .35f, 0, 1) * 3.14159f);
-        drawHeart(p, x, y, size, opacity);
-        if (heart.age > .09f && heart.age < .4f) {
-            const auto sparkle = rgb(255, 230, 184);
-            const int distance = 9 + int(heart.age * 9);
-            rect(p, x - distance, y + 1, 2, 2, sparkle);
-            rect(p, x + distance, y - 5, 2, 2, sparkle);
-        }
-    }
-
     // Render the water-surface swing as layered highlights. Leave the stable
     // scene untouched until there is motion (and keep the display window fixed).
     if (std::fabs(slosh) > .45f || disturbance > .02f) {
@@ -764,6 +1006,29 @@ for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
             const float angle = i * (6.2831853f / 24);
             rect(p, int(rippleX + cosf(angle) * radius),
                  int(rippleY + sinf(angle) * radius), 2, 2, color);
+        }
+    }
+    if (includeHearts) drawHearts(p);
+}
+
+void Scene::drawHearts(uint16_t *p) const {
+    if (!p) return;
+    for (const auto &heart : hearts) {
+        if (!heart.active) continue;
+        int x = int(heart.x + sinf(heart.age * 3.5f) * 2);
+        const int y = std::max(8, int(heart.y - heart.age * 19));
+        // Keep upward-floating hearts out from behind the corner HUD.
+        if (y < 48 && x < 42) x = 48;
+        else if (y < 48 && x >= W - 82) x = W - 99;
+        x = std::max(10, std::min(W - 10, x));
+        const auto opacity = static_cast<unsigned>(clampf((HeartLifetime - heart.age) * 20, 0, 16));
+        const float size = 1.15f + .28f * sinf(clampf(heart.age / .24f, 0, 1) * 3.14159f);
+        drawHeart(p, x, y, size, opacity);
+        if (heart.age > .09f && heart.age < .58f) {
+            const auto sparkle = rgb(255, 230, 184);
+            const int distance = 10 + int(heart.age * 8);
+            rect(p, x - distance, y + 1, 2, 2, sparkle);
+            rect(p, x + distance, y - 5, 2, 2, sparkle);
         }
     }
 }
@@ -842,9 +1107,10 @@ static void drawGuideButton(uint16_t *p) {
 }
 
 void drawAquarium(uint16_t *pixels, const Scene &scene) {
-    scene.draw(pixels);
+    scene.draw(pixels, false);
     drawGuideButton(pixels);
     drawQuietButton(pixels, scene.isQuiet());
+    scene.drawHearts(pixels);
 }
 
 static void drawGuideCard(uint16_t *p, unsigned page, float time, int x) {

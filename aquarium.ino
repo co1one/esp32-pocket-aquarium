@@ -8,12 +8,14 @@
 #include "src/scene.h"
 #include "src/daylight.h"
 #include "src/fish_guide.h"
+#include "src/grass_drag.h"
 #include "src/progress_state.h"
 #include "src/motion.h"
 #include "src/qmi_motion.h"
 
 static aquarium::Scene scene;
 static aquarium::FishGuide guide;
+static aquarium::GrassDragGesture grassDrag;
 static Preferences progressStore;
 static bool progressReady;
 static uint8_t appliedBrightness;
@@ -85,6 +87,15 @@ static void pollTouch() {
   if (pressed && !aquarium::landscapeTouch(rawX, rawY, location)) return;
   const bool wasOpen = guide.opened();
   const unsigned oldPage = guide.page();
+  const bool wasCapturingGrass = grassDrag.captured();
+  if (grassDrag.sample(scene, pressed ? &location : nullptr, !guide.opened())) {
+    if (!wasCapturingGrass && grassDrag.captured()) {
+      Serial.println(grassDrag.dragging()
+          ? "grass drag started; release to set"
+          : "grass drag blocked: shelter occupied or settling");
+    }
+    return;
+  }
   using Action = aquarium::FishGuide::Action;
   const Action action = guide.sample(pressed ? &location : nullptr, millis());
   if (action == Action::ToggleQuiet) {
@@ -94,11 +105,15 @@ static void pollTouch() {
   } else if (action != Action::None) {
     ++touchEvents;
     const auto point = guide.feedingPoint();
-    const unsigned pellets = action == Action::Pinch
-        ? scene.scatterFood(point.x, point.y)
-        : static_cast<unsigned>(scene.feed(point.x, point.y));
-    Serial.printf("touch landscape=%d,%d feeding=%s pellets=%u\n", point.x, point.y,
-                  action == Action::Pinch ? "pinch" : "tap", pellets);
+    if (action == Action::Single && scene.inflatePuffer(point.x, point.y)) {
+      Serial.printf("puffer inflated at %d,%d\n", point.x, point.y);
+    } else {
+      const unsigned pellets = action == Action::Pinch
+          ? scene.scatterFood(point.x, point.y)
+          : static_cast<unsigned>(scene.feed(point.x, point.y));
+      Serial.printf("touch landscape=%d,%d feeding=%s pellets=%u\n", point.x, point.y,
+                    action == Action::Pinch ? "pinch" : "tap", pellets);
+    }
   }
   if (wasOpen != guide.opened() || oldPage != guide.page()) {
     Serial.printf("guide open=%d species=%u\n", guide.opened(), guide.page() + 1);
