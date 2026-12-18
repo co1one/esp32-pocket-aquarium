@@ -38,12 +38,13 @@ int main(int argc, char **argv) {
     int frames = 0;
     bool mouseHeld = false;
     aquarium::TouchPoint mouse{};
-    using Feeding = aquarium::FishGuide::Feeding;
+    using Action = aquarium::FishGuide::Action;
     const auto touch = [&](const aquarium::TouchPoint *point) {
-        const Feeding action = guide.sample(point, SDL_GetTicks());
+        const Action action = guide.sample(point, SDL_GetTicks());
         const auto position = guide.feedingPoint();
-        if (action == Feeding::Single) scene.feed(position.x, position.y);
-        else if (action == Feeding::Pinch) scene.scatterFood(position.x, position.y);
+        if (action == Action::Single) scene.feed(position.x, position.y);
+        else if (action == Action::Pinch) scene.scatterFood(position.x, position.y);
+        else if (action == Action::ToggleQuiet) scene.setQuiet(!scene.isQuiet());
     };
     while (running) {
         SDL_Event event;
@@ -74,6 +75,7 @@ int main(int argc, char **argv) {
                 case SDLK_RIGHT: if (guide.opened()) guide.next(1); break;
                 case SDLK_SPACE: paused = !paused; break;
                 case SDLK_m: scene.shake(); break;
+                case SDLK_k: if (!guide.opened()) scene.setQuiet(!scene.isQuiet()); break;
                 case SDLK_n:
                     night = !night;
                     scene.setDaylight(night ? 0 : 1);
@@ -96,6 +98,7 @@ int main(int argc, char **argv) {
         } else {
             scene.draw(pixels.data());
             aquarium::drawGuideButton(pixels.data());
+            aquarium::drawQuietButton(pixels.data(), scene.isQuiet());
         }
 
         SDL_UpdateTexture(texture, nullptr, pixels.data(), aquarium::W * sizeof(uint16_t));

@@ -16,6 +16,7 @@ static aquarium::Scene scene;
 static aquarium::FishGuide guide;
 static Preferences progressStore;
 static bool progressReady;
+static uint8_t appliedBrightness;
 static bool progressDirty;
 static uint32_t recordedMeals;
 static uint32_t lastSaveMs;
@@ -55,14 +56,14 @@ static void reportRuntime(uint32_t nowMs) {
   for (const auto &fish : scene.fish) sheltered += fish.activity == aquarium::FishActivity::Hidden;
   Serial.printf(
       "aquarium uptime_ms=%lu frames=%lu fps=%.2f render_avg_us=%lu "
-      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f tilt=%.2f,%.2f sheltered=%u\n",
+      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f tilt=%.2f,%.2f sheltered=%u quiet=%d brightness=%u\n",
       (unsigned long)nowMs, (unsigned long)totalFrames, sampleFrames * 1000.0 / elapsed,
       (unsigned long)(sampleFrames ? renderTotalUs / sampleFrames : 0),
       (unsigned long)(sampleFrames ? transferTotalUs / sampleFrames : 0),
       counted < threshold ? ">=" : "<=", (unsigned long)p95Bucket,
       ESP.getFreeHeap(), ESP.getFreePsram(), touchReady ? "CST3530" : "unavailable",
       (unsigned long)touchEvents, rtcMinutes, (unsigned long)imuSamples,
-      (unsigned long)shakeEvents, ax, ay, az, motion.tiltX(), motion.tiltY(), sheltered);
+      (unsigned long)shakeEvents, ax, ay, az, motion.tiltX(), motion.tiltY(), sheltered, scene.isQuiet(), appliedBrightness);
   lastReportMs = nowMs;
   sampleFrames = renderTotalUs = transferTotalUs = 0;
   memset(workHistogram, 0, sizeof(workHistogram));
@@ -79,16 +80,20 @@ static void pollTouch() {
   if (pressed && !aquarium::landscapeTouch(rawX, rawY, location)) return;
   const bool wasOpen = guide.opened();
   const unsigned oldPage = guide.page();
-  using Feeding = aquarium::FishGuide::Feeding;
-  const Feeding action = guide.sample(pressed ? &location : nullptr, millis());
-  if (action != Feeding::None) {
+  using Action = aquarium::FishGuide::Action;
+  const Action action = guide.sample(pressed ? &location : nullptr, millis());
+  if (action == Action::ToggleQuiet) {
+    scene.setQuiet(!scene.isQuiet());
+    const bool saved = progressReady && progressStore.putBool("quiet", scene.isQuiet()) == 1;
+    Serial.printf("aquarium quiet=%d saved=%d\n", scene.isQuiet(), saved);
+  } else if (action != Action::None) {
     ++touchEvents;
     const auto point = guide.feedingPoint();
-    const unsigned pellets = action == Feeding::Pinch
+    const unsigned pellets = action == Action::Pinch
         ? scene.scatterFood(point.x, point.y)
         : static_cast<unsigned>(scene.feed(point.x, point.y));
     Serial.printf("touch landscape=%d,%d feeding=%s pellets=%u\n", point.x, point.y,
-                  action == Feeding::Pinch ? "pinch" : "tap", pellets);
+                  action == Action::Pinch ? "pinch" : "tap", pellets);
   }
   if (wasOpen != guide.opened() || oldPage != guide.page()) {
     Serial.printf("guide open=%d species=%u\n", guide.opened(), guide.page() + 1);
@@ -98,6 +103,7 @@ static void pollTouch() {
 static bool loadProgress() {
   progressReady = progressStore.begin("aquarium", false);
   if (progressReady) {
+    scene.setQuiet(progressStore.getBool("quiet", false), true);
     aquarium::ScreenAxes stored;
     if (progressStore.getBytesLength("imu_axes") == sizeof(stored)) {
       progressStore.getBytes("imu_axes", &stored, sizeof(stored));
@@ -194,8 +200,10 @@ void setup() {
   if (frame) {
     scene.draw(frame);
     aquarium::drawGuideButton(frame);
+    aquarium::drawQuietButton(frame, scene.isQuiet());
     LCD_DrawLandscape(frame);
     ++totalFrames;
+    appliedBrightness = LCD_Backlight = scene.brightness();
     Backlight_Init();
   }
   touchReady = TOUCH2_Init();
@@ -249,6 +257,11 @@ void loop() {
   pollImuCalibration();
   guide.step(dt);
   scene.step(dt);
+  const uint8_t brightness = scene.brightness();
+  if (brightness != appliedBrightness) {
+    Set_Backlight(brightness);
+    appliedBrightness = brightness;
+  }
   if (scene.meals != recordedMeals) {
     recordedMeals = scene.meals;
     progressDirty = true;

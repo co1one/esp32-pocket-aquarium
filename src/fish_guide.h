@@ -22,18 +22,19 @@ public:
         if (candidate >= 0 && candidate < SpeciesCount) selected = candidate;
     }
 
-    enum class Feeding { None, Single, Pinch };
+    enum class Action { None, Single, Pinch, ToggleQuiet };
     TouchPoint feedingPoint() const { return start; }
 
     // Valid null reports debounce release. Callers skip failed I2C reads.
-    Feeding sample(const TouchPoint *point, uint32_t nowMs) {
+    Action sample(const TouchPoint *point, uint32_t nowMs) {
         if (!point) {
-            if (!held || ++emptySamples != 3) return Feeding::None;
+            if (!held || ++emptySamples != 3) return Action::None;
             held = false;
             dragging = false;
             if (startedInGuide) finish();
-            if (waterPress && !moved && !pinchSent) return Feeding::Single;
-            return Feeding::None;
+            if (quietPress && !moved) return Action::ToggleQuiet;
+            if (waterPress && !moved && !pinchSent) return Action::Single;
+            return Action::None;
         }
         emptySamples = 0;
         if (held) {
@@ -47,20 +48,21 @@ public:
             }
             if (waterPress && !moved && !pinchSent && nowMs - startedMs >= 525) {
                 pinchSent = true;
-                return Feeding::Pinch;
+                return Action::Pinch;
             }
-            return Feeding::None;
+            return Action::None;
         }
         held = true;
         start = end = *point;
         startedInGuide = open;
         const bool book = point->x >= W - 49 && point->y < 47;
-        waterPress = !open && !book;
+        quietPress = !open && point->x >= W - 91 && point->x < W - 49 && point->y < 47;
+        waterPress = !open && !book && !quietPress;
         if (book) open = true;
         startedMs = nowMs;
         moved = pinchSent = false;
         dragFrom = visual;
-        return Feeding::None;
+        return Action::None;
     }
 
 private:
@@ -68,7 +70,7 @@ private:
     unsigned selected = 0;
     unsigned emptySamples = 0;
     uint32_t startedMs = 0;
-    bool waterPress = false, pinchSent = false;
+    bool waterPress = false, pinchSent = false, quietPress = false;
     float visual = 0, dragFrom = 0;
     bool dragging = false, moved = false;
     bool open = false, held = false, startedInGuide = false;
@@ -88,5 +90,6 @@ private:
 };
 
 void drawGuideButton(uint16_t *pixels);
+void drawQuietButton(uint16_t *pixels, bool quiet);
 void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -1);
 }

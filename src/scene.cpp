@@ -108,6 +108,25 @@ unsigned Scene::scatterFood(float x, float y) {
 void Scene::setDaylight(float value) {
     if (isfinite(value)) daylightTarget = clampf(value, 0, 1);
 }
+void Scene::setQuiet(bool enabled, bool immediate) {
+    if (quiet != enabled && enabled) {
+        for (int i = 0; i < N; ++i) {
+            auto &f = fish[i];
+            if (f.activity != FishActivity::Swim) continue;
+            f.nextRest = std::min(f.nextRest, time + 3 + i * 1.8f);
+        }
+    }
+    quiet = enabled;
+    if (immediate) {
+        quietBlend = quiet ? 1.0f : 0.0f;
+        daylight = daylightTarget * (1 - .82f * quietBlend);
+    }
+}
+
+uint8_t Scene::brightness() const {
+    return static_cast<uint8_t>(50 - 32 * quietBlend + .5f);
+}
+
 void Scene::setTilt(float x, float y) {
     if (!isfinite(x) || !isfinite(y)) return;
     tiltX = clampf(x, -0.6f, 0.6f);
@@ -115,8 +134,9 @@ void Scene::setTilt(float x, float y) {
 }
 
 void Scene::shake() {
-    disturbance = 1;
-    sloshVelocity = sloshVelocity > 0 ? -95.0f : 95.0f;
+    disturbance = 1 - .62f * quietBlend;
+    const float impulse = 95 * (1 - .7f * quietBlend);
+    sloshVelocity = sloshVelocity > 0 ? -impulse : impulse;
     int reserved = 0;
     for (const auto &f : fish) reserved += f.activity != FishActivity::Swim;
     if (reserved >= CaveCapacity) return;
@@ -140,7 +160,12 @@ void Scene::step(float dt) {
     if (!isfinite(dt) || dt <= 0) return;
     dt = clampf(dt, 0, .1f);
     time += dt;
-    daylight += (daylightTarget - daylight) * dt * .75f;
+    const float quietTarget = quiet ? 1.0f : 0.0f;
+    quietBlend += (quietTarget - quietBlend) * std::min(1.0f, dt * 2.6f);
+    if (fabsf(quietTarget - quietBlend) < .002f) quietBlend = quietTarget;
+    ambientTime += dt * (1 - .62f * quietBlend);
+    const float light = daylightTarget * (1 - .82f * quietBlend);
+    daylight += (light - daylight) * dt * 1.6f;
     disturbance = std::max(0.0f, disturbance - dt * .65f);
     // A damped swing around the tilt-driven equilibrium; no camera motion.
     const float targetSlosh = 22 * tiltX;
@@ -234,10 +259,10 @@ void Scene::step(float dt) {
                     f.y += dy;
                     if (entering) {
                         f.activity = FishActivity::Hidden;
-                        f.wakeTime = time + (f.hiding ? 3 : 10) + random() % 5;
+                        f.wakeTime = time + (f.hiding ? 3 : quiet ? 17 : 10) + random() % 5;
                     } else {
                         f.activity = FishActivity::Swim;
-                        f.nextRest = time + 24 + random() % 24;
+                        f.nextRest = time + (quiet ? 12 + random() % 12 : 24 + random() % 24);
                         --reserved;
                     }
                 } else {
@@ -249,12 +274,12 @@ void Scene::step(float dt) {
             }
             continue;
         }
-        f.phase += dt * (2.6f + i * .13f + disturbance * 8);
+        f.phase += dt * ((2.6f + i * .13f) * (1 - .35f * quietBlend) + disturbance * 8);
         f.hunger = clampf(f.hunger + dt * .0007f, 0, 1);
         const auto &profile = species[f.species];
         float targetY = profile.preferredDepth + 13 * sinf(time * .16f + i) + tiltY * 42;
         Food *target = targets[i];
-        const float cruise = (14 + i) * profile.speed;
+        const float cruise = (14 + i) * profile.speed * (1 - .36f * quietBlend);
         float desired = f.vx > 0 ? cruise : -cruise;
         if (disturbance > .05f) {
             desired += (f.x < W / 2 ? -1 : 1) * disturbance * (47 + 70 * profile.startle);
@@ -524,7 +549,7 @@ void Scene::draw(uint16_t *p) const {
         // Preserve the repeating 18-pixel beam without a modulo per pixel.
         for (int x = -(y / 2) % 95; x < W; x += 95) span(p, y, x, x + 18, light);
     }
-    for(int i=0;i<20;i++){int x=(i*97+13)%W,y=214+(i*17)%23;ellipse(p,x,y,2+i%4,1+i%2,rgb(185,177,147));}for(int i=0;i<11;i++){int x=i*31+5;int h=24+(i*13)%42;for(int j=0;j<h;j+=3){int sway=(int)((sinf(time*1.1f+j*.07f+i)*.055f+tiltX*.37f+slosh*.006f)*j);ellipse(p,x+sway,207-j,2+(j%8==0),4,rgb(58+i*2,137+i*3,120));}}for(int i=0;i<15;i++){int x=(i*73+17)%W;int y=202-(int)fmodf(time*(6+i%4)+i*31,190);ellipse(p,x+(int)(sinf(time+i)*3),y,2+i%2,3+i%2,rgb(193,234,231));ellipse(p,x-1+(int)(sinf(time+i)*3),y-1,1,1,rgb(237,250,239));}// Corals and shells are drawn behind the fish, above the sand.
+    for(int i=0;i<20;i++){int x=(i*97+13)%W,y=214+(i*17)%23;ellipse(p,x,y,2+i%4,1+i%2,rgb(185,177,147));}for(int i=0;i<11;i++){int x=i*31+5;int h=24+(i*13)%42;for(int j=0;j<h;j+=3){int sway=(int)((sinf(ambientTime*1.1f+j*.07f+i)*.055f+tiltX*.37f+slosh*.006f)*j);ellipse(p,x+sway,207-j,2+(j%8==0),4,rgb(58+i*2,137+i*3,120));}}for(int i=0;i<15;i++){int x=(i*73+17)%W;int y=202-(int)fmodf(ambientTime*(6+i%4)+i*31,190);ellipse(p,x+(int)(sinf(ambientTime+i)*3),y,2+i%2,3+i%2,rgb(193,234,231));ellipse(p,x-1+(int)(sinf(ambientTime+i)*3),y-1,1,1,rgb(237,250,239));}// Corals and shells are drawn behind the fish, above the sand.
 for(int k=0;k<3;k++){int cx=28+k*124;uint16_t coral=rgb(207,150+k*8,147+k*5);ellipse(p,cx,207,10,6,coral);for(int b=-1;b<=1;b++){int bx=cx+b*5;rect(p,bx-2,191-(k%2)*5,4,16+(k%2)*5,coral);ellipse(p,bx,191-(k%2)*5,3,3,coral);}}ellipse(p,278,215,8,4,rgb(242,226,193));ellipse(p,278,214,5,2,rgb(254,239,211));
 for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
     const auto rockShade = sceneColor(116, 115, 142);
@@ -645,6 +670,24 @@ static void drawLabel(uint16_t *p, int x, int y, const guide_text::Label &label,
 static void chevron(uint16_t *p, int x, int y, int direction, uint16_t color) {
     line(p, x - 4 * direction, y - 5, x + 3 * direction, y, color);
     line(p, x + 3 * direction, y, x - 4 * direction, y + 5, color);
+}
+
+void drawQuietButton(uint16_t *p, bool quiet) {
+    // Kept separate from the tilt marker (left) and book button (right).
+    const int x = W - 69, y = 21;
+    const auto ink = rgb(33, 77, 96);
+    const auto light = rgb(250, 231, 168);
+    ellipse(p, x, y, 12, 12, ink);
+    if (quiet) {
+        ellipse(p, x, y, 4, 4, light);
+        for (int dx : {-7, 0, 7}) for (int dy : {-7, 0, 7}) {
+            if (dx || dy) rect(p, x + dx - 1, y + dy - 1, 2, 2, light);
+        }
+    } else {
+        ellipse(p, x, y, 7, 7, light);
+        ellipse(p, x + 4, y - 3, 6, 6, ink);
+        rect(p, x + 6, y + 3, 2, 2, rgb(239, 249, 233));
+    }
 }
 
 void drawGuideButton(uint16_t *p) {

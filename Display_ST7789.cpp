@@ -218,7 +218,6 @@ uint8_t LCD_Backlight = 50;
 void Backlight_Init()
 {
   ledcAttach(LCD_Backlight_PIN, Frequency, Resolution);   
-  ledcWrite(LCD_Backlight_PIN, Dutyfactor);  
   Set_Backlight(LCD_Backlight);      //0~100                 
 }
 

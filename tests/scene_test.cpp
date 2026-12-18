@@ -194,7 +194,7 @@ static void testMealHeart() {
 static void testFishGuide() {
     using namespace aquarium;
     FishGuide guide;
-    using Feeding = FishGuide::Feeding;
+    using Action = FishGuide::Action;
     uint32_t now = 0;
     const auto sample = [&](const TouchPoint *point) { return guide.sample(point, now += 30); };
     const auto release = [&] {
@@ -204,24 +204,24 @@ static void testFishGuide() {
     };
     const TouchPoint water{150, 100}, book{299, 22}, left{78, 105}, right{248, 105};
     const TouchPoint back{28, 18}, next{292, 219}, tall{81, 177};
-    assert(sample(&water) == Feeding::None);
-    assert(sample(&water) == Feeding::None);
-    assert(release() == Feeding::Single);
+    assert(sample(&water) == Action::None);
+    assert(sample(&water) == Action::None);
+    assert(release() == Action::Single);
 
-    assert(sample(&water) == Feeding::None);
+    assert(sample(&water) == Action::None);
     now += 530;
-    assert(sample(&water) == Feeding::Pinch);
+    assert(sample(&water) == Action::Pinch);
     now += 700;
-    assert(sample(&water) == Feeding::None);
-    assert(release() == Feeding::None);
+    assert(sample(&water) == Action::None);
+    assert(release() == Action::None);
 
     sample(&water);
     sample(&right);
     now += 530;
-    assert(sample(&right) == Feeding::None);
-    assert(release() == Feeding::None);
+    assert(sample(&right) == Action::None);
+    assert(release() == Action::None);
 
-    assert(sample(&book) == Feeding::None && guide.opened());
+    assert(sample(&book) == Action::None && guide.opened());
     release();
     assert(guide.page() == 0);
     sample(&right);
@@ -245,7 +245,7 @@ static void testFishGuide() {
     sample(&back);
     release();
     assert(!guide.opened());
-    assert(sample(&water) == Feeding::None && release() == Feeding::Single);
+    assert(sample(&water) == Action::None && release() == Action::Single);
 
     std::vector<uint16_t> pixels(W * H), first(W * H);
     drawFishGuide(first.data(), 0, 0);
@@ -317,4 +317,39 @@ static void testScatterAndPersonalities() {
     for (int i = 0; i < 8; ++i) shy.step(.1f);
     assert(shy.food[0].owner == 0);
 }
-int main(){testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testQuietMode() {
+    using namespace aquarium;
+    FishGuide guide;
+    const TouchPoint moon{251, 21};
+    using Action = FishGuide::Action;
+    assert(guide.sample(&moon, 10) == Action::None);
+    assert(guide.sample(&moon, 600) == Action::None); // not a feeding hold
+    assert(guide.sample(nullptr, 630) == Action::None);
+    assert(guide.sample(nullptr, 660) == Action::None);
+    assert(guide.sample(nullptr, 690) == Action::ToggleQuiet);
+    assert(guide.sample(nullptr, 720) == Action::None && !guide.opened());
+
+    Scene calm(19), normal(19);
+    calm.setDaylight(.25f);
+    normal.setDaylight(.25f);
+    const float originalRest = calm.fish[0].nextRest;
+    calm.setQuiet(true);
+    assert(calm.isQuiet() && calm.fish[0].nextRest < originalRest);
+    calm.step(.1f);
+    assert(calm.brightness() > 18 && calm.brightness() < 50);
+    for (int i = 1; i < 30; ++i) { calm.step(.1f); normal.step(.1f); }
+    assert(calm.brightness() == 18);
+    std::vector<uint16_t> low(W * H), standard(W * H);
+    calm.draw(low.data());
+    normal.draw(standard.data());
+    assert(low[W] < standard[W]);
+    assert(calm.scatterFood(160, 90) == 5); // quiet mode does not mute touch interactions
+    calm.setQuiet(false);
+    for (int i = 0; i < 60; ++i) { calm.step(.1f); normal.step(.1f); }
+    calm.draw(low.data());
+    normal.draw(standard.data());
+    assert(calm.brightness() == 50 && low[W] == standard[W]);
+    calm.setQuiet(true, true);
+    assert(calm.brightness() == 18);
+}
+int main(){testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

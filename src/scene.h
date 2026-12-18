@@ -27,6 +27,9 @@ public:
     void step(float dt);
     void draw(uint16_t *pixels) const;
     void setDaylight(float value);
+    void setQuiet(bool enabled, bool immediate = false);
+    bool isQuiet() const { return quiet; }
+    uint8_t brightness() const;
     void setTilt(float x, float y);
     void shake();
     bool feed(float x, float y);
@@ -43,5 +46,7 @@ private:
     float slosh = 0, sloshVelocity = 0;
     float rippleX = 0, rippleY = 0, rippleTime = 0;
     float daylight = 1, daylightTarget = 1;
+    bool quiet = false;
+    float quietBlend = 0, ambientTime = 0;
 };
 }
