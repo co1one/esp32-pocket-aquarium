@@ -18,6 +18,8 @@ const fish = [
   ['discus', 23],
   ['seahorse', 28],
   ['lionfish', 25],
+  ['golden-puffer', 23],
+  ['coral-puffer', 23],
 ];
 const root = path.resolve(__dirname, '..');
 const out = [
