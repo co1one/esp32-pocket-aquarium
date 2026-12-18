@@ -15,6 +15,9 @@ const fish = [
   ['congo-puffer', 23],
   ['neon-tetra', 16],
   ['angelfish', 29],
+  ['discus', 23],
+  ['seahorse', 28],
+  ['lionfish', 25],
 ];
 const root = path.resolve(__dirname, '..');
 const out = [
@@ -32,7 +35,9 @@ for (const [name, displayHeight] of fish) {
   const [cropWidth, cropHeight] = crop.match(/^\d+x\d+/)[0].split('x').map(Number);
   if (!cropWidth || !cropHeight) throw new Error('Empty fish sprite: ' + file);
   const width = Math.max(1, Math.round(cropWidth * sourceHeight / cropHeight));
-  const rgba = execFileSync('convert', [file, '-crop', crop, '+repage', '-channel', 'A', '-level', '8%,100%', '+channel', '-filter', 'Lanczos',
+  const orient = name === 'seahorse' ? ['-flop'] : [];
+  const rgba = execFileSync('convert', [file, '-crop', crop, '+repage', ...orient,
+    '-channel', 'A', '-level', '8%,100%', '+channel', '-filter', 'Lanczos',
     '-resize', `${width}x${sourceHeight}!`, '-depth', '8', 'rgba:-']);
   if (rgba.length !== width * sourceHeight * 4) {
     throw new Error(`Unexpected RGBA size for ${name}: ${rgba.length}`);

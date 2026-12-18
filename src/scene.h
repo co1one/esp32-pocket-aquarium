@@ -3,7 +3,7 @@
 
 namespace aquarium {
 constexpr int W = 320, H = 240, N = 8, MAX_FOOD = 12;
-constexpr int SpeciesCount = 9, CaveCapacity = 2;
+constexpr int SpeciesCount = 12, CaveCapacity = 2;
 constexpr int GrassPatchCount = 2;
 constexpr int MealHeartCapacity = 20;
 enum class FishActivity : uint8_t {
@@ -22,6 +22,7 @@ struct Fish {
     int8_t grassPatch = -1;
     uint8_t grassSlot = 0;
     float puff = 0, puffHold = 0;
+    float reactionUntil = 0, scareUntil = 0;
 };
 struct Food {
     float x, y;
@@ -53,6 +54,7 @@ public:
     void shake();
     bool feed(float x, float y);
     bool inflatePuffer(float x, float y);
+    bool interactFish(float x, float y);
     unsigned scatterFood(float x, float y);
 
 private:
@@ -72,6 +74,7 @@ private:
     float tiltX = 0, tiltY = 0, disturbance = 0;
     float slosh = 0, sloshVelocity = 0;
     float rippleX = 0, rippleY = 0, rippleTime = 0;
+    float rallyX = 0, rallyY = 0, rallyUntil = 0;
     float daylight = 1, daylightTarget = 1;
     bool quiet = false;
     float quietBlend = 0, ambientTime = 0;

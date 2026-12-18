@@ -105,8 +105,8 @@ static void pollTouch() {
   } else if (action != Action::None) {
     ++touchEvents;
     const auto point = guide.feedingPoint();
-    if (action == Action::Single && scene.inflatePuffer(point.x, point.y)) {
-      Serial.printf("puffer inflated at %d,%d\n", point.x, point.y);
+    if (action == Action::Single && scene.interactFish(point.x, point.y)) {
+      Serial.printf("fish interaction at %d,%d\n", point.x, point.y);
     } else {
       const unsigned pellets = action == Action::Pinch
           ? scene.scatterFood(point.x, point.y)

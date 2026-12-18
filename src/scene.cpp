@@ -2,6 +2,7 @@
 #include "fish_guide.h"
 #include "guide_text.h"
 #include "fish_sprite_data.h"
+#include "background_sprite_data.h"
 #include <math.h>
 #include <algorithm>
 namespace aquarium {
@@ -50,7 +51,7 @@ struct Species {
     float startle;
 
 };
-// Goldfish, tang, betta, clownfish, pearl, guppy, puffer, tetra, angelfish.
+// Puffer stays at index 6: its interaction and saved demo behavior use this ID.
 const Species species[SpeciesCount] = {
     {rgb(255,164,88), rgb(243,111,92), rgb(255,226,160), 15,11, 1.0f, 109, 0.12f, 0.25f, 0.65f},
     {rgb(105,187,249), rgb(250,224,106), rgb(58,110,175), 16,10, 1.2f, 78, 0.00f, 0.70f, 0.50f},
@@ -61,6 +62,9 @@ const Species species[SpeciesCount] = {
     {rgb(250,217,135), rgb(196,145,89), rgb(141,107,83),  12,12, .72f, 151, 0.85f, 0.00f, 1.00f},
     {rgb(104,184,217), rgb(246,141,129), rgb(179,248,241), 14, 6, 1.25f, 103, 0.38f, 1.00f, 1.00f},
     {rgb(245,236,185), rgb(145,169,185), rgb(105,129,157), 12,14, .80f, 120, 0.45f, 0.30f, 0.73f},
+    {rgb(115,214,182), rgb(70,170,158), rgb(250,125,119), 15,15, .76f, 119, 0.16f, 0.76f, 0.35f},
+    {rgb(126,209,173), rgb(244,139,147), rgb(255,224,145), 11,17, .60f, 143, 0.34f, 0.08f, 0.92f},
+    {rgb(235,139,112), rgb(249,212,166), rgb(58,70,96), 17,15, .70f, 116, 0.30f, 0.05f, 0.78f},
 };
 }
 
@@ -75,10 +79,11 @@ Scene::Scene(uint32_t seed) : randomState(seed ? seed : 0x1d5a0be5) {
     uint8_t pool[SpeciesCount];
     for (int i = 0; i < SpeciesCount; ++i) pool[i] = i;
     for (int i = SpeciesCount - 1; i > 0; --i) std::swap(pool[i], pool[random() % (i + 1)]);
-    bool pufferPresent = false;
-    for (int i = 0; i < N; ++i) pufferPresent |= pool[i] == 6;
-    // Keep the signature touch interaction available in every aquarium run.
-    if (!pufferPresent) std::swap(pool[N - 1], pool[SpeciesCount - 1]);
+    int pufferIndex = -1;
+    for (int i = 0; i < SpeciesCount; ++i) if (pool[i] == 6) pufferIndex = i;
+    // Keep the signature touch interaction available in every aquarium run,
+    // even after the species list grows beyond the visible fish count.
+    if (pufferIndex >= N) std::swap(pool[N - 1], pool[pufferIndex]);
     for (int i = 0; i < N; ++i) {
         fish[i] = {float(35 + i * 35), float(65 + (i % 3) * 43),
                    float(i % 2 ? -12 - i : 12 + i), float(i * 1.8), 0, .35f, pool[i]};
@@ -149,9 +154,44 @@ bool Scene::inflatePuffer(float x, float y) {
     puffer.puff = std::max(puffer.puff, .08f);
     puffer.puffHold = 1.45f;
     puffer.fedUntil = std::max(puffer.fedUntil, time + 2.8f);
+    puffer.reactionUntil = time + 1.6f;
     rippleX = puffer.x;
     rippleY = puffer.y;
     rippleTime = .45f;
+    return true;
+}
+
+bool Scene::interactFish(float x, float y) {
+    if (!inside(x, y)) return false;
+    int selected = -1;
+    float closest = 1.25f;
+    for (int i = 0; i < N; ++i) {
+        const auto &f = fish[i];
+        if (f.activity == FishActivity::Hidden || f.activity == FishActivity::HiddenGrass ||
+            f.activity == FishActivity::PeekGrass) continue;
+        if (f.species != 6 && f.species < 9) continue;
+        const auto &sprite = fish_sprites::sprites[f.species];
+        const bool atCave = inCave(f.activity) && f.x > CaveX - 30 && fabsf(f.y - CaveY) < 14;
+        const float scale = atCave ? clampf((CaveX - f.x) / 25, .24f, 1) : 1;
+        const float height = sprite.displayHeight * scale;
+        const float width = sprite.width * height / sprite.height;
+        const float dx = (x - f.x) / std::max(8.0f, width * .58f);
+        const float dy = (y - f.y) / std::max(8.0f, height * .58f);
+        const float distance = dx * dx + dy * dy;
+        if (distance < closest) { selected = i; closest = distance; }
+    }
+    if (selected < 0) return false;
+    auto &f = fish[selected];
+    if (f.species == 6) return inflatePuffer(x, y);
+    f.reactionUntil = time + 2.6f;
+    rippleX = f.x;
+    rippleY = f.y;
+    rippleTime = .48f;
+    if (f.species == 9) {
+        rallyX = f.x;
+        rallyY = f.y;
+        rallyUntil = time + 2.6f;
+    }
     return true;
 }
 
@@ -254,11 +294,13 @@ void Scene::endGrassDrag() {
 }
 
 void Scene::shake() {
-    disturbance = 1 - .62f * quietBlend;
-    const float impulse = 95 * (1 - .7f * quietBlend);
+    // A shake must remain visible in quiet/night mode as well as daytime.
+    disturbance = 1.0f;
+    const float impulse = 105;
     sloshVelocity = sloshVelocity > 0 ? -impulse : impulse;
     bool occupied[GrassCount]{};
     for (auto &f : fish) {
+        if (f.activity == FishActivity::Swim) f.scareUntil = time + 1.7f;
         if (f.grassPatch < 0) continue;
         occupied[f.grassPatch] = true;
         if (!f.hiding) continue;
@@ -273,7 +315,8 @@ void Scene::shake() {
         Fish *timid = nullptr;
         float best = 118;
         for (auto &f : fish) {
-            if (f.activity != FishActivity::Swim || species[f.species].startle < .8f) continue;
+            if (f.activity != FishActivity::Swim || f.species == 6 ||
+                species[f.species].startle < .8f) continue;
             const float distance = hypotf(f.x - grassX[patch], f.y - grassY[patch]);
             // Fish settle into cover closer to their preferred water depth.
             const float comfort = fabsf(species[f.species].preferredDepth - grassY[patch]) * .30f;
@@ -296,7 +339,7 @@ void Scene::shake() {
     Fish *nearest = nullptr;
     float best = 115 * 115;
     for (auto &f : fish) {
-        if (f.activity != FishActivity::Swim) continue;
+        if (f.activity != FishActivity::Swim || f.species == 6) continue;
         const float dx = f.x - CaveX, dy = f.y - CaveY;
         const float distance = dx * dx + dy * dy;
         if (distance < best) { nearest = &f; best = distance; }
@@ -333,7 +376,7 @@ void Scene::step(float dt) {
     ambientTime += dt * (1 - .62f * quietBlend);
     const float light = daylightTarget * (1 - .82f * quietBlend);
     daylight += (light - daylight) * dt * 1.6f;
-    disturbance = std::max(0.0f, disturbance - dt * .65f);
+    disturbance = std::max(0.0f, disturbance - dt * .88f);
     // A damped swing around the tilt-driven equilibrium; no camera motion.
     const float targetSlosh = 22 * tiltX;
     sloshVelocity += (44 * (targetSlosh - slosh) - 6 * sloshVelocity) * dt;
@@ -431,7 +474,8 @@ void Scene::step(float dt) {
         } else if (f.puff > 0) {
             f.puff = std::max(0.0f, f.puff - dt * .72f);
         }
-        if (quiet && f.activity == FishActivity::Swim && time >= f.nextRest && !foodAvailable) {
+        if (quiet && f.species != 6 && f.activity == FishActivity::Swim &&
+            time >= f.nextRest && !foodAvailable) {
             int bestPatch = -1, bestSlot = 0;
             const float caveDistance = hypotf(f.x - CaveX, f.y - CaveY);
             float closest = reserved < CaveCapacity ? caveDistance : 1000;
@@ -546,6 +590,9 @@ void Scene::step(float dt) {
         if (disturbance > .05f) {
             desired += (f.x < W / 2 ? -1 : 1) * disturbance * (47 + 70 * profile.startle);
             targetY += (i % 2 ? -1 : 1) * disturbance * 60;
+        } else if (time < rallyUntil && profile.schooling >= .45f) {
+            desired = clampf((rallyX - f.x) * 1.1f, -35, 35);
+            targetY = rallyY;
         } else if (target) {
             const float dx = target->x - f.x, dy = target->y - f.y;
             desired = clampf(dx * 3, -40, 40);
@@ -589,10 +636,18 @@ void Scene::step(float dt) {
                     + clampf((groupV / peers - desired) * .35f, -9, 9));
                 targetY += profile.schooling * clampf((groupY / peers - targetY) * .6f, -24, 24);
             }
-        } else if (f.species == 2 || f.species == 3 || f.species == 6) {
-            // Solitary fish patrol their own patch: betta near the surface,
-            // clownfish by the cave, and puffer along the lower right.
-            const float home = f.species == 2 ? 85 : f.species == 3 ? 228 : 215;
+        } else if (f.species == 2 || f.species == 3 || f.species == 6 ||
+                   f.species == 10 || f.species == 11) {
+            // Solitary species keep a recognizable home: betta near the
+            // surface, clownfish by the cave, puffer low, seahorse by grass,
+            // and lionfish near the left reef.
+            float home = f.species == 2 ? 85 : f.species == 3 ? 228
+                       : f.species == 6 ? 215 : 58;
+            if (f.species == 10) {
+                const int patch = fabsf(f.x - grassX[0]) < fabsf(f.x - grassX[1]) ? 0 : 1;
+                home = grassX[patch];
+                targetY = grassY[patch] - 20;
+            }
             if (f.x < home - 48) desired = cruise;
             if (f.x > home + 48) desired = -cruise;
         }
@@ -665,10 +720,12 @@ static void triangle(uint16_t *p, PixelPoint a, PixelPoint b, PixelPoint c, uint
 }
 
 static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
-                     float size, float phase, bool blink, float puff = 0) {
+                     float size, float phase, bool blink, float puff = 0,
+                     float reaction = 0, float scared = 0) {
     if (!p || id >= SpeciesCount) return;
     const auto &sprite = fish_sprites::sprites[id];
-    const float growth = id == 6 ? 1.0f + .55f * clampf(puff, 0, 1) : 1.0f;
+    const float growth = (id == 6 ? 1.0f + .55f * clampf(puff, 0, 1) : 1.0f) *
+                         (id == 11 && reaction > 0 ? 1.12f : 1.0f);
     const int height = std::max(1, int(sprite.displayHeight * size * growth + .5f));
     const int width = std::max(1, int(sprite.width * height / sprite.height + .5f));
     const int left = x - width / 2, top = y - height / 2;
@@ -723,6 +780,39 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         if (puff > .18f) ellipse(p, x + direction * int(width * .31f), y + int(height * .12f),
                                  2, 2, ink);
     }
+    if (id == 9 && reaction > 0) {
+        const auto glint = rgb(246, 254, 224);
+        for (int dot = 0; dot < 8; ++dot) {
+            const float angle = dot * .785398f + phase * .25f;
+            rect(p, x + int(cosf(angle) * (width * .58f)),
+                 y + int(sinf(angle) * (height * .58f)), 2, 2, glint);
+        }
+    } else if (id == 10 && reaction > 0) {
+        const auto bubble = rgb(227, 250, 231);
+        for (int i = 0; i < 3; ++i) {
+            const int offset = int(fmodf(phase * 2 + i * 4, 8));
+            ellipse(p, x + direction * int(width * .10f) + (i - 1) * 3,
+                    y - int(height * .42f) - offset, 1 + i % 2, 1 + i % 2, bubble);
+        }
+    } else if (id == 11 && reaction > 0) {
+        const auto flare = rgb(255, 228, 179);
+        for (int ray = 0; ray < 10; ++ray) {
+            const float angle = ray * .628319f;
+            const int innerX = int(cosf(angle) * width * .44f);
+            const int innerY = int(sinf(angle) * height * .40f);
+            const int outerX = int(cosf(angle) * (width * .50f + 3));
+            const int outerY = int(sinf(angle) * (height * .46f + 3));
+            line(p, x + innerX, y + innerY, x + outerX, y + outerY, flare);
+        }
+    }
+    if (scared > 0) {
+        // A tiny warm exclamation makes the shake response legible at 320x240.
+        const int markX = x - direction * int(width * .28f);
+        const int markY = y - height / 2 - 4;
+        const auto mark = rgb(255, 242, 177);
+        rect(p, markX, markY, 2, 5, mark);
+        rect(p, markX, markY + 7, 2, 2, mark);
+    }
 }
 
 static void drawHeart(uint16_t *pixels, int cx, int cy, float size, unsigned opacity) {
@@ -773,23 +863,34 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                    green - static_cast<int>(green * .54f * night),
                    blue - static_cast<int>(blue * .36f * night));
     };
-    for (int y = 0; y < H; ++y) {
-        if (y > 207) {
-            const int shade = (y - 207) / 2;
-            span(p, y, 0, W, sceneColor(218 - shade, 204 - shade, 171 - shade));
-            continue;
-        }
-        const int red = 112 - y / 6;
-        const int green = 205 - y / 6;
-        const int blue = 215 - y / 8;
-        span(p, y, 0, W, sceneColor(red, green, blue));
-        const uint16_t light = sceneColor(red + 7, green + 7, blue + 7);
-        // Preserve the repeating 18-pixel beam without a modulo per pixel.
-        for (int x = -(y / 2) % 95; x < W; x += 95) span(p, y, x, x + 18, light);
+    const float night = 1.0f - daylight;
+    uint8_t redMap[32], greenMap[64], blueMap[32];
+    for (int i = 0; i < 32; ++i) {
+        redMap[i] = uint8_t(i * (1.0f - .62f * night) + .5f);
+        blueMap[i] = uint8_t(i * (1.0f - .36f * night) + .5f);
     }
-    for(int i=0;i<20;i++){int x=(i*97+13)%W,y=214+(i*17)%23;ellipse(p,x,y,2+i%4,1+i%2,rgb(185,177,147));}for(int i=0;i<11;i++){int x=i*31+5;int h=24+(i*13)%42;for(int j=0;j<h;j+=3){int sway=(int)((sinf(ambientTime*1.1f+j*.07f+i)*.055f+tiltX*.37f+slosh*.006f)*j);ellipse(p,x+sway,207-j,2+(j%8==0),4,rgb(58+i*2,137+i*3,120));}}for(int i=0;i<15;i++){int x=(i*73+17)%W;int y=202-(int)fmodf(ambientTime*(6+i%4)+i*31,190);ellipse(p,x+(int)(sinf(ambientTime+i)*3),y,2+i%2,3+i%2,rgb(193,234,231));ellipse(p,x-1+(int)(sinf(ambientTime+i)*3),y-1,1,1,rgb(237,250,239));}// Corals and shells are drawn behind the fish, above the sand.
-for(int k=0;k<3;k++){int cx=28+k*124;uint16_t coral=rgb(207,150+k*8,147+k*5);ellipse(p,cx,207,10,6,coral);for(int b=-1;b<=1;b++){int bx=cx+b*5;rect(p,bx-2,191-(k%2)*5,4,16+(k%2)*5,coral);ellipse(p,bx,191-(k%2)*5,3,3,coral);}}ellipse(p,278,215,8,4,rgb(242,226,193));ellipse(p,278,214,5,2,rgb(254,239,211));
-for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
+    for (int i = 0; i < 64; ++i) greenMap[i] = uint8_t(i * (1.0f - .54f * night) + .5f);
+    for (int i = 0; i < W * H; ++i) {
+        const uint16_t source = background_sprite::pixels[i];
+        p[i] = uint16_t((redMap[(source >> 11) & 31] << 11) |
+                        (greenMap[(source >> 5) & 63] << 5) | blueMap[source & 31]);
+    }
+    // A few animated surface glints preserve a sense of moving water over
+    // the hand-painted backdrop without covering its paper texture.
+    for (int ray = 0; ray < 5; ++ray) {
+        const int x = 18 + ray * 68 + int(sinf(ambientTime * .35f + ray) * 3 + slosh * .08f);
+        const int y = 38 + ray % 3 * 19 + int(sinf(ambientTime * .42f + ray * 1.7f) * 2);
+        const auto glint = sceneColor(206, 249, 237);
+        span(p, y, x, x + 8 + ray % 3 * 3, glint);
+        span(p, y + 1, x + 2, x + 6 + ray % 3 * 3, glint);
+    }
+    for (int i = 0; i < 15; ++i) {
+        const int x = (i * 73 + 17) % W;
+        const int y = 202 - int(fmodf(ambientTime * (6 + i % 4) + i * 31, 190));
+        ellipse(p, x + int(sinf(ambientTime + i) * 3), y, 2 + i % 2, 3 + i % 2, sceneColor(193, 234, 231));
+        ellipse(p, x - 1 + int(sinf(ambientTime + i) * 3), y - 1, 1, 1, sceneColor(237, 250, 239));
+    }
+    for (auto &pellet : food) if (pellet.active) ellipse(p, int(pellet.x), int(pellet.y), 2, 2, sceneColor(205, 139, 79));
     const auto rockShade = sceneColor(116, 115, 142);
     const auto rock = sceneColor(157, 151, 174);
     const auto entrance = sceneColor(48, 62, 88);
@@ -822,7 +923,8 @@ for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
                           && x > CaveX - 30 && abs(y - CaveY) < 14;
         const float size = atCave ? clampf((CaveX - f.x) / 25, .24f, 1) : 1;
         drawFish(p, f.species, x, y, f.vx >= 0 ? 1 : -1, size, f.phase,
-                 fmodf(time + i * 1.7f, 7) < .16f, f.puff);
+                 fmodf(time + i * 1.7f, 7) < .16f, f.puff,
+                 f.reactionUntil - time, f.scareUntil - time);
     }
     // Foreground leaves are drawn after the fish so entering and leaving
     // have real occlusion, without shrinking or teleporting the fish.
