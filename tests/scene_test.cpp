@@ -4,6 +4,7 @@
 #include "../src/daylight.h"
 #include "../src/motion.h"
 #include "../src/panel_layout.h"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <vector>
@@ -79,6 +80,8 @@ static void testMotion() {
     using namespace aquarium;
     MotionInput motion;
     assert(!motion.update(0, 0, 1, .033f));
+    for (int i = 0; i < 60; ++i) assert(!motion.update(.01f, -.015f, 1, .033f));
+    assert(motion.tiltX() == 0 && motion.tiltY() == 0);
     for (int i = 0; i < 50; ++i) assert(!motion.update(0, .3f, .95f, .033f));
     assert(motion.tiltX() > .25f);
     assert(motion.update(.8f, .3f, .95f, .033f));
@@ -94,5 +97,13 @@ static void testMotion() {
     calm.step(.1f);
     shaken.step(.1f);
     assert(shaken.fish[0].vx < calm.fish[0].vx);
+    std::vector<uint16_t> calmFrame(W * H), shakenFrame(W * H);
+    calm.draw(calmFrame.data());
+    shaken.draw(shakenFrame.data());
+    assert(!std::equal(calmFrame.begin(), calmFrame.begin() + 26 * W, shakenFrame.begin()));
+    for (int i = 0; i < 80; ++i) { calm.step(.1f); shaken.step(.1f); }
+    calm.draw(calmFrame.data());
+    shaken.draw(shakenFrame.data());
+    assert(std::equal(calmFrame.begin(), calmFrame.begin() + 26 * W, shakenFrame.begin()));
 }
 int main(){testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

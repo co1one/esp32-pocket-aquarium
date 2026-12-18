@@ -14,6 +14,7 @@ public:
  bool feed(float x,float y);
 private:
  float tiltX = 0, tiltY = 0, disturbance = 0;
+ float slosh = 0, sloshVelocity = 0;
  float rippleX = 0, rippleY = 0, rippleTime = 0;
  float daylight = 1.0f;
  float daylightTarget = 1.0f;
