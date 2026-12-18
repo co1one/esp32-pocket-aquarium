@@ -206,7 +206,7 @@ static void testFishGuide() {
         return sample(nullptr);
     };
     const TouchPoint water{150, 100}, book{299, 22}, left{78, 105}, right{248, 105};
-    const TouchPoint back{28, 18}, next{292, 219}, tall{81, 177};
+    const TouchPoint back{28, 18}, next{292, 219}, previous{28, 219}, tall{81, 177};
     assert(sample(&water) == Action::None);
     assert(sample(&water) == Action::None);
     assert(release() == Action::Single);
@@ -243,7 +243,10 @@ static void testFishGuide() {
     sample(&right);
     release();
     assert(guide.page() == 0);
-    for (int i = 0; i < SpeciesCount + 3; ++i) { sample(&next); release(); }
+    for (int i = 0; i < GuidePageCount; ++i) { sample(&next); release(); }
+    assert(guide.page() == 0); // the guide wraps from the mystery page to the first fish
+    sample(&previous);
+    release();
     assert(guide.page() == GuidePageCount - 1);
     sample(&back);
     release();

@@ -937,7 +937,16 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
             line(p, x + width / 2 + 2, sy, x + width / 2 + 5, sy - 2, flare);
         }
     } else if (id == 3 && reaction > 0) {
-        ellipse(p, x, y, width / 2 + 3, height / 2 + 3, rgb(255, 234, 188));
+        // The clownfish makes a few tiny bubbles; a filled ellipse here used
+        // to cover the fish and read like an explosion.
+        const auto bubble = rgb(255, 242, 211);
+        for (int i = 0; i < 3; ++i) {
+            const int drift = int(fmodf(phase * 1.7f + i * 4, 9));
+            const int bx = x - direction * (width / 2 + 3 + i % 2 * 3);
+            const int by = y - height / 3 - drift;
+            ellipse(p, bx, by, 1 + i % 2, 1 + i % 2, bubble);
+            rect(p, bx - 1, by - 1, 1, 1, rgb(255, 255, 238));
+        }
     } else if (id == 4 && reaction > 0) {
         const auto bubble = rgb(220, 249, 235);
         line(p, x + direction * (width / 3), y + 2,
@@ -1397,6 +1406,11 @@ static void drawGuidePage(uint16_t *p, unsigned page, float time, int x) {
     else drawMysteryCard(p, x);
 }
 
+static unsigned wrapGuidePage(int page) {
+    const int wrapped = (page % GuidePageCount + GuidePageCount) % GuidePageCount;
+    return static_cast<unsigned>(wrapped);
+}
+
 void drawFishGuide(uint16_t *p, unsigned page, float time, float position) {
     static_assert(sizeof(guide_text::cards) / sizeof(guide_text::cards[0]) == SpeciesCount);
     if (page >= GuidePageCount) return;
@@ -1408,11 +1422,13 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position) {
     line(p, 22, 20, 39, 20, mint);
     drawLabel(p, (W - guide_text::title.w) / 2, 7, guide_text::title, paper);
 
-    const float cursor = position < 0 ? float(page) : clampf(position, 0, GuidePageCount - 1);
-    const unsigned left = static_cast<unsigned>(cursor);
-    const int offset = -lroundf((cursor - left) * W);
+    const float cursor = position < -GuidePageCount ? float(page) : position;
+    const int rawLeft = static_cast<int>(floorf(cursor));
+    const unsigned left = wrapGuidePage(rawLeft);
+    const float fraction = cursor - rawLeft;
+    const int offset = -lroundf(fraction * W);
     drawGuidePage(p, left, time, offset);
-    if (offset != 0 && left + 1 < GuidePageCount) drawGuidePage(p, left + 1, time, offset + W);
+    if (offset != 0) drawGuidePage(p, wrapGuidePage(rawLeft + 1), time, offset + W);
 
     roundedCard(p, 13, 207, 37, 26, 6, dark);
     roundedCard(p, W - 50, 207, 37, 26, 6, dark);

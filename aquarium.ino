@@ -118,12 +118,17 @@ static void pollTouch() {
   if (wasOpen != guide.opened() || oldPage != guide.page()) {
     Serial.printf("guide open=%d species=%u\n", guide.opened(), guide.page() + 1);
   }
+  if (oldPage != guide.page() && progressReady) {
+    const bool saved = progressStore.putUInt("guide_page", guide.page()) == sizeof(uint32_t);
+    Serial.printf("guide page saved=%d page=%u\n", saved, guide.page() + 1);
+  }
 }
 
 static bool loadProgress() {
   progressReady = progressStore.begin("aquarium", false);
   if (progressReady) {
     scene.setQuiet(progressStore.getBool("quiet", false), true);
+    guide.setPage(progressStore.getUInt("guide_page", 0));
     aquarium::ScreenAxes stored;
     if (progressStore.getBytesLength("imu_axes") == sizeof(stored)) {
       progressStore.getBytes("imu_axes", &stored, sizeof(stored));

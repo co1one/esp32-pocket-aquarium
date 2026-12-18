@@ -11,15 +11,24 @@ public:
     unsigned page() const { return selected; }
     float position() const { return visual; }
     void close() { open = false; visual = selected; }
+    void setPage(unsigned page) {
+        selected = page % GuidePageCount;
+        visual = static_cast<float>(selected);
+    }
     void cancel() { held = dragging = waterPress = false; }
     void step(float dt) {
         if (!open || dragging || dt <= 0) return;
-        visual += (selected - visual) * std::min(1.0f, dt * 13);
-        if (std::fabs(selected - visual) < .003f) visual = selected;
+        float target = static_cast<float>(selected);
+        const float difference = target - visual;
+        if (difference > GuidePageCount * .5f) target -= GuidePageCount;
+        else if (difference < -GuidePageCount * .5f) target += GuidePageCount;
+        visual += (target - visual) * std::min(1.0f, dt * 13);
+        if (std::fabs(target - visual) < .003f) visual = target;
     }
     void next(int direction) {
-        const int candidate = static_cast<int>(selected) + direction;
-        if (candidate >= 0 && candidate < GuidePageCount) selected = candidate;
+        const int count = GuidePageCount;
+        const int candidate = (static_cast<int>(selected) + direction % count + count) % count;
+        selected = static_cast<unsigned>(candidate);
     }
 
     enum class Action { None, Single, Pinch, ToggleQuiet };
@@ -44,7 +53,7 @@ public:
             if (startedInGuide && open &&
                 (dragging || (std::abs(dx) >= 6 && std::abs(dx) > std::abs(dy)))) {
                 dragging = true;
-                visual = std::clamp(dragFrom - float(dx) / W, 0.0f, float(GuidePageCount - 1));
+                visual = dragFrom - float(dx) / W;
             }
             if (waterPress && !moved && !pinchSent && nowMs - startedMs >= 525) {
                 pinchSent = true;
@@ -90,5 +99,5 @@ private:
 };
 
 void drawAquarium(uint16_t *pixels, const Scene &scene);
-void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -1);
+void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -999);
 }
