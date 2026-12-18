@@ -1,6 +1,7 @@
 #include "scene.h"
 #include "fish_guide.h"
 #include "guide_text.h"
+#include "fish_sprite_data.h"
 #include <math.h>
 #include <algorithm>
 namespace aquarium {
@@ -665,123 +666,62 @@ static void triangle(uint16_t *p, PixelPoint a, PixelPoint b, PixelPoint c, uint
 
 static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                      float size, float phase, bool blink, float puff = 0) {
-    const auto &style = species[id];
-    const int rx = style.width, ry = style.height;
-    if (id == 6) size *= 1.0f + .55f * clampf(puff, 0, 1);
-    const int flick = int(sinf(phase) * 3);
-    const uint16_t ink = rgb(57, 78, 101);
-    const auto pt = [=](int dx, int dy) {
-        return PixelPoint{x + direction * int(dx * size), y + int(dy * size)};
-    };
-    const auto oval = [&](int dx, int dy, int w, int h, uint16_t color) {
-        const auto center = pt(dx, dy);
-        ellipse(p, center.x, center.y, std::max(1, int(w * size)),
-                std::max(1, int(h * size)), color);
-    };
-    const auto fin = [&](int ax, int ay, int bx, int by, int cx, int cy, uint16_t color) {
-        triangle(p, pt(ax, ay), pt(bx, by), pt(cx, cy), color);
-    };
-    const auto stroke = [&](int ax, int ay, int bx, int by, uint16_t color) {
-        const auto a = pt(ax, ay), b = pt(bx, by);
-        line(p, a.x, a.y, b.x, b.y, color);
-    };
-    const int tail = -rx + 3;
-    if (id == 0) { // Goldfish: paired flowing lobes.
-        oval(tail - 7, flick - 4, 10, 5, ink);
-        oval(tail - 7, flick + 4, 10, 5, ink);
-        oval(tail - 7, flick - 4, 8, 4, style.fins);
-        oval(tail - 7, flick + 4, 8, 4, style.fins);
-    } else if (id == 2 || id == 5) { // Betta and guppy: scalloped veil vs. upright fan.
-        const int height = id == 2 ? 14 : 12;
-        fin(tail, 0, tail - 18, flick - height, tail - 19, flick + height, ink);
-        fin(tail, 0, tail - 16, flick - height + 2, tail - 17, flick + height - 2, style.fins);
-        for (int row = -2; row <= 2; ++row) {
-            oval(tail - 15 + (id == 2 ? std::abs(row) : 0), flick + row * 4, 4, 3, style.fins);
-            stroke(tail - 3, 0, tail - 16, flick + row * 4, style.accent);
+    if (!p || id >= SpeciesCount) return;
+    const auto &sprite = fish_sprites::sprites[id];
+    const float growth = id == 6 ? 1.0f + .55f * clampf(puff, 0, 1) : 1.0f;
+    const int height = std::max(1, int(sprite.displayHeight * size * growth + .5f));
+    const int width = std::max(1, int(sprite.width * height / sprite.height + .5f));
+    const int left = x - width / 2, top = y - height / 2;
+    const uint16_t ink = rgb(39, 47, 78);
+
+    for (int dy = 0; dy < height; ++dy) {
+        const int screenY = top + dy;
+        if (screenY < 0 || screenY >= H) continue;
+        const float v = (dy + .5f) / height;
+        for (int dx = 0; dx < width; ++dx) {
+            const int screenX = left + dx;
+            if (screenX < 0 || screenX >= W) continue;
+            const float u = (dx + .5f) / width;
+            const float tail = direction >= 0 ? 1.0f - u : u;
+            const float wave = tail > .42f
+                ? sinf(phase + (tail - .42f) * 8.0f) * ((tail - .42f) / .58f) * 1.2f
+                : 0.0f;
+            const int sourceX = std::min(int(u * sprite.width), int(sprite.width) - 1);
+            const int sourceY = int((v - wave / height) * sprite.height);
+            if (sourceY < 0 || sourceY >= sprite.height) continue;
+            const int mirroredX = direction >= 0 ? sourceX : int(sprite.width) - 1 - sourceX;
+            const uint32_t packed = sprite.pixels[sourceY * sprite.width + mirroredX];
+            const unsigned alpha = (packed >> 16) & 15;
+            if (!alpha) continue;
+            const uint16_t source = packed & 0xffff;
+            auto &destination = p[screenY * W + screenX];
+            if (alpha == 15) { destination = source; continue; }
+            const unsigned inverse = 15 - alpha;
+            const unsigned red = (((source >> 11) * alpha) + ((destination >> 11) * inverse) + 7) / 15;
+            const unsigned green = ((((source >> 5) & 63) * alpha) + (((destination >> 5) & 63) * inverse) + 7) / 15;
+            const unsigned blue = (((source & 31) * alpha) + ((destination & 31) * inverse) + 7) / 15;
+            destination = uint16_t((red << 11) | (green << 5) | blue);
         }
-        if (id == 2) oval(-4, ry, 14, 4, style.fins);
-    } else if (id == 3 || id == 6) { // Clownfish and puffer: rounded paddle tails.
-        oval(tail - 5, flick, id == 3 ? 7 : 5, id == 3 ? 7 : 4, ink);
-        oval(tail - 5, flick, id == 3 ? 5 : 3, id == 3 ? 5 : 3, style.fins);
-    } else { // Tang, tetra, gourami and angelfish: a clear fork.
-        const int spread = id == 1 ? 10 : 7;
-        fin(tail + 1, 0, tail - 14, flick - spread, tail - 9, flick + 1, ink);
-        fin(tail + 1, 0, tail - 14, flick + spread, tail - 9, flick - 1, ink);
-        fin(tail + 1, 0, tail - 12, flick - spread + 2, tail - 8, flick + 1, style.fins);
-        fin(tail + 1, 0, tail - 12, flick + spread - 2, tail - 8, flick - 1, style.fins);
+    }
+
+    // The source sprites are static illustrations; a small traveling wave
+    // bends their trailing fins while preserving the recognizable silhouette.
+    if (blink) {
+        const int eyeX = x + direction * int(width * .31f);
+        const int eyeY = y - int(height * .02f);
+        line(p, eyeX - 2, eyeY, eyeX + 2, eyeY, ink);
     }
     if (id == 6 && puff > .06f) {
-        // Fine, short spines radiate from the swelling body as it inflates.
+        const int radiusX = std::max(5, int(width * .39f));
+        const int radiusY = std::max(5, int(height * .38f));
         for (int spine = 0; spine < 8; ++spine) {
             const float angle = spine * .785398f;
-            const int innerX = int(cosf(angle) * (rx - 1));
-            const int innerY = int(sinf(angle) * (ry - 1));
-            const int outerX = int(cosf(angle) * (rx + 3 + puff * 4));
-            const int outerY = int(sinf(angle) * (ry + 3 + puff * 4));
-            const auto from = pt(innerX, innerY);
-            const auto to = pt(outerX, outerY);
-            line(p, from.x, from.y, to.x, to.y, ink);
+            line(p, x + int(cosf(angle) * radiusX), y + int(sinf(angle) * radiusY),
+                 x + int(cosf(angle) * (radiusX + 2 + puff * 2)),
+                 y + int(sinf(angle) * (radiusY + 2 + puff * 2)), ink);
         }
-    }
-    if (id == 8) {
-        fin(-9, -6, -4, -26, 11, -5, ink);
-        fin(-7, -5, -4, -22, 9, -5, style.fins);
-        fin(-9, 6, -3, 25, 10, 5, ink);
-        fin(-7, 5, -3, 21, 8, 5, style.fins);
-    } else if (id == 1 || id == 3) {
-        oval(-3, -ry + 2, 11, 4, ink);
-        oval(-3, -ry + 2, 9, 3, style.body);
-    } else if (id == 0 || id == 6) {
-        fin(-9, -3, -4, -ry - 5, 3, -4, style.fins);
-    }
-    oval(0, 0, rx + 1, ry + 1, ink);
-    oval(0, 0, rx, ry, style.body);
-    if (id == 1) {
-        oval(-4, -2, 10, 6, style.accent);
-        oval(-5, -4, 7, 2, style.body);
-        oval(2, 4, 5, 2, style.body);
-    } else if (id == 3) {
-        for (int band : {-8, 0, 8}) {
-            const int height = band == 0 ? ry : ry - 2;
-            oval(band, 0, 3, height, ink);
-            oval(band, 0, 2, height - 1, style.accent);
-        }
-    } else if (id == 4 || id == 6) {
-        oval(0, 4, rx - 4, ry / 2, id == 6 ? rgb(255, 239, 179) : style.accent);
-        for (int row = -1; row <= 1; ++row) {
-            for (int col = -2; col <= 0; ++col) {
-                oval(col * 4 + (row + 1) % 2 * 2, row * 4 - 1, 1, 1, style.accent);
-            }
-        }
-        if (id == 4) {
-            stroke(2, 6, -2, 17 + flick, style.fins);
-            stroke(4, 6, 5, 17 + flick, style.accent);
-        }
-    } else if (id == 7) {
-        oval(-5, 2, 8, 3, style.fins);
-        stroke(-11, -1, 7, -1, style.accent);
-    } else if (id == 8) {
-        for (int offset : {-7, 0, 6}) oval(offset, 0, 1, ry - 2 - abs(offset) / 3, style.accent);
-        stroke(5, 7, 6, 25 + flick, style.fins);
-        stroke(3, 7, 0, 23 + flick, style.accent);
-    } else {
-        oval(1, 4, rx - 5, ry / 2, style.accent);
-    }
-    oval(-1, 4, 3 + rx / 6, 2, style.fins);
-    const int eye = rx / 2 + (id == 6 ? 1 : 0);
-    if (blink) {
-        stroke(eye - 2, -3, eye + 2, -3, ink);
-    } else {
-        oval(eye, -3, id == 6 ? 4 : 3, id == 6 ? 4 : 3, ink);
-        oval(eye + 1, -4, 1, 1, rgb(255, 253, 237));
-    }
-    if (size > .65f) {
-        oval(eye + 1, 3, 2, 1, rgb(247, 153, 157));
-        stroke(rx - 3, 2, rx - 1, 2, ink);
-    }
-    if (id == 6 && puff > .18f) {
-        oval(rx - 4, 4, 2, 2, ink);
-        oval(rx - 4, 4, 1, 1, style.body);
+        if (puff > .18f) ellipse(p, x + direction * int(width * .31f), y + int(height * .12f),
+                                 2, 2, ink);
     }
 }
 
