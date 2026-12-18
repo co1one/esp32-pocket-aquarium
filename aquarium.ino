@@ -8,6 +8,8 @@
 #include "src/daylight.h"
 #include "src/touch_input.h"
 #include "src/progress_state.h"
+#include "src/motion.h"
+#include "src/qmi_motion.h"
 
 static aquarium::Scene scene;
 static aquarium::TapInput tapInput;
@@ -18,6 +20,13 @@ static uint32_t recordedMeals;
 static uint32_t lastSaveMs;
 static uint16_t *frame;
 static bool touchReady;
+static bool imuReady;
+static QmiMotion imu;
+static aquarium::MotionInput motion;
+static uint32_t touchEvents;
+static uint32_t imuSamples;
+static uint32_t shakeEvents;
+static float ax, ay, az;
 static uint32_t lastFrameUs;
 static uint32_t lastClockMs;
 static int rtcMinutes = -1;
@@ -41,12 +50,14 @@ static void reportRuntime(uint32_t nowMs) {
   }
   Serial.printf(
       "aquarium uptime_ms=%lu frames=%lu fps=%.2f render_avg_us=%lu "
-      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s rtc_min=%d\n",
+      "lcd_avg_us=%lu work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f\n",
       (unsigned long)nowMs, (unsigned long)totalFrames, sampleFrames * 1000.0 / elapsed,
       (unsigned long)(sampleFrames ? renderTotalUs / sampleFrames : 0),
       (unsigned long)(sampleFrames ? transferTotalUs / sampleFrames : 0),
       counted < threshold ? ">=" : "<=", (unsigned long)p95Bucket,
-      ESP.getFreeHeap(), ESP.getFreePsram(), touchReady ? "CST3530" : "unavailable", rtcMinutes);
+      ESP.getFreeHeap(), ESP.getFreePsram(), touchReady ? "CST3530" : "unavailable",
+      (unsigned long)touchEvents, rtcMinutes, (unsigned long)imuSamples,
+      (unsigned long)shakeEvents, ax, ay, az);
   lastReportMs = nowMs;
   sampleFrames = renderTotalUs = transferTotalUs = 0;
   memset(workHistogram, 0, sizeof(workHistogram));
@@ -60,11 +71,14 @@ static void pollTouch() {
   uint8_t points = 0;
   const bool pressed = Touch2_Get_XY(&rawX, &rawY, nullptr, &points, 1);
   if (!tapInput.update(pressed)) return;
+  ++touchEvents;
   aquarium::TouchPoint location;
   if (aquarium::landscapeTouch(rawX, rawY, location)) {
     const bool fed = scene.feed(location.x, location.y);
     Serial.printf("touch raw=%u,%u landscape=%d,%d fed=%d\n",
                   rawX, rawY, location.x, location.y, fed);
+  } else {
+    Serial.printf("touch outside portrait raw=%u,%u\n", rawX, rawY);
   }
 }
 
@@ -116,7 +130,6 @@ void setup() {
   Serial.begin(115200);
   const bool restored = loadProgress();
   LCD_Init();
-  LCD_SetLandscape();
   frame = static_cast<uint16_t *>(heap_caps_malloc(
       aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (frame) {
@@ -128,6 +141,8 @@ void setup() {
   touchReady = TOUCH2_Init();
   Wire.begin(11, 10, 100000); // Board RTC/IMU bus; touch uses Wire1.
   Wire.setTimeOut(10);
+  imuReady = imu.begin();
+  Serial.printf("aquarium imu=%s\n", imuReady ? "QMI8658C" : "unavailable");
   updateDaylight();
   Serial.printf("aquarium boot reset=%d psram=%u framebuffer=%s touch=%s progress=%s\n",
                 esp_reset_reason(), ESP.getPsramSize(), frame ? "ok" : "unavailable",
@@ -155,7 +170,18 @@ void loop() {
   pollTouch();
   saveProgressIfDue(millis());
   const uint32_t renderStart = micros();
-  scene.step(elapsed / 1000000.0f);
+  const float dt = elapsed / 1000000.0f;
+  if (imuReady && imu.sample(ax, ay, az)) {
+    ++imuSamples;
+    if (motion.update(ax, ay, az, dt)) {
+      scene.shake();
+      ++shakeEvents;
+    }
+    scene.setTilt(motion.tiltX(), motion.tiltY());
+  } else {
+    scene.setTilt(0, 0);
+  }
+  scene.step(dt);
   if (scene.meals != recordedMeals) {
     recordedMeals = scene.meals;
     progressDirty = true;

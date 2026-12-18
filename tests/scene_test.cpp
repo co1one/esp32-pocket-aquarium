@@ -2,6 +2,8 @@
 #include "../src/touch_input.h"
 #include "../src/progress_state.h"
 #include "../src/daylight.h"
+#include "../src/motion.h"
+#include "../src/panel_layout.h"
 #include <cassert>
 #include <cmath>
 #include <vector>
@@ -53,4 +55,44 @@ static void testDaylight() {
     night.draw(nightPixels.data());
     assert(dayPixels[W] > nightPixels[W]);
 }
-int main(){testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testPanelLayout() {
+    using namespace aquarium;
+    std::vector<uint16_t> pixels(W * H);
+    for (int y = 0; y < H; ++y) {
+        for (int x = 0; x < W; ++x) pixels[y * W + x] = (y << 8) ^ (x * 13);
+    }
+    uint8_t stripe[8 * H * 2];
+    for (int row = 0; row < W; row += 8) {
+        packPortraitRows(pixels.data(), stripe, row, 8);
+        for (int y = 0; y < 8; ++y) {
+            for (int x = 0; x < H; ++x) {
+                TouchPoint point{};
+                assert(landscapeTouch(x, row + y, point));
+                const int index = 2 * (y * H + x);
+                assert((stripe[index] | stripe[index + 1] << 8) == pixels[point.y * W + point.x]);
+            }
+        }
+    }
+}
+
+static void testMotion() {
+    using namespace aquarium;
+    MotionInput motion;
+    assert(!motion.update(0, 0, 1, .033f));
+    for (int i = 0; i < 50; ++i) assert(!motion.update(0, .3f, .95f, .033f));
+    assert(motion.tiltX() > .25f);
+    assert(motion.update(.8f, .3f, .95f, .033f));
+    assert(!motion.update(-.8f, .3f, .95f, .033f));
+    Scene still, moving;
+    assert(still.feed(100, 20) && moving.feed(100, 20));
+    moving.setTilt(.5f, 0);
+    still.step(.1f);
+    moving.step(.1f);
+    assert(moving.food[0].x > still.food[0].x);
+    Scene calm, shaken;
+    shaken.shake();
+    calm.step(.1f);
+    shaken.step(.1f);
+    assert(shaken.fish[0].vx < calm.fish[0].vx);
+}
+int main(){testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

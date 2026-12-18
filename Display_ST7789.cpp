@@ -1,4 +1,5 @@
 #include "Display_ST7789.h"
+#include "src/panel_layout.h"
    
 SPIClass LCDspi(FSPI);
 void SPI_Init()
@@ -236,31 +237,20 @@ void Set_Backlight(uint8_t Light)
 
 
 
-// Landscape framebuffer transfer. Blocking SPI keeps the DMA source valid.
+// Use the vendor portrait address window and RAMCTRL little-endian pixels.
 void LCD_DrawLandscape(const uint16_t *pixels)
 {
-  LCD_WriteCommand(0x2A);
-  LCD_WriteData(0); LCD_WriteData(0); LCD_WriteData(1); LCD_WriteData(63);
-  LCD_WriteCommand(0x2B);
-  LCD_WriteData(0); LCD_WriteData(0); LCD_WriteData(0); LCD_WriteData(239);
-  LCD_WriteCommand(0x2C);
-  alignas(4) uint8_t line[320 * 2];
+  constexpr int BatchRows = 8;
+  static_assert(aquarium::W % BatchRows == 0);
+  alignas(4) static uint8_t stripe[BatchRows * aquarium::H * 2];
+  LCD_SetCursor(0, 0, aquarium::H - 1, aquarium::W - 1);
   LCDspi.beginTransaction(SPISettings(SPIFreq, MSBFIRST, SPI_MODE0));
   digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
-  for (int y = 0; y < 240; ++y) {
-    for (int x = 0; x < 320; ++x) {
-      const uint16_t pixel = pixels[y * 320 + x];
-      line[x * 2] = pixel >> 8;
-      line[x * 2 + 1] = pixel & 0xff;
-    }
-    LCDspi.writeBytes(line, sizeof(line));
+  for (int row = 0; row < aquarium::W; row += BatchRows) {
+    aquarium::packPortraitRows(pixels, stripe, row, BatchRows);
+    LCDspi.writeBytes(stripe, sizeof(stripe));
   }
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
   LCDspi.endTransaction();
-}
-void LCD_SetLandscape()
-{
-  LCD_WriteCommand(0x36);
-  LCD_WriteData(0x60);
 }

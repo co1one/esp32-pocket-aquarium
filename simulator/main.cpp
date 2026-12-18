@@ -2,6 +2,74 @@
 #include "../src/scene.h"
 #include <algorithm>
 #include <cstdio>
-#include <string>
+#include <cstring>
 #include <vector>
-int main(int argc,char **argv){bool test=argc>1&&std::string(argv[1])=="--smoke-test";if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)){fprintf(stderr,"SDL: %s\n",SDL_GetError());return 1;}SDL_Window *win=SDL_CreateWindow("Pocket Aquarium - click to feed, Space pause, N night",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,720,test?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN);if(!win){fprintf(stderr,"window: %s\n",SDL_GetError());SDL_Quit();return 1;}SDL_Renderer *r=SDL_CreateRenderer(win,-1,SDL_RENDERER_SOFTWARE);SDL_Texture *t=r?SDL_CreateTexture(r,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,aquarium::W,aquarium::H):nullptr;if(!t){fprintf(stderr,"renderer: %s\n",SDL_GetError());if(r)SDL_DestroyRenderer(r);SDL_DestroyWindow(win);SDL_Quit();return 1;}aquarium::Scene scene;std::vector<uint16_t> pixels(aquarium::W*aquarium::H);bool running=true,paused=false,night=false;Uint64 last=SDL_GetPerformanceCounter();int frames=0;while(running){SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_QUIT)running=false;if(e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_ESCAPE)running=false;if(e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_SPACE)paused=!paused;if(e.type==SDL_KEYDOWN&&!e.key.repeat&&e.key.keysym.sym==SDLK_n){night=!night;scene.setDaylight(night ? 0.0f : 1.0f);}if(e.type==SDL_MOUSEBUTTONDOWN){int w,h;SDL_GetWindowSize(win,&w,&h);scene.feed((float)e.button.x*aquarium::W/w,(float)e.button.y*aquarium::H/h);}}Uint64 now=SDL_GetPerformanceCounter();float dt=float(now-last)/SDL_GetPerformanceFrequency();last=now;if(!paused)scene.step(std::min(dt,.1f));scene.draw(pixels.data());SDL_UpdateTexture(t,nullptr,pixels.data(),aquarium::W*2);SDL_RenderClear(r);SDL_RenderCopy(r,t,nullptr,nullptr);SDL_RenderPresent(r);frames++;if(test&&frames==3)running=false;SDL_Delay(16);}SDL_DestroyTexture(t);SDL_DestroyRenderer(r);SDL_DestroyWindow(win);SDL_Quit();return 0;}
+
+int main(int argc, char **argv) {
+    const bool smokeTest = argc > 1 && std::strcmp(argv[1], "--smoke-test") == 0;
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
+        std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
+        return 1;
+    }
+
+    SDL_Window *window = SDL_CreateWindow(
+        "Pocket Aquarium — Click: feed | Arrows: tilt | M: shake | N: night",
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 720,
+        smokeTest ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN);
+    SDL_Renderer *renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE) : nullptr;
+    SDL_Texture *texture = renderer ? SDL_CreateTexture(
+        renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, aquarium::W, aquarium::H)
+        : nullptr;
+    if (!texture) {
+        std::fprintf(stderr, "SDL display: %s\n", SDL_GetError());
+        if (renderer) SDL_DestroyRenderer(renderer);
+        if (window) SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+    SDL_RenderSetLogicalSize(renderer, aquarium::W, aquarium::H);
+
+    aquarium::Scene scene;
+    std::vector<uint16_t> pixels(aquarium::W * aquarium::H);
+    bool running = true, paused = false, night = false;
+    Uint64 last = SDL_GetPerformanceCounter();
+    int frames = 0;
+    while (running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT) running = false;
+            if (event.type == SDL_MOUSEBUTTONDOWN) scene.feed(event.button.x, event.button.y);
+            if (event.type != SDL_KEYDOWN || event.key.repeat) continue;
+            switch (event.key.keysym.sym) {
+                case SDLK_ESCAPE: running = false; break;
+                case SDLK_SPACE: paused = !paused; break;
+                case SDLK_m: scene.shake(); break;
+                case SDLK_n:
+                    night = !night;
+                    scene.setDaylight(night ? 0 : 1);
+                    break;
+            }
+        }
+
+        const Uint8 *keys = SDL_GetKeyboardState(nullptr);
+        scene.setTilt(.5f * (keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT]),
+                      .5f * (keys[SDL_SCANCODE_DOWN] - keys[SDL_SCANCODE_UP]));
+        const Uint64 now = SDL_GetPerformanceCounter();
+        const float elapsed = float(now - last) / SDL_GetPerformanceFrequency();
+        last = now;
+        if (!paused) scene.step(std::min(elapsed, .1f));
+        scene.draw(pixels.data());
+
+        SDL_UpdateTexture(texture, nullptr, pixels.data(), aquarium::W * sizeof(uint16_t));
+        SDL_RenderClear(renderer);
+        SDL_RenderCopy(renderer, texture, nullptr, nullptr);
+        SDL_RenderPresent(renderer);
+        if (smokeTest && ++frames == 3) running = false;
+        SDL_Delay(16);
+    }
+    SDL_DestroyTexture(texture);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}
