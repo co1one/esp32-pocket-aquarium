@@ -7,13 +7,13 @@
 #include "Touch_CST3530.h"
 #include "src/scene.h"
 #include "src/daylight.h"
-#include "src/touch_input.h"
+#include "src/fish_guide.h"
 #include "src/progress_state.h"
 #include "src/motion.h"
 #include "src/qmi_motion.h"
 
 static aquarium::Scene scene;
-static aquarium::TapInput tapInput;
+static aquarium::FishGuide guide;
 static Preferences progressStore;
 static bool progressReady;
 static bool progressDirty;
@@ -75,15 +75,18 @@ static void pollTouch() {
   uint16_t rawX, rawY;
   uint8_t points = 0;
   const bool pressed = Touch2_Get_XY(&rawX, &rawY, nullptr, &points, 1);
-  if (!tapInput.update(pressed)) return;
-  ++touchEvents;
-  aquarium::TouchPoint location;
-  if (aquarium::landscapeTouch(rawX, rawY, location)) {
+  aquarium::TouchPoint location{};
+  if (pressed && !aquarium::landscapeTouch(rawX, rawY, location)) return;
+  const bool wasOpen = guide.opened();
+  const unsigned oldPage = guide.page();
+  if (guide.sample(pressed ? &location : nullptr)) {
+    ++touchEvents;
     const bool fed = scene.feed(location.x, location.y);
     Serial.printf("touch raw=%u,%u landscape=%d,%d fed=%d\n",
                   rawX, rawY, location.x, location.y, fed);
-  } else {
-    Serial.printf("touch outside portrait raw=%u,%u\n", rawX, rawY);
+  }
+  if (wasOpen != guide.opened() || oldPage != guide.page()) {
+    Serial.printf("guide open=%d species=%u\n", guide.opened(), guide.page() + 1);
   }
 }
 
@@ -185,6 +188,7 @@ void setup() {
       aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (frame) {
     scene.draw(frame);
+    aquarium::drawGuideButton(frame);
     LCD_DrawLandscape(frame);
     ++totalFrames;
     Backlight_Init();
@@ -239,7 +243,12 @@ void loop() {
     recordedMeals = scene.meals;
     progressDirty = true;
   }
-  scene.draw(frame);
+  if (guide.opened()) {
+    aquarium::drawFishGuide(frame, guide.page(), scene.time);
+  } else {
+    scene.draw(frame);
+    aquarium::drawGuideButton(frame);
+  }
   const uint32_t transferStart = micros();
   LCD_DrawLandscape(frame);
   const uint32_t end = micros();

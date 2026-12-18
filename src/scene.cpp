@@ -1,4 +1,6 @@
 #include "scene.h"
+#include "fish_guide.h"
+#include "guide_text.h"
 #include <math.h>
 #include <algorithm>
 namespace aquarium {
@@ -9,20 +11,20 @@ constexpr float HeartLifetime = 1.5f;
 constexpr int CaveX = 252, CaveY = 189, CavePorchX = 215;
 struct Species {
     uint16_t body, fins, accent;
-    uint8_t width, height, pattern;
+    uint8_t width, height;
     float speed;
 };
 // Goldfish, tang, betta, clownfish, pearl, guppy, puffer, tetra, angelfish.
 const Species species[SpeciesCount] = {
-    {rgb(255,164,88), rgb(243,111,92), rgb(255,226,160), 15,11,0, 1.0f},
-    {rgb(105,187,249), rgb(250,224,106), rgb(58,110,175), 16,10,1, 1.2f},
-    {rgb(190,140,231), rgb(104,103,194), rgb(242,174,215), 13, 8,2, .84f},
-    {rgb(247,133,94), rgb(200,91,75), rgb(255,246,214), 15,10,3, 1.0f},
-    {rgb(250,223,230), rgb(177,157,209), rgb(255,248,244), 12,10,4, .91f},
-    {rgb(112,209,180), rgb(248,148,183), rgb(255,208,132), 12, 8,2, 1.3f},
-    {rgb(250,217,135), rgb(196,145,89), rgb(141,107,83),  12,12,4, .72f},
-    {rgb(104,184,217), rgb(246,141,129), rgb(179,248,241), 14, 6,1, 1.25f},
-    {rgb(245,236,185), rgb(145,169,185), rgb(105,129,157), 12,14,3, .80f},
+    {rgb(255,164,88), rgb(243,111,92), rgb(255,226,160), 15,11, 1.0f},
+    {rgb(105,187,249), rgb(250,224,106), rgb(58,110,175), 16,10, 1.2f},
+    {rgb(190,140,231), rgb(104,103,194), rgb(242,174,215), 13, 8, .84f},
+    {rgb(247,133,94), rgb(200,91,75), rgb(255,246,214), 15,10, 1.0f},
+    {rgb(250,223,230), rgb(177,157,209), rgb(255,248,244), 12,10, .91f},
+    {rgb(112,209,180), rgb(248,148,183), rgb(255,208,132), 12, 8, 1.3f},
+    {rgb(250,217,135), rgb(196,145,89), rgb(141,107,83),  12,12, .72f},
+    {rgb(104,184,217), rgb(246,141,129), rgb(179,248,241), 14, 6, 1.25f},
+    {rgb(245,236,185), rgb(145,169,185), rgb(105,129,157), 12,14, .80f},
 };
 }
 
@@ -224,6 +226,127 @@ static void ellipse(uint16_t *pixels, int cx, int cy, int rx, int ry, uint16_t c
     }
 }
 
+
+struct PixelPoint { int x, y; };
+
+static void triangle(uint16_t *p, PixelPoint a, PixelPoint b, PixelPoint c, uint16_t color) {
+    if (a.y > b.y) std::swap(a, b);
+    if (b.y > c.y) std::swap(b, c);
+    if (a.y > b.y) std::swap(a, b);
+    const auto xAt = [](PixelPoint from, PixelPoint to, int y) {
+        return from.y == to.y ? from.x : from.x + (to.x - from.x) * (y - from.y) / (to.y - from.y);
+    };
+    for (int y = std::max(0, a.y); y <= std::min(H - 1, c.y); ++y) {
+        const int left = xAt(a, c, y);
+        const int right = y < b.y ? xAt(a, b, y) : xAt(b, c, y);
+        span(p, y, std::min(left, right), std::max(left, right) + 1, color);
+    }
+}
+
+static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
+                     float size, float phase, bool blink) {
+    const auto &style = species[id];
+    const int rx = style.width, ry = style.height;
+    const int flick = int(sinf(phase) * 3);
+    const uint16_t ink = rgb(57, 78, 101);
+    const auto pt = [=](int dx, int dy) {
+        return PixelPoint{x + direction * int(dx * size), y + int(dy * size)};
+    };
+    const auto oval = [&](int dx, int dy, int w, int h, uint16_t color) {
+        const auto center = pt(dx, dy);
+        ellipse(p, center.x, center.y, std::max(1, int(w * size)),
+                std::max(1, int(h * size)), color);
+    };
+    const auto fin = [&](int ax, int ay, int bx, int by, int cx, int cy, uint16_t color) {
+        triangle(p, pt(ax, ay), pt(bx, by), pt(cx, cy), color);
+    };
+    const auto stroke = [&](int ax, int ay, int bx, int by, uint16_t color) {
+        const auto a = pt(ax, ay), b = pt(bx, by);
+        line(p, a.x, a.y, b.x, b.y, color);
+    };
+    const int tail = -rx + 3;
+    if (id == 0) { // Goldfish: paired flowing lobes.
+        oval(tail - 7, flick - 4, 10, 5, ink);
+        oval(tail - 7, flick + 4, 10, 5, ink);
+        oval(tail - 7, flick - 4, 8, 4, style.fins);
+        oval(tail - 7, flick + 4, 8, 4, style.fins);
+    } else if (id == 2 || id == 5) { // Betta and guppy: scalloped veil vs. upright fan.
+        const int height = id == 2 ? 14 : 12;
+        fin(tail, 0, tail - 18, flick - height, tail - 19, flick + height, ink);
+        fin(tail, 0, tail - 16, flick - height + 2, tail - 17, flick + height - 2, style.fins);
+        for (int row = -2; row <= 2; ++row) {
+            oval(tail - 15 + (id == 2 ? std::abs(row) : 0), flick + row * 4, 4, 3, style.fins);
+            stroke(tail - 3, 0, tail - 16, flick + row * 4, style.accent);
+        }
+        if (id == 2) oval(-4, ry, 14, 4, style.fins);
+    } else if (id == 3 || id == 6) { // Clownfish and puffer: rounded paddle tails.
+        oval(tail - 5, flick, id == 3 ? 7 : 5, id == 3 ? 7 : 4, ink);
+        oval(tail - 5, flick, id == 3 ? 5 : 3, id == 3 ? 5 : 3, style.fins);
+    } else { // Tang, tetra, gourami and angelfish: a clear fork.
+        const int spread = id == 1 ? 10 : 7;
+        fin(tail + 1, 0, tail - 14, flick - spread, tail - 9, flick + 1, ink);
+        fin(tail + 1, 0, tail - 14, flick + spread, tail - 9, flick - 1, ink);
+        fin(tail + 1, 0, tail - 12, flick - spread + 2, tail - 8, flick + 1, style.fins);
+        fin(tail + 1, 0, tail - 12, flick + spread - 2, tail - 8, flick - 1, style.fins);
+    }
+    if (id == 8) {
+        fin(-9, -6, -4, -26, 11, -5, ink);
+        fin(-7, -5, -4, -22, 9, -5, style.fins);
+        fin(-9, 6, -3, 25, 10, 5, ink);
+        fin(-7, 5, -3, 21, 8, 5, style.fins);
+    } else if (id == 1 || id == 3) {
+        oval(-3, -ry + 2, 11, 4, ink);
+        oval(-3, -ry + 2, 9, 3, style.body);
+    } else if (id == 0 || id == 6) {
+        fin(-9, -3, -4, -ry - 5, 3, -4, style.fins);
+    }
+    oval(0, 0, rx + 1, ry + 1, ink);
+    oval(0, 0, rx, ry, style.body);
+    if (id == 1) {
+        oval(-4, -2, 10, 6, style.accent);
+        oval(-5, -4, 7, 2, style.body);
+        oval(2, 4, 5, 2, style.body);
+    } else if (id == 3) {
+        for (int band : {-8, 0, 8}) {
+            const int height = band == 0 ? ry : ry - 2;
+            oval(band, 0, 3, height, ink);
+            oval(band, 0, 2, height - 1, style.accent);
+        }
+    } else if (id == 4 || id == 6) {
+        oval(0, 4, rx - 4, ry / 2, id == 6 ? rgb(255, 239, 179) : style.accent);
+        for (int row = -1; row <= 1; ++row) {
+            for (int col = -2; col <= 0; ++col) {
+                oval(col * 4 + (row + 1) % 2 * 2, row * 4 - 1, 1, 1, style.accent);
+            }
+        }
+        if (id == 4) {
+            stroke(2, 6, -2, 17 + flick, style.fins);
+            stroke(4, 6, 5, 17 + flick, style.accent);
+        }
+    } else if (id == 7) {
+        oval(-5, 2, 8, 3, style.fins);
+        stroke(-11, -1, 7, -1, style.accent);
+    } else if (id == 8) {
+        for (int offset : {-7, 0, 6}) oval(offset, 0, 1, ry - 2 - abs(offset) / 3, style.accent);
+        stroke(5, 7, 6, 25 + flick, style.fins);
+        stroke(3, 7, 0, 23 + flick, style.accent);
+    } else {
+        oval(1, 4, rx - 5, ry / 2, style.accent);
+    }
+    oval(-1, 4, 3 + rx / 6, 2, style.fins);
+    const int eye = rx / 2 + (id == 6 ? 1 : 0);
+    if (blink) {
+        stroke(eye - 2, -3, eye + 2, -3, ink);
+    } else {
+        oval(eye, -3, id == 6 ? 4 : 3, id == 6 ? 4 : 3, ink);
+        oval(eye + 1, -4, 1, 1, rgb(255, 253, 237));
+    }
+    if (size > .65f) {
+        oval(eye + 1, 3, 2, 1, rgb(247, 153, 157));
+        stroke(rx - 3, 2, rx - 1, 2, ink);
+    }
+}
+
 static void drawHeart(uint16_t *pixels, int cx, int cy, int size, unsigned opacity) {
     // One small original pixel sprite, with a highlight on the upper lobe.
     static constexpr char sprite[7][10] = {
@@ -308,48 +431,12 @@ for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
             }
             continue;
         }
-        const auto &style = species[f.species];
         const int x = int(f.x), y = int(f.y);
-        const int direction = f.vx >= 0 ? 1 : -1;
-        const bool movingThroughCave = f.activity != FishActivity::Swim
-                                   && x > CaveX - 30 && abs(y - CaveY) < 14;
-        const float size = movingThroughCave ? clampf((CaveX - f.x) / 25, .24f, 1) : 1;
-        const int rx = int(style.width * size), ry = int(style.height * size);
-        const int tail = int(sinf(f.phase) * 3 * size);
-        const int stem = x - direction * rx;
-        const int finWidth = std::max(2, int((style.pattern == 2 ? 9 : 6) * size));
-        const int finHeight = std::max(1, int((style.pattern == 2 ? 10 : ry * .7f) * size));
-        const auto outline = sceneColor(63, 91, 105);
-        ellipse(p, stem, y + tail, finWidth + 1, finHeight + 1, outline);
-        ellipse(p, stem, y + tail, finWidth, finHeight, style.fins);
-        if (style.pattern == 0 || style.pattern == 1) {
-            ellipse(p, stem - direction * (finWidth - 1), y + tail,
-                    std::max(1, finWidth / 2), std::max(1, finHeight / 3), outline);
-        }
-        ellipse(p, x, y, rx + 1, ry + 1, outline);
-        ellipse(p, x, y - 1, rx, ry, style.body);
-        if (size > .55f) {
-            if (style.pattern == 3) {
-                ellipse(p, x - direction * rx / 3, y - 1, 2, ry - 1, style.accent);
-                ellipse(p, x - direction * rx * 2 / 3, y - 1, 2, std::max(1, ry - 3), style.accent);
-            } else if (style.pattern == 4) {
-                ellipse(p, x - direction * rx / 3, y - 4, 2, 2, style.accent);
-                ellipse(p, x - direction * rx / 2, y + 2, 2, 1, style.accent);
-            } else {
-                ellipse(p, x - direction * rx / 4, y - ry / 2,
-                        std::max(1, rx / 3), std::max(1, ry / 4), style.accent);
-            }
-            ellipse(p, x - direction * rx / 6, y + ry / 2, 3 + rx / 5, 2, style.fins);
-        }
-        const int eyeX = x + direction * rx / 2, eyeY = y - ry / 4;
-        const int eyeRadius = size > .75f ? 3 : 1;
-        if (fmodf(time + i * 1.7f, 7.0f) < .16f) {
-            rect(p, eyeX - 1, eyeY, 3, 1, outline);
-        } else {
-            ellipse(p, eyeX, eyeY, eyeRadius, eyeRadius, outline);
-            rect(p, eyeX, eyeY - 1, 1, 1, 0xffff);
-        }
-        if (size > .75f) ellipse(p, eyeX + direction * 2, y + 3, 2, 1, rgb(237,146,142));
+        const bool atCave = f.activity != FishActivity::Swim
+                          && x > CaveX - 30 && abs(y - CaveY) < 14;
+        const float size = atCave ? clampf((CaveX - f.x) / 25, .24f, 1) : 1;
+        drawFish(p, f.species, x, y, f.vx >= 0 ? 1 : -1, size, f.phase,
+                 fmodf(time + i * 1.7f, 7) < .16f);
     }
     for (const auto &heart : hearts) {
         if (!heart.active) continue;
@@ -409,4 +496,78 @@ for(auto &v:food){if(v.active)ellipse(p,(int)v.x,(int)v.y,2,2,rgb(205,139,79));}
         }
     }
 }
+static void roundedCard(uint16_t *p, int x, int y, int w, int h, int radius, uint16_t color) {
+    rect(p, x + radius, y, w - 2 * radius, h, color);
+    rect(p, x, y + radius, w, h - 2 * radius, color);
+    for (int column : {x + radius, x + w - radius - 1})
+        for (int row : {y + radius, y + h - radius - 1})
+            ellipse(p, column, row, radius, radius, color);
+}
+
+static void drawLabel(uint16_t *p, int x, int y, const guide_text::Label &label, uint16_t color) {
+    for (unsigned row = 0; row < label.h; ++row) {
+        for (unsigned col = 0; col < label.w; ++col) {
+            const unsigned bit = row * label.w + col;
+            if (label.bits[bit >> 3] & (128 >> (bit & 7))) {
+                const int px = x + int(col), py = y + int(row);
+                if (px >= 0 && px < W && py >= 0 && py < H) p[py * W + px] = color;
+            }
+        }
+    }
+}
+
+static void chevron(uint16_t *p, int x, int y, int direction, uint16_t color) {
+    line(p, x - 4 * direction, y - 5, x + 3 * direction, y, color);
+    line(p, x + 3 * direction, y, x - 4 * direction, y + 5, color);
+}
+
+void drawGuideButton(uint16_t *p) {
+    const uint16_t mint = rgb(220, 250, 225);
+    roundedCard(p, W - 42, 6, 35, 30, 7, rgb(26, 79, 91));
+    // Shared open-book icon, large touch target around the visible button.
+    roundedCard(p, W - 36, 13, 11, 15, 2, mint);
+    roundedCard(p, W - 24, 13, 11, 15, 2, mint);
+    for (int y : {17, 22}) {
+        rect(p, W - 34, y, 7, 1, rgb(61, 126, 120));
+        rect(p, W - 22, y, 7, 1, rgb(61, 126, 120));
+    }
+}
+
+void drawFishGuide(uint16_t *p, unsigned page, float time) {
+    static_assert(sizeof(guide_text::cards) / sizeof(guide_text::cards[0]) == SpeciesCount);
+    if (page >= SpeciesCount) return;
+    const auto *card = guide_text::cards[page];
+    const uint16_t paper = rgb(238, 250, 239), mint = rgb(161, 230, 201);
+    const uint16_t dark = rgb(26, 59, 73), muted = rgb(102, 155, 159);
+    std::fill(p, p + W * H, rgb(18, 47, 63));
+    roundedCard(p, 12, 6, 39, 29, 7, dark);
+    chevron(p, 27, 20, -1, mint);
+    line(p, 22, 20, 39, 20, mint);
+    drawLabel(p, (W - guide_text::title.w) / 2, 7, guide_text::title, paper);
+
+    roundedCard(p, 12, 41, 296, 90, 11, rgb(36, 89, 104));
+    ellipse(p, 224, 85, 63, 38, rgb(47, 109, 118));
+    for (int i = 0; i < 6; ++i) {
+        const int x = 159 + i * 23, y = 119 - int(fmodf(time * 5 + i * 11, 66));
+        ellipse(p, x, y, 2 + i % 2, 2 + i % 3, muted);
+        rect(p, x - 1, y - 1, 1, 1, mint);
+    }
+    drawFish(p, page, 223, 83 + int(sinf(time * 2) * 2), 1, 1.5f, time * 3, false);
+    drawLabel(p, 26, 51, card[0], paper);
+    drawLabel(p, 26, 95, card[1], mint);
+
+    roundedCard(p, 12, 138, 296, 64, 9, paper);
+    drawLabel(p, 25, 144, card[2], dark);
+    drawLabel(p, 25, 169, card[3], dark);
+    roundedCard(p, 13, 207, 37, 26, 6, dark);
+    roundedCard(p, W - 50, 207, 37, 26, 6, dark);
+    chevron(p, 31, 219, -1, page ? mint : muted);
+    chevron(p, W - 31, 219, 1, page + 1 < SpeciesCount ? mint : muted);
+    drawLabel(p, (W - guide_text::hint.w) / 2, 207, guide_text::hint, mint);
+    for (unsigned i = 0; i < SpeciesCount; ++i) {
+        ellipse(p, W / 2 + (int(i) - SpeciesCount / 2) * 10, 233,
+                i == page ? 3 : 2, 2, i == page ? paper : muted);
+    }
+}
+
 }

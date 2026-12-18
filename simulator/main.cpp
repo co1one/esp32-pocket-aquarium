@@ -1,5 +1,6 @@
 #include <SDL.h>
 #include "../src/scene.h"
+#include "../src/fish_guide.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -13,7 +14,7 @@ int main(int argc, char **argv) {
     }
 
     SDL_Window *window = SDL_CreateWindow(
-        "Pocket Aquarium — Click: feed | Arrows: tilt | M: shake | N: night",
+        "Pocket Aquarium — Click: feed/book | Arrows: tilt/page | M: shake | N: night",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 720,
         smokeTest ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN);
     SDL_Renderer *renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE) : nullptr;
@@ -30,6 +31,7 @@ int main(int argc, char **argv) {
     SDL_RenderSetLogicalSize(renderer, aquarium::W, aquarium::H);
 
     aquarium::Scene scene(smokeTest ? 1 : static_cast<uint32_t>(SDL_GetPerformanceCounter()));
+    aquarium::FishGuide guide;
     std::vector<uint16_t> pixels(aquarium::W * aquarium::H);
     bool running = true, paused = false, night = false;
     Uint64 last = SDL_GetPerformanceCounter();
@@ -38,10 +40,26 @@ int main(int argc, char **argv) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT) running = false;
-            if (event.type == SDL_MOUSEBUTTONDOWN) scene.feed(event.button.x, event.button.y);
+            if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP ||
+                (event.type == SDL_MOUSEMOTION && (event.motion.state & SDL_BUTTON_LMASK))) {
+                if (event.type == SDL_MOUSEBUTTONUP) {
+                    const aquarium::TouchPoint point{event.button.x, event.button.y};
+                    guide.sample(&point);
+                    for (int i = 0; i < 3; ++i) guide.sample(nullptr);
+                } else {
+                    const aquarium::TouchPoint point{
+                        event.type == SDL_MOUSEMOTION ? event.motion.x : event.button.x,
+                        event.type == SDL_MOUSEMOTION ? event.motion.y : event.button.y};
+                    if (guide.sample(&point)) scene.feed(point.x, point.y);
+                }
+            }
             if (event.type != SDL_KEYDOWN || event.key.repeat) continue;
             switch (event.key.keysym.sym) {
-                case SDLK_ESCAPE: running = false; break;
+                case SDLK_ESCAPE:
+                    if (guide.opened()) guide.close(); else running = false;
+                    break;
+                case SDLK_LEFT: if (guide.opened()) guide.next(-1); break;
+                case SDLK_RIGHT: if (guide.opened()) guide.next(1); break;
                 case SDLK_SPACE: paused = !paused; break;
                 case SDLK_m: scene.shake(); break;
                 case SDLK_n:
@@ -52,13 +70,19 @@ int main(int argc, char **argv) {
         }
 
         const Uint8 *keys = SDL_GetKeyboardState(nullptr);
-        scene.setTilt(.5f * (keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT]),
+        if (guide.opened()) scene.setTilt(0, 0);
+        else scene.setTilt(.5f * (keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT]),
                       .5f * (keys[SDL_SCANCODE_DOWN] - keys[SDL_SCANCODE_UP]));
         const Uint64 now = SDL_GetPerformanceCounter();
         const float elapsed = float(now - last) / SDL_GetPerformanceFrequency();
         last = now;
         if (!paused) scene.step(std::min(elapsed, .1f));
-        scene.draw(pixels.data());
+        if (guide.opened()) {
+            aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time);
+        } else {
+            scene.draw(pixels.data());
+            aquarium::drawGuideButton(pixels.data());
+        }
 
         SDL_UpdateTexture(texture, nullptr, pixels.data(), aquarium::W * sizeof(uint16_t));
         SDL_RenderClear(renderer);
