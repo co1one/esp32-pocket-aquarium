@@ -588,19 +588,34 @@ static void chevron(uint16_t *p, int x, int y, int direction, uint16_t color) {
 }
 
 void drawGuideButton(uint16_t *p) {
-    // A quiet translucent-looking aqua medallion rather than a boxed menu.
-    const int x = W - 23, y = 21;
-    const uint16_t rim = rgb(177, 228, 208), ink = rgb(37, 107, 117), paper = rgb(239, 252, 233);
-    ellipse(p, x, y + 2, 17, 15, rgb(53, 114, 126));
-    ellipse(p, x, y, 16, 15, rim);
-    ellipse(p, x, y, 14, 13, rgb(204, 241, 223));
-    roundedCard(p, x - 10, y - 7, 19, 14, 3, paper);
-    line(p, x - 1, y - 6, x - 1, y + 6, rim);
-    ellipse(p, x + 4, y, 4, 2, ink);
-    triangle(p, {x + 2, y}, {x, y - 3}, {x, y + 3}, ink);
-    rect(p, x + 6, y - 1, 1, 1, paper);
-    line(p, x - 8, y - 2, x - 5, y - 2, ink);
-    line(p, x - 8, y + 2, x - 5, y + 2, ink);
+    const int x = W - 24, y = 21;
+    const auto cover = rgb(32, 76, 91);
+    const auto page = rgb(255, 247, 219);
+    const auto shadedPage = rgb(234, 219, 182);
+    const auto ruling = rgb(116, 158, 153);
+    // The pages rise gently away from the spine; no outer badge competes
+    // with the open-book silhouette at the panel's native resolution.
+    for (int i = 0; i <= 15; ++i) {
+        const int fold = (15 - i) * (15 - i) / 65;
+        const int top = y - 10 + fold;
+        rect(p, x - i, top - 1, 1, 23, cover);
+        rect(p, x + i, top - 1, 1, 23, cover);
+        if (i == 0 || i == 15) continue;
+        rect(p, x - i, top, 1, 18, page);
+        rect(p, x + i, top, 1, 18, page);
+        rect(p, x - i, top + 18, 1, 2, shadedPage);
+        rect(p, x + i, top + 18, 1, 2, shadedPage);
+        if (i >= 4 && i <= 11) {
+            rect(p, x - i, top + 6, 1, 1, ruling);
+            rect(p, x - i, top + 10, 1, 1, ruling);
+            rect(p, x + i, top + 10, 1, 1, ruling);
+            if (i <= 8) rect(p, x + i, top + 14, 1, 1, ruling);
+        }
+    }
+    const auto bookmark = rgb(220, 125, 105);
+    rect(p, x + 9, y - 10, 3, 7, bookmark);
+    rect(p, x + 9, y - 3, 1, 1, bookmark);
+    rect(p, x + 11, y - 3, 1, 1, bookmark);
 }
 
 static void drawGuideCard(uint16_t *p, unsigned page, float time, int x) {
