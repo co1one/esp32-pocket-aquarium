@@ -36,22 +36,34 @@ int main(int argc, char **argv) {
     bool running = true, paused = false, night = false;
     Uint64 last = SDL_GetPerformanceCounter();
     int frames = 0;
+    bool mouseHeld = false;
+    aquarium::TouchPoint mouse{};
+    using Feeding = aquarium::FishGuide::Feeding;
+    const auto touch = [&](const aquarium::TouchPoint *point) {
+        const Feeding action = guide.sample(point, SDL_GetTicks());
+        const auto position = guide.feedingPoint();
+        if (action == Feeding::Single) scene.feed(position.x, position.y);
+        else if (action == Feeding::Pinch) scene.scatterFood(position.x, position.y);
+    };
     while (running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT) running = false;
-            if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP ||
-                (event.type == SDL_MOUSEMOTION && (event.motion.state & SDL_BUTTON_LMASK))) {
-                if (event.type == SDL_MOUSEBUTTONUP) {
-                    const aquarium::TouchPoint point{event.button.x, event.button.y};
-                    guide.sample(&point);
-                    for (int i = 0; i < 3; ++i) guide.sample(nullptr);
-                } else {
-                    const aquarium::TouchPoint point{
-                        event.type == SDL_MOUSEMOTION ? event.motion.x : event.button.x,
-                        event.type == SDL_MOUSEMOTION ? event.motion.y : event.button.y};
-                    if (guide.sample(&point)) scene.feed(point.x, point.y);
-                }
+            if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+                mouseHeld = true;
+                mouse = {event.button.x, event.button.y};
+                touch(&mouse);
+            } else if (event.type == SDL_MOUSEMOTION && mouseHeld) {
+                mouse = {event.motion.x, event.motion.y};
+                touch(&mouse);
+            } else if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT &&
+                       mouseHeld) {
+                mouseHeld = false;
+                for (int i = 0; i < 3; ++i) touch(nullptr);
+            } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST &&
+                       mouseHeld) {
+                mouseHeld = false;
+                guide.cancel();
             }
             if (event.type != SDL_KEYDOWN || event.key.repeat) continue;
             switch (event.key.keysym.sym) {
@@ -69,6 +81,7 @@ int main(int argc, char **argv) {
             }
         }
 
+        if (mouseHeld) touch(&mouse);
         const Uint8 *keys = SDL_GetKeyboardState(nullptr);
         if (guide.opened()) scene.setTilt(0, 0);
         else scene.setTilt(.5f * (keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT]),

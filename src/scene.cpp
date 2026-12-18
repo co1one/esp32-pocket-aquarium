@@ -13,18 +13,23 @@ struct Species {
     uint16_t body, fins, accent;
     uint8_t width, height;
     float speed;
+    int preferredDepth;
+    float hesitation;
+    float schooling;
+    float startle;
+
 };
 // Goldfish, tang, betta, clownfish, pearl, guppy, puffer, tetra, angelfish.
 const Species species[SpeciesCount] = {
-    {rgb(255,164,88), rgb(243,111,92), rgb(255,226,160), 15,11, 1.0f},
-    {rgb(105,187,249), rgb(250,224,106), rgb(58,110,175), 16,10, 1.2f},
-    {rgb(190,140,231), rgb(104,103,194), rgb(242,174,215), 13, 8, .84f},
-    {rgb(247,133,94), rgb(200,91,75), rgb(255,246,214), 15,10, 1.0f},
-    {rgb(250,223,230), rgb(177,157,209), rgb(255,248,244), 12,10, .91f},
-    {rgb(112,209,180), rgb(248,148,183), rgb(255,208,132), 12, 8, 1.3f},
-    {rgb(250,217,135), rgb(196,145,89), rgb(141,107,83),  12,12, .72f},
-    {rgb(104,184,217), rgb(246,141,129), rgb(179,248,241), 14, 6, 1.25f},
-    {rgb(245,236,185), rgb(145,169,185), rgb(105,129,157), 12,14, .80f},
+    {rgb(255,164,88), rgb(243,111,92), rgb(255,226,160), 15,11, 1.0f, 109, 0.12f, 0.25f, 0.65f},
+    {rgb(105,187,249), rgb(250,224,106), rgb(58,110,175), 16,10, 1.2f, 78, 0.00f, 0.70f, 0.50f},
+    {rgb(190,140,231), rgb(104,103,194), rgb(242,174,215), 13, 8, .84f, 61, 0.35f, 0.00f, 0.65f},
+    {rgb(247,133,94), rgb(200,91,75), rgb(255,246,214), 15,10, 1.0f, 122, 0.12f, 0.00f, 0.58f},
+    {rgb(250,223,230), rgb(177,157,209), rgb(255,248,244), 12,10, .91f, 75, 0.45f, 0.20f, 0.82f},
+    {rgb(112,209,180), rgb(248,148,183), rgb(255,208,132), 12, 8, 1.3f, 72, 0.00f, 0.80f, 0.65f},
+    {rgb(250,217,135), rgb(196,145,89), rgb(141,107,83),  12,12, .72f, 151, 0.85f, 0.00f, 1.00f},
+    {rgb(104,184,217), rgb(246,141,129), rgb(179,248,241), 14, 6, 1.25f, 103, 0.38f, 1.00f, 1.00f},
+    {rgb(245,236,185), rgb(145,169,185), rgb(105,129,157), 12,14, .80f, 120, 0.45f, 0.30f, 0.73f},
 };
 }
 
@@ -45,33 +50,60 @@ Scene::Scene(uint32_t seed) : randomState(seed ? seed : 0x1d5a0be5) {
         fish[i].nextRest = 10 + i * 5 + random() % 7;
     }
 }
-bool Scene::feed(float x, float y) {
-    if (!isfinite(x) || !isfinite(y) || x < 0 || x >= W || y < 0 || y >= H) return false;
-    rippleX = x;
-    rippleY = y;
-    rippleTime = .45f;
+static bool inside(float x, float y) {
+    return isfinite(x) && isfinite(y) && x >= 0 && x < W && y >= 0 && y < H;
+}
+
+bool Scene::addPellet(float x, float y, float drift, float sink) {
     for (auto &pellet : food) {
         if (pellet.active) continue;
-        // Keep taps at the glass or substrate reachable by the fish.
-        pellet = {clampf(x, 18, 302), clampf(y, 24, 175), true};
-        // A splash wakes the sleepers in sequence, not all on the same frame.
-        int wakeRank = 0;
-        for (auto &f : fish) {
-            if (f.activity == FishActivity::Hidden) {
-                const float wake = time + .45f + wakeRank++ * .65f + (f.hiding ? 1.1f : 0.0f);
-                f.wakeTime = std::min(f.wakeTime, wake);
-            } else if (f.activity == FishActivity::EnterCave && !f.hiding) {
-                if (f.x > CaveX - 30 && fabsf(f.y - CaveY) < 14) {
-                    f.activity = FishActivity::LeaveCave;
-                } else {
-                    f.activity = FishActivity::Swim;
-                    f.nextRest = time + 12 + random() % 12;
-                }
-            }
-        }
+        // Match the fishes' reachable water volume; never put food under the sand.
+        const float depth = clampf(y, 24, 175);
+        pellet = {clampf(x, 18, 302), depth, true, -1, drift, sink, time};
         return true;
     }
     return false;
+}
+
+void Scene::splash(float x, float y) {
+    rippleX = x;
+    rippleY = y;
+    rippleTime = .45f;
+    int wakeRank = 0;
+    for (auto &f : fish) {
+        if (f.activity == FishActivity::Hidden) {
+            const float wake = time + .45f + wakeRank++ * .65f + (f.hiding ? 1.1f : 0.0f);
+            f.wakeTime = std::min(f.wakeTime, wake);
+        } else if (f.activity == FishActivity::EnterCave && !f.hiding) {
+            if (f.x > CaveX - 30 && fabsf(f.y - CaveY) < 14) {
+                f.activity = FishActivity::LeaveCave;
+            } else {
+                f.activity = FishActivity::Swim;
+                f.nextRest = time + 12 + random() % 12;
+            }
+        }
+    }
+}
+
+bool Scene::feed(float x, float y) {
+    if (!inside(x, y) || !addPellet(x, y, 0, 13)) return false;
+    splash(x, y);
+    return true;
+}
+
+unsigned Scene::scatterFood(float x, float y) {
+    if (!inside(x, y)) return 0;
+    const float center = clampf(x, 70, W - 70);
+    const float depth = clampf(y, 31, 152);
+    constexpr float offset[] = {0, -23, 23, -44, 44};
+    constexpr float stagger[] = {0, -8, 10, 20, -5};
+    unsigned count = 0;
+    for (unsigned i = 0; i < 5; ++i) {
+        if (!addPellet(center + offset[i], depth + stagger[i], offset[i] * .36f, 9 + i * 1.3f)) break;
+        ++count;
+    }
+    if (count) splash(x, y);
+    return count;
 }
 void Scene::setDaylight(float value) {
     if (isfinite(value)) daylightTarget = clampf(value, 0, 1);
@@ -122,8 +154,9 @@ void Scene::step(float dt) {
     }
     for (auto &pellet : food) {
         if (!pellet.active) continue;
-        pellet.x = clampf(pellet.x + (tiltX * 44 + sloshVelocity * .10f) * dt, 18, 302);
-        pellet.y += dt * (13 + tiltY * 18);
+        pellet.x = clampf(pellet.x + (tiltX * 44 + sloshVelocity * .10f + pellet.drift) * dt, 18, 302);
+        pellet.drift *= 1 - dt * .9f;
+        pellet.y += dt * (pellet.sink + tiltY * 15);
         if (pellet.y > 211) pellet.active = false;
     }
     // Each pellet invites one fish. Keep its assignment until eaten or the
@@ -147,6 +180,9 @@ void Scene::step(float dt) {
             const auto &f = fish[i];
             if (targets[i] || f.activity != FishActivity::Swim || time < f.fedUntil) continue;
             const float dx = pellet.x - f.x, dy = pellet.y - f.y;
+            const auto &profile = species[f.species];
+            if (dx * dx + dy * dy > 30 * 30 &&
+                time - pellet.readyAt < profile.hesitation * (1 - .65f * f.hunger)) continue;
             const float distance = dx * dx + dy * dy - f.hunger * 2200;
             if (distance < best) { best = distance; pellet.owner = i; }
         }
@@ -215,12 +251,13 @@ void Scene::step(float dt) {
         }
         f.phase += dt * (2.6f + i * .13f + disturbance * 8);
         f.hunger = clampf(f.hunger + dt * .0007f, 0, 1);
-        float targetY = 82 + (i % 3) * 40 + 12 * sinf(time * .16f + i) + tiltY * 42;
+        const auto &profile = species[f.species];
+        float targetY = profile.preferredDepth + 13 * sinf(time * .16f + i) + tiltY * 42;
         Food *target = targets[i];
-        const float cruise = (14 + i) * species[f.species].speed;
+        const float cruise = (14 + i) * profile.speed;
         float desired = f.vx > 0 ? cruise : -cruise;
         if (disturbance > .05f) {
-            desired += (f.x < W / 2 ? -1 : 1) * disturbance * 105;
+            desired += (f.x < W / 2 ? -1 : 1) * disturbance * (47 + 70 * profile.startle);
             targetY += (i % 2 ? -1 : 1) * disturbance * 60;
         } else if (target) {
             const float dx = target->x - f.x, dy = target->y - f.y;
@@ -233,6 +270,29 @@ void Scene::step(float dt) {
                 hearts[i] = {clampf(f.x, 11, W - 12), f.y - 13, 0, true};
                 f.hunger = clampf(f.hunger - .18f, 0, 1);
             }
+        } else if (profile.schooling > 0) {
+            float groupX = 0, groupY = 0, groupV = 0;
+            unsigned peers = 0;
+            for (const auto &other : fish) {
+                if (&other == &f || other.activity != FishActivity::Swim ||
+                    species[other.species].schooling < .45f ||
+                    fabsf(other.x - f.x) > 115 || fabsf(other.y - f.y) > 80) continue;
+                groupX += other.x;
+                groupY += other.y;
+                groupV += other.vx;
+                ++peers;
+            }
+            if (peers) {
+                desired += profile.schooling * (clampf((groupX / peers - f.x) * .13f, -13, 13)
+                    + clampf((groupV / peers - desired) * .35f, -9, 9));
+                targetY += profile.schooling * clampf((groupY / peers - targetY) * .6f, -24, 24);
+            }
+        } else if (f.species == 2 || f.species == 3 || f.species == 6) {
+            // Solitary fish patrol their own patch: betta near the surface,
+            // clownfish by the cave, and puffer along the lower right.
+            const float home = f.species == 2 ? 85 : f.species == 3 ? 228 : 215;
+            if (f.x < home - 48) desired = cruise;
+            if (f.x > home + 48) desired = -cruise;
         }
         const float yield = target ? .36f : 1.0f;
         desired += tiltX * (target ? 22 : 54) + sloshVelocity * .14f

@@ -194,36 +194,58 @@ static void testMealHeart() {
 static void testFishGuide() {
     using namespace aquarium;
     FishGuide guide;
-    const auto release = [&guide] { for (int i = 0; i < 3; ++i) guide.sample(nullptr); };
+    using Feeding = FishGuide::Feeding;
+    uint32_t now = 0;
+    const auto sample = [&](const TouchPoint *point) { return guide.sample(point, now += 30); };
+    const auto release = [&] {
+        sample(nullptr);
+        sample(nullptr);
+        return sample(nullptr);
+    };
     const TouchPoint water{150, 100}, book{299, 22}, left{78, 105}, right{248, 105};
     const TouchPoint back{28, 18}, next{292, 219}, tall{81, 177};
-    assert(guide.sample(&water));
-    assert(!guide.sample(&water));
-    release();
-    assert(!guide.sample(&book) && guide.opened());
+    assert(sample(&water) == Feeding::None);
+    assert(sample(&water) == Feeding::None);
+    assert(release() == Feeding::Single);
+
+    assert(sample(&water) == Feeding::None);
+    now += 530;
+    assert(sample(&water) == Feeding::Pinch);
+    now += 700;
+    assert(sample(&water) == Feeding::None);
+    assert(release() == Feeding::None);
+
+    sample(&water);
+    sample(&right);
+    now += 530;
+    assert(sample(&right) == Feeding::None);
+    assert(release() == Feeding::None);
+
+    assert(sample(&book) == Feeding::None && guide.opened());
     release();
     assert(guide.page() == 0);
-    guide.sample(&right);
-    guide.sample(nullptr); // transient missed sample must not end the swipe
-    guide.sample(&left);
+    sample(&right);
+    sample(nullptr); // transient missed sample must not end the swipe
+    sample(&left);
     assert(guide.position() > 0 && guide.position() < 1 && guide.page() == 0);
     release();
     assert(guide.page() == 1);
     for (int i = 0; i < 30; ++i) guide.step(.016f);
     assert(guide.position() == 1);
-    guide.sample(&left);
-    guide.sample(&tall);
+    sample(&left);
+    sample(&tall);
     release();
     assert(guide.page() == 1);
-    guide.sample(&left);
-    guide.sample(&right);
+    sample(&left);
+    sample(&right);
     release();
     assert(guide.page() == 0);
-    for (int i = 0; i < SpeciesCount + 3; ++i) { guide.sample(&next); release(); }
+    for (int i = 0; i < SpeciesCount + 3; ++i) { sample(&next); release(); }
     assert(guide.page() == SpeciesCount - 1);
-    guide.sample(&back);
+    sample(&back);
     release();
-    assert(!guide.opened() && guide.sample(&water));
+    assert(!guide.opened());
+    assert(sample(&water) == Feeding::None && release() == Feeding::Single);
 
     std::vector<uint16_t> pixels(W * H), first(W * H);
     drawFishGuide(first.data(), 0, 0);
@@ -263,4 +285,36 @@ static void testFeedingBehavior() {
     assert(swarm.food[0].owner == firstOwner);
     assert(swarm.food[1].owner >= 0 && swarm.food[1].owner != firstOwner);
 }
-int main(){testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testScatterAndPersonalities() {
+    using namespace aquarium;
+    Scene scene(7);
+    assert(scene.scatterFood(1, 100) == 5);
+    for (int i = 1; i < 5; ++i) {
+        for (int j = 0; j < i; ++j) {
+            assert(std::fabs(scene.food[i].x - scene.food[j].x) >= 18);
+        }
+    }
+    assert(scene.scatterFood(160, 90) == 5);
+    assert(scene.scatterFood(160, 70) == 2);
+    assert(scene.scatterFood(160, 70) == 0);
+
+    Scene bold(7), shy(7);
+    for (auto *tank : {&bold, &shy}) {
+        for (auto &fish : tank->fish) {
+            fish.activity = FishActivity::Hidden;
+            fish.wakeTime = 10;
+        }
+        auto &fish = tank->fish[0];
+        fish.activity = FishActivity::Swim;
+        fish.x = 70; fish.y = 110; fish.vx = 0;
+        tank->feed(160, 110);
+    }
+    bold.fish[0].species = 5; // guppy
+    shy.fish[0].species = 6;  // puffer
+    bold.step(.1f); shy.step(.1f);
+    assert(bold.food[0].owner == 0);
+    assert(shy.food[0].owner == -1);
+    for (int i = 0; i < 8; ++i) shy.step(.1f);
+    assert(shy.food[0].owner == 0);
+}
+int main(){testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

@@ -15,7 +15,7 @@ struct Fish {
     bool hiding = false;
     float fedUntil = 0;
 };
-struct Food { float x, y; bool active; int8_t owner = -1; };
+struct Food { float x, y; bool active; int8_t owner = -1; float drift = 0, sink = 13, readyAt = 0; };
 
 class Scene {
 public:
@@ -30,12 +30,15 @@ public:
     void setTilt(float x, float y);
     void shake();
     bool feed(float x, float y);
+    unsigned scatterFood(float x, float y);
 
 private:
     struct MealHeart { float x = 0, y = 0, age = 0; bool active = false; };
     MealHeart hearts[N]{};
     uint32_t randomState;
     uint32_t random();
+    bool addPellet(float x, float y, float drift, float sink);
+    void splash(float x, float y);
     float tiltX = 0, tiltY = 0, disturbance = 0;
     float slosh = 0, sloshVelocity = 0;
     float rippleX = 0, rippleY = 0, rippleTime = 0;

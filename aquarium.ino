@@ -79,11 +79,16 @@ static void pollTouch() {
   if (pressed && !aquarium::landscapeTouch(rawX, rawY, location)) return;
   const bool wasOpen = guide.opened();
   const unsigned oldPage = guide.page();
-  if (guide.sample(pressed ? &location : nullptr)) {
+  using Feeding = aquarium::FishGuide::Feeding;
+  const Feeding action = guide.sample(pressed ? &location : nullptr, millis());
+  if (action != Feeding::None) {
     ++touchEvents;
-    const bool fed = scene.feed(location.x, location.y);
-    Serial.printf("touch raw=%u,%u landscape=%d,%d fed=%d\n",
-                  rawX, rawY, location.x, location.y, fed);
+    const auto point = guide.feedingPoint();
+    const unsigned pellets = action == Feeding::Pinch
+        ? scene.scatterFood(point.x, point.y)
+        : static_cast<unsigned>(scene.feed(point.x, point.y));
+    Serial.printf("touch landscape=%d,%d feeding=%s pellets=%u\n", point.x, point.y,
+                  action == Feeding::Pinch ? "pinch" : "tap", pellets);
   }
   if (wasOpen != guide.opened() || oldPage != guide.page()) {
     Serial.printf("guide open=%d species=%u\n", guide.opened(), guide.page() + 1);
