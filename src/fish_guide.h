@@ -3,20 +3,81 @@
 #include <algorithm>
 #include <cmath>
 #include "touch_input.h"
+#include "power_logic.h"
 
 namespace aquarium {
 class FishGuide {
 public:
+    enum class Popup : uint8_t { None = 0, Brightness = 1, Volume = 2, Pomodoro = 3 };
+    enum class PressedBtn : uint8_t { None = 0, Bright, Battery, Clock, Sound, Quiet, Guide };
+    enum class Action {
+        None, Single, Pinch, PinchTick,
+        ToggleQuiet, ToggleMute, ToggleAmbient, CycleBrightness,
+        ToggleAutoDay, ToggleBubbleClock, ToggleHourlyChime, CycleAutoSleep, CycleTheme, CycleEcoPreset,
+        RandomizeTank, ResetDefaultLayout, ClearCacheConfirmed,
+        CyclePureView, TogglePureViewQuick, ToggleGlassMist, CycleHydrate, PeekHud, SyncNetwork, StartWifiPortal,
+        ClockHourDec, ClockHourInc, ClockMinDec, ClockMinInc, SaveClockTime,
+        StartPomo15, StartPomo25, StartPomo45, StopPomo,
+        BrightnessSlide, BrightnessSlideEnd,
+        VolumeSlide, VolumeSlideEnd,
+        GuidePoke, GuideInvite, GuidePin, GuideNextInTank, SelectCharm, ReplayWonder
+    };
+
     bool opened() const { return open; }
+    bool settingsOpened() const { return settingsOpen; }
+    uint8_t settingsTab() const { return tab; }
+    void setSettingsTab(uint8_t nextTab) { tab = nextTab <= 2 ? nextTab : 0; resetClearCacheConfirm(); }
+    uint8_t clearCacheStage() const { return clearConfirmStage; }
+    float clearCacheTimeFrac() const { return clearConfirmStage > 0 ? std::max(0.0f, std::min(1.0f, clearConfirmTimer / 4.0f)) : 0.0f; }
+    void resetClearCacheConfirm() { clearConfirmStage = 0; clearConfirmTimer = 0.0f; }
+    Popup activePopup() const { return popup; }
+    PressedBtn pressedButton() const {
+        if (!held || open || settingsOpen) return PressedBtn::None;
+        if (brightPress) return PressedBtn::Bright;
+        if (settingsPress) return PressedBtn::Battery;
+        if (clockPress) return PressedBtn::Clock;
+        if (soundPress) return PressedBtn::Sound;
+        if (quietPress) return PressedBtn::Quiet;
+        return PressedBtn::None;
+    }
+    bool overlayOpen() const { return open || settingsOpen || popup != Popup::None; }
     unsigned page() const { return selected; }
     float position() const { return visual; }
-    void close() { open = false; visual = selected; }
+    float sliderNormalized() const { return sliderVal; }
+    uint8_t chosenCharmSlot() const { return charmSlot; }
+    int8_t selectedWonderSlot() const { return wonderSlot; }
+    void clearSelectedWonder() { wonderSlot = -1; }
+    void close() { open = false; settingsOpen = false; resetClearCacheConfirm(); popup = Popup::None; popupTimer = 0; visual = selected; }
+    void closePopup() { popup = Popup::None; popupTimer = 0; }
+    void openPopup(Popup p) {
+        if (open || settingsOpen) return;
+        popup = p;
+        popupTimer = p == Popup::None ? 0.0f : PopupDuration;
+    }
     void setPage(unsigned page) {
         selected = page % GuidePageCount;
+        if (selected < TotalSpeciesCount) lastFishPage = selected;
         visual = static_cast<float>(selected);
     }
-    void cancel() { held = dragging = waterPress = false; }
+    void cancel() {
+        held = dragging = waterPress = waterStir = false;
+        brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = false;
+        soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = dismissPress = false;
+        soundLongSent = pinchSent = false;
+    }
     void step(float dt) {
+        if (dt > 0) previewReact = std::max(0.0f, previewReact - dt);
+        if (clearConfirmStage > 0 && dt > 0) {
+            clearConfirmTimer -= dt;
+            if (clearConfirmTimer <= 0.0f) resetClearCacheConfirm();
+        }
+        if (popup != Popup::None && !held && dt > 0) {
+            popupTimer -= dt;
+            if (popupTimer <= 0.0f) {
+                popup = Popup::None;
+                popupTimer = 0.0f;
+            }
+        }
         if (!open || dragging || dt <= 0) return;
         float target = static_cast<float>(selected);
         const float difference = target - visual;
@@ -29,20 +90,123 @@ public:
         const int count = GuidePageCount;
         const int candidate = (static_cast<int>(selected) + direction % count + count) % count;
         selected = static_cast<unsigned>(candidate);
+        if (selected < TotalSpeciesCount) lastFishPage = selected;
+        previewReact = 0.0f;
     }
 
-    enum class Action { None, Single, Pinch, ToggleQuiet };
     TouchPoint feedingPoint() const { return start; }
+    // Intentional gliding (>=22px from press point) activates water stirring & firefly wand,
+    // NEVER stealing stationary long-press food scattering (which tolerates up to 18px finger wobble!).
+    bool stirringWater() const { return held && waterPress && waterStir && !pinchSent; }
+    // Subtle contracting golden gathering ring shown while holding still 110ms..340ms for pinch-sprinkle!
+    float pinchChargeProgress() const {
+        if (!held || !waterPress || waterStir || pinchSent || lastSampleMs < startedMs) return 0.0f;
+        const uint32_t elapsed = lastSampleMs - startedMs;
+        if (elapsed < 110) return 0.0f;
+        const float t = float(elapsed - 110) / float(340 - 110);
+        return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    }
+    bool pinchSprinkling() const { return held && waterPress && pinchSent; }
+    TouchPoint touchPosition() const { return end; }
+    float previewReaction() const { return previewReact; }
+    void triggerPreviewReact() { previewReact = 1.6f; }
 
     // Valid null reports debounce release. Callers skip failed I2C reads.
-    Action sample(const TouchPoint *point, uint32_t nowMs) {
+    Action sample(const TouchPoint *point, uint32_t nowMs, bool hudHidden = false,
+                  bool clockVisible = true, bool bigClockActive = false) {
+        lastSampleMs = nowMs;
         if (!point) {
             if (!held || ++emptySamples != 3) return Action::None;
             held = false;
             dragging = false;
-            if (startedInGuide) finish();
-            if (quietPress && !moved) return Action::ToggleQuiet;
-            if (waterPress && !moved && !pinchSent) return Action::Single;
+            if (startedInGuide) return finishGuide();
+            if (startedInSettings) return finishSettings();
+            if (brightSliderPress) {
+                brightSliderPress = false;
+                popupTimer = PopupDuration;
+                return Action::BrightnessSlideEnd;
+            }
+            if (volSliderPress) {
+                volSliderPress = false;
+                popupTimer = PopupDuration;
+                return Action::VolumeSlideEnd;
+            }
+            if (volMutePress) {
+                volMutePress = false;
+                popupTimer = PopupDuration;
+                return !moved ? Action::ToggleMute : Action::None;
+            }
+            if (volAmbientPress) {
+                volAmbientPress = false;
+                popupTimer = PopupDuration;
+                return !moved ? Action::ToggleAmbient : Action::None;
+            }
+            if (brightPress) {
+                brightPress = false;
+                if (!moved) {
+                    popup = (popup == Popup::Brightness) ? Popup::None : Popup::Brightness;
+                    popupTimer = popup == Popup::None ? 0.0f : PopupDuration;
+                }
+                return Action::None;
+            }
+            if (soundPress) {
+                soundPress = false;
+                if (!moved && !soundLongSent) {
+                    popup = (popup == Popup::Volume) ? Popup::None : Popup::Volume;
+                    popupTimer = popup == Popup::None ? 0.0f : PopupDuration;
+                }
+                return Action::None;
+            }
+            if (quietPress && !moved) {
+                popup = Popup::None;
+                return Action::ToggleQuiet;
+            }
+            if (settingsPress && !moved) {
+                popup = Popup::None;
+                settingsOpen = true;
+                return Action::None;
+            }
+            if (clockPress) {
+                clockPress = false;
+                if (!moved) {
+                    popup = (popup == Popup::Pomodoro) ? Popup::None : Popup::Pomodoro;
+                    popupTimer = popup == Popup::None ? 0.0f : PopupDuration * 1.5f;
+                }
+                return Action::None;
+            }
+            if (hudPeekPress) {
+                hudPeekPress = false;
+                return !moved ? Action::PeekHud : Action::None;
+            }
+            if (pomoBtnPress) {
+                pomoBtnPress = false;
+                if (!moved) {
+                    popup = Popup::None;
+                    popupTimer = 0.0f;
+                    if (start.y >= 66 && start.y <= 97) {
+                        if (start.x < 137) return Action::StartPomo15;
+                        if (start.x < 183) return Action::StartPomo25;
+                        return Action::StartPomo45;
+                    }
+                    if (start.y > 97 && start.y <= 128) {
+                        if (start.x < 160) return Action::StopPomo;
+                        return Action::TogglePureViewQuick;
+                    }
+                    if (start.y > 128 && start.y <= 160) {
+                        if (start.x < 160) return Action::SyncNetwork;
+                        return Action::StartWifiPortal;
+                    }
+                }
+                return Action::None;
+            }
+            if (dismissPress) {
+                dismissPress = false;
+                popup = Popup::None;
+                popupTimer = 0.0f;
+                return Action::None;
+            }
+            if (waterPress && !waterStir && !pinchSent &&
+                std::abs(end.x - start.x) < 16 && std::abs(end.y - start.y) < 16) return Action::Single;
             return Action::None;
         }
         emptySamples = 0;
@@ -50,54 +214,348 @@ public:
             end = *point;
             const int dx = end.x - start.x, dy = end.y - start.y;
             moved |= std::abs(dx) >= 10 || std::abs(dy) >= 10;
-            if (startedInGuide && open &&
-                (dragging || (std::abs(dx) >= 6 && std::abs(dx) > std::abs(dy)))) {
-                dragging = true;
-                visual = dragFrom - float(dx) / W;
+            if (waterPress && !pinchSent && (dx * dx + dy * dy) >= 22 * 22) {
+                waterStir = true;
             }
-            if (waterPress && !moved && !pinchSent && nowMs - startedMs >= 525) {
+            if (brightSliderPress) {
+                popupTimer = PopupDuration;
+                sliderVal = mapSlider(point->y, BrightTrackTop, BrightTrackBottom);
+                return Action::BrightnessSlide;
+            }
+            if (volSliderPress) {
+                popupTimer = PopupDuration;
+                sliderVal = mapSlider(point->y, VolTrackTop, VolTrackBottom);
+                return Action::VolumeSlide;
+            }
+            if (soundPress && !moved && !soundLongSent && nowMs - startedMs >= SoundLongPressMs) {
+                soundLongSent = true;
+                if (popup == Popup::Brightness) popup = Popup::None;
+                else if (popup == Popup::Volume) popupTimer = PopupDuration;
+                return Action::ToggleMute;
+            }
+            if (startedInGuide && open) {
+                // Hold < or > nav pills >= 360ms for snappy continuous rapid page flipping across 25 pages!
+                if (!dragging && !moved && start.y >= H - 37 && (start.x < 58 || start.x >= W - 58)) {
+                    const uint32_t heldMs = nowMs - startedMs;
+                    if (heldMs >= 360 && nowMs - lastRepeatMs >= 130) {
+                        next(start.x < 58 ? -1 : 1);
+                        lastRepeatMs = nowMs;
+                        guideRepeated = true;
+                    }
+                    return Action::None;
+                }
+                if (dragging || (std::abs(dx) >= 6 && std::abs(dx) > std::abs(dy))) {
+                    dragging = true;
+                    visual = dragFrom - float(dx) / W;
+                }
+            }
+            // Continuous Pinch-Sprinkle Feeding:
+            // Hold still 340ms -> first pinch (3 pellets); keep holding -> every 350ms sprinkles 2 pellets right under fingertip!
+            if (waterPress && !waterStir && !pinchSent && nowMs - startedMs >= 340) {
                 pinchSent = true;
+                lastPinchTickMs = nowMs;
                 return Action::Pinch;
+            }
+            if (waterPress && pinchSent && nowMs - lastPinchTickMs >= 350) {
+                lastPinchTickMs = nowMs;
+                return Action::PinchTick;
             }
             return Action::None;
         }
         held = true;
         start = end = *point;
         startedInGuide = open;
-        const bool book = point->x >= W - 49 && point->y < 47;
-        quietPress = !open && point->x >= W - 91 && point->x < W - 49 && point->y < 47;
-        waterPress = !open && !book && !quietPress;
-        if (book) open = true;
-        startedMs = nowMs;
-        moved = pinchSent = false;
+        startedInSettings = settingsOpen;
+        startedMs = lastRepeatMs = nowMs;
+        moved = waterStir = pinchSent = soundLongSent = guideRepeated = false;
+        brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = false;
+        soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = waterPress = dismissPress = false;
         dragFrom = visual;
+
+        if (open || settingsOpen) return Action::None;
+
+        // Unified 25x25 top-bar icon hitboxes (exact 6px gaps: Bright=18, Battery=49, Clock=144, Sound=239, Quiet=270, Guide=301).
+        // When Pure Viewing Mode hides the HUD, tapping the top strip gently wakes the HUD for 6s without mis-triggering!
+        const bool inTopBar = point->y < 42;
+        if (hudHidden && inTopBar) {
+            if (clockVisible && point->x >= 72 && point->x <= 248) {
+                clockPress = true;
+                return Action::None;
+            }
+            hudPeekPress = true;
+            return Action::None;
+        }
+        if (inTopBar && point->x >= 286) {
+            popup = Popup::None;
+            open = true;
+            return Action::None;
+        }
+        if (inTopBar && point->x >= 255 && point->x < 286) {
+            quietPress = true;
+            return Action::None;
+        }
+        if (inTopBar && point->x >= 222 && point->x < 255) {
+            soundPress = true;
+            return Action::None;
+        }
+        if (inTopBar && point->x < 34) {
+            brightPress = true;
+            return Action::None;
+        }
+        if (inTopBar && point->x >= 34 && point->x < 66) {
+            settingsPress = true;
+            return Action::None;
+        }
+        if (inTopBar && point->x >= 92 && point->x <= 220) {
+            clockPress = true;
+            return Action::None;
+        }
+
+        // Active popup hitboxes (Brightness, Volume, or Unified Clock/Weather/Pomodoro hub).
+        if (popup == Popup::Pomodoro) {
+            if (point->x >= 74 && point->x <= 246 && point->y >= 40 && point->y <= 184) {
+                pomoBtnPress = true;
+                popupTimer = PopupDuration * 1.6f;
+                return Action::None;
+            }
+            dismissPress = true;
+            return Action::None;
+        }
+        if (popup == Popup::Brightness) {
+            if (point->x <= 48 && point->y >= 40 && point->y <= 212) {
+                brightSliderPress = true;
+                popupTimer = PopupDuration;
+                sliderVal = mapSlider(point->y, BrightTrackTop, BrightTrackBottom);
+                return Action::BrightnessSlide;
+            }
+            dismissPress = true;
+            return Action::None;
+        }
+        if (popup == Popup::Volume) {
+            if (point->x >= 210 && point->x <= 268 && point->y >= 40 && point->y <= 161) {
+                volSliderPress = true;
+                popupTimer = PopupDuration;
+                sliderVal = mapSlider(point->y, VolTrackTop, VolTrackBottom);
+                return Action::VolumeSlide;
+            }
+            if (point->x >= 210 && point->x <= 268 && point->y > 161 && point->y <= 189) {
+                volMutePress = true;
+                popupTimer = PopupDuration;
+                return Action::None;
+            }
+            if (point->x >= 210 && point->x <= 268 && point->y > 189 && point->y <= 230) {
+                volAmbientPress = true;
+                popupTimer = PopupDuration;
+                return Action::None;
+            }
+            dismissPress = true;
+            return Action::None;
+        }
+        // Minimalist Desk Big Clock: direct tap on the floating big-clock capsule opens the Clock/Menu popup cleanly!
+        if (bigClockActive && popup == Popup::None &&
+            point->x >= 92 && point->x <= 228 && point->y >= 42 && point->y <= 108) {
+            clockPress = true;
+            return Action::None;
+        }
+
+        waterPress = true;
         return Action::None;
     }
 
 private:
+    static constexpr float PopupDuration = 3.8f;
+    static constexpr uint32_t SoundLongPressMs = 450;
+    static constexpr int BrightTrackTop = 54, BrightTrackBottom = 168;
+    static constexpr int VolTrackTop = 52, VolTrackBottom = 142;
+
+    static float mapSlider(int y, int topY, int bottomY) {
+        const float v = float(bottomY - y) / float(bottomY - topY);
+        return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+    }
+
     TouchPoint start{}, end{};
     unsigned selected = 0;
+    unsigned lastFishPage = 0;
     unsigned emptySamples = 0;
-    uint32_t startedMs = 0;
-    bool waterPress = false, pinchSent = false, quietPress = false;
-    float visual = 0, dragFrom = 0;
+    uint32_t startedMs = 0, lastRepeatMs = 0, lastSampleMs = 0, lastPinchTickMs = 0;
+    bool waterPress = false, waterStir = false, pinchSent = false, guideRepeated = false;
+    bool brightPress = false, brightSliderPress = false;
+    bool soundPress = false, soundLongSent = false;
+    bool volSliderPress = false, volMutePress = false, volAmbientPress = false;
+    bool quietPress = false, settingsPress = false, clockPress = false, pomoBtnPress = false, hudPeekPress = false, dismissPress = false;
+    Popup popup = Popup::None;
+    uint8_t tab = 0;
+    uint8_t clearConfirmStage = 0;
+    float clearConfirmTimer = 0.0f;
+    uint8_t charmSlot = 0;
+    int8_t wonderSlot = -1;
+    float popupTimer = 0.0f;
+    float sliderVal = 0.5f;
+    float visual = 0, dragFrom = 0, previewReact = 0;
     bool dragging = false, moved = false;
-    bool open = false, held = false, startedInGuide = false;
+    bool open = false, settingsOpen = false, held = false, startedInGuide = false, startedInSettings = false;
 
-    void finish() {
-        if (!open) return;
+    Action finishGuide() {
+        if (!open) return Action::None;
         const int dx = end.x - start.x;
         const int dy = end.y - start.y;
         if (std::abs(dx) >= 23 && std::abs(dx) > std::abs(dy)) {
             next(dx < 0 ? 1 : -1);
-        } else if (!moved && std::abs(dx) < 10 && std::abs(dy) < 10) {
-            if (start.x < 54 && start.y < 49) close();
+            return Action::None;
+        }
+        if (!moved && std::abs(dx) < 10 && std::abs(dy) < 10) {
+            if (guideRepeated) { guideRepeated = false; return Action::None; }
+            if (start.x < 43 && start.y < 42) close();
+            else if (start.y < 38 && start.x >= 43 && start.x <= 243) {
+                // Direct 1-tap 4-section header tabs: [图鉴] [奇遇] [挂件] [档案]!
+                if (start.x < 93) setPage(lastFishPage);
+                else if (start.x < 143) setPage(WonderScrapbookPage);
+                else if (start.x < 193) setPage(CharmShelfPage);
+                else setPage(ArchivePage);
+                previewReact = 0.0f;
+            }
+            else if (start.y < 38 && start.x > 243) {
+                // Clickable top-right [缸 X/8] pill jumps straight to the next fish currently in the tank!
+                return Action::GuideNextInTank;
+            }
             else if (start.y >= H - 37 && start.x < 58) next(-1);
             else if (start.y >= H - 37 && start.x >= W - 58) next(1);
+            else if (selected == WonderScrapbookPage) {
+                // Top-right [★ 重温奇遇] replay button when a collected wonder is selected!
+                if (start.x >= 210 && start.x <= 306 && start.y >= 42 && start.y <= 67) {
+                    if (wonderSlot >= 0) return Action::ReplayWonder;
+                    return Action::None;
+                }
+                // Full 8-Wonder 2 columns x 4 rows grid (slots 0..7 including BlueTears!).
+                if (start.y >= 67 && start.y <= 199 && start.x >= 16 && start.x <= 304) {
+                    const int col = start.x >= 160 ? 1 : 0;
+                    const int row = (start.y - 67) / 32;
+                    if (row >= 0 && row < 4) {
+                        const int idx = row * 2 + col;
+                        if (idx < WonderKindCount) {
+                            wonderSlot = (wonderSlot == idx) ? -1 : int8_t(idx);
+                        }
+                    }
+                }
+            } else if (selected == CharmShelfPage) {
+                if (start.x >= 220 && start.x <= 306 && start.y >= 42 && start.y <= 72) {
+                    charmSlot = 0;
+                    return Action::SelectCharm;
+                }
+                if (start.y >= 76 && start.y <= 130) {
+                    if (start.x >= 16 && start.x <= 156) { charmSlot = 1; return Action::SelectCharm; }
+                    if (start.x >= 164 && start.x <= 304) { charmSlot = 2; return Action::SelectCharm; }
+                }
+                if (start.y >= 134 && start.y <= 188) {
+                    if (start.x >= 16 && start.x <= 156) { charmSlot = 3; return Action::SelectCharm; }
+                    if (start.x >= 164 && start.x <= 304) { charmSlot = 4; return Action::SelectCharm; }
+                }
+            } else if (selected < TotalSpeciesCount) {
+                if (start.x >= 16 && start.x <= 96 && start.y >= 110 && start.y <= 136) {
+                    return Action::GuideInvite;
+                } else if (start.x >= 97 && start.x <= 164 && start.y >= 110 && start.y <= 136) {
+                    return Action::GuidePin;
+                } else if (start.x >= 165 && start.x <= 304 && start.y >= 40 && start.y <= 136) {
+                    previewReact = 1.6f;
+                    return Action::GuidePoke;
+                }
+            }
         }
+        return Action::None;
+    }
+
+    Action finishSettings() {
+        if (!settingsOpen) return Action::None;
+        if (moved || std::abs(end.x - start.x) >= 12 || std::abs(end.y - start.y) >= 12) return Action::None;
+        if (start.x < 54 && start.y < 49) { settingsOpen = false; resetClearCacheConfirm(); return Action::None; }
+        // 3-Tab header pills: [鱼缸声画] (58..137), [时间电源] (143..222), [更多管理] (228..308)
+        if (start.y < 38) {
+            if (start.x >= 56 && start.x <= 139) { tab = 0; resetClearCacheConfirm(); return Action::None; }
+            if (start.x >= 141 && start.x <= 224) { tab = 1; resetClearCacheConfirm(); return Action::None; }
+            if (start.x >= 226 && start.x <= 310) { tab = 2; resetClearCacheConfirm(); return Action::None; }
+            return Action::None;
+        }
+        if (tab == 0) {
+            // Tab 0 (鱼缸声画): Row 0 = 背景 + 套装, Row 1 = 声景, Row 2 = 纯净观赏, Row 3 = 安静模式
+            if (start.y >= 128 && start.y < 151) {
+                if (start.x >= 20 && start.x <= 158) return Action::CycleTheme;
+                if (start.x >= 160 && start.x <= 306) return Action::CycleEcoPreset;
+            }
+            if (start.x >= 165 && start.x <= 306) {
+                if (start.y >= 151 && start.y < 173) return Action::ToggleAmbient;
+                if (start.y >= 173 && start.y < 195) return Action::CyclePureView;
+                if (start.y >= 195 && start.y < 219) return Action::ToggleQuiet;
+            }
+        } else if (tab == 1) {
+            // Tab 1 (时间电源): Clock calibration card (y=41..123) + Time/Power/Mist toggles (y=128..219)
+            if (start.y >= 46 && start.y <= 80) {
+                if (start.x >= 194 && start.x <= 245) return Action::SaveClockTime;
+                if (start.x >= 247 && start.x <= 306) return Action::SyncNetwork;
+            }
+            if (start.y >= 82 && start.y <= 120) {
+                if (start.x >= 20 && start.x <= 78) return Action::ClockHourDec;
+                if (start.x >= 80 && start.x <= 140) return Action::ClockHourInc;
+                if (start.x >= 174 && start.x <= 232) return Action::ClockMinDec;
+                if (start.x >= 234 && start.x <= 296) return Action::ClockMinInc;
+            }
+            if (start.y >= 151 && start.y < 173) {
+                if (start.x >= 20 && start.x <= 158) return Action::ToggleHourlyChime;
+                if (start.x >= 160 && start.x <= 306) return Action::ToggleBubbleClock;
+            }
+            if (start.x >= 165 && start.x <= 306) {
+                if (start.y >= 128 && start.y < 151) return Action::ToggleAutoDay;
+                if (start.y >= 173 && start.y < 195) return Action::CycleAutoSleep;
+            }
+            if (start.y >= 195 && start.y < 219) {
+                if (start.x >= 20 && start.x <= 158) return Action::ToggleGlassMist;
+                if (start.x >= 160 && start.x <= 306) return Action::CycleHydrate;
+            }
+        } else {
+            // Tab 2 (更多管理): Card 1 = Randomize Tank + Default Layout; Card 2 = 3-Step Confirmed Soft Cache Reset!
+            if (start.y >= 84 && start.y <= 120) {
+                if (start.x >= 18 && start.x <= 208) {
+                    resetClearCacheConfirm();
+                    settingsOpen = false;
+                    return Action::RandomizeTank;
+                }
+                if (start.x >= 210 && start.x <= 304) {
+                    resetClearCacheConfirm();
+                    settingsOpen = false;
+                    return Action::ResetDefaultLayout;
+                }
+            }
+            if (start.y >= 176 && start.y <= 214 && start.x >= 20 && start.x <= 300) {
+                if (clearConfirmStage == 0) {
+                    clearConfirmStage = 1;
+                    clearConfirmTimer = 4.0f;
+                    return Action::None;
+                }
+                if (clearConfirmStage == 1) {
+                    clearConfirmStage = 2;
+                    clearConfirmTimer = 4.0f;
+                    return Action::None;
+                }
+                resetClearCacheConfirm();
+                settingsOpen = false;
+                return Action::ClearCacheConfirmed;
+            }
+            // Any tap outside the danger button immediately disarms confirmation!
+            resetClearCacheConfirm();
+        }
+        return Action::None;
     }
 };
 
-void drawAquarium(uint16_t *pixels, const Scene &scene);
-void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -999);
+void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power = nullptr,
+                  FishGuide::Popup activePopup = FishGuide::Popup::None,
+                  FishGuide::PressedBtn pressedBtn = FishGuide::PressedBtn::None,
+                  float pinchCharge = 0.0f, int pinchX = 0, int pinchY = 0, bool pinchActive = false);
+void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -999,
+                   const Scene *scene = nullptr, float previewReact = 0, int8_t selectedWonder = -1);
+void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &power,
+                      uint8_t tab = 0, int editClockMin = -1,
+                      uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f);
+void drawShutdownAnimation(uint16_t *pixels, float progress, float time);
+void drawSyncingOverlay(uint16_t *pixels, float time);
+void drawWifiPortalOverlay(uint16_t *pixels, float time);
 }

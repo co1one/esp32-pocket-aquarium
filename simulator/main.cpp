@@ -36,19 +36,98 @@ int main(int argc, char **argv) {
     aquarium::AquariumDragGesture dragGesture;
     std::vector<uint16_t> pixels(aquarium::W * aquarium::H);
     bool running = true, paused = false, night = false;
+    aquarium::PowerStatus simPower{3.94f, 75, true, false, false, false, 0.0f};
+    int simClockMin = 17 * 60 + 45;
+    int editClockMin = simClockMin;
+    scene.applyClockMinutes(simClockMin, true);
+    scene.applyCalendarDate({2026, 12, 19});
+    scene.setLiveWeather(14, aquarium::WeatherKind::Clear);
+    scene.triggerDailyGreeting();
+    float shutdownPreview = -1.0f;
     Uint64 last = SDL_GetPerformanceCounter();
     int frames = 0;
     bool mouseHeld = false;
     aquarium::TouchPoint mouse{};
     using Action = aquarium::FishGuide::Action;
     const auto touch = [&](const aquarium::TouchPoint *point) {
-        if (dragGesture.sample(scene, point, !guide.opened())) return;
-        const Action action = guide.sample(point, SDL_GetTicks());
+        if (dragGesture.sample(scene, point, !guide.overlayOpen(), SDL_GetTicks())) {
+            if (dragGesture.consumeClamLongPress()) scene.triggerMusicBubbles();
+            aquarium::AquariumDragGesture::Target tapWhich{};
+            aquarium::TouchPoint propTap{};
+            if (dragGesture.consumePropTap(tapWhich, propTap)) {
+                using T = aquarium::AquariumDragGesture::Target;
+                if (tapWhich == T::Cave) scene.tapCave(propTap.x, propTap.y);
+                else if (tapWhich == T::Clam) scene.tapClam(propTap.x, propTap.y);
+                else if (tapWhich == T::Anemone) scene.tapAnemone(propTap.x, propTap.y);
+                else if (tapWhich == T::Crab) scene.tapCrab(propTap.x, propTap.y);
+                else if (tapWhich == T::Charm) scene.tapCharm(propTap.x, propTap.y);
+            }
+            scene.endStir();
+            return;
+        }
+        const Action action = guide.sample(point, SDL_GetTicks(), !scene.hudVisible(), scene.clockPillVisible());
+        if (point && scene.pureView() != aquarium::PureViewMode::Off &&
+            (guide.activePopup() == aquarium::FishGuide::Popup::Brightness ||
+             guide.activePopup() == aquarium::FishGuide::Popup::Volume ||
+             (point->y < 42 && scene.hudVisible()))) {
+            scene.peekHud(6.0f);
+        }
+        if (guide.stirringWater()) {
+            const auto pos = guide.touchPosition();
+            scene.stirWater(pos.x, pos.y);
+        } else {
+            scene.endStir();
+        }
         const auto position = guide.feedingPoint();
-        if (action == Action::Single && !scene.interactFish(position.x, position.y))
-            scene.feed(position.x, position.y);
+        if (action == Action::Pinch && scene.clamAtTouch(position.x, position.y))
+            scene.triggerMusicBubbles();
+        else if (action == Action::Single && !scene.wipeMist(position.x, position.y) && !scene.interact(position.x, position.y))
+            scene.tapWater(position.x, position.y);
         else if (action == Action::Pinch) scene.scatterFood(position.x, position.y);
-        else if (action == Action::ToggleQuiet) scene.setQuiet(!scene.isQuiet());
+        else if (action == Action::BrightnessSlide) scene.setBrightnessNormalized(guide.sliderNormalized());
+        else if (action == Action::VolumeSlide) {
+            const uint8_t pct = static_cast<uint8_t>(guide.sliderNormalized() * 100.0f + 0.5f);
+            scene.setVolume(pct <= 2 ? 0 : pct);
+        } else if (action == Action::ToggleQuiet) scene.toggleManualDayNight();
+        else if (action == Action::ToggleMute) scene.toggleMute();
+        else if (action == Action::ToggleAmbient) scene.cycleAmbientMode();
+        else if (action == Action::CyclePureView) scene.cyclePureView();
+        else if (action == Action::TogglePureViewQuick) scene.togglePureViewQuick();
+        else if (action == Action::ToggleGlassMist) scene.setGlassMistEnabled(!scene.isGlassMistEnabled());
+        else if (action == Action::CycleHydrate) scene.cycleHydrateMinutes();
+        else if (action == Action::PeekHud) scene.peekHud(6.0f);
+        else if (action == Action::CycleBrightness) scene.cycleBrightnessStep();
+        else if (action == Action::ToggleAutoDay) scene.setAutoDayNight(!scene.isAutoDayNight());
+        else if (action == Action::ToggleBubbleClock) scene.setShowBubbleClock(!scene.isBubbleClockShown());
+        else if (action == Action::CycleAutoSleep) scene.cycleAutoSleep();
+        else if (action == Action::CycleTheme) scene.cycleTheme();
+        else if (action == Action::CycleEcoPreset) scene.cycleEcoPreset();
+        else if (action == Action::SyncNetwork) {
+            scene.setLiveWeather(22, aquarium::WeatherKind::Clear);
+            scene.showSyncBanner(aquarium::SyncBanner::SyncOk);
+        }
+        else if (action == Action::StartWifiPortal) scene.showSyncBanner(aquarium::SyncBanner::NeedWifi);
+        else if (action == Action::StartPomo15) scene.startPomodoro(15);
+        else if (action == Action::StartPomo25) scene.startPomodoro(25);
+        else if (action == Action::StartPomo45) scene.startPomodoro(45);
+        else if (action == Action::StopPomo) scene.stopPomodoro();
+        else if (action == Action::ReplayWonder) {
+            if (guide.selectedWonderSlot() >= 0 && scene.replayWonder(uint8_t(guide.selectedWonderSlot()))) {
+                guide.clearSelectedWonder();
+                guide.close();
+            }
+        }
+        else if (action == Action::ClockHourDec) editClockMin = ((editClockMin / 60 + 23) % 24) * 60 + (editClockMin % 60);
+        else if (action == Action::ClockHourInc) editClockMin = ((editClockMin / 60 + 1) % 24) * 60 + (editClockMin % 60);
+        else if (action == Action::ClockMinDec) editClockMin = (editClockMin / 60) * 60 + ((editClockMin % 60 + 59) % 60);
+        else if (action == Action::ClockMinInc) editClockMin = (editClockMin / 60) * 60 + ((editClockMin % 60 + 1) % 60);
+        else if (action == Action::SaveClockTime) { simClockMin = editClockMin; scene.applyClockMinutes(simClockMin, false); }
+        else if (action == Action::SelectCharm) scene.equipCharm(guide.chosenCharmSlot());
+        else if (action == Action::GuideInvite) {
+            if (scene.toggleSpeciesInTank(guide.page())) guide.triggerPreviewReact();
+        } else if (action == Action::GuidePoke && scene.isUnlocked(guide.page())) {
+            scene.addAffection(guide.page(), 1);
+        }
     };
     while (running) {
         SDL_Event event;
@@ -74,17 +153,35 @@ int main(int argc, char **argv) {
             if (event.type != SDL_KEYDOWN || event.key.repeat) continue;
             switch (event.key.keysym.sym) {
                 case SDLK_ESCAPE:
-                    if (guide.opened()) guide.close(); else running = false;
+                    if (guide.overlayOpen()) guide.close(); else running = false;
                     break;
                 case SDLK_LEFT: if (guide.opened()) guide.next(-1); break;
                 case SDLK_RIGHT: if (guide.opened()) guide.next(1); break;
                 case SDLK_SPACE: paused = !paused; break;
                 case SDLK_m: scene.shake(); break;
-                case SDLK_k: if (!guide.opened()) scene.setQuiet(!scene.isQuiet()); break;
+                case SDLK_k: if (!guide.overlayOpen()) scene.setQuiet(!scene.isQuiet()); break;
+                case SDLK_t: scene.cycleTheme(); break;
+                case SDLK_g: scene.spawnGlassMist(); break;
+                case SDLK_b: scene.triggerMusicBubbles(); break;
+                case SDLK_v: scene.cyclePureView(); break;
+                case SDLK_s: if (!guide.overlayOpen()) scene.setMuted(!scene.isMuted()); break;
+                case SDLK_p:
+                    if (simPower.usbPowered) { simPower = {3.52f, 12, true, false, true, false, 0.0f}; }
+                    else if (simPower.lowBattery) { simPower = {3.94f, 75, true, false, false, false, 0.0f}; }
+                    else { simPower = {4.18f, 98, true, true, false, false, 0.0f}; }
+                    break;
+                case SDLK_o: shutdownPreview = 0.0f; break;
                 case SDLK_n:
                     night = !night;
                     scene.setDaylight(night ? 0 : 1);
                     break;
+                case SDLK_1: scene.spawnWonder(aquarium::WonderType::Whale); break;
+                case SDLK_2: scene.spawnWonder(aquarium::WonderType::Manta); break;
+                case SDLK_3: scene.spawnWonder(aquarium::WonderType::Submarine); break;
+                case SDLK_4: scene.spawnWonder(aquarium::WonderType::Mermaid); break;
+                case SDLK_5: scene.spawnWonder(aquarium::WonderType::MoonJellies); break;
+                case SDLK_6: scene.spawnWonder(aquarium::WonderType::Bottle); break;
+                case SDLK_7: scene.spawnWonder(aquarium::WonderType::RainRainbow); break;
             }
         }
 
@@ -96,12 +193,19 @@ int main(int argc, char **argv) {
         const Uint64 now = SDL_GetPerformanceCounter();
         const float elapsed = float(now - last) / SDL_GetPerformanceFrequency();
         last = now;
-        guide.step(std::min(elapsed, .1f));
-        if (!paused) scene.step(std::min(elapsed, .1f));
-        if (guide.opened()) {
-            aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time, guide.position());
+        const float dt = std::min(elapsed, .1f);
+        guide.step(dt);
+        if (!paused) scene.step(dt);
+        if (shutdownPreview >= 0.0f) {
+            shutdownPreview += dt * 0.62f;
+            aquarium::drawShutdownAnimation(pixels.data(), shutdownPreview, scene.time);
+            if (shutdownPreview >= 1.15f) shutdownPreview = -1.0f;
+        } else if (guide.opened()) {
+            aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot());
+        } else if (guide.settingsOpened()) {
+            aquarium::drawSettingsMenu(pixels.data(), scene, simPower, guide.settingsTab(), editClockMin);
         } else {
-            aquarium::drawAquarium(pixels.data(), scene);
+            aquarium::drawAquarium(pixels.data(), scene, &simPower, guide.activePopup(), guide.pressedButton());
         }
 
         SDL_UpdateTexture(texture, nullptr, pixels.data(), aquarium::W * sizeof(uint16_t));

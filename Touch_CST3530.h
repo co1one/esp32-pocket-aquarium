@@ -27,6 +27,9 @@ struct CST3530_Touch {
 };
 
 uint8_t TOUCH2_Init(void);
+void TOUCH2_BeginReset(void);
+void TOUCH2_ReleaseReset(void);
+uint8_t TOUCH2_FinishInit(void);
 uint8_t CST3530_Touch_Reset(void);
 uint8_t Touch2_Read_Data(void);
 uint8_t Touch2_Get_XY(uint16_t *x, uint16_t *y, uint16_t *strength, uint8_t *point_num, uint8_t max_point_num);

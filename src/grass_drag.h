@@ -5,85 +5,211 @@
 #include <cstdlib>
 
 namespace aquarium {
-// Captures movable shelter/grass touches so they cannot become feed gestures.
-// Three empty touch samples debounce release, matching FishGuide behavior.
-class AquariumDragGesture {
+// Left-edge vertical slide gesture (x <= 26, y >= 48) for smooth brightness adjustment.
+// Yields cleanly to taps and horizontal drags so normal feeding and left grass dragging keep working.
+class BrightnessSlideGesture {
 public:
     bool sample(Scene &scene, const TouchPoint *point, bool enabled = true) {
-        if (isCaptured) {
+        finishedFlag = false;
+        if (sliding) {
             if (point) {
                 emptySamples = 0;
-                if (isCave && !isDragging &&
-                    (std::abs(point->x - anchor.x) >= 6 || std::abs(point->y - anchor.y) >= 6)) {
-                    isDragging = scene.beginCaveDrag(anchor.x, anchor.y);
-                }
-                if (isDragging) {
-                    if (isCave) scene.dragCaveTo(point->x, point->y);
-                    else if (isWaterPlant) scene.dragWaterPlantTo(point->x, point->y);
-                    else scene.dragGrassTo(point->x, point->y);
+                const int dy = lastY - point->y; // dragging UP increases brightness
+                lastY = point->y;
+                if (dy != 0) {
+                    const float stepPerPx = scene.isQuiet() ? 0.22f : 0.54f;
+                    scene.adjustBrightness(float(dy) * stepPerPx);
                 }
             } else if (++emptySamples >= 3) {
+                sliding = tracking = false;
+                emptySamples = 0;
+                finishedFlag = true;
+            }
+            return true;
+        }
+        if (!enabled) {
+            tracking = false;
+            return false;
+        }
+        if (!point) {
+            if (tracking && ++emptySamples >= 3) {
+                tracking = false;
+                emptySamples = 0;
+            }
+            return false;
+        }
+        emptySamples = 0;
+        if (!tracking) {
+            if (point->x <= 26 && point->y >= 48 && point->y <= H - 10) {
+                tracking = true;
+                anchor = *point;
+                lastY = point->y;
+            }
+            return false;
+        }
+        const int dx = std::abs(point->x - anchor.x);
+        const int dy = std::abs(point->y - anchor.y);
+        if (dx >= 10 && dx > dy) {
+            // Horizontal drag: yield back to grass/water interaction.
+            tracking = false;
+            return false;
+        }
+        if (dy >= 7 && dy >= dx) {
+            sliding = true;
+            const float stepPerPx = scene.isQuiet() ? 0.22f : 0.54f;
+            scene.adjustBrightness(float(anchor.y - point->y) * stepPerPx);
+            lastY = point->y;
+            return true;
+        }
+        return false;
+    }
+
+    bool active() const { return sliding; }
+    bool justFinished() const { return finishedFlag; }
+    void cancel() { tracking = sliding = finishedFlag = false; emptySamples = 0; }
+
+private:
+    bool tracking = false;
+    bool sliding = false;
+    bool finishedFlag = false;
+    uint8_t emptySamples = 0;
+    TouchPoint anchor{};
+    int lastY = 0;
+};
+
+// Captures movable seabed props & shelter touches (clam, anemone, crab, charm, grass, cave, waterweed)
+// so dragging lifts them smoothly and drops them gently back to the sand, while quick taps & clam long-press
+// still fire their playful interactions! Garden eels are intentionally NOT captured (they burrow & relocate!).
+class AquariumDragGesture {
+public:
+    enum class Target : uint8_t { None, Grass, Cave, WaterPlant, Clam, Anemone, Crab, Charm };
+
+    bool sample(Scene &scene, const TouchPoint *point, bool enabled = true, uint32_t nowMs = 0) {
+        tappedTarget = Target::None;
+        clamLongPressed = false;
+        if (target != Target::None) {
+            if (point) {
+                emptySamples = 0;
+                const bool dragThreshold = std::abs(point->x - anchor.x) >= 6 || std::abs(point->y - anchor.y) >= 6;
+                if (!isDragging && target == Target::Clam && !clamLongSent && !dragThreshold &&
+                    nowMs > 0 && startedMs > 0 && nowMs - startedMs >= 430) {
+                    clamLongSent = true;
+                    clamLongPressed = true;
+                    return true;
+                }
+                if (!isDragging && !clamLongSent && dragThreshold) {
+                    if (target == Target::Cave) isDragging = scene.beginCaveDrag(anchor.x, anchor.y);
+                    else if (target == Target::Clam) isDragging = scene.beginClamDrag(anchor.x, anchor.y);
+                    else if (target == Target::Anemone) isDragging = scene.beginAnemoneDrag(anchor.x, anchor.y);
+                    else if (target == Target::Crab) isDragging = scene.beginCrabDrag(anchor.x, anchor.y);
+                    else if (target == Target::Charm) isDragging = scene.beginCharmDrag(anchor.x, anchor.y);
+                }
+                if (isDragging) {
+                    if (target == Target::Cave) scene.dragCaveTo(point->x, point->y);
+                    else if (target == Target::WaterPlant) scene.dragWaterPlantTo(point->x, point->y);
+                    else if (target == Target::Grass) scene.dragGrassTo(point->x, point->y);
+                    else if (target == Target::Clam) scene.dragClamTo(point->x, point->y);
+                    else if (target == Target::Anemone) scene.dragAnemoneTo(point->x, point->y);
+                    else if (target == Target::Crab) scene.dragCrabTo(point->x, point->y);
+                    else if (target == Target::Charm) scene.dragCharmTo(point->x, point->y);
+                }
+            } else if (++emptySamples >= 3) {
+                if (!isDragging && !clamLongSent &&
+                    (target == Target::Cave || target == Target::Clam ||
+                     target == Target::Anemone || target == Target::Crab || target == Target::Charm)) {
+                    tappedTarget = target;
+                    tapPoint = anchor;
+                }
                 release(scene);
                 emptySamples = 0;
             }
             return true;
         }
         if (!enabled || !point) return false;
-        // Foreground shelter clumps are painted over the cave, so they win
-        // hit testing wherever the two touch regions overlap.
+        // Foreground-to-background capture priority:
+        // Crab -> Pearl Clam -> Seabed Charm -> Sea Anemone -> Shelter Grass -> Cave -> Ribbon Waterweed.
+        const auto captureTapOrDrag = [&](Target t) {
+            target = t;
+            isDragging = false;
+            clamLongSent = false;
+            anchor = *point;
+            startedMs = nowMs;
+            emptySamples = 0;
+            return true;
+        };
+        if (scene.crabAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Crab);
+        if (scene.clamAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Clam);
+        if (scene.charmAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Charm);
+        if (scene.anemoneAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Anemone);
+        // Garden eels sit in front of shelter grass/cave and are NEVER draggable — let taps poke them to burrow!
+        if (scene.gardenEelAtTouch(point->x, point->y)) return false;
         const int patch = scene.grassAtTouch(point->x, point->y);
         if (patch >= 0) {
-            isCaptured = true;
-            isCave = false;
-            isWaterPlant = false;
+            target = Target::Grass;
             isDragging = scene.beginGrassDrag(patch, point->x, point->y);
             emptySamples = 0;
             return true;
         }
-        if (scene.caveAtTouch(point->x, point->y)) {
-            isCaptured = true;
-            isCave = true;
-            isWaterPlant = false;
-            isDragging = false;
-            anchor = *point;
-            emptySamples = 0;
-            return true;
-        }
+        if (scene.caveAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Cave);
         const int plant = scene.waterPlantAtTouch(point->x, point->y);
         if (plant < 0) return false;
-        isCaptured = true;
-        isWaterPlant = true;
-        isCave = false;
-        waterPlantIndex = plant;
+        target = Target::WaterPlant;
         isDragging = scene.beginWaterPlantDrag(plant, point->x, point->y);
         emptySamples = 0;
         return true;
     }
 
     bool dragging() const { return isDragging; }
-    bool captured() const { return isCaptured; }
+    bool captured() const { return target != Target::None; }
+    bool consumeCaveTap(TouchPoint &out) {
+        if (tappedTarget != Target::Cave) return false;
+        tappedTarget = Target::None;
+        out = tapPoint;
+        return true;
+    }
+    bool consumePropTap(Target &which, TouchPoint &out) {
+        if (tappedTarget == Target::None) return false;
+        which = tappedTarget;
+        out = tapPoint;
+        tappedTarget = Target::None;
+        return true;
+    }
+    bool consumeClamLongPress() {
+        if (!clamLongPressed) return false;
+        clamLongPressed = false;
+        return true;
+    }
 
     void cancel(Scene &scene) {
         release(scene);
+        tappedTarget = Target::None;
+        clamLongPressed = clamLongSent = false;
         emptySamples = 0;
     }
 
 private:
     void release(Scene &scene) {
         if (isDragging) {
-            if (isCave) scene.endCaveDrag();
-            else if (isWaterPlant) scene.endWaterPlantDrag();
-            else scene.endGrassDrag();
+            if (target == Target::Cave) scene.endCaveDrag();
+            else if (target == Target::WaterPlant) scene.endWaterPlantDrag();
+            else if (target == Target::Grass) scene.endGrassDrag();
+            else if (target == Target::Clam) scene.endClamDrag();
+            else if (target == Target::Anemone) scene.endAnemoneDrag();
+            else if (target == Target::Crab) scene.endCrabDrag();
+            else if (target == Target::Charm) scene.endCharmDrag();
         }
-        isCaptured = isDragging = isCave = isWaterPlant = false;
-        waterPlantIndex = -1;
+        target = Target::None;
+        isDragging = false;
+        clamLongSent = false;
     }
     uint8_t emptySamples = 0;
-    bool isCaptured = false;
+    Target target = Target::None;
     bool isDragging = false;
-    bool isCave = false;
-    bool isWaterPlant = false;
-    int waterPlantIndex = -1;
+    bool clamLongSent = false;
+    bool clamLongPressed = false;
+    uint32_t startedMs = 0;
     TouchPoint anchor{};
+    TouchPoint tapPoint{};
+    Target tappedTarget = Target::None;
 };
 }

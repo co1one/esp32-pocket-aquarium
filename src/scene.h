@@ -1,15 +1,161 @@
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
+#include "daylight.h"
 
 namespace aquarium {
-constexpr int W = 320, H = 240, N = 8, MAX_FOOD = 12;
-constexpr int SpeciesCount = 14, CaveCapacity = 2;
-constexpr int GuidePageCount = SpeciesCount + 1;
+constexpr int W = 320, H = 240, N = 8, MinFishCount = 2, MAX_FOOD = 18;
+constexpr int LegacySpeciesCount = 16;
+constexpr int SpeciesCount = 18, HiddenSpeciesCount = 4;
+constexpr int TotalSpeciesCount = SpeciesCount + HiddenSpeciesCount; // 22 species!
+constexpr int LegacyWonderKindCount = 7;
+constexpr int WonderKindCount = 8; // Whale, Manta, Sub, Mermaid, MoonJellies, Bottle, RainRainbow, BlueTears
+constexpr int SeabedCharmCount = 4;
+constexpr int TankThemeCount = 3;
+constexpr int MaxBabyFish = 2;
+constexpr int GardenEelCount = 3;
+constexpr int GlassMistPatches = 2;
+constexpr int InkPuffCapacity = 4;
+constexpr int CaveCapacity = 2;
+constexpr int WonderScrapbookPage = TotalSpeciesCount;     // page 22
+constexpr int CharmShelfPage = TotalSpeciesCount + 1;      // page 23
+constexpr int ArchivePage = TotalSpeciesCount + 2;         // page 24 (Companion Archive!)
+constexpr int GuidePageCount = TotalSpeciesCount + 3;      // 25 pages total
+
+// Preserve original species IDs 0..15 for seamless NVS migration!
+// Hidden species occupy IDs: 14 (Starlight Jelly), 15 (Sakura Axolotl), 20 (Beluga), 21 (Sea Angel).
+constexpr int hiddenSlotForSpecies(unsigned id) {
+    return id == 14 ? 0 : id == 15 ? 1 : id == 20 ? 2 : id == 21 ? 3 : -1;
+}
+constexpr uint8_t speciesForHiddenSlot(unsigned slot) {
+    return slot == 0 ? 14 : slot == 1 ? 15 : slot == 2 ? 20 : slot == 3 ? 21 : 0;
+}
+constexpr uint8_t DayMinBrightness = 30, DayMaxBrightness = 100;
+constexpr uint8_t NightMinBrightness = 6, NightMaxBrightness = 32, NightDefaultBrightness = 18;
+constexpr uint8_t DefaultVolume = 50;
 constexpr int GrassPatchCount = 2;
 constexpr int MealHeartCapacity = 20;
+constexpr int BigBubbleCapacity = 12;
+constexpr int PopBurstCapacity = 8;
+constexpr int TrailCapacity = 18;
+constexpr int SoundEventCapacity = 8;
+
+enum class SoundEvent : uint8_t {
+    None, TapWater, ScatterFood, FeedEat, BubblePop,
+    PufferPuff, PufferJet, PufferBlast, BoxfishBubbles, BelugaRing, TangZip,
+    FishHappy, ClamOpen, CrabShy, Shake, Discovery, Shutdown,
+    WhaleSong, MermaidChime, BottleOpen, CaveKnock, SandDrop, ChimeBell, GlassTap,
+    MistWipe, OctopusInk,
+    PomodoroDone, WonderManta, WonderSub, LuckyPearl, HydrateCue, SurfaceKiss, BlueTears,
+    VortexSwirl, BubbleComboMax,
+    MusicNote0, MusicNote1, MusicNote2, MusicNote3, MusicNote4, MusicNote5, MusicNote6, MusicNote7
+};
+
+enum class FishMood : uint8_t {
+    None = 0,
+    Question,  // '?' — Blue Tang Dory moment / Gourami curiosity
+    Surprised, // '!' — Blown by puffer blast / startled by Betta flare
+    Note,      // '♪' — Beluga bubble ring / joyful humming
+    Sleep,     // 'zZ' — Seahorse grass nap / Coral Puffer snooze
+    Dizzy,     // '✦' — Puffer dizzy stars after mega-blast jet flight
+    Heart,     // '♥' — Extra affectionate blush moment
+    Hungry,    // Mini food-bowl bubble when tummy rumbles (>=0.76 hunger)
+    Grumpy,    // '💢' — Adorable chibi huff/pout after 3-tap teasing or squabble!
+};
+
+enum class TouchZone : uint8_t {
+    None = 0,
+    Head,
+    Belly,
+    Tail,
+    Body,
+};
+
+enum class FishQuirk : uint8_t {
+    None = 0,
+    DoryPause,
+    SurfaceBreath,
+    TerritorialFlare,
+    SeahorseCling,
+    TurtleTuck,
+    AxolotlStroll,
+    GouramiExplore,
+    NeonFlash,
+    GuppyWaltz,
+    GoldfishSpin,
+    ClownAnemone,
+    JellyPulse,
+    AngelHeart,
+    KoiZen,
+    DiscusParade,
+    BoxfishHover,
+    SurfaceKiss,
+    HeadPet,
+    BellyTickle,
+    TailBoop,
+    SulkyPout,
+    LoopRoll,
+    TailChase,
+    BellyFloat,
+    YawnStretch,
+    ChaseOwnBubble,
+    TrainFollow,
+    TagRunner,
+    TagChaser,
+    Squabble,
+    CrabTease,
+    PlantWeave,
+};
+
+enum class AmbientMode : uint8_t {
+    Off = 0,
+    OceanFlow = 1, // Warm soothing underwater flow & distant bubbles
+    RainNight = 2, // Continuous gentle raindrop patter on water surface
+    MusicBox = 3,  // Slow pentatonic underwater music-box lullaby
+};
+
+enum class PureViewMode : uint8_t {
+    Off = 0,       // Normal always-visible top bar
+    ClockOnly = 1, // Hide left/right icons; keep top-center bubble clock
+    FullClean = 2, // Hide all top bar icons for pure picture-book frame
+    BigClock = 3,  // Translucent minimalist desk big clock / bedside night clock floating behind fish!
+};
+
+enum class TankTheme : uint8_t {
+    Sunlit = 0, // Default warm sunlit shallow ocean
+    Sakura = 1, // Pastel rose-peach spring coral sea with gentle floating petals
+    Aurora = 2, // Crystal teal-indigo deep sea with swaying northern-lights ribbons
+};
+
+enum class EcoPreset : uint8_t {
+    Reef = 0,      // Sunlit + OceanFlow + classic tropical coral reef roster
+    SakuraKoi = 1, // Sakura + MusicBox + koi/goldfish/betta/octopus/axolotl roster
+    AuroraIce = 2, // Aurora + RainNight + neon/discus/jellyfish/beluga/sea-angel roster
+    Custom = 3,    // User customized theme, soundscape, or fish roster away from preset
+};
+
+enum class SyncBanner : uint8_t {
+    None = 0,
+    SyncOk = 1,
+    SyncFail = 2,
+    NeedWifi = 3,
+};
+
 enum class FishActivity : uint8_t {
     Swim, EnterCave, Hidden, LeaveCave,
     EnterGrass, HiddenGrass, PeekGrass, LeaveGrass,
+};
+
+enum class WonderType : uint8_t {
+    None = 0,
+    Whale,       // Deep-ocean gentle blue whale + companion minnows + whale song
+    Manta,       // Deep-ocean graceful manta ray gliding slowly
+    Submarine,   // Rare retro yellow mini-submarine + warm headlamp cone + bubble trail
+    Mermaid,     // Night-only chibi crayon mermaid peeking near glass, tap/kiss/shake reactive
+    MoonJellies, // Night-only moonlight shafts + drifting glowing moon-jellyfish school
+    Bottle,      // Daytime floating corked drift bottle -> starlight double-affection pellets & charm
+    RainRainbow, // Gentle surface rain ripples + raindrops + post-rain sunbeam & underwater rainbow
+    BlueTears,   // Night-only bioluminescent ice-cyan ocean wave + fish/finger starlight trails!
 };
 
 struct Fish {
@@ -23,7 +169,49 @@ struct Fish {
     int8_t grassPatch = -1;
     uint8_t grassSlot = 0;
     float puff = 0, puffHold = 0;
+    uint8_t puffLevel = 0;
+    float puffJetUntil = 0;
+    float puffBlastAt = 0;
+    float dizzyUntil = 0;
     float reactionUntil = 0, scareUntil = 0;
+    float petCooldown = 0;
+    float socialUntil = 0;
+    int8_t buddyIndex = -1;
+    FishMood mood = FishMood::None;
+    float moodUntil = 0;
+    FishQuirk quirk = FishQuirk::None;
+    float quirkUntil = 0;
+    float quirkTimer = 4.0f;
+    float quirkAnchorX = 0, quirkAnchorY = 0;
+    float lastTapAt = -10.0f;
+    float edgeOffset = 0.0f; // Smooth visual slide-in from off-screen edge while keeping x in [18, 302]!
+    float facing = 1.0f;     // Smooth 2.5D horizontal turnaround state in [-1, +1]
+    float chewUntil = 0.0f;  // Cute eating mouth-chew animation timer right after nibbling a pellet
+    float fullUntil = 0.0f;  // Satisfied stuffed/burp food-coma timer when fed very full
+    float starveTimer = 0.0f;// Tracks prolonged extreme hunger (>=0.94) for gentle crown/affection decay
+    bool peekFront = false;  // Randomly peeks straight out with front-facing eyes vs side-profile in grass!
+    float swimEffort = 0.25f;// Propulsion intensity [0..1] coupling tail beat speed & amplitude to effort
+    float smoothPitch = 0.0f;// Smoothly interpolated body pitch tilt (no snappy flips on vy/turn!)
+    float turnWhip = 0.0f;   // Turnaround caudal tail-whip follow-through impulse [-1..+1]
+    float eatOpen = 0.0f;    // Anticipatory open-mouth factor [0..1] while lunging at target pellet
+    float chompPulse = 0.0f; // Juicy squash-and-stretch chomp recoil timer [0..0.28s] right on bite
+    float gaitPhase = 0.0f;  // Per-fish biological burst-and-coast / jet / flipper propulsion clock
+    float finDrag = 0.0f;    // Velocity-lagged trailing inertia [-1..+1] for silk veils, fronds & tentacles
+    float cStartTimer = 0.0f;// Snappy 0.14s C-Start coil-and-launch recoil on tap / startle / lunge
+    float cStartDir = 1.0f;  // Direction of C-Start launch impulse
+    float breathePhase = 0.0f;// Calm gill-breathing & water-sip cadence clock
+    float sipUntil = 0.0f;   // Cute brief calm water-sip mouth flicker timer
+    float glassPeekUntil = 0.0f; // Curious close-to-glass 1.09x depth approach looking right at user!
+    float napPose = 0.0f;    // Smooth [0..1] blend into species-specific sleepy/stuffed resting pose
+    uint8_t tapStreak = 0;   // Rapid consecutive tap streak for 3-tap easter eggs
+    uint8_t lastTouchZone = 0; // Last touched Fish TouchZone (Head/Belly/Tail/Body)
+    float rollAngle = 0.0f;  // 2D rotation radians for 360° barrel rolls, flips & dreamy floats
+    float giggleUntil = 0.0f;// Belly-tickle playful shimmy wiggle timer
+    float petBlissUntil = 0.0f; // Continuous gentle finger-petting cozy bliss timer
+    float camoUntil = 0.0f;  // Coral Octopus shy translucent pastel camouflage timer
+    float crownGlintUntil = 0.0f; // 3-star golden crown sparkle glint timer
+    float tailLookBackAt = 0.0f; // Moment when tail-booped fish whips around to stare back with '?'
+    bool quirkMidFired = false;  // Tracks one-shot midpoint cues (burp bubble, yawn bubble, bubble pop)
 };
 struct Food {
     float x, y;
@@ -31,6 +219,8 @@ struct Food {
     int8_t owner = -1;
     float drift = 0, sink = 13, readyAt = 0;
     float settledAt = -1;
+    bool starlight = false;
+    float nudgeCooldown = 0;
 };
 
 class Scene {
@@ -39,13 +229,266 @@ public:
     Food food[MAX_FOOD]{};
     float time = 0;
     uint32_t meals = 0;
+    uint32_t bubblesPopped = 0;
+    uint32_t clamOpens = 0;
+    uint32_t crabTaps = 0;
+    uint32_t anemoneTaps = 0;
+    uint32_t pets = 0;
+    uint32_t wondersSeen = 0;
+    uint32_t bottlesOpened = 0;
+    uint32_t mermaidGreets = 0;
+    uint32_t socialMoments = 0;
+    static constexpr int8_t InvalidTempC = -128;
+    uint32_t focusSessions = 0;
+    uint32_t totalFocusMinutes = 0;
+    uint16_t todayFocusCount = 0;
+    uint32_t todayFocusDate = 0;
+    uint32_t photoCalls = 0;
+    uint32_t mistCleans = 0;
+    uint16_t companionDays = 1;
+    uint32_t lastDateCode = 0;
+    bool statsDirty = false;
+    uint8_t unlockedHidden = 0;
+    uint8_t affection[TotalSpeciesCount]{};
+    uint8_t activeFishCount = N;
+    bool customRoster = false;
+    bool collectionDirty = false;
+    uint8_t wonderCounts[WonderKindCount]{};
+    uint8_t unlockedCharms = 0; // bit 0..3 -> Starfish, Shell, Clover, MiniBottle
+    uint8_t equippedCharm = 0;  // 0=none, 1..4=placed on foreground seabed
+    bool wonderDirty = false;
+    bool layoutDirty = false;
     explicit Scene(uint32_t seed = 0x1d5a0be5);
+    static size_t fishSpriteCachePixels();
+    static size_t propSpriteCachePixels();
+    void setFishSpriteCache(uint32_t *buffer, size_t capacityPixels);
+    void setPropSpriteCache(uint32_t *buffer, size_t capacityPixels);
     void step(float dt);
     void draw(uint16_t *pixels, bool includeHearts = true) const;
     void drawHearts(uint16_t *pixels) const;
+    bool isUnlocked(unsigned id) const;
+    bool isInTank(unsigned id) const;
+    bool isPinned(unsigned id) const;
+    bool togglePinned(unsigned id);
+    uint32_t pinnedMask() const { return pinnedSpeciesMask; }
+    void setPinnedMask(uint32_t mask) { pinnedSpeciesMask = mask & ((1u << TotalSpeciesCount) - 1u); }
+    bool pinnedDirty = false;
+    enum DailyGoalBit : uint8_t {
+        DailyFeed = 1u << 0,
+        DailyPlay = 1u << 1,
+        DailyFocusOrClam = 1u << 2,
+        DailyFireworkDone = 1u << 3,
+    };
+    uint8_t dailyGoalMask() const { return dailyGoals; }
+    uint32_t dailyGoalDate() const { return dailyGoalDateCode; }
+    void restoreDailyGoals(uint32_t dateCode, uint8_t mask);
+    void completeDailyGoal(uint8_t bit);
+    bool dailyGoalsAllDone() const { return (dailyGoals & 0x07u) == 0x07u; }
+    bool dailyGoalBannerActive() const { return time < dailyGoalBannerUntil; }
+    bool dailyGoalsDirty = false;
+    float currentLunarPhase() const { return lunarPhaseForDate(calDate); }
+    HolidayKind currentHoliday() const { return holidayForDate(calDate); }
+    unsigned fishCount() const { return activeFishCount; }
+    uint8_t affectionStars(unsigned id) const;
+    void addAffection(unsigned id, uint8_t amount);
+    void decayAffection(unsigned id, uint8_t amount, uint8_t floorScore = 20);
+    bool isLateNightAwake() const;
+    bool isFishFull(unsigned idx) const { return idx < activeFishCount && time < fish[idx].fullUntil; }
+    bool allSwimmingFishFull() const;
+    bool isCrabFull() const { return time < crabFullUntil; }
+    bool mistBonusActive() const { return time < mistBonusUntil; }
+    bool attentionBegActive() const { return begAttentionIdx >= 0 && time < begAttentionUntil; }
+    uint32_t lastFedDate() const { return lastFedDateCode; }
+    void setLastFedDate(uint32_t dateCode) { lastFedDateCode = dateCode; }
+    bool lastFedDirty = false;
+    void setDigestStamp(uint32_t dateCode, int16_t clockMinutes);
+    uint32_t digestDate() const { return lastDigestDateCode; }
+    int16_t digestMinutes() const { return lastDigestMin; }
+    bool digestStampDirty = false;
+    float speciesHunger(unsigned id) const;
+    uint32_t lastPearlDate() const { return lastPearlDateCode; }
+    void setLastPearlDate(uint32_t dateCode) { lastPearlDateCode = dateCode; }
+    bool lastPearlDirty = false;
+    bool luckyPearlBannerActive() const { return time < luckyPearlBannerUntil; }
+    uint8_t luckyPearlKind() const { return luckyPearlFortune; }
+    void setHydrateMinutes(uint8_t mins);
+    uint8_t hydrateMinutes() const { return hydrateIntervalMin; }
+    void cycleHydrateMinutes();
+    void triggerHydrateReminder();
+    bool hydratePromptActive() const { return hydratePrompt && hydrateFishIdx >= 0; }
+    bool hydrateDoneBannerActive() const { return time < hydrateDoneUntil; }
+    bool tapHydratePrompt(float x, float y);
+    void setNetworkInfo(const char *ssid, int syncMinutes);
+    const char *networkSsid() const { return netSsid; }
+    int lastSyncMinutes() const { return lastSyncMin; }
+    float auroraVisitSeconds() const { return auroraVisitTimer; }
+    uint8_t nightBubblePopCount() const { return nightBubblePops; }
+    bool tankHasHungryFish() const;
+    unsigned crownedFishCount() const;
+    float surfaceTiltSlosh() const { return slosh; }
+    bool crabScavenging() const { return crabTargetFood >= 0; }
+    bool triggerGlassPeek(int fishIdx = -1);
+    bool triggerFishLoopRoll(int fishIdx = -1);
+    bool triggerFishTrick(FishQuirk trick, int fishIdx = -1);
+    bool triggerSocialDrama(uint8_t kind);
+    bool nudgeBubble(float x, float y, float vx, float vy);
+    unsigned activeKeepyBalls() const;
+    TouchZone lastFishTouchZone() const { return static_cast<TouchZone>(lastFishZone); }
+    bool anyFishInQuirk(FishQuirk q) const;
+    float grassBrushSway(int idx) const { return (idx >= 0 && idx < GrassPatchCount) ? grassFishBrush[idx] : 0.0f; }
+    float waterPlantBrushSway(int idx) const { return (idx >= 0 && idx < GrassPatchCount) ? waterPlantFishBrush[idx] : 0.0f; }
+    float anemoneBrushSway() const { return anemoneFishBrush; }
+    unsigned activeMiniRipples() const;
+    bool inviteSpecies(unsigned id);
+    bool removeSpecies(unsigned id);
+    bool toggleSpeciesInTank(unsigned id);
+    unsigned nextInTankSpecies(unsigned currentPage) const;
+    void unlockHidden(unsigned hiddenIndex);
+    bool spawnVisitor(unsigned hiddenIndex);
+    bool tapVisitor(float x, float y);
+    bool visitorActive() const { return visitor.active; }
+    uint8_t visitorSpecies() const { return visitor.species; }
+    bool spawnDropInGuest(int forcedSpecies = -1);
+    bool tapDropInGuest(float x, float y);
+    bool dropInGuestActive() const { return dropIn.active; }
+    uint8_t dropInGuestSpecies() const { return dropIn.species; }
+    unsigned activeLeavingFish() const;
+    bool discoveryBannerActive() const { return time < discoveryUntil; }
     void setDaylight(float value);
+    void applyClockMinutes(int minutes, bool initialSync = false);
+    int currentClockMinutes() const { return clockMin; }
+    void setAutoDayNight(bool enabled);
+    bool isAutoDayNight() const { return autoDayNight; }
+    bool isCurtainActive() const { return curtainActive; }
+    void setShowBubbleClock(bool enabled) { showBubbleClock = enabled; }
+    bool isBubbleClockShown() const { return showBubbleClock; }
+    void setHourlyChimeEnabled(bool enabled) { hourlyChimeEnabled = enabled; }
+    bool isHourlyChimeEnabled() const { return hourlyChimeEnabled; }
+    void setBatteryEcoMode(bool eco) { batteryEcoActive = eco; }
+    bool isBatteryEcoActive() const { return batteryEcoActive; }
+    void setAutoSleepMinutes(uint8_t mins);
+    uint8_t autoSleepMinutes() const { return autoSleepMin; }
+    void cycleAutoSleep();
+    void toggleManualDayNight();
+    void unlockCharm(uint8_t charmIndex);
+    bool isCharmUnlocked(uint8_t charmIndex) const;
+    bool equipCharm(uint8_t charmSlot); // 0=none, 1..4=charm
+    bool tapCave(float x, float y);
+    bool isCavePeeking() const { return time < cavePeekUntil; }
+    TankTheme theme() const { return tankTheme; }
+    void setTheme(TankTheme t);
+    void cycleTheme();
+    void startPomodoro(uint8_t minutes);
+    void stopPomodoro();
+    bool pomodoroActive() const { return pomoRemaining > 0.0f; }
+    uint16_t pomodoroRemainingSec() const;
+    float pomodoroProgress() const;
+    bool pomodoroDoneBannerActive() const { return time < pomoDoneUntil; }
+    bool tapWater(float x, float y);
+    void callFishToGlass(float x, float y);
+    bool photoRallyActive() const { return time < photoRallyUntil; }
+    unsigned activeBabies() const;
+    bool replayWonder(uint8_t wonderSlot);
+    void setAmbientMode(AmbientMode m);
+    AmbientMode ambientMode() const { return ambMode; }
+    void cycleAmbientMode();
+    void setPureView(PureViewMode m);
+    PureViewMode pureView() const { return pureViewMode; }
+    void cyclePureView();
+    void togglePureViewQuick();
+    void peekHud(float sec = 6.0f);
+    bool hudVisible() const { return pureViewMode == PureViewMode::Off || time < hudPeekUntil; }
+    bool clockPillVisible() const;
+    bool clamAtTouch(float x, float y) const;
+    bool beginClamDrag(int touchX, int touchY);
+    void dragClamTo(int touchX, int touchY);
+    void endClamDrag();
+    bool anemoneAtTouch(float x, float y) const;
+    bool beginAnemoneDrag(int touchX, int touchY);
+    void dragAnemoneTo(int touchX, int touchY);
+    void endAnemoneDrag();
+    bool crabAtTouch(float x, float y) const;
+    bool beginCrabDrag(int touchX, int touchY);
+    void dragCrabTo(int touchX, int touchY);
+    void endCrabDrag();
+    bool charmAtTouch(float x, float y) const;
+    bool beginCharmDrag(int touchX, int touchY);
+    void dragCharmTo(int touchX, int touchY);
+    void endCharmDrag();
+    bool tapCharm(float x, float y);
+    float clamPositionX() const { return clamX; }
+    float clamPositionY() const { return clamY; }
+    float anemonePositionX() const { return anemoneX; }
+    float anemonePositionY() const { return anemoneY; }
+    float crabPositionX() const { return crabX; }
+    float crabPositionY() const { return crabY; }
+    float charmPositionX() const { return charmX; }
+    float charmPositionY() const { return charmY; }
+    int cavePositionX() const { return caveX; }
+    int grassPositionX(unsigned idx) const { return idx < GrassPatchCount ? grassX[idx] : 0; }
+    int waterPlantPositionX(unsigned idx) const { return idx < GrassPatchCount ? waterPlantX[idx] : 0; }
+    void applySceneryLayout(int newCaveX, int g0, int g1, int wp0, int wp1,
+                            float newClamX, float newAnemoneX, float newCharmX);
+    float gardenEelX(unsigned idx) const { return idx < GardenEelCount ? eels[idx].x : 0.0f; }
+    void triggerGardenEelRelocate();
+    bool triggerMusicBubbles();
+    bool musicBannerActive() const { return time < musicDoneUntil; }
+    void setGlassMistEnabled(bool enabled);
+    bool isGlassMistEnabled() const { return glassMistEnabled; }
+    bool glassMistActive() const;
+    void spawnGlassMist();
+    bool wipeMist(float x, float y);
+    bool mistCleanBannerActive() const { return time < mistCleanUntil; }
+    bool gardenEelsHidden() const;
+    bool tapAnemone(float x, float y);
+    bool tapGardenEels(float x, float y);
+    bool gardenEelAtTouch(float x, float y) const;
+    bool starlightWandActive() const { return stirring && stirHoldTime >= 0.35f; }
+    void applyCalendarDate(const CalendarDate &date);
+    CalendarDate calendarDate() const { return calDate; }
+    void triggerDailyGreeting();
+    bool greetingBannerActive() const { return time < greetingUntil; }
+    uint8_t greetingKind() const { return greetingSlot; }
+    void setLiveWeather(int8_t tempC, WeatherKind kind);
+    bool hasRealTemp() const { return realTempC != InvalidTempC; }
+    int8_t realTemperatureC() const { return realTempC; }
+    WeatherKind liveWeatherKind() const { return liveWeather; }
+    void showSyncBanner(SyncBanner b);
+    SyncBanner activeSyncBanner() const { return time < syncBannerUntil ? syncBanner : SyncBanner::None; }
+    void applyEcoPreset(EcoPreset preset);
+    void cycleEcoPreset();
+    void randomizeTank();
+    void resetDefaultLayout();
+    bool randomizeBannerActive() const { return time < randomBannerUntil; }
+    void showCacheClearedBanner() { cacheClearedUntil = time + 4.2f; }
+    bool cacheClearedBannerActive() const { return time < cacheClearedUntil; }
+    void setEcoPresetState(EcoPreset preset) { ecoPreset = static_cast<uint8_t>(preset) <= 3 ? preset : EcoPreset::Custom; }
+    EcoPreset currentEcoPreset() const { return ecoPreset; }
+    bool snowActive() const;
+    bool lanternActive() const;
+    void setBackgroundCache(uint16_t *buffer) { bgCache = buffer; cachedNight = -1.0f; cachedWarm = -1.0f; cachedTheme = 255; }
     void setQuiet(bool enabled, bool immediate = false);
     bool isQuiet() const { return quiet; }
+    void setMuted(bool enabled);
+    void applyNightAutoMute() { muted = true; }
+    void toggleMute();
+    bool isMuted() const { return muted; }
+    bool isManualMuted() const { return manualMuted; }
+    void setVolume(uint8_t percent);
+    void restoreSavedVolume(uint8_t percent);
+    uint8_t volume() const { return muted ? 0 : volumePercent; }
+    uint8_t storedVolume() const { return savedVolume; }
+    float volumeNormalized() const { return muted ? 0.0f : (volumePercent * 0.01f); }
+    void setAmbientSound(bool enabled) { ambMode = enabled ? (ambMode == AmbientMode::Off ? AmbientMode::OceanFlow : ambMode) : AmbientMode::Off; }
+    bool isAmbientSound() const { return ambMode != AmbientMode::Off; }
+    void setModeBrightness(uint8_t dayVal, uint8_t nightVal);
+    void setBrightnessNormalized(float norm);
+    void adjustBrightness(float deltaPercent);
+    void cycleBrightnessStep();
+    uint8_t dayBrightnessValue() const { return static_cast<uint8_t>(dayBrightness + 0.5f); }
+    uint8_t nightBrightnessValue() const { return static_cast<uint8_t>(nightBrightness + 0.5f); }
+    float brightnessOsdAlpha() const;
+    float brightnessNormalized() const;
     uint8_t brightness() const;
     void setTilt(float x, float y);
     int grassAtTouch(int x, int y) const;
@@ -64,11 +507,178 @@ public:
     bool feed(float x, float y);
     bool inflatePuffer(float x, float y);
     bool interactFish(float x, float y);
-    unsigned scatterFood(float x, float y);
+    bool interact(float x, float y);
+    bool popBubble(float x, float y, float extraRadius = 12.0f);
+    bool tapClam(float x, float y);
+    bool tapCrab(float x, float y);
+    bool tapMermaid(float x, float y);
+    bool tapBottle(float x, float y);
+    bool tapSubmarine(float x, float y);
+    bool spawnSandTreasure(float atX = -1.0f);
+    bool brushSandTreasure(float x, float y);
+    bool sandTreasureBuried() const { return treasure.active && !treasure.revealed; }
+    bool sandTreasureRevealed() const { return treasure.active && treasure.revealed; }
+    float sandTreasureX() const { return treasure.x; }
+    bool sandTreasureBannerActive() const { return time < treasureBannerUntil; }
+    bool spawnWonder(WonderType type);
+    WonderType activeWonder() const { return wonder.type; }
+    float rainAudioLevel() const;
+    float whaleAudioPresence() const;
+    bool rainbowActive() const;
+    bool blueTearsActive() const { return wonder.type == WonderType::BlueTears; }
+    unsigned activeBioGlows() const;
+    void stirWater(float x, float y);
+    void endStir();
+    bool triggerVortex(float cx, float cy, int dir = 1);
+    bool vortexActive() const { return vortexTimer > 0.0f; }
+    float vortexX() const { return vortexCx; }
+    float vortexY() const { return vortexCy; }
+    unsigned bubbleComboCount() const { return time <= bubbleComboUntil ? bubbleCombo : 0u; }
+    bool isClamOpen() const { return time < clamOpenUntil; }
+    bool isCrabShy() const { return time < crabShyUntil; }
+    bool isCrabWaving() const { return time < crabWaveUntil || crabHop > 0.22f; }
+    float gardenEelLook(unsigned idx) const { return idx < GardenEelCount ? eels[idx].look : 0.0f; }
+    unsigned activeBigBubbles() const;
+    unsigned activeShockWaves() const;
+    unsigned activeBubbleRings() const;
+    SoundEvent popSoundEvent();
+    unsigned scatterFood(float x, float y, unsigned count = 5);
 
 private:
     struct MealHeart { float x = 0, y = 0, age = 0; bool active = false; };
+    struct BigBubble {
+        float x = 0, y = 0, r = 6, vy = 18, vx = 0, phase = 0;
+        uint8_t hue = 0;
+        int8_t note = -1;
+        uint8_t keepyHits = 0;
+        bool keepyBall = false;
+        float bounceCooldown = 0.0f;
+        bool active = false;
+    };
+    struct PopBurst { float x = 0, y = 0, age = 0; uint8_t hue = 0; bool active = false; };
+    struct TrailDot { float x = 0, y = 0, vx = 0, vy = 0, age = 0; uint8_t size = 2; bool active = false; };
+    struct InkPuff { float x = 0, y = 0, age = 0; bool active = false; };
+    struct ShockWave { float x = 0, y = 0, age = 0, duration = 0.72f, maxRadius = 60.0f; uint8_t style = 0; bool active = false; };
+    struct BubbleRing { float x = 0, y = 0, vx = 0, r = 6.0f, age = 0; bool active = false; };
+    struct PetalSpark { float x = 0, y = 0, vx = 0, vy = 0, age = 0; uint8_t kind = 0; bool active = false; };
+    struct GardenEel {
+        float x = 0, y = 0, maxH = 18, phase = 0, retract = 0, hideUntil = 0, look = 0.0f;
+        uint8_t style = 0;
+        bool pendingRelocate = false;
+        float targetX = 0;
+        float nibbleUntil = 0.0f;
+        float nibbleDir = 0.0f;
+    };
+    struct MistPatch { float x = 0, y = 0, rx = 28, ry = 24, density = 0; };
+    struct MysteryVisitor {
+        bool active = false;
+        uint8_t species = 14;
+        float x = 0, y = 0, vx = 0, phase = 0, ttl = 0, sparkleTimer = 0;
+    };
+    struct DropInGuest {
+        bool active = false;
+        bool leaving = false;
+        uint8_t species = 0;
+        float x = 0, y = 0, vx = 0, vy = 0, phase = 0, elapsed = 0, visitDuration = 22.0f;
+        float facing = 1.0f;
+        int8_t dir = 1;
+        FishMood mood = FishMood::None;
+        float moodUntil = 0;
+    };
+    struct LeavingFish {
+        bool active = false;
+        uint8_t species = 0;
+        float x = 0, y = 0, vx = 0, vy = 0, phase = 0, age = 0;
+        FishMood mood = FishMood::Note;
+    };
+    struct WonderState {
+        WonderType type = WonderType::None;
+        uint8_t stage = 0; // Mermaid: 0=approach, 1=peek, 2=happy-leave, 3=scared-flee; Rain: 0=rain, 1=rainbow
+        int8_t dir = 1;    // +1 left->right, -1 right->left
+        float x = 0, y = 0, baseY = 0, vx = 0;
+        float elapsed = 0, duration = 0, stageTime = 0, auxTimer = 0;
+        bool cuePlayed = false;
+    };
+    struct BottleCharm {
+        bool active = false;
+        uint8_t kind = 0; // 0=starfish, 1=shell, 2=clover
+        float x = 0, y = 0, age = 0;
+    };
+    struct BabyFish {
+        bool active = false;
+        uint8_t parentIdx = 0;
+        uint8_t species = 0;
+        float x = 0, y = 0, vx = 0, phase = 0;
+        float facing = 1.0f;
+        float petJoinUntil = 0.0f;
+        float spinUntil = 0.0f;
+        float rollAngle = 0.0f;
+        bool wandering = false;
+        float wanderUntil = 0.0f;
+        float wanderX = 0.0f, wanderY = 0.0f;
+    };
     MealHeart hearts[MealHeartCapacity]{};
+    BigBubble bigBubbles[BigBubbleCapacity]{};
+    PopBurst popBursts[PopBurstCapacity]{};
+    TrailDot trail[TrailCapacity]{};
+    InkPuff inkPuffs[InkPuffCapacity]{};
+    ShockWave shockWaves[4]{};
+    BubbleRing bubbleRings[3]{};
+    PetalSpark petals[14]{};
+    GardenEel eels[GardenEelCount]{};
+    MistPatch mist[GlassMistPatches]{};
+    BabyFish babies[MaxBabyFish]{};
+    MysteryVisitor visitor{};
+    DropInGuest dropIn{};
+    LeavingFish leaving[3]{};
+    float nextGuestIn = 185.0f;
+    int8_t nightShiftOutSpecies = -1;
+    int8_t nightShiftInSpecies = -1;
+    WonderState wonder{};
+    BottleCharm charm{};
+    WonderType lastWonder = WonderType::None;
+    float nextWonderIn = 52.0f;
+    float nextRainIn = 1800.0f;
+    float mermaidCooldown = 0;
+    float nightStirAccum = 0;
+    uint8_t nightClamStreak = 0;
+    uint8_t dayPopStreak = 0;
+    float socialCooldown = 10.0f;
+    float dramaCooldown = 14.0f;
+    float eelPeekabooCooldown = 8.0f;
+    float pufferBumpCooldown = 8.0f;
+    float visitorCooldown = 0;
+    float discoveryUntil = 0;
+    uint8_t discoverySpecies = 0;
+    uint8_t replaceCursor = 0;
+    SoundEvent soundQueue[SoundEventCapacity]{};
+    uint8_t soundHead = 0, soundTail = 0;
+    void emitSound(SoundEvent ev);
+    void spawnHeart(float x, float y);
+    void spawnBigBubble(float x, float y, float radius, uint8_t hue, int8_t note = -1);
+    void spawnPopBurst(float x, float y, uint8_t hue);
+    void spawnTrailDot(float x, float y, float vx, float vy, uint8_t size);
+    void spawnInkPuff(float x, float y);
+    void spawnShockWave(float x, float y, float maxRadius, float duration, uint8_t style);
+    void spawnBubbleRing(float x, float y, float vx);
+    void spawnPetal(float x, float y, float vx, float vy, uint8_t kind);
+    void spawnMiniRipple(float x, float y);
+    void spawnBioGlow(float x, float y, float vx, float vy);
+    void triggerPufferBlast(int pufferIdx);
+    void setFishMood(Fish &f, FishMood m, float duration);
+    void spawnLeavingFish(const Fish &f, FishMood farewellMood = FishMood::Note);
+    int pickReplaceSlot(unsigned incomingSpecies, bool isAuto) const;
+    int pickEcoAttractedGuest();
+    void performDayNightShift(bool enteringNight);
+    bool petFishAt(float x, float y);
+    void stepWonder(float dt);
+    void stepSocialTheater(float dt);
+    void syncBabies();
+    void stepBabies(float dt);
+    void drawBackgroundWonder(uint16_t *p, float night, const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap) const;
+    void drawMidgroundWonder(uint16_t *p, float night, const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap) const;
+    void drawForegroundWeather(uint16_t *p, float night) const;
+    bool addPellet(float x, float y, float drift, float sink, bool starlight = false);
     uint32_t heartSequence = 0;
     uint32_t randomState;
     uint32_t random();
@@ -83,20 +693,145 @@ private:
     bool caveDragged = false, caveSettling = false;
     float caveFallVelocity = 0;
     float caveExitX = 215, caveExitY = 185;
+    float caveKnockBounce = 0, cavePeekUntil = 0;
+    uint8_t cavePeekSpecies = 0;
+    int8_t cavePeekFishIdx = -1;
     int waterPlantX[2] = {103, 293};
     float waterPlantY[2] = {210, 202};
     float waterPlantFallVelocity[2]{};
     bool waterPlantSettling[2]{};
     int draggedWaterPlant = -1, waterPlantDragOffsetX = 0;
     int waterPlantDragOffsetY = 0;
-    bool addPellet(float x, float y, float drift, float sink);
+    float clamX = 148.0f, clamY = 221.0f, clamFallVelocity = 0.0f;
+    int clamDragOffsetX = 0, clamDragOffsetY = 0;
+    bool clamDragged = false, clamSettling = false;
+    float clamOpenUntil = 0, clamBounce = 0, clamBubbleTimer = 0;
+    float nextAmbientBigBubble = 6.5f;
+    float anemoneX = 76.0f, anemoneY = 216.0f, anemoneFallVelocity = 0.0f;
+    int anemoneDragOffsetX = 0, anemoneDragOffsetY = 0;
+    bool anemoneDragged = false, anemoneSettling = false;
+    float charmX = 114.0f, charmY = 224.0f, charmFallVelocity = 0.0f;
+    int charmDragOffsetX = 0, charmDragOffsetY = 0;
+    bool charmDragged = false, charmSettling = false;
+    float crabX = 166, crabY = 233.0f, crabHomeX = 166.0f, crabFallVelocity = 0.0f;
+    int crabDragOffsetX = 0, crabDragOffsetY = 0;
+    bool crabDragged = false, crabSettling = false;
+    float crabDir = -1, crabPause = 0, crabWalk = 0;
+    float crabShyUntil = 0, crabHop = 0, crabWaveUntil = 0;
+    int8_t crabTargetFood = -1;
+    uint8_t crabEatenStreak = 0;
+    float crabFullUntil = 0.0f;
+    float crabStreakResetAt = 0.0f;
+    float plantNourish[GrassPatchCount]{};
+    float grassFishBrush[GrassPatchCount]{};
+    float waterPlantFishBrush[GrassPatchCount]{};
+    float anemoneFishBrush = 0.0f;
+    struct MiniRipple { float x = 0, y = 0, age = 0; bool active = false; };
+    MiniRipple miniRipples[4]{};
+    struct BioGlow { float x = 0, y = 0, vx = 0, vy = 0, age = 0; bool active = false; };
+    BioGlow bioGlows[28]{};
+    struct SandTreasure { bool active = false, revealed = false; float x = 132.0f, y = 225.0f, age = 0.0f; uint8_t kind = 0; };
+    SandTreasure treasure{};
+    float nextTreasureIn = 55.0f;
+    float treasureBannerUntil = 0.0f;
+    float nextGlassPeekIn = 38.0f;
+    float nextEelRelocateAt = 32.0f;
+    float pickGardenEelColonyX(float oldBaseX);
+    uint32_t lastPearlDateCode = 0;
+    bool dailyPearlClaimed = false;
+    float luckyPearlBannerUntil = 0.0f;
+    uint8_t luckyPearlFortune = 0;
+    float luckyPearlOrbAge = -1.0f;
+    uint8_t hydrateIntervalMin = 0; // 0=off, 45, 60
+    float hydrateElapsed = 0.0f;
+    bool hydratePrompt = false;
+    int8_t hydrateFishIdx = -1;
+    float hydratePromptAge = 0.0f;
+    float hydrateDoneUntil = 0.0f;
+    char netSsid[20]{};
+    int16_t lastSyncMin = -1;
+    float waterWavePhase = 0.0f;
+    bool stirring = false;
+    float stirX = 0, stirY = 0, stirVx = 0, stirVy = 0, stirEnergy = 0, stirHoldTime = 0;
+    float stirCenterX = 0, stirCenterY = 0, stirLastAngle = 0, stirAngleAccum = 0, stirPathLen = 0;
+    bool stirHasAngle = false;
+    float vortexCx = 160.0f, vortexCy = 112.0f, vortexTimer = 0.0f, vortexStrength = 0.0f, vortexAngle = 0.0f;
+    float vortexDir = 1.0f;
+    bool vortexRewarded = false;
+    uint8_t bubbleCombo = 0;
+    float bubbleComboUntil = 0.0f;
+    float anemoneBounce = 0;
+    float lastTrailX = -999, lastTrailY = -999;
     void splash(float x, float y);
     float tiltX = 0, tiltY = 0, disturbance = 0;
     float slosh = 0, sloshVelocity = 0;
     float rippleX = 0, rippleY = 0, rippleTime = 0;
     float rallyX = 0, rallyY = 0, rallyUntil = 0;
     float daylight = 1, daylightTarget = 1;
-    bool quiet = false;
+    float warmGlow = 0, warmGlowTarget = 0;
+    int clockMin = -1;
+    bool autoDayNight = true;
+    bool curtainActive = false;
+    bool lastNaturalNight = false;
+    bool showBubbleClock = true;
+    bool hourlyChimeEnabled = true;
+    bool batteryEcoActive = false;
+    uint8_t autoSleepMin = 0; // 0=always on, 5, 15, 30
+    TankTheme tankTheme = TankTheme::Sunlit;
+    float pomoTotal = 0.0f, pomoRemaining = 0.0f, pomoDoneUntil = 0.0f;
+    uint8_t activePomoMinutes = 0;
+    int8_t lastChimeHour = -1;
+    float lastWaterTapTime = -10.0f, lastWaterTapX = 0.0f, lastWaterTapY = 0.0f;
+    float photoRallyX = 0.0f, photoRallyY = 0.0f, photoRallyUntil = 0.0f;
+    uint16_t *bgCache = nullptr;
+    mutable float cachedNight = -1.0f;
+    mutable float cachedWarm = -1.0f;
+    mutable uint8_t cachedTheme = 255;
+    struct CachedSprite { uint8_t w = 0, h = 0; const uint32_t *pixels = nullptr; };
+    CachedSprite fishCache[TotalSpeciesCount]{};
+    CachedSprite propCache[7]{};
+    bool fishCacheReady = false;
+    bool propCacheReady = false;
+    bool quiet = false, muted = false, manualMuted = false;
+    AmbientMode ambMode = AmbientMode::OceanFlow;
+    PureViewMode pureViewMode = PureViewMode::Off;
+    float hudPeekUntil = 0.0f;
+    uint8_t musicNotesHit = 0;
+    float musicSessionUntil = 0.0f, musicDoneUntil = 0.0f;
+    bool glassMistEnabled = true;
+    float nextMistIn = 1020.0f; // ~17 min initial calm period
+    float mistWipeSfxUntil = 0.0f, mistCleanUntil = 0.0f, mistBonusUntil = 0.0f;
+    float idleAttentionTimer = 0.0f, begAttentionUntil = 0.0f;
+    int8_t begAttentionIdx = -1;
+    uint32_t lastFedDateCode = 0;
+    uint32_t lastDigestDateCode = 0;
+    int16_t lastDigestMin = -1;
+    void syncOfflineDigestion();
+    float lateNightYawnTimer = 6.0f;
+    float crownGiftCooldown = 18.0f;
+    uint8_t nightBubblePops = 0;
+    float auroraVisitTimer = 0.0f;
+    uint32_t pinnedSpeciesMask = 0;
+    uint32_t dailyGoalDateCode = 0;
+    uint8_t dailyGoals = 0;
+    float dailyGoalBannerUntil = 0.0f;
+    float randomBannerUntil = 0.0f;
+    float cacheClearedUntil = 0.0f;
+    uint8_t lastFishZone = 0;
+    void triggerDailyFireworks();
+    CalendarDate calDate{};
+    int8_t realTempC = InvalidTempC;
+    WeatherKind liveWeather = WeatherKind::Unknown;
+    float greetingUntil = 0.0f;
+    uint8_t greetingSlot = 0;
+    SyncBanner syncBanner = SyncBanner::None;
+    float syncBannerUntil = 0.0f;
+    EcoPreset ecoPreset = EcoPreset::Reef;
+    uint8_t volumePercent = DefaultVolume;
+    uint8_t savedVolume = DefaultVolume;
+    float dayBrightness = 50.0f;
+    float nightBrightness = float(NightDefaultBrightness);
+    float brightnessOsdUntil = -1.0f;
     float quietBlend = 0, ambientTime = 0;
 };
 }

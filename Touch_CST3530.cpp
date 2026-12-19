@@ -1,6 +1,8 @@
 #include "Touch_CST3530.h"
 
 static CST3530_Touch touch2_data = {0};
+static uint32_t touch2_reset_low_ms = 0;
+static uint32_t touch2_reset_high_ms = 0;
 
 static bool Touch2_I2C_Probe(uint8_t driver_addr)
 {
@@ -51,12 +53,47 @@ static bool Touch2_I2C_Write(uint8_t driver_addr, uint32_t reg_addr, const uint8
 
 uint8_t TOUCH2_Init(void)
 {
-  Wire1.begin(CST3530_SDA_PIN, CST3530_SCL_PIN, CST3530_I2C_FREQ_HZ);
+  TOUCH2_BeginReset();
+  TOUCH2_ReleaseReset();
+  return TOUCH2_FinishInit();
+}
+
+void TOUCH2_BeginReset(void)
+{
   pinMode(CST3530_INT_PIN, INPUT);
   pinMode(CST3530_RST_PIN, OUTPUT);
+  digitalWrite(CST3530_RST_PIN, LOW);
+  touch2_reset_low_ms = millis();
+  touch2_reset_high_ms = 0;
+}
 
-  CST3530_Touch_Reset();
-  if (!Touch2_I2C_Probe(CST3530_ADDR)) {
+void TOUCH2_ReleaseReset(void)
+{
+  const uint32_t lowElapsed = millis() - touch2_reset_low_ms;
+  if (lowElapsed < 100) {
+    delay(100 - lowElapsed);
+  }
+  digitalWrite(CST3530_RST_PIN, HIGH);
+  touch2_reset_high_ms = millis();
+}
+
+uint8_t TOUCH2_FinishInit(void)
+{
+  Wire1.begin(CST3530_SDA_PIN, CST3530_SCL_PIN, CST3530_I2C_FREQ_HZ);
+  if (touch2_reset_high_ms == 0) {
+    CST3530_Touch_Reset();
+  } else {
+    const uint32_t highElapsed = millis() - touch2_reset_high_ms;
+    if (highElapsed < 500) {
+      delay(500 - highElapsed);
+    }
+  }
+  bool found = Touch2_I2C_Probe(CST3530_ADDR);
+  if (!found) {
+    delay(40);
+    found = Touch2_I2C_Probe(CST3530_ADDR);
+  }
+  if (!found) {
     printf("CST3530 not found at I2C address 0x%02X\r\n", CST3530_ADDR);
     return false;
   }

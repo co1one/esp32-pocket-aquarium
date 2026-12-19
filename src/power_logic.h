@@ -1,0 +1,204 @@
+#pragma once
+#include <cstdint>
+#include <cmath>
+#include <algorithm>
+
+namespace aquarium {
+
+// Verified from Waveshare ESP32-S3-Touch-LCD-2.8 schematic (ESP32-S3-Touch-LCD-2.8.pdf)
+// and official V2 Arduino/ESP-IDF examples:
+// - GPIO6 (Key_BAT): active LOW through D2 (B5819WS), external 10K pull-up R1 to 3V3.
+// - GPIO7 (BAT_Control): active HIGH -> R9(1K) -> NPN T2(8050) -> pulls Q1(AO3401) gate LOW
+//   to latch BAT onto VCC. Pulling LOW turns Q1 OFF (cuts battery when Key1 is released).
+// - GPIO8 (BAT_ADC): ADC1_CH7 behind resistor divider R5=200K(+-1%) top / R11=100K(+-1%) bottom
+//   with C5=100nF filter -> V_ADC = V_BAT * 100 / (200 + 100) = V_BAT / 3.0.
+// - USB_5V powers VCC via D3(B5819WS) and drives Q2(AO3401) gate HIGH (isolating battery path).
+//   Hardware has no dedicated VBUS-sense GPIO, so USB standby after latch release is detected
+//   definitively when the MCU stays powered after BAT_Control=LOW and Key_BAT release.
+namespace power_hw {
+constexpr int PinKeyBat = 6;
+constexpr int PinBatControl = 7;
+constexpr int PinBatAdc = 8;
+constexpr float DividerTopKohm = 200.0f;
+constexpr float DividerBottomKohm = 100.0f;
+constexpr float DividerRatio = (DividerTopKohm + DividerBottomKohm) / DividerBottomKohm; // 3.0f
+constexpr uint32_t DebounceMs = 30;
+constexpr uint32_t ShortPressMaxMs = 1200;
+constexpr uint32_t HoldIndicatorStartMs = 450;
+constexpr uint32_t ShutdownHoldMs = 3000;
+}
+
+enum class PowerMode : uint8_t {
+    Active,
+    ScreenOff,
+    ShuttingDown,
+    UsbStandby,
+};
+
+enum class PowerEvent : uint8_t {
+    None,
+    ToggleScreen,
+    RequestShutdown,
+    WakeFromStandby,
+};
+
+struct PowerStatus {
+    float voltage = 0.0f;
+    int8_t percent = -1; // -1 = unavailable / no battery (<1.5V)
+    bool batteryPresent = false;
+    bool usbPowered = false;
+    bool lowBattery = false;
+    bool criticalBattery = false;
+    float shutdownHold = 0.0f; // 0..1 progress while holding power key toward 3s shutdown
+    bool ecoMode = false; // Hysteresis smart battery saver: <=28% ON, >=33% or USB OFF
+};
+
+// Smooth cosine lullaby fade-out factor in [0, 1] during the final `fadeWindowMs` (default 45s)
+// before auto screen-off triggers, gently dimming both backlight and audio volume to 0!
+inline float bedtimeFadeFactor(uint32_t idleMs, uint32_t sleepMs, uint32_t fadeWindowMs = 45000UL) {
+    if (sleepMs == 0 || fadeWindowMs == 0) return 1.0f;
+    const uint32_t win = std::min(fadeWindowMs, sleepMs / 2);
+    if (win == 0 || idleMs + win <= sleepMs) return 1.0f;
+    if (idleMs >= sleepMs) return 0.0f;
+    const float rem = float(sleepMs - idleMs) / float(win);
+    return 0.5f - 0.5f * std::cos(rem * 3.14159265f);
+}
+
+class BatteryEstimator {
+public:
+    static float voltageFromAdcMilliVolts(float adcMilliVolts) {
+        if (!std::isfinite(adcMilliVolts) || adcMilliVolts < 0.0f) return 0.0f;
+        return (adcMilliVolts * power_hw::DividerRatio) * 0.001f;
+    }
+
+    // Piecewise-linear single-cell 3.7V Li-ion/LiPo discharge curve (ETA6098 charges to 4.20V).
+    static int8_t percentFromVoltage(float volts) {
+        if (!std::isfinite(volts) || volts < 1.5f) return -1;
+        static constexpr float tableV[] = {3.30f, 3.40f, 3.50f, 3.60f, 3.70f, 3.80f, 3.90f, 4.00f, 4.10f, 4.20f};
+        static constexpr int8_t tableP[] = {0, 4, 10, 20, 36, 54, 70, 82, 92, 100};
+        constexpr int count = sizeof(tableV) / sizeof(tableV[0]);
+        if (volts <= tableV[0]) return 0;
+        if (volts >= tableV[count - 1]) return 100;
+        for (int i = 1; i < count; ++i) {
+            if (volts <= tableV[i]) {
+                const float t = (volts - tableV[i - 1]) / (tableV[i] - tableV[i - 1]);
+                return static_cast<int8_t>(tableP[i - 1] + t * (tableP[i] - tableP[i - 1]) + 0.5f);
+            }
+        }
+        return 100;
+    }
+
+    void update(float adcMilliVolts, bool usbHint) {
+        const float rawV = voltageFromAdcMilliVolts(adcMilliVolts);
+        if (!initialized) {
+            filteredVoltage = rawV;
+            initialized = true;
+        } else {
+            // Smooth EMA suppresses ADC ripple while tracking real battery sag promptly.
+            filteredVoltage += (rawV - filteredVoltage) * 0.22f;
+        }
+        usb = usbHint;
+        present = filteredVoltage >= 1.5f;
+        pct = percentFromVoltage(filteredVoltage);
+        // Hysteresis avoids threshold chatter on ADC ripple (eco: <=28% ON / >=33% OFF; low: 15/20; crit: 5/10).
+        if (!present || usb) {
+            eco = false;
+            low = false;
+            critical = false;
+        } else {
+            if (pct <= 28) eco = true;
+            else if (pct >= 33) eco = false;
+            if (pct <= 15) low = true;
+            else if (pct >= 20) low = false;
+            if (pct <= 5) critical = true;
+            else if (pct >= 10) critical = false;
+        }
+    }
+
+    float voltage() const { return filteredVoltage; }
+    int8_t percent() const { return pct; }
+    bool batteryPresent() const { return present; }
+    bool isUsbPowered() const { return usb; }
+    bool isEcoMode() const { return eco; }
+    bool isLowBattery() const { return low; }
+    bool isCriticalBattery() const { return critical; }
+
+private:
+    bool initialized = false;
+    float filteredVoltage = 0.0f;
+    int8_t pct = -1;
+    bool present = false, usb = false, eco = false, low = false, critical = false;
+};
+
+class PowerKeyController {
+public:
+    void begin(bool pressedAtBoot) {
+        stablePressed = rawPressed = pressedAtBoot;
+        ignoreUntilRelease = pressedAtBoot;
+        shutdownSent = false;
+        holdProgress = 0.0f;
+    }
+
+    PowerEvent update(bool pressedNow, uint32_t nowMs, PowerMode mode) {
+        if (pressedNow != rawPressed) {
+            rawPressed = pressedNow;
+            rawChangeMs = nowMs;
+        }
+        if (nowMs - rawChangeMs >= power_hw::DebounceMs && stablePressed != rawPressed) {
+            stablePressed = rawPressed;
+            if (stablePressed) {
+                pressStartMs = nowMs;
+                shutdownSent = false;
+                if (mode == PowerMode::UsbStandby && !ignoreUntilRelease) {
+                    ignoreUntilRelease = true;
+                    holdProgress = 0.0f;
+                    return PowerEvent::WakeFromStandby;
+                }
+            } else {
+                const uint32_t heldMs = nowMs - pressStartMs;
+                const bool wasIgnored = ignoreUntilRelease;
+                const bool wasShutdown = shutdownSent;
+                ignoreUntilRelease = false;
+                shutdownSent = false;
+                holdProgress = 0.0f;
+                if (!wasIgnored && !wasShutdown &&
+                    (mode == PowerMode::Active || mode == PowerMode::ScreenOff) &&
+                    heldMs >= power_hw::DebounceMs && heldMs <= power_hw::ShortPressMaxMs) {
+                    return PowerEvent::ToggleScreen;
+                }
+            }
+        }
+        if (stablePressed && !ignoreUntilRelease && !shutdownSent &&
+            (mode == PowerMode::Active || mode == PowerMode::ScreenOff)) {
+            const uint32_t heldMs = nowMs - pressStartMs;
+            if (heldMs >= power_hw::ShutdownHoldMs) {
+                shutdownSent = true;
+                holdProgress = 1.0f;
+                return PowerEvent::RequestShutdown;
+            }
+            if (heldMs >= power_hw::HoldIndicatorStartMs) {
+                holdProgress = float(heldMs - power_hw::HoldIndicatorStartMs)
+                             / float(power_hw::ShutdownHoldMs - power_hw::HoldIndicatorStartMs);
+            } else {
+                holdProgress = 0.0f;
+            }
+        } else if (!stablePressed) {
+            holdProgress = 0.0f;
+        }
+        return PowerEvent::None;
+    }
+
+    bool isPressed() const { return stablePressed; }
+    float shutdownHoldProgress() const { return holdProgress; }
+
+private:
+    bool rawPressed = false;
+    bool stablePressed = false;
+    bool ignoreUntilRelease = false;
+    bool shutdownSent = false;
+    uint32_t rawChangeMs = 0;
+    uint32_t pressStartMs = 0;
+    float holdProgress = 0.0f;
+};
+
+}

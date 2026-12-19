@@ -236,6 +236,22 @@ void Set_Backlight(uint8_t Light)
 
 
 
+void LCD_Sleep(bool sleep)
+{
+  if (sleep) {
+    Set_Backlight(0);
+    LCD_WriteCommand(0x28); // DISPOFF
+    delay(10);
+    LCD_WriteCommand(0x10); // SLPIN
+    delay(120);
+  } else {
+    LCD_WriteCommand(0x11); // SLPOUT
+    delay(120);
+    LCD_WriteCommand(0x29); // DISPON
+    delay(10);
+  }
+}
+
 // Use the vendor portrait address window and RAMCTRL little-endian pixels.
 void LCD_DrawLandscape(const uint16_t *pixels)
 {

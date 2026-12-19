@@ -7,13 +7,18 @@ class QmiMotion {
 public:
     bool begin() {
         uint8_t who = 0;
-        for (uint8_t candidate : {0x6b, 0x6a}) {
-            address = candidate;
-            if (read(0x00, &who, 1) && who == 0x05) {
-                uint8_t control = 0;
-                return read(0x02, &control, 1) && write(0x08, 0x00)
-                    && write(0x02, (control & 0xfe) | 0x40)
-                    && write(0x03, 0x16) && write(0x08, 0x41);
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            if (attempt > 0) delay(6);
+            for (uint8_t candidate : {0x6b, 0x6a}) {
+                address = candidate;
+                if (read(0x00, &who, 1) && who == 0x05) {
+                    uint8_t control = 0;
+                    if (read(0x02, &control, 1) && write(0x08, 0x00)
+                        && write(0x02, (control & 0xfe) | 0x40)
+                        && write(0x03, 0x16) && write(0x08, 0x41)) {
+                        return true;
+                    }
+                }
             }
         }
         return false;

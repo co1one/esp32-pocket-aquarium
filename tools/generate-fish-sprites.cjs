@@ -4,22 +4,30 @@ const { execFileSync } = require('node:child_process');
 const { writeFileSync } = require('node:fs');
 const path = require('node:path');
 
-const sourceHeight = 40;
+const sourceHeight = 44;
 const fish = [
-  ['goldfish', 24],
-  ['blue-tang', 21],
-  ['betta', 22],
-  ['clownfish', 21],
-  ['pearl-gourami', 22],
-  ['guppy', 18],
-  ['congo-puffer', 23],
-  ['neon-tetra', 16],
-  ['angelfish', 29],
-  ['discus', 23],
-  ['seahorse', 28],
-  ['lionfish', 25],
-  ['golden-puffer', 23],
-  ['coral-puffer', 23],
+  ['goldfish', 25],          // 37x25 plump classic goldfish
+  ['blue-tang', 22],         // 39x22 active medium-large reef fish
+  ['betta', 26],             // 34x26 flowy-fin showcase fish
+  ['clownfish', 22],         // 35x22 cute reef clownfish
+  ['pearl-gourami', 24],     // 33x24 graceful spotted gourami
+  ['guppy', 20],             // ~39x20 dainty colorful fan-tail guppy
+  ['congo-puffer', 25],      // 27x25 round puffer (swells to ~44x40)
+  ['neon-tetra', 14],        // 38x14 dainty schooling tetra (was oversized 51x19!)
+  ['angelfish', 33],         // ~33x33 majestic sweeping crayon angelfish
+  ['discus', 29],            // 29x29 round showcase discus
+  ['seahorse', 33],          // 15x33 slender upright seahorse
+  ['lionfish', 30],          // 29x30 spiky reef lionfish
+  ['golden-puffer', 25],     // 27x25 golden puffer
+  ['coral-puffer', 25],      // 26x25 coral puffer
+  ['starlight-jellyfish', 33], // ~27x33 dreamy luminous starlight jellyfish
+  ['sakura-axolotl', 22],    // 44x22 cute baby sakura axolotl
+  ['dumbo-octopus', 26],     // ~27x26 earless baby coral octopus
+  ['sea-turtle', 26],        // ~40x26 soulful baby green sea turtle
+  ['boxfish', 23],           // ~28x23 kissy-lip polka-dot yellow boxfish
+  ['koi', 26],               // ~38x26 graceful tancho kohaku koi
+  ['beluga', 25],            // ~42x25 smiling hidden baby beluga
+  ['sea-angel', 28],         // ~42x28 ethereal hidden ice leafy seadragon
 ];
 const root = path.resolve(__dirname, '..');
 const out = [

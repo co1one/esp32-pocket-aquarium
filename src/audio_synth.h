@@ -1,0 +1,602 @@
+#pragma once
+#include "scene.h"
+#include <cmath>
+#include <cstdint>
+#include <algorithm>
+
+namespace aquarium {
+
+// Lightweight polyphonic procedural underwater sound synthesizer.
+// Pure C++ (no hardware deps) so it can be unit-tested on host and streamed
+// through ESP32-S3 I2S DMA on Core 0 with zero render-loop impact.
+class AudioSynth {
+public:
+    static constexpr uint32_t SampleRate = 22050;
+    static constexpr int MaxVoices = 6;
+
+    void setMuted(bool value) { muted = value; }
+    bool isMuted() const { return muted; }
+    void setVolume(uint8_t percent) { volumePercent = percent > 100 ? 100 : percent; }
+    uint8_t volume() const { return volumePercent; }
+    void setAmbientEnabled(bool enabled) { ambientMode = enabled ? (ambientMode == AmbientMode::Off ? AmbientMode::OceanFlow : ambientMode) : AmbientMode::Off; }
+    bool isAmbientEnabled() const { return ambientMode != AmbientMode::Off; }
+    void setAmbientMode(AmbientMode mode) { ambientMode = mode; }
+    AmbientMode getAmbientMode() const { return ambientMode; }
+    void setNightAmbience(bool night) { nightAmbience = night; }
+    void setRainLevel(float level) { rainTarget = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
+    float rainLevel() const { return rainTarget; }
+    void setWhalePresence(float level) { whaleTarget = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
+    float whalePresence() const { return whaleTarget; }
+    void setTheme(TankTheme t) { audioTheme = t; }
+    TankTheme theme() const { return audioTheme; }
+    bool shouldStream() const {
+        if (!muted && volumePercent > 0 && (ambientMode != AmbientMode::Off || rainTarget > 0.01f || active())) return true;
+        return masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || musicBoxGain > 0.002f || active());
+    }
+
+    void trigger(SoundEvent ev) {
+        if (ev == SoundEvent::None || muted || volumePercent == 0) return;
+        switch (ev) {
+            case SoundEvent::TapWater:
+                // Soft warm water-drop "bloop"
+                addVoice(410.0f, 760.0f, 0.068f, 0.30f, Wave::Sine, 0.0f, 0.0f);
+                break;
+            case SoundEvent::ScatterFood:
+                // 3 gentle twinkling pellet drops
+                addVoice(520.0f, 790.0f, 0.055f, 0.24f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(640.0f, 940.0f, 0.055f, 0.22f, Wave::Sine, 0.0f, 0.048f);
+                addVoice(760.0f, 1120.0f, 0.060f, 0.20f, Wave::Sine, 0.0f, 0.096f);
+                break;
+            case SoundEvent::FeedEat:
+                // Adorable kalimba/marimba double chime C6 -> E6
+                addVoice(1046.5f, 1046.5f, 0.085f, 0.28f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(1318.5f, 1318.5f, 0.120f, 0.26f, Wave::Bell, 0.0f, 0.055f);
+                break;
+            case SoundEvent::BubblePop:
+                // Crisp cute upward "boop-pop!"
+                addVoice(350.0f, 1220.0f, 0.046f, 0.34f, Wave::Sine, 0.0f, 0.0f);
+                addVoice(1480.0f, 1760.0f, 0.032f, 0.14f, Wave::Bell, 0.0f, 0.018f);
+                break;
+            case SoundEvent::PufferPuff:
+                // Comical chubby rising elastic "puji~"
+                addVoice(210.0f, 470.0f, 0.135f, 0.34f, Wave::SoftTri, 0.0f, 0.0f);
+                break;
+            case SoundEvent::PufferJet:
+                // Playful bubbly descending "pururu~!"
+                addVoice(690.0f, 230.0f, 0.210f, 0.32f, Wave::SoftTri, 34.0f, 0.0f);
+                addVoice(440.0f, 820.0f, 0.065f, 0.18f, Wave::Sine, 0.0f, 0.070f);
+                break;
+            case SoundEvent::PufferBlast:
+                // Comical bouncy mega-puff explosion "PU-BOING-prrr!" with bubbly splash!
+                addVoice(280.0f, 105.0f, 0.130f, 0.36f, Wave::SoftTri, 0.0f, 0.00f);
+                addVoice(260.0f, 160.0f, 0.140f, 0.22f, Wave::NoiseWater, 0.0f, 0.01f);
+                addVoice(760.0f, 260.0f, 0.230f, 0.28f, Wave::SoftTri, 38.0f, 0.045f);
+                addVoice(480.0f, 1080.0f, 0.070f, 0.22f, Wave::Sine, 0.0f, 0.095f);
+                break;
+            case SoundEvent::BoxfishBubbles:
+                // Rapid cute staccato triplet "boop-boop-boop!" from Yellow Boxfish
+                addVoice(480.0f, 890.0f, 0.036f, 0.28f, Wave::Sine, 0.0f, 0.000f);
+                addVoice(560.0f, 1020.0f, 0.036f, 0.28f, Wave::Sine, 0.0f, 0.052f);
+                addVoice(650.0f, 1180.0f, 0.042f, 0.30f, Wave::Sine, 0.0f, 0.104f);
+                break;
+            case SoundEvent::BelugaRing:
+                // Warm cheerful ocean-aquarium Beluga ring hum "goo-loo~"
+                addVoice(310.0f, 520.0f, 0.145f, 0.28f, Wave::Sine, 6.0f, 0.00f);
+                addVoice(620.0f, 860.0f, 0.120f, 0.18f, Wave::Bell, 0.0f, 0.055f);
+                break;
+            case SoundEvent::TangZip:
+                // Zippy upward-swoosh dart sound "zwoooip!" for Blue Tang
+                addVoice(340.0f, 1140.0f, 0.095f, 0.26f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(720.0f, 440.0f, 0.085f, 0.16f, Wave::NoiseWater, 0.0f, 0.03f);
+                break;
+            case SoundEvent::FishHappy:
+                // Sweet gentle giggle chime G5 -> B5
+                addVoice(784.0f, 820.0f, 0.075f, 0.24f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(987.8f, 1046.5f, 0.105f, 0.24f, Wave::Bell, 0.0f, 0.052f);
+                break;
+            case SoundEvent::ClamOpen:
+                // Magical pastel pearl harp sparkle C5 -> E5 -> G5 -> C6
+                addVoice(523.3f, 523.3f, 0.11f, 0.22f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(659.3f, 659.3f, 0.12f, 0.22f, Wave::Bell, 0.0f, 0.055f);
+                addVoice(784.0f, 784.0f, 0.13f, 0.22f, Wave::Bell, 0.0f, 0.110f);
+                addVoice(1046.5f, 1046.5f, 0.17f, 0.24f, Wave::Bell, 0.0f, 0.165f);
+                break;
+            case SoundEvent::CrabShy:
+                // Cute tiny double tip-toe chirp
+                addVoice(640.0f, 520.0f, 0.050f, 0.26f, Wave::SoftTri, 0.0f, 0.00f);
+                addVoice(520.0f, 410.0f, 0.055f, 0.22f, Wave::SoftTri, 0.0f, 0.058f);
+                break;
+            case SoundEvent::Shake:
+                // Soft muffled water swish + bubbly bloops
+                addVoice(180.0f, 110.0f, 0.19f, 0.22f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(320.0f, 640.0f, 0.065f, 0.20f, Wave::Sine, 0.0f, 0.035f);
+                addVoice(430.0f, 820.0f, 0.065f, 0.18f, Wave::Sine, 0.0f, 0.095f);
+                break;
+            case SoundEvent::Discovery:
+                // Joyful music-box discovery chord!
+                addVoice(523.3f, 523.3f, 0.13f, 0.26f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(659.3f, 659.3f, 0.14f, 0.26f, Wave::Bell, 0.0f, 0.075f);
+                addVoice(784.0f, 784.0f, 0.15f, 0.26f, Wave::Bell, 0.0f, 0.150f);
+                addVoice(1046.5f, 1046.5f, 0.28f, 0.30f, Wave::Bell, 0.0f, 0.225f);
+                break;
+            case SoundEvent::Shutdown:
+                // Cozy descending goodnight music-box lullaby E5 -> C5 -> G4
+                addVoice(659.3f, 659.3f, 0.18f, 0.24f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(523.3f, 523.3f, 0.20f, 0.22f, Wave::Bell, 0.0f, 0.16f);
+                addVoice(392.0f, 392.0f, 0.34f, 0.22f, Wave::Bell, 0.0f, 0.34f);
+                break;
+            case SoundEvent::WhaleSong:
+                // Dreamy distant resonant whale hum (gentle warm rise then deep sigh)
+                addVoice(155.0f, 226.0f, 0.62f, 0.24f, Wave::Sine, 2.2f, 0.00f);
+                addVoice(310.0f, 452.0f, 0.56f, 0.07f, Wave::Sine, 0.0f, 0.04f);
+                addVoice(222.0f, 146.0f, 0.78f, 0.22f, Wave::Sine, 1.8f, 0.48f);
+                break;
+            case SoundEvent::MermaidChime:
+                // Ethereal fairytale harp arpeggio G5 -> B5 -> D6 -> G6
+                addVoice(784.0f, 784.0f, 0.14f, 0.20f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(987.8f, 987.8f, 0.15f, 0.20f, Wave::Bell, 0.0f, 0.055f);
+                addVoice(1174.7f, 1174.7f, 0.17f, 0.21f, Wave::Bell, 0.0f, 0.110f);
+                addVoice(1568.0f, 1568.0f, 0.26f, 0.22f, Wave::Bell, 0.0f, 0.165f);
+                break;
+            case SoundEvent::BottleOpen:
+                // Crisp cork "pop!" + sparkling starlight chime
+                addVoice(260.0f, 920.0f, 0.048f, 0.34f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(1046.5f, 1046.5f, 0.11f, 0.20f, Wave::Bell, 0.0f, 0.055f);
+                addVoice(1318.5f, 1318.5f, 0.13f, 0.20f, Wave::Bell, 0.0f, 0.105f);
+                addVoice(1568.0f, 1568.0f, 0.18f, 0.21f, Wave::Bell, 0.0f, 0.155f);
+                break;
+            case SoundEvent::CaveKnock:
+                // Cute hollow double cobblestone knock "dong-dong!"
+                addVoice(295.0f, 210.0f, 0.055f, 0.30f, Wave::SoftTri, 0.0f, 0.00f);
+                addVoice(330.0f, 235.0f, 0.062f, 0.28f, Wave::SoftTri, 0.0f, 0.095f);
+                break;
+            case SoundEvent::SandDrop:
+                // Soft muffled underwater sandy thud "puf~"
+                addVoice(155.0f, 76.0f, 0.095f, 0.24f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(190.0f, 110.0f, 0.11f, 0.14f, Wave::NoiseWater, 0.0f, 0.00f);
+                break;
+            case SoundEvent::ChimeBell:
+                // Gentle luminous underwater windchime C6 -> G5 -> E6 (hourly chime & Pomodoro finish)
+                addVoice(1046.5f, 1046.5f, 0.16f, 0.22f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(784.0f, 784.0f, 0.18f, 0.20f, Wave::Bell, 0.0f, 0.11f);
+                addVoice(1318.5f, 1318.5f, 0.28f, 0.24f, Wave::Bell, 0.0f, 0.22f);
+                break;
+            case SoundEvent::GlassTap:
+                // Crisp playful double aquarium glass knock "tink-tink!" to call fish over
+                addVoice(1420.0f, 1180.0f, 0.042f, 0.26f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(1680.0f, 1360.0f, 0.048f, 0.26f, Wave::Bell, 0.0f, 0.095f);
+                break;
+            case SoundEvent::MistWipe:
+                // Soft squeaky-clean glass wipe "shhh-tink!"
+                addVoice(920.0f, 1280.0f, 0.065f, 0.16f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(1180.0f, 1480.0f, 0.048f, 0.14f, Wave::Sine, 0.0f, 0.025f);
+                break;
+            case SoundEvent::OctopusInk:
+                // Adorable bubbly pastel ink cloud "poof-bloop!"
+                addVoice(260.0f, 175.0f, 0.11f, 0.26f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(320.0f, 680.0f, 0.075f, 0.24f, Wave::SoftTri, 0.0f, 0.035f);
+                break;
+            case SoundEvent::PomodoroDone:
+                // Soothing 5-note warm wind-chime healing chord: C5 -> E5 -> G5 -> B5 -> C6!
+                addVoice(523.25f, 523.25f, 0.34f, 0.20f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(659.25f, 659.25f, 0.34f, 0.20f, Wave::Bell, 0.0f, 0.11f);
+                addVoice(783.99f, 783.99f, 0.36f, 0.21f, Wave::Bell, 0.0f, 0.22f);
+                addVoice(987.77f, 987.77f, 0.38f, 0.19f, Wave::Bell, 0.0f, 0.33f);
+                addVoice(1046.50f, 1046.50f, 0.52f, 0.24f, Wave::Bell, 0.0f, 0.44f);
+                break;
+            case SoundEvent::WonderManta:
+                // Graceful airy underwater harp glide A4 -> C5 -> E5
+                addVoice(440.00f, 444.00f, 0.34f, 0.17f, Wave::Sine, 3.0f, 0.00f);
+                addVoice(523.25f, 526.00f, 0.36f, 0.17f, Wave::Bell, 0.0f, 0.12f);
+                addVoice(659.25f, 659.25f, 0.44f, 0.18f, Wave::Bell, 0.0f, 0.24f);
+                break;
+            case SoundEvent::WonderSub:
+                // Playful distant warm mini-submarine sonar "ping... ping~"
+                addVoice(587.33f, 587.33f, 0.28f, 0.20f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(1174.66f, 1174.66f, 0.14f, 0.07f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(587.33f, 587.33f, 0.32f, 0.11f, Wave::Sine, 0.0f, 0.42f);
+                break;
+            case SoundEvent::LuckyPearl:
+                // Sparkling ascending daily lucky-pearl celesta arpeggio G5 -> B5 -> D6 -> G6!
+                addVoice(783.99f, 783.99f, 0.18f, 0.20f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(987.77f, 987.77f, 0.20f, 0.21f, Wave::Bell, 0.0f, 0.065f);
+                addVoice(1174.66f, 1174.66f, 0.22f, 0.22f, Wave::Bell, 0.0f, 0.130f);
+                addVoice(1567.98f, 1567.98f, 0.38f, 0.23f, Wave::Bell, 0.0f, 0.195f);
+                break;
+            case SoundEvent::HydrateCue:
+                // Soft gentle 2-note liquid chime E5 -> A5 (friendly, never startling!)
+                addVoice(659.25f, 680.0f, 0.16f, 0.19f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(880.00f, 880.0f, 0.26f, 0.21f, Wave::Bell, 0.0f, 0.13f);
+                break;
+            case SoundEvent::SurfaceKiss:
+                // Whisper-soft tiny water-surface 'boop' droplet when a fish kisses the waterline!
+                addVoice(590.0f, 1020.0f, 0.044f, 0.14f, Wave::Sine, 0.0f, 0.00f);
+                break;
+            case SoundEvent::BlueTears:
+                // Ethereal crystalline night-ocean bioluminescence chime B5 -> E6 -> G#6!
+                addVoice(987.77f, 987.77f, 0.24f, 0.15f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(1318.51f, 1318.51f, 0.26f, 0.15f, Wave::Bell, 0.0f, 0.11f);
+                addVoice(1661.22f, 1661.22f, 0.36f, 0.16f, Wave::Bell, 0.0f, 0.22f);
+                break;
+            case SoundEvent::VortexSwirl:
+                // Silky swirling underwater current + rising pentatonic aqua harp shimmer!
+                addVoice(210.0f, 420.0f, 0.30f, 0.18f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(523.25f, 587.33f, 0.18f, 0.18f, Wave::Bell, 0.0f, 0.04f);
+                addVoice(659.25f, 783.99f, 0.22f, 0.19f, Wave::Bell, 0.0f, 0.12f);
+                addVoice(1046.50f, 1046.50f, 0.28f, 0.18f, Wave::Bell, 0.0f, 0.21f);
+                break;
+            case SoundEvent::BubbleComboMax:
+                // Joyful 5-combo rainbow pentatonic wind-harp flourish: A5 -> C6 -> E6 -> G6!
+                addVoice(880.00f, 880.00f, 0.20f, 0.24f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(1046.50f, 1046.50f, 0.22f, 0.25f, Wave::Bell, 0.0f, 0.065f);
+                addVoice(1318.51f, 1318.51f, 0.26f, 0.26f, Wave::Bell, 0.0f, 0.130f);
+                addVoice(1567.98f, 1567.98f, 0.36f, 0.24f, Wave::Bell, 0.0f, 0.195f);
+                break;
+            case SoundEvent::MusicNote0: case SoundEvent::MusicNote1:
+            case SoundEvent::MusicNote2: case SoundEvent::MusicNote3:
+            case SoundEvent::MusicNote4: case SoundEvent::MusicNote5:
+            case SoundEvent::MusicNote6: case SoundEvent::MusicNote7: {
+                static constexpr float scale[8] = {
+                    523.25f, 587.33f, 659.25f, 783.99f, 880.00f, 1046.50f, 1174.66f, 1318.51f
+                };
+                const int idx = static_cast<int>(ev) - static_cast<int>(SoundEvent::MusicNote0);
+                const float f = scale[idx & 7];
+                addVoice(f, f, 0.28f, 0.28f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(f * 2.0f, f * 2.0f, 0.14f, 0.09f, Wave::Sine, 0.0f, 0.00f);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    bool active() const {
+        for (const auto &v : voices) {
+            if (v.active) return true;
+        }
+        return false;
+    }
+
+    // Fast continuous sine approximation for rad in [0, 2*pi], max error ~0.001, zero libm/Flash calls.
+    static inline float fastSin(float rad) {
+        const float x = rad - 3.14159265f;
+        const float y = 1.27323954f * x - 0.40528473f * x * fabsf(x);
+        return -(0.225f * (y * fabsf(y) - y) + y);
+    }
+
+    // Renders `frames` interleaved stereo int16 samples (L, R, L, R...).
+    void renderStereo(int16_t *out, size_t frames) {
+        if (!out || !frames) return;
+        const float normVol = volumePercent * 0.01f;
+        const float curvedVol = normVol * (0.20f + 0.80f * normVol);
+        const float targetGain = (muted || volumePercent == 0) ? 0.0f : (MaxMasterGain * curvedVol);
+        const bool soundOn = !muted && volumePercent > 0;
+        const float targetAmbient = (soundOn && ambientMode != AmbientMode::Off)
+            ? (ambientMode == AmbientMode::OceanFlow ? 1.0f : ambientMode == AmbientMode::MusicBox ? 0.35f : 0.45f)
+            : 0.0f;
+        const float targetRain = (soundOn && (ambientMode == AmbientMode::RainNight || (ambientMode != AmbientMode::Off && rainTarget > 0.01f)))
+            ? (ambientMode == AmbientMode::RainNight ? std::max(0.85f, rainTarget) : rainTarget)
+            : 0.0f;
+        const float targetMusicBox = (soundOn && ambientMode == AmbientMode::MusicBox) ? 1.0f : 0.0f;
+        const bool anyVoice = active();
+        // Update ultra-slow breathing wave LFOs once per chunk (~23ms) instead of every sample.
+        const float chunkDt = float(frames) / float(SampleRate);
+        ambWave1 += 6.2831853f * 0.133f * chunkDt;
+        if (ambWave1 >= 6.2831853f) ambWave1 -= 6.2831853f;
+        ambWave2 += 6.2831853f * 0.208f * chunkDt;
+        if (ambWave2 >= 6.2831853f) ambWave2 -= 6.2831853f;
+        whaleDuck += (whaleTarget - whaleDuck) * std::min(1.0f, chunkDt * 1.4f);
+        const float swell = 0.65f + 0.22f * fastSin(ambWave1) + 0.13f * fastSin(ambWave2);
+        // When the colossal deep-sea whale glides past, subtly deepen & soften water flow for cavernous underwater presence!
+        const float lpCoeff = (nightAmbience ? 0.058f : 0.082f) * (1.0f - 0.36f * whaleDuck);
+        const float waterScale = (nightAmbience ? 0.25f : 0.30f) * swell * (1.0f - 0.22f * whaleDuck);
+
+        for (size_t i = 0; i < frames; ++i) {
+            // Smooth gain slew eliminates any click when muting/unmuting or toggling ambient water.
+            masterGain += (targetGain - masterGain) * 0.012f;
+            ambientGain += (targetAmbient - ambientGain) * 0.0025f;
+            rainGain += (targetRain - rainGain) * 0.0018f;
+            musicBoxGain += (targetMusicBox - musicBoxGain) * 0.0020f;
+            float mix = 0.0f;
+
+            // 1) Velvety 2-pole low-passed ocean flow whisper + soft warm bubble murmurs.
+            if (ambientGain > 0.001f) {
+                ambientNoise = ambientNoise * 1664525u + 1013904223u;
+                const float white = float(int32_t(ambientNoise) >> 16) * (1.0f / 32768.0f);
+                ambLp1 += (white - ambLp1) * lpCoeff;
+                ambLp2 += (ambLp1 - ambLp2) * lpCoeff;
+                ambDc  += (ambLp2 - ambDc) * 0.018f;
+                float ambSample = (ambLp2 - ambDc) * waterScale;
+
+                if (ambBubbleSamplesLeft == 0) {
+                    if (ambNextBubble > 0) {
+                        --ambNextBubble;
+                    } else {
+                        ambientNoise = ambientNoise * 1664525u + 1013904223u;
+                        const uint32_t r = ambientNoise >> 16;
+                        if (nightAmbience && (r % 5) == 0) {
+                            ambBubbleF0 = 180.0f + float(r % 45);
+                            ambBubbleF1 = ambBubbleF0 * 1.22f;
+                            ambBubbleTotal = SampleRate * 360 / 1000;
+                        } else {
+                            ambBubbleF0 = (nightAmbience ? 185.0f : 210.0f) + float(r % 95);
+                            ambBubbleF1 = ambBubbleF0 * (1.48f + float((r >> 5) % 35) * 0.01f);
+                            ambBubbleTotal = SampleRate * (62 + (r % 38)) / 1000;
+                        }
+                        ambBubbleSamplesLeft = ambBubbleTotal;
+                        ambBubblePhase = 0.0f;
+                        if (!nightAmbience && !ambTwinPending && (r % 100) < 30) {
+                            ambTwinPending = true;
+                            ambNextBubble = SampleRate * 115 / 1000;
+                        } else {
+                            ambTwinPending = false;
+                            const uint32_t gapMs = nightAmbience ? (3200 + (r % 2800)) : (2100 + (r % 2100));
+                            ambNextBubble = SampleRate * gapMs / 1000;
+                        }
+                    }
+                }
+                if (ambBubbleSamplesLeft > 0) {
+                    const uint32_t idx = ambBubbleTotal - ambBubbleSamplesLeft;
+                    const float p = float(idx) / float(ambBubbleTotal);
+                    const float freq = ambBubbleF0 + (ambBubbleF1 - ambBubbleF0) * p;
+                    ambBubblePhase += (6.2831853f * freq) * (1.0f / float(SampleRate));
+                    if (ambBubblePhase >= 6.2831853f) ambBubblePhase -= 6.2831853f;
+                    const float env = 4.0f * p * (1.0f - p);
+                    ambSample += fastSin(ambBubblePhase) * env * env * (nightAmbience ? 0.07f : 0.095f);
+                    --ambBubbleSamplesLeft;
+                }
+                mix += ambSample * ambientGain;
+            }
+
+            // 2) Silky warm rainfall hush (2-pole filtered — zero harsh static!) + gentle sparse pond droplets.
+            if (rainGain > 0.002f) {
+                ambientNoise = ambientNoise * 1664525u + 1013904223u;
+                const float rWhite = float(int32_t(ambientNoise) >> 16) * (1.0f / 32768.0f);
+                rainLp += (rWhite - rainLp) * 0.088f;
+                rainLp2 += (rainLp - rainLp2) * 0.088f;
+                rainHp += (rainLp2 - rainHp) * 0.022f;
+                float rSample = (rainLp2 - rainHp) * (0.17f * swell);
+                if (rainDropLeft == 0) {
+                    if (rainNextDrop > 0) {
+                        --rainNextDrop;
+                    } else {
+                        ambientNoise = ambientNoise * 1664525u + 1013904223u;
+                        const uint32_t rr = ambientNoise >> 16;
+                        // Warm gentle pond droplets (270-510 Hz, calm spacing — never sharp electronic chirps!)
+                        rainDropF0 = 270.0f + float(rr % 210);
+                        rainDropF1 = rainDropF0 * (1.20f + float((rr >> 4) % 18) * 0.01f);
+                        rainDropTotal = SampleRate * (32 + (rr % 26)) / 1000;
+                        rainDropLeft = rainDropTotal;
+                        rainDropPhase = 0.0f;
+                        rainNextDrop = SampleRate * (260 + (rr % 380)) / 1000;
+                    }
+                }
+                if (rainDropLeft > 0) {
+                    const uint32_t idx = rainDropTotal - rainDropLeft;
+                    const float p = float(idx) / float(rainDropTotal);
+                    const float freq = rainDropF0 + (rainDropF1 - rainDropF0) * p;
+                    rainDropPhase += (6.2831853f * freq) * (1.0f / float(SampleRate));
+                    if (rainDropPhase >= 6.2831853f) rainDropPhase -= 6.2831853f;
+                    const float env = 4.0f * p * (1.0f - p);
+                    rSample += fastSin(rainDropPhase) * env * env * 0.068f;
+                    --rainDropLeft;
+                }
+                mix += rSample * rainGain;
+            }
+
+            // 3) Cozy Studio-Ghibli-inspired 5-song underwater lullaby with gentle rubato breathing
+            //    and theme-matched timbre (Sakura=Warm Kalimba, Aurora=Crystal MusicBox, Sunlit=Soft Harp)!
+            //    Tuned strictly in the sweet warm midrange (220-587 Hz, zero piercing highs on small speakers!).
+            if (musicBoxGain > 0.002f) {
+                static constexpr float melodies[5][16] = {
+                    // 1. Warm Sakura Pond Lullaby (C major pentatonic gentle arch)
+                    {261.63f, 329.63f, 392.00f, 440.00f, 392.00f, 329.63f, 293.66f, 261.63f,
+                     329.63f, 392.00f, 523.25f, 440.00f, 392.00f, 329.63f, 293.66f, 261.63f},
+                    // 2. Moonlit Coral Cradle (soothing warm descent)
+                    {392.00f, 440.00f, 523.25f, 440.00f, 392.00f, 329.63f, 293.66f, 220.00f,
+                     261.63f, 329.63f, 392.00f, 440.00f, 392.00f, 329.63f, 293.66f, 261.63f},
+                    // 3. Drifting Starlight Waltz (floating F/C pentatonic)
+                    {293.66f, 329.63f, 392.00f, 523.25f, 440.00f, 392.00f, 329.63f, 261.63f,
+                     220.00f, 261.63f, 329.63f, 392.00f, 440.00f, 392.00f, 329.63f, 293.66f},
+                    // 4. Sunlit Tide Dream (G major warm rolling arpeggio)
+                    {293.66f, 392.00f, 440.00f, 493.88f, 440.00f, 392.00f, 329.63f, 293.66f,
+                     246.94f, 293.66f, 392.00f, 493.88f, 440.00f, 392.00f, 329.63f, 293.66f},
+                    // 5. Deep Aurora Cradle (dreamy ethereal A-minor/C-major floating motif)
+                    {220.00f, 261.63f, 329.63f, 392.00f, 329.63f, 293.66f, 261.63f, 220.00f,
+                     261.63f, 329.63f, 440.00f, 392.00f, 329.63f, 293.66f, 246.94f, 220.00f},
+                };
+                // Natural rubato breathing weights per 16th-note phrase position (subtle musical ebb & flow).
+                static constexpr float rubato[16] = {
+                    1.06f, 0.94f, 0.98f, 1.38f, 1.02f, 0.95f, 1.00f, 1.52f,
+                    1.08f, 0.93f, 0.97f, 1.36f, 1.04f, 0.96f, 1.12f, 1.72f
+                };
+                if (mbNextNote > 0) {
+                    --mbNextNote;
+                } else {
+                    const uint8_t stepNow = mbStep & 15;
+                    const float baseFreq = melodies[mbSong % 5][stepNow] * (nightAmbience ? 0.78f : 1.0f);
+                    auto &mv = mbVoices[mbVoiceIdx & 1];
+                    mbVoiceIdx ^= 1;
+                    mv.freq = baseFreq;
+                    mv.phase = 0.0f;
+                    const uint32_t durMs = audioTheme == TankTheme::Aurora ? (nightAmbience ? 2400 : 2100)
+                                         : audioTheme == TankTheme::Sunlit ? (nightAmbience ? 2150 : 1850)
+                                         : (nightAmbience ? 2250 : 1900);
+                    mv.total = SampleRate * durMs / 1000;
+                    mv.left = mv.total;
+                    // Gentle phrase accent: bar starts & phrase peaks slightly warmer/fuller.
+                    mv.vel = ((stepNow & 3) == 0) ? 1.06f : ((stepNow & 3) == 3) ? 0.92f : 0.98f;
+                    mbStep = (mbStep + 1) & 15;
+                    if (mbStep == 0) mbSong = (mbSong + 1) % 5;
+                    const float basePaceMs = nightAmbience ? 1520.0f : 1240.0f;
+                    const float breath = 0.95f + 0.08f * fastSin(ambWave1 + float(stepNow) * 0.4f);
+                    const uint32_t paceMs = static_cast<uint32_t>(basePaceMs * rubato[stepNow] * breath);
+                    mbNextNote = SampleRate * paceMs / 1000;
+                }
+                // Barely-audible warm breathing harmonic pillow pad matched to current theme!
+                const float padF1 = audioTheme == TankTheme::Aurora ? 110.00f : 130.81f; // A2 for Aurora, C3 else
+                const float padF2 = audioTheme == TankTheme::Aurora ? 164.81f : 196.00f; // E3 for Aurora, G3 else
+                mbPadPhase1 += (6.2831853f * padF1) * (1.0f / float(SampleRate));
+                if (mbPadPhase1 >= 6.2831853f) mbPadPhase1 -= 6.2831853f;
+                mbPadPhase2 += (6.2831853f * padF2) * (1.0f / float(SampleRate));
+                if (mbPadPhase2 >= 6.2831853f) mbPadPhase2 -= 6.2831853f;
+                float mbMix = (fastSin(mbPadPhase1) * 0.58f + fastSin(mbPadPhase2) * 0.42f) * (0.025f * swell);
+                for (auto &mv : mbVoices) {
+                    if (mv.left == 0) continue;
+                    const uint32_t idx = mv.total - mv.left;
+                    const float p = float(idx) / float(mv.total);
+                    mv.phase += (6.2831853f * mv.freq) * (1.0f / float(SampleRate));
+                    if (mv.phase >= 6.2831853f) mv.phase -= 6.2831853f;
+                    const float rem = 1.0f - p;
+                    float attack = 1.0f, decay = 1.0f, tone = 0.0f;
+                    if (audioTheme == TankTheme::Aurora) {
+                        // Crystalline Music Box: crisp bell chime with gentle decaying 2nd & 3rd overtones
+                        float p2 = mv.phase * 2.0f;
+                        if (p2 >= 6.2831853f) p2 -= 6.2831853f;
+                        float p3 = mv.phase * 3.0f;
+                        while (p3 >= 6.2831853f) p3 -= 6.2831853f;
+                        attack = p < 0.014f ? (p / 0.014f) : 1.0f;
+                        decay = rem * rem * (0.35f + 0.65f * rem);
+                        tone = 0.74f * fastSin(mv.phase) + 0.20f * fastSin(p2) * rem + 0.06f * fastSin(p3) * rem * rem;
+                    } else if (audioTheme == TankTheme::Sunlit) {
+                        // Soft Underwater Plucked Harp: warm airy pluck with silky 2nd harmonic bloom
+                        float p2 = mv.phase * 2.0f;
+                        if (p2 >= 6.2831853f) p2 -= 6.2831853f;
+                        const float sub = mv.phase * 0.5f;
+                        attack = p < 0.026f ? (p / 0.026f) : 1.0f;
+                        decay = rem * rem * (0.50f + 0.50f * rem);
+                        tone = 0.78f * fastSin(mv.phase) + 0.16f * fastSin(p2) * rem * rem + 0.06f * fastSin(sub);
+                    } else {
+                        // Sakura: Warm Woody Kalimba with velvety sub-octave body resonance
+                        const float sub = mv.phase * 0.5f;
+                        attack = p < 0.052f ? (p / 0.052f) : 1.0f;
+                        decay = rem * rem * rem;
+                        tone = 0.84f * fastSin(mv.phase) + 0.16f * fastSin(sub);
+                    }
+                    mbMix += tone * attack * decay * mv.vel * (nightAmbience ? 0.11f : 0.145f);
+                    --mv.left;
+                }
+                mix += mbMix * musicBoxGain;
+            }
+
+            if (anyVoice) {
+                for (auto &v : voices) {
+                    if (!v.active) continue;
+                    if (v.delaySamples > 0) {
+                        --v.delaySamples;
+                        continue;
+                    }
+                    const float progress = float(v.sampleIndex) / float(v.totalSamples);
+                    const float freq = v.startFreq + (v.endFreq - v.startFreq) * progress;
+                    v.phase += (6.2831853f * freq) * (1.0f / float(SampleRate));
+                    if (v.phase >= 6.2831853f) v.phase -= 6.2831853f;
+
+                    float sample = 0.0f;
+                    switch (v.wave) {
+                        case Wave::Sine:
+                            sample = fastSin(v.phase);
+                            break;
+                        case Wave::Bell: {
+                            float p2 = v.phase * 2.0f;
+                            if (p2 >= 6.2831853f) p2 -= 6.2831853f;
+                            sample = 0.78f * fastSin(v.phase) + 0.22f * fastSin(p2) * (1.0f - progress);
+                            break;
+                        }
+                        case Wave::SoftTri: {
+                            float p3 = v.phase * 3.0f;
+                            while (p3 >= 6.2831853f) p3 -= 6.2831853f;
+                            sample = 0.82f * fastSin(v.phase) + 0.18f * fastSin(p3) * 0.35f;
+                            break;
+                        }
+                        case Wave::NoiseWater: {
+                            noiseState = noiseState * 1664525u + 1013904223u;
+                            const float white = (float(int32_t(noiseState) >> 16) * (1.0f / 32768.0f));
+                            lowpass += (white - lowpass) * 0.14f;
+                            sample = lowpass * 1.4f;
+                            break;
+                        }
+                    }
+                    if (v.tremoloHz > 0.0f) {
+                        const float t = fmodf(v.tremoloHz * float(v.sampleIndex) * (1.0f / float(SampleRate)), 1.0f);
+                        sample *= 0.65f + 0.35f * fastSin(6.2831853f * t);
+                    }
+                    // Click-free smooth attack (first 12%) and smooth release.
+                    const float attack = progress < 0.12f ? (progress / 0.12f) : 1.0f;
+                    const float rem = 1.0f - progress;
+                    const float env = attack * rem * rem;
+                    const float voiceSoft = nightAmbience ? 0.65f : 1.0f;
+                    mix += sample * env * v.amp * voiceSoft;
+
+                    if (++v.sampleIndex >= v.totalSamples) v.active = false;
+                }
+            }
+            // Gentle soft clip keeps polyphonic mixes warm and never distorted.
+            const float scaled = mix * masterGain;
+            const float limited = scaled / (1.0f + fabsf(scaled) * 0.35f);
+            const int16_t pcm = static_cast<int16_t>(std::max(-26000.0f, std::min(26000.0f, limited * 32767.0f)));
+            out[i * 2] = pcm;
+            out[i * 2 + 1] = pcm;
+        }
+    }
+
+private:
+    enum class Wave : uint8_t { Sine, Bell, SoftTri, NoiseWater };
+    struct Voice {
+        bool active = false;
+        Wave wave = Wave::Sine;
+        float startFreq = 440, endFreq = 440, amp = 0.25f, phase = 0, tremoloHz = 0;
+        uint32_t sampleIndex = 0, totalSamples = 1, delaySamples = 0;
+    };
+    static constexpr float MaxMasterGain = 0.52f;
+    static constexpr float DefaultMasterGain = 0.156f; // ~50% default volume
+    Voice voices[MaxVoices]{};
+    struct MbVoice { float freq = 329.63f, phase = 0.0f, vel = 1.0f; uint32_t total = 1, left = 0; };
+    MbVoice mbVoices[2]{};
+    float masterGain = DefaultMasterGain;
+    float ambientGain = 0.0f;
+    float rainTarget = 0.0f;
+    float rainGain = 0.0f;
+    float whaleTarget = 0.0f;
+    float whaleDuck = 0.0f;
+    float musicBoxGain = 0.0f;
+    float mbPadPhase1 = 0.0f, mbPadPhase2 = 0.0f;
+    uint32_t mbNextNote = SampleRate / 5;
+    uint8_t mbStep = 0, mbSong = 0, mbVoiceIdx = 0;
+    float rainLp = 0.0f, rainLp2 = 0.0f, rainHp = 0.0f;
+    float rainDropF0 = 360.0f, rainDropF1 = 440.0f, rainDropPhase = 0.0f;
+    uint32_t rainDropTotal = 1, rainDropLeft = 0, rainNextDrop = SampleRate / 3;
+    float lowpass = 0.0f;
+    float ambLp1 = 0.0f, ambLp2 = 0.0f, ambDc = 0.0f;
+    float ambWave1 = 0.0f, ambWave2 = 0.7f;
+    float ambBubbleF0 = 220.0f, ambBubbleF1 = 360.0f, ambBubblePhase = 0.0f;
+    uint32_t ambBubbleTotal = 1, ambBubbleSamplesLeft = 0, ambNextBubble = SampleRate;
+    bool ambTwinPending = false;
+    uint32_t noiseState = 0x51a7c3d9u;
+    uint32_t ambientNoise = 0x9e3779b9u;
+    uint8_t volumePercent = 50;
+    bool muted = false;
+    AmbientMode ambientMode = AmbientMode::Off;
+    TankTheme audioTheme = TankTheme::Sunlit;
+    bool nightAmbience = false;
+
+    void addVoice(float f0, float f1, float durSec, float amp, Wave wave, float tremHz, float delaySec) {
+        Voice *slot = nullptr;
+        for (auto &v : voices) {
+            if (!v.active) { slot = &v; break; }
+        }
+        if (!slot) {
+            // Recycle the voice closest to completion.
+            slot = &voices[0];
+            float best = -1.0f;
+            for (auto &v : voices) {
+                const float prog = v.delaySamples ? 0.0f : float(v.sampleIndex) / float(v.totalSamples);
+                if (prog > best) { best = prog; slot = &v; }
+            }
+        }
+        const uint32_t total = std::max<uint32_t>(1, static_cast<uint32_t>(durSec * SampleRate));
+        const uint32_t delay = static_cast<uint32_t>(delaySec * SampleRate);
+        *slot = {true, wave, f0, f1, amp, 0.0f, tremHz, 0, total, delay};
+    }
+};
+
+}
