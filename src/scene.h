@@ -48,6 +48,7 @@ enum class SoundEvent : uint8_t {
     MistWipe, OctopusInk,
     PomodoroDone, WonderManta, WonderSub, LuckyPearl, HydrateCue, SurfaceKiss, BlueTears,
     VortexSwirl, BubbleComboMax,
+    GiggleBubbles, CuteBurp, FlipWhoosh, PetPurr, HuffPout, KeepyBoop, ShutterClick,
     MusicNote0, MusicNote1, MusicNote2, MusicNote3, MusicNote4, MusicNote5, MusicNote6, MusicNote7
 };
 
@@ -224,6 +225,7 @@ struct Food {
     float settledAt = -1;
     bool starlight = false;
     float nudgeCooldown = 0;
+    bool fairy = false; // Iridescent rainbow fairy treat -> triggers 360° flip + rainbow hearts + full energy!
 };
 
 class Scene {
@@ -372,6 +374,14 @@ public:
     bool isHourlyChimeEnabled() const { return hourlyChimeEnabled; }
     void setBatteryEcoMode(bool eco) { batteryEcoActive = eco; }
     bool isBatteryEcoActive() const { return batteryEcoActive; }
+    void setPowerHint(int8_t pct, bool usb, bool eco) {
+        batPctHint = pct;
+        batUsbHint = usb;
+        batteryEcoActive = eco;
+    }
+    int8_t batteryPercentHint() const { return batPctHint; }
+    bool isUsbPoweredHint() const { return batUsbHint; }
+    uint16_t offlineGapDays() const { return offlineDaysGap; }
     void setAutoSleepMinutes(uint8_t mins);
     uint8_t autoSleepMinutes() const { return autoSleepMin; }
     void cycleAutoSleep();
@@ -393,6 +403,9 @@ public:
     bool tapWater(float x, float y);
     void callFishToGlass(float x, float y);
     bool photoRallyActive() const { return time < photoRallyUntil; }
+    bool polaroidFrameActive() const { return photoFrameAge >= 0.0f && photoFrameAge < 1.55f; }
+    bool dropFairyTreat(float x, float y);
+    uint8_t activeCharmAnimKind() const { return charmAnimAge >= 0.0f ? charmAnimKind : 0; }
     unsigned activeBabies() const;
     bool replayWonder(uint8_t wonderSlot);
     void setAmbientMode(AmbientMode m);
@@ -684,7 +697,7 @@ private:
     void drawBackgroundWonder(uint16_t *p, float night, const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap) const;
     void drawMidgroundWonder(uint16_t *p, float night, const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap) const;
     void drawForegroundWeather(uint16_t *p, float night) const;
-    bool addPellet(float x, float y, float drift, float sink, bool starlight = false);
+    bool addPellet(float x, float y, float drift, float sink, bool starlight = false, bool fairy = false);
     uint32_t heartSequence = 0;
     uint32_t randomState;
     uint32_t random();
@@ -719,6 +732,10 @@ private:
     float charmX = 114.0f, charmY = 224.0f, charmFallVelocity = 0.0f;
     int charmDragOffsetX = 0, charmDragOffsetY = 0;
     bool charmDragged = false, charmSettling = false;
+    float charmAnimAge = -1.0f;
+    uint8_t charmAnimKind = 0;
+    int8_t charmRollDir = 1;
+    FishMood charmBottleMood = FishMood::Heart;
     float crabX = 166, crabY = 233.0f, crabHomeX = 166.0f, crabFallVelocity = 0.0f;
     int crabDragOffsetX = 0, crabDragOffsetY = 0;
     bool crabDragged = false, crabSettling = false;
@@ -783,6 +800,10 @@ private:
     bool showBubbleClock = true;
     bool hourlyChimeEnabled = true;
     bool batteryEcoActive = false;
+    int8_t batPctHint = -1;
+    bool batUsbHint = true;
+    uint16_t offlineDaysGap = 0;
+    bool reunionGreeted = false;
     uint8_t autoSleepMin = 0; // 0=always on, 5, 15, 30
     TankTheme tankTheme = TankTheme::Sunlit;
     float pomoTotal = 0.0f, pomoRemaining = 0.0f, pomoDoneUntil = 0.0f;
@@ -790,6 +811,8 @@ private:
     int8_t lastChimeHour = -1;
     float lastWaterTapTime = -10.0f, lastWaterTapX = 0.0f, lastWaterTapY = 0.0f;
     float photoRallyX = 0.0f, photoRallyY = 0.0f, photoRallyUntil = 0.0f;
+    float photoShutterAt = -1.0f;
+    float photoFrameAge = -1.0f;
     uint16_t *bgCache = nullptr;
     mutable float cachedNight = -1.0f;
     mutable float cachedWarm = -1.0f;

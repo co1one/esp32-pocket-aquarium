@@ -1349,10 +1349,12 @@ static void testFinalPolishArchiveWeatherAndPresets() {
     srec[0] = 9;
     assert(!restoreStats(restored, srec));
 
-    // 2. Daily greeting banner + Live accurate weather/temp + SyncBanner!
+    // 2. Daily greeting banner (multi-day Reunion first, then Morning on next wake!) + Live weather/temp!
     tank.applyClockMinutes(9 * 60 + 15, true);
     tank.triggerDailyGreeting();
-    assert(tank.greetingBannerActive() && tank.greetingKind() == 0);
+    assert(tank.greetingBannerActive() && tank.greetingKind() == 4); // 39-day gap reunion greeting!
+    tank.triggerDailyGreeting();
+    assert(tank.greetingBannerActive() && tank.greetingKind() == 0); // Subsequent wake returns to Morning!
     tank.setLiveWeather(14, WeatherKind::Snow);
     assert(tank.hasRealTemp() && tank.realTemperatureC() == 14 && tank.snowActive());
     tank.showSyncBanner(SyncBanner::SyncOk);
@@ -3215,4 +3217,128 @@ static void testVolumetric3DDepthShadowsAndParallax() {
     assert(darker >= 12);
 }
 
-int main(){testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat() {
+    using namespace aquarium;
+    // 1. All 7 new dedicated micro-SFX synthesize clean non-zero audio frames!
+    const SoundEvent newSfx[7] = {
+        SoundEvent::GiggleBubbles, SoundEvent::CuteBurp, SoundEvent::FlipWhoosh,
+        SoundEvent::PetPurr, SoundEvent::HuffPout, SoundEvent::KeepyBoop, SoundEvent::ShutterClick
+    };
+    int16_t pcm[256];
+    for (SoundEvent ev : newSfx) {
+        AudioSynth synth;
+        synth.setMuted(false);
+        synth.setAmbientMode(AmbientMode::Off);
+        synth.trigger(ev);
+        int peak = 0;
+        for (int b = 0; b < 8; ++b) {
+            synth.renderStereo(pcm, 128);
+            for (int i = 0; i < 256; ++i) peak = std::max(peak, std::abs(int(pcm[i])));
+        }
+        assert(peak > 150);
+    }
+
+    // 2. Pure-battery runtime estimate scales with percent, brightness, and ecoMode!
+    const uint16_t mFullBright = estimateBatteryMinutes(100, 100.0f, false);
+    const uint16_t mFullDim = estimateBatteryMinutes(100, 20.0f, false);
+    const uint16_t mFullEco = estimateBatteryMinutes(100, 20.0f, true);
+    assert(mFullBright > 60 && mFullDim > mFullBright && mFullEco > mFullDim);
+    assert(estimateBatteryMinutes(0, 50.0f, false) == 0);
+
+    // 3. Context-aware greetings priority (Holiday > Reunion >= 2d > Cold/Snow > Rain > Time-of-Day)!
+    Scene g(1111u);
+    g.applyClockMinutes(9 * 60, true);
+    g.applyCalendarDate({2026, 12, 24}); // Christmas week!
+    g.triggerDailyGreeting();
+    assert(g.greetingBannerActive() && g.greetingKind() == 7);
+
+    Scene g2(1112u);
+    g2.applyClockMinutes(9 * 60, true);
+    g2.applyCalendarDate({2026, 6, 10});
+    g2.applyCalendarDate({2026, 6, 13}); // 3-day gap -> Reunion!
+    assert(g2.offlineGapDays() == 3);
+    g2.triggerDailyGreeting();
+    assert(g2.greetingKind() == 4);
+
+    Scene g3(1113u);
+    g3.applyClockMinutes(14 * 60, true);
+    g3.applyCalendarDate({2026, 11, 12});
+    g3.setLiveWeather(-3, WeatherKind::Snow);
+    g3.triggerDailyGreeting();
+    assert(g3.greetingKind() == 5); // Cold/Snow!
+    g3.setLiveWeather(14, WeatherKind::Rain);
+    g3.triggerDailyGreeting();
+    assert(g3.greetingKind() == 6); // Rain!
+
+    // 4. Polaroid Photo Shutter triggers after double-tap glass call & fades out cleanly!
+    Scene p(1114u);
+    p.setQuiet(false);
+    p.applyClockMinutes(22 * 60 + 15, true);
+    p.setPureView(PureViewMode::BigClock);
+    p.setPowerHint(64, false, false);
+    while (p.popSoundEvent() != SoundEvent::None) {}
+    p.callFishToGlass(160.0f, 115.0f);
+    assert(!p.polaroidFrameActive());
+    bool gotShutter = false;
+    for (int k = 0; k < 24; ++k) {
+        p.step(0.05f);
+        while (true) {
+            const auto ev = p.popSoundEvent();
+            if (ev == SoundEvent::None) break;
+            if (ev == SoundEvent::ShutterClick) gotShutter = true;
+        }
+        if (p.polaroidFrameActive()) break;
+    }
+    assert(gotShutter && p.polaroidFrameActive());
+    std::vector<uint16_t> frame(W * H, 0);
+    p.draw(frame.data()); // Exercise BigClock + warm amber night + battery pill + Polaroid overlay!
+    for (int k = 0; k < 36; ++k) p.step(0.05f);
+    assert(!p.polaroidFrameActive());
+
+    // 5. All 4 Seabed Memorial Charms trigger their unique interactive mechanisms!
+    Scene c(1115u);
+    c.setQuiet(false);
+    c.activeFishCount = 2;
+    c.fish[0].species = 0; c.fish[0].activity = FishActivity::Swim; c.fish[0].x = 120.0f; c.fish[0].y = 110.0f;
+    c.fish[1].species = 3; c.fish[1].activity = FishActivity::Swim; c.fish[1].x = 200.0f; c.fish[1].y = 110.0f;
+    for (uint8_t ch = 0; ch < 4; ++ch) c.unlockCharm(ch);
+    // Charm 1: Starfish cartwheel rolls charmX!
+    assert(c.equipCharm(1));
+    const float prevCharmX = c.charmPositionX();
+    assert(c.tapCharm(c.charmPositionX(), c.charmPositionY()));
+    assert(c.activeCharmAnimKind() == 1);
+    for (int k = 0; k < 12; ++k) c.step(0.05f);
+    assert(std::fabs(c.charmPositionX() - prevCharmX) > 4.0f);
+    // Charm 2: Scallop chime!
+    assert(c.equipCharm(2));
+    while (c.popSoundEvent() != SoundEvent::None) {}
+    assert(c.tapCharm(c.charmPositionX(), c.charmPositionY()));
+    assert(c.popSoundEvent() == SoundEvent::MusicNote5);
+    // Charm 3: Four-Leaf Clover inspires a swimming fish to LoopRoll!
+    assert(c.equipCharm(3));
+    assert(c.tapCharm(c.charmPositionX(), c.charmPositionY()));
+    assert(c.anyFishInQuirk(FishQuirk::LoopRoll));
+    // Charm 4: Mini Drift Bottle pops sticker mood + BottleOpen!
+    assert(c.equipCharm(4));
+    while (c.popSoundEvent() != SoundEvent::None) {}
+    assert(c.tapCharm(c.charmPositionX(), c.charmPositionY()));
+    assert(c.popSoundEvent() == SoundEvent::BottleOpen);
+    c.draw(frame.data());
+
+    // 6. Rainbow Fairy Treat: eaten by fish -> instant full energy (hunger==0), +15 affection, LoopRoll!
+    Scene f(1116u);
+    f.setQuiet(false);
+    f.activeFishCount = 1;
+    f.fish[0].species = 0;
+    f.fish[0].activity = FishActivity::Swim;
+    f.fish[0].x = 160.0f; f.fish[0].y = 110.0f; f.fish[0].hunger = 0.85f; f.fish[0].facing = 1.0f;
+    const uint8_t affBefore = f.affection[0];
+    assert(f.dropFairyTreat(160.0f, 110.0f));
+    f.draw(frame.data()); // Exercise iridescent fairy pellet render!
+    f.step(0.02f);
+    assert(f.fish[0].hunger <= 0.01f);
+    assert(f.affection[0] >= affBefore + 15);
+    assert(f.fish[0].quirk == FishQuirk::LoopRoll);
+}
+
+int main(){testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

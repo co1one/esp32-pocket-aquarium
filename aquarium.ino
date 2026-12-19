@@ -1424,7 +1424,7 @@ void loop() {
   // and enable hysteresis smart Eco Power-Saver (<=28% enter, >=33% or USB exit!).
   const auto pwr = power.status();
   const bool lowBatEco = pwr.ecoMode;
-  scene.setBatteryEcoMode(lowBatEco);
+  scene.setPowerHint(pwr.percent, pwr.usbPowered, lowBatEco);
   if (pwr.criticalBattery) {
     if (!criticalBatSinceMs) criticalBatSinceMs = nowMs;
     else if (nowMs - criticalBatSinceMs >= 10000) {

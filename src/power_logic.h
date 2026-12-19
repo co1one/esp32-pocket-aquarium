@@ -64,6 +64,17 @@ inline float bedtimeFadeFactor(uint32_t idleMs, uint32_t sleepMs, uint32_t fadeW
     return 0.5f - 0.5f * std::cos(rem * 3.14159265f);
 }
 
+// Conservative pure-battery remaining runtime estimate (minutes) for Waveshare 2.8" ESP32-S3
+// based on battery percentage, current backlight brightness [6..100], and smart eco mode.
+inline uint16_t estimateBatteryMinutes(int8_t pct, float brightness, bool ecoMode) {
+    if (pct <= 0) return 0;
+    const float b = brightness < 6.0f ? 6.0f : (brightness > 100.0f ? 100.0f : brightness);
+    const float drawMa = (115.0f + b * 1.15f) * (ecoMode ? 0.80f : 1.0f);
+    const float hours = (float(pct) * 0.01f) * (600.0f / drawMa);
+    const int mins = int(hours * 60.0f + 0.5f);
+    return static_cast<uint16_t>(mins < 1 ? 1 : (mins > 999 ? 999 : mins));
+}
+
 class BatteryEstimator {
 public:
     static float voltageFromAdcMilliVolts(float adcMilliVolts) {

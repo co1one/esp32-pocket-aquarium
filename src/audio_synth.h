@@ -232,6 +232,43 @@ public:
                 addVoice(1318.51f, 1318.51f, 0.26f, 0.26f, Wave::Bell, 0.0f, 0.130f);
                 addVoice(1567.98f, 1567.98f, 0.36f, 0.24f, Wave::Bell, 0.0f, 0.195f);
                 break;
+            case SoundEvent::GiggleBubbles:
+                // Ticklish belly-giggle: 3 bouncy ascending bubble chirps ("咕噜噜!")
+                addVoice(460.0f, 760.0f, 0.055f, 0.22f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(580.0f, 920.0f, 0.055f, 0.23f, Wave::Sine, 0.0f, 0.055f);
+                addVoice(720.0f, 1140.0f, 0.070f, 0.22f, Wave::Bell, 0.0f, 0.110f);
+                break;
+            case SoundEvent::CuteBurp:
+                // Soft round comical full-belly bubble burp ("啵噜~")
+                addVoice(185.0f, 340.0f, 0.095f, 0.24f, Wave::Sine, 12.0f, 0.00f);
+                addVoice(360.0f, 640.0f, 0.065f, 0.19f, Wave::Sine, 0.0f, 0.075f);
+                break;
+            case SoundEvent::FlipWhoosh:
+                // Silky 360° underwater somersault swirl + tiny bright sparkle ("咻—叮!")
+                addVoice(240.0f, 520.0f, 0.19f, 0.16f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(783.99f, 1174.66f, 0.15f, 0.20f, Wave::Bell, 0.0f, 0.09f);
+                break;
+            case SoundEvent::PetPurr:
+                // Warm cozy two-note marimba nuzzle for head-pet & gentle continuous petting
+                addVoice(523.25f, 523.25f, 0.12f, 0.18f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(659.25f, 659.25f, 0.17f, 0.19f, Wave::Bell, 0.0f, 0.075f);
+                break;
+            case SoundEvent::HuffPout:
+                // Snappy comic sulky puff ("哼噗!") for 3-tap teasing & nose-to-nose squabbles
+                addVoice(420.0f, 190.0f, 0.085f, 0.21f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(330.0f, 240.0f, 0.095f, 0.20f, Wave::Sine, 0.0f, 0.02f);
+                break;
+            case SoundEvent::KeepyBoop:
+                // Elastic marimba-bubble boop ("咚啵!") when fish nose-bounces a Keepy-Uppy ball
+                addVoice(392.0f, 698.46f, 0.085f, 0.24f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(783.99f, 880.0f, 0.14f, 0.20f, Wave::Bell, 0.0f, 0.045f);
+                break;
+            case SoundEvent::ShutterClick:
+                // Vintage mechanical camera shutter ("咔嚓!") + soft memory bell chime!
+                addVoice(1850.0f, 520.0f, 0.028f, 0.28f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(1280.0f, 380.0f, 0.032f, 0.22f, Wave::NoiseWater, 0.0f, 0.045f);
+                addVoice(1046.50f, 1046.50f, 0.22f, 0.18f, Wave::Bell, 0.0f, 0.085f);
+                break;
             case SoundEvent::MusicNote0: case SoundEvent::MusicNote1:
             case SoundEvent::MusicNote2: case SoundEvent::MusicNote3:
             case SoundEvent::MusicNote4: case SoundEvent::MusicNote5:
