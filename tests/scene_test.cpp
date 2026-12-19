@@ -3140,4 +3140,79 @@ static void testSocialDramasPropComedyAndKeepyUppy() {
     assert(swayed);
 }
 
-int main(){testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testVolumetric3DDepthShadowsAndParallax() {
+    using namespace aquarium;
+    Scene s(1024u);
+    s.setQuiet(false);
+    // 1. Initial fish span all 3 Z-depth layers (Back < 0.34, Mid 0.34..0.72, Front >= 0.72)
+    bool hasBack = false, hasMid = false, hasFront = false;
+    for (int i = 0; i < s.activeFishCount; ++i) {
+        if (s.fish[i].z < 0.34f) hasBack = true;
+        else if (s.fish[i].z < 0.72f) hasMid = true;
+        else hasFront = true;
+    }
+    assert(hasBack && hasMid && hasFront);
+    assert(Scene::fishDepthScale(0.0f) < Scene::fishDepthScale(0.5f));
+    assert(Scene::fishDepthScale(0.5f) < Scene::fishDepthScale(1.0f));
+
+    // 2. Front-most Z-priority hit test: overlapping Front fish wins over Back fish!
+    s.activeFishCount = 2;
+    s.fish[0].species = 0; s.fish[0].activity = FishActivity::Swim;
+    s.fish[0].x = 160.0f; s.fish[0].y = 110.0f; s.fish[0].z = 0.14f; s.fish[0].zTarget = 0.14f; s.fish[0].facing = 1.0f;
+    s.fish[1].species = 3; s.fish[1].activity = FishActivity::Swim;
+    s.fish[1].x = 160.0f; s.fish[1].y = 110.0f; s.fish[1].z = 0.92f; s.fish[1].zTarget = 0.92f; s.fish[1].facing = 1.0f;
+    const uint8_t affBackBefore = s.affection[0];
+    const uint8_t affFrontBefore = s.affection[3];
+    assert(s.interactFish(160.0f, 110.0f));
+    assert(s.affection[3] > affFrontBefore);
+    assert(s.affection[0] == affBackBefore);
+
+    // 3. Glass peek smoothly pulls fish forward toward front glass (z -> ~0.96)!
+    s.fish[0].z = 0.20f;
+    assert(s.triggerGlassPeek(0));
+    for (int k = 0; k < 40; ++k) s.step(0.05f);
+    assert(s.fish[0].z > 0.80f);
+
+    // 4. IMU 3D Parallax: exact 0 at rest, smooth opposite shifts under left vs right tilt!
+    s.setTilt(0.0f, 0.0f);
+    for (int k = 0; k < 25; ++k) s.step(0.05f);
+    assert(std::fabs(s.parallaxOffsetX()) < 0.005f);
+    s.setTilt(-0.6f, 0.0f);
+    for (int k = 0; k < 12; ++k) s.step(0.05f);
+    assert(s.parallaxOffsetX() < -0.45f);
+    std::vector<uint16_t> leftFrame(W * H, 0), rightFrame(W * H, 0);
+    s.draw(leftFrame.data());
+    s.setTilt(0.6f, 0.0f);
+    for (int k = 0; k < 20; ++k) s.step(0.05f);
+    assert(s.parallaxOffsetX() > 0.45f);
+    s.draw(rightFrame.data());
+    int diffPx = 0;
+    for (size_t idx = 0; idx < leftFrame.size(); ++idx) diffPx += (leftFrame[idx] != rightFrame[idx]);
+    assert(diffPx > 2000);
+
+    // 5. Real-time seabed cast shadow darkens open sand below a low-swimming fish!
+    Scene sh(1025u);
+    sh.setQuiet(false);
+    sh.applyClockMinutes(12 * 60, true); // high noon -> cast shadow straight down
+    sh.activeFishCount = 1;
+    sh.fish[0].species = 0;
+    sh.fish[0].activity = FishActivity::Swim;
+    sh.fish[0].x = 128.0f; sh.fish[0].y = 180.0f; sh.fish[0].z = 0.80f; sh.fish[0].zTarget = 0.80f;
+    std::vector<uint16_t> withFish(W * H, 0), noFish(W * H, 0);
+    sh.draw(withFish.data());
+    sh.fish[0].activity = FishActivity::Hidden;
+    sh.draw(noFish.data());
+    // Sample sand strip y=222..226 around x=128
+    int darker = 0;
+    for (int sy = 221; sy <= 227; ++sy) {
+        for (int sx = 120; sx <= 136; ++sx) {
+            const uint16_t a = withFish[sy * W + sx], b = noFish[sy * W + sx];
+            const int lumA = ((a >> 11) & 31) + (((a >> 5) & 63) >> 1) + (a & 31);
+            const int lumB = ((b >> 11) & 31) + (((b >> 5) & 63) >> 1) + (b & 31);
+            if (lumA < lumB) ++darker;
+        }
+    }
+    assert(darker >= 12);
+}
+
+int main(){testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

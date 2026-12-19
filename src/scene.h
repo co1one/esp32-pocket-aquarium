@@ -212,6 +212,9 @@ struct Fish {
     float crownGlintUntil = 0.0f; // 3-star golden crown sparkle glint timer
     float tailLookBackAt = 0.0f; // Moment when tail-booped fish whips around to stare back with '?'
     bool quirkMidFired = false;  // Tracks one-shot midpoint cues (burp bubble, yawn bubble, bubble pop)
+    float z = 0.52f;             // Continuous 3D depth in [0.0=far back .. 1.0=front glass]
+    float zTarget = 0.52f;       // Smooth target 3D depth for organic weaving between foliage layers
+    float nextZChange = 3.5f;    // Countdown until next gentle 3D depth cruise change
 };
 struct Food {
     float x, y;
@@ -326,6 +329,9 @@ public:
     bool tankHasHungryFish() const;
     unsigned crownedFishCount() const;
     float surfaceTiltSlosh() const { return slosh; }
+    float parallaxOffsetX() const { return parallaxX; }
+    float parallaxOffsetY() const { return parallaxY; }
+    static float fishDepthScale(float z) { return 0.80f + 0.34f * (z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z)); }
     bool crabScavenging() const { return crabTargetFood >= 0; }
     bool triggerGlassPeek(int fishIdx = -1);
     bool triggerFishLoopRoll(int fishIdx = -1);
@@ -764,6 +770,7 @@ private:
     float lastTrailX = -999, lastTrailY = -999;
     void splash(float x, float y);
     float tiltX = 0, tiltY = 0, disturbance = 0;
+    float parallaxX = 0.0f, parallaxY = 0.0f; // Smooth IMU 3D parallax window offset in [-1..+1]
     float slosh = 0, sloshVelocity = 0;
     float rippleX = 0, rippleY = 0, rippleTime = 0;
     float rallyX = 0, rallyY = 0, rallyUntil = 0;
