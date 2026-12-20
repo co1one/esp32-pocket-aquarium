@@ -153,8 +153,11 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(brightnessOsdUntil, -1.0f);
     shiftUntil(eggs.jiggleUntil, -1.0f);
     shiftUntil(ecoBannerUntil, -1.0f);
+    shiftUntil(jukeBannerUntil, -1.0f);
+    shiftUntil(pcNoticeUntil, -1.0f);
     for (auto &h : fry) {
         shiftUntil(h.spinUntil, -1.0f);
+        shiftUntil(h.curiousUntil, -1.0f);
         wrapPhase(h.phase);
     }
     wrapPhase(waterWavePhase);
@@ -285,17 +288,17 @@ void Scene::step(float dt) {
     disturbance = std::max(0.0f, disturbance - dt * .88f);
     const float windBoost = liveWeather == WeatherKind::Windy ? 1.85f : 1.0f;
     waterWavePhase += dt * (2.6f * windBoost + disturbance * 4.5f);
-    // Real gravity-driven damped water-surface tilt & wave slosh (no camera motion).
-    const float targetSlosh = clampf(38.0f * tiltX, -22.0f, 22.0f);
-    sloshVelocity += (38.0f * (targetSlosh - slosh) - 5.2f * sloshVelocity) * dt;
+    // Real gravity-driven damped water-surface tilt & wave slosh + 6-axis gyro liquid inertia feedforward!
+    const float targetSlosh = clampf(38.0f * tiltX + 14.0f * gyroFeedX, -26.0f, 26.0f);
+    sloshVelocity += (38.0f * (targetSlosh - slosh) - 5.2f * sloshVelocity + 68.0f * gyroFeedX) * dt;
     slosh += sloshVelocity * dt;
     // Smooth IMU 3D Parallax Window offset (strictly 0 at rest so flat touch & pixels remain untouched!).
-    const float targetPx = clampf(tiltX * 1.15f, -1.0f, 1.0f);
-    const float targetPy = clampf(tiltY * 1.05f, -1.0f, 1.0f);
+    const float targetPx = clampf(tiltX * 1.15f + gyroFeedX * 0.28f, -1.0f, 1.0f);
+    const float targetPy = clampf(tiltY * 1.05f + gyroFeedY * 0.22f, -1.0f, 1.0f);
     parallaxX += (targetPx - parallaxX) * std::min(1.0f, dt * 6.0f);
     parallaxY += (targetPy - parallaxY) * std::min(1.0f, dt * 6.0f);
-    if (fabsf(tiltX) < 0.001f && fabsf(parallaxX) < 0.002f) parallaxX = 0.0f;
-    if (fabsf(tiltY) < 0.001f && fabsf(parallaxY) < 0.002f) parallaxY = 0.0f;
+    if (fabsf(tiltX) < 0.001f && fabsf(gyroFeedX) < 0.001f && fabsf(parallaxX) < 0.002f) parallaxX = 0.0f;
+    if (fabsf(tiltY) < 0.001f && fabsf(gyroFeedY) < 0.001f && fabsf(parallaxY) < 0.002f) parallaxY = 0.0f;
     if (luckyPearlOrbAge >= 0.0f) {
         luckyPearlOrbAge += dt;
         if (luckyPearlOrbAge >= 2.2f) luckyPearlOrbAge = -1.0f;
@@ -3891,13 +3894,36 @@ void Scene::stepLivingEcosystem(float dt) {
                 if (d2 < bestPollenD2) { bestPollenD2 = d2; tx = pm.x; ty = pm.y; }
             }
             if (bestPollenD2 >= 89.9f * 89.9f) {
-                if (h.growth < 0.40f && h.parentIdx >= 0 && h.parentIdx < activeFishCount &&
+                // v16.0 Ecosystem Detail: Curious Hatchling Fry watches glowing Lanternfish / Blue Whale / Blue Tears with '?'!
+                if (lantern.active && lantern.x > 16.0f && lantern.x < float(W - 16)) {
+                    tx = clampf(lantern.x + (h.x >= lantern.x ? 26.0f : -26.0f), 26.0f, float(W - 26));
+                    ty = clampf(lantern.y + 4.0f, 44.0f, 182.0f);
+                    if (time >= h.curiousUntil) h.curiousUntil = time + 2.8f;
+                } else if (wonder.type == WonderType::Whale && wonder.x > -80.0f && wonder.x < float(W + 80)) {
+                    tx = clampf(wonder.x * 0.45f + 88.0f, 34.0f, float(W - 34));
+                    ty = clampf(wonder.y + 28.0f, 52.0f, 178.0f);
+                    if (time >= h.curiousUntil) h.curiousUntil = time + 3.0f;
+                } else if (blueTearsActive()) {
+                    tx = clampf(160.0f + fastSin(time * 0.7f) * 90.0f, 28.0f, float(W - 28));
+                    ty = clampf(96.0f + fastCos(time * 0.9f) * 32.0f, 46.0f, 176.0f);
+                    if (time >= h.curiousUntil) h.curiousUntil = time + 2.4f;
+                } else if (h.growth < 0.40f && h.parentIdx >= 0 && h.parentIdx < activeFishCount &&
                     fish[h.parentIdx].activity == FishActivity::Swim) {
                     tx = clampf(fish[h.parentIdx].x + (h.x >= fish[h.parentIdx].x ? 22.0f : -22.0f), 26.0f, float(W - 26));
                     ty = clampf(fish[h.parentIdx].y + 8.0f, 44.0f, 186.0f);
                 } else {
                     tx = clampf(160.0f + fastSin(time * 0.34f + float(h.species) * 0.9f) * 112.0f, 26.0f, float(W - 26));
                     ty = clampf(114.0f + fastCos(time * 0.52f + float(h.species) * 1.1f) * 52.0f, 46.0f, 184.0f);
+                }
+            }
+            // Playful tiny sparkle when Hatchling Fry crosses paths with a 3-star companion Baby Fish!
+            for (const auto &b : babies) {
+                if (!b.active) continue;
+                const float bdx = b.x - h.x, bdy = b.y - h.y;
+                if (bdx * bdx + bdy * bdy < 24.0f * 24.0f && time >= h.curiousUntil) {
+                    h.curiousUntil = time + 1.8f;
+                    spawnTrailDot((b.x + h.x) * 0.5f, (b.y + h.y) * 0.5f - 6.0f, 0.0f, -13.0f, 1);
+                    break;
                 }
             }
             const float desiredVx = clampf((tx - h.x) * 1.8f, -34.0f, 34.0f);

@@ -473,6 +473,20 @@ public:
     bool ecoDirty = false;
     int8_t popPendingFfatSfx() { const int8_t v = pendingFfatSfx; pendingFfatSfx = -1; return v; }
     void queueFfatSfx(uint8_t idx) { pendingFfatSfx = int8_t(idx); }
+    // v16.0 Jukebox Track Title Banner, 6-Axis Gyro Liquid Slosh, Daily Forecast Range & PC Messenger Fish
+    void showJukeboxTrackBanner(uint8_t trackIdx, bool isCustom);
+    bool jukeBannerActive() const { return time < jukeBannerUntil; }
+    uint8_t jukeBannerTrack() const { return jukeBannerCode; } // 0..2 built-in, 3=custom
+    void setGyroSlosh(float gx, float gy);
+    void setDailyForecast(int8_t minC, int8_t maxC, int8_t rainProbPct);
+    bool hasDailyTempRange() const { return dailyMinTempC != InvalidTempC && dailyMaxTempC != InvalidTempC; }
+    int8_t dailyTempMinC() const { return dailyMinTempC; }
+    int8_t dailyTempMaxC() const { return dailyMaxTempC; }
+    int8_t dailyRainProbPct() const { return dailyRainProb; }
+    bool needsUmbrellaToday() const { return dailyRainProb >= 60; }
+    bool triggerMessengerNotice(const char *asciiTag = "");
+    bool pcNoticeBannerActive() const { return time < pcNoticeUntil; }
+    const char *pcNoticeTag() const { return pcNoticeLabel; }
     bool replayWonder(uint8_t wonderSlot);
     void setAmbientMode(AmbientMode m);
     AmbientMode ambientMode() const { return ambMode; }
@@ -1418,6 +1432,7 @@ private:
         float growth = 0.0f;        // [0.0..1.0] -> graduates gracefully to open sea + drops Fairy Treat gift!
         float spinUntil = -1.0f;
         float gradTimer = 0.0f;
+        float curiousUntil = -1.0f; // v16.0 Curious '?' moment when meeting Lanternfish / Blue Tears / Whale!
     };
     PlantEco plantEco[GrassPatchCount]{};
     PollenMote pollen[PollenPoolCap]{};
@@ -1430,6 +1445,14 @@ private:
     uint8_t ecoBannerKind = 0; // 0=none, 1=bloom, 2=trim, 3=eggLay, 4=eggHatch, 5=fryGraduate, 6=eggCare
     int8_t pendingFfatSfx = -1;
     uint32_t v15Rng = 0x152026F3u;
+    // v16.0 Jukebox title toast, Gyro liquid feedforward, Daily high/low forecast & PC companion messenger
+    float jukeBannerUntil = -1.0f;
+    uint8_t jukeBannerCode = 0;
+    float gyroFeedX = 0.0f, gyroFeedY = 0.0f;
+    int8_t dailyMinTempC = InvalidTempC, dailyMaxTempC = InvalidTempC;
+    int8_t dailyRainProb = -1;
+    float pcNoticeUntil = -1.0f;
+    char pcNoticeLabel[16]{};
     void spawnPollenMote(float x, float y, float vx, float vy, bool isLeaf, uint8_t hue);
     void dispersePlantBloom(unsigned patch, bool byTap);
     void hatchEggClutch();

@@ -2991,9 +2991,16 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
     const auto date = scene.calendarDate();
     const bool hasTemp = scene.hasRealTemp();
     const WeatherKind wk = scene.liveWeatherKind();
-    char dateBuf[12]{}, tempBuf[12]{};
+    char dateBuf[12]{}, tempBuf[24]{};
     if (date.valid()) snprintf(dateBuf, sizeof(dateBuf), "%02u/%02u", unsigned(date.month), unsigned(date.day));
-    if (hasTemp) snprintf(tempBuf, sizeof(tempBuf), "%d*C", int(scene.realTemperatureC()));
+    if (hasTemp) {
+        if (scene.hasDailyTempRange()) {
+            snprintf(tempBuf, sizeof(tempBuf), "%d* %d~%d*",
+                     int(scene.realTemperatureC()), int(scene.dailyTempMinC()), int(scene.dailyTempMaxC()));
+        } else {
+            snprintf(tempBuf, sizeof(tempBuf), "%d*C", int(scene.realTemperatureC()));
+        }
+    }
     if (dateBuf[0] || tempBuf[0]) {
         const int dw = dateBuf[0] ? asciiTextWidth(dateBuf, 1) : 0;
         const int tw = tempBuf[0] ? asciiTextWidth(tempBuf, 1) : 0;
@@ -4995,6 +5002,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                  h.graduating, spinRoll, 0.0f, 0.0f, true, 0.0f, nullptr);
         if (h.graduating) {
             drawFishMood(p, hx + (h.vx >= 0.0f ? 8 : -8), std::max(14, hy - 14), FishMood::Heart, time, night);
+        } else if (time < h.curiousUntil) {
+            drawFishMood(p, hx + (h.vx >= 0.0f ? 7 : -7), std::max(14, hy - 13), FishMood::Question, time, night);
         }
     }
     // Night-Exclusive Cute Glowing Lanternfish Visitor (casts dynamic colored underwater halo!)

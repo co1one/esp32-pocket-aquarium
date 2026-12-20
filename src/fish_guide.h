@@ -24,7 +24,7 @@ public:
         VolumeSlide, VolumeSlideEnd,
         GuidePoke, GuideInvite, GuidePin, GuideCycleHat, GuideNextInTank, SelectCharm, ReplayWonder,
         OpenAlbum, AlbumPrev, AlbumNext, AlbumDelete, AlbumClose,
-        InstantSnap, AlbumToggleSlideshow, OpenDiagnostics
+        InstantSnap, AlbumToggleSlideshow, OpenDiagnostics, NextJukeTrack
     };
 
     bool opened() const { return open; }
@@ -73,9 +73,14 @@ public:
         if (selected < TotalSpeciesCount) lastFishPage = selected;
         visual = static_cast<float>(selected);
     }
+    bool wristFlipGuide(int delta) {
+        if (!open || guideGrid || delta == 0) return false;
+        next(delta > 0 ? 1 : -1);
+        return true;
+    }
     void cancel() {
         held = dragging = waterPress = waterStir = false;
-        brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = false;
+        brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = volNextPress = false;
         soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = dismissPress = false;
         soundLongSent = pinchSent = false;
     }
@@ -127,8 +132,9 @@ public:
 
     // Valid null reports debounce release. Callers skip failed I2C reads.
     Action sample(const TouchPoint *point, uint32_t nowMs, bool hudHidden = false,
-                  bool clockVisible = true, bool bigClockActive = false) {
+                  bool clockVisible = true, bool bigClockActive = false, bool jukeboxMode = false) {
         lastSampleMs = nowMs;
+        jukeActive = jukeboxMode;
         if (!point) {
             if (!held || ++emptySamples != 3) return Action::None;
             held = false;
@@ -159,6 +165,11 @@ public:
                 volAmbientPress = false;
                 popupTimer = PopupDuration;
                 return !moved ? Action::ToggleAmbient : Action::None;
+            }
+            if (volNextPress) {
+                volNextPress = false;
+                popupTimer = PopupDuration;
+                return !moved ? Action::NextJukeTrack : Action::None;
             }
             if (brightPress) {
                 brightPress = false;
@@ -300,7 +311,7 @@ public:
         startedInSettings = !diagOpen && !albumOpen && settingsOpen;
         startedMs = lastRepeatMs = nowMs;
         moved = waterStir = pinchSent = soundLongSent = guideRepeated = false;
-        brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = false;
+        brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = volNextPress = false;
         soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = waterPress = dismissPress = false;
         dragFrom = visual;
 
@@ -380,6 +391,11 @@ public:
                 popupTimer = PopupDuration;
                 return Action::None;
             }
+            if (jukeActive && point->x >= 166 && point->x < 210 && point->y > 189 && point->y <= 230) {
+                volNextPress = true;
+                popupTimer = PopupDuration;
+                return Action::None;
+            }
             dismissPress = true;
             return Action::None;
         }
@@ -413,7 +429,7 @@ private:
     bool waterPress = false, waterStir = false, pinchSent = false, guideRepeated = false;
     bool brightPress = false, brightSliderPress = false;
     bool soundPress = false, soundLongSent = false;
-    bool volSliderPress = false, volMutePress = false, volAmbientPress = false;
+    bool volSliderPress = false, volMutePress = false, volAmbientPress = false, volNextPress = false, jukeActive = false;
     bool quietPress = false, settingsPress = false, clockPress = false, pomoBtnPress = false, hudPeekPress = false, dismissPress = false;
     Popup popup = Popup::None;
     uint8_t tab = 0;
@@ -589,7 +605,10 @@ private:
                 return Action::CycleClockStyle;
             }
             if (start.x >= 165 && start.x <= 306) {
-                if (start.y >= 151 && start.y < 173) return Action::ToggleAmbient;
+                if (start.y >= 151 && start.y < 173) {
+                    if (jukeActive && start.x >= 253) return Action::NextJukeTrack;
+                    return Action::ToggleAmbient;
+                }
                 if (start.y >= 173 && start.y < 195) return Action::CyclePureView;
                 if (start.y >= 195 && start.y < 219) return Action::ToggleQuiet;
             }

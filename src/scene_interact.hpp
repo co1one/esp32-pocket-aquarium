@@ -1496,6 +1496,8 @@ void Scene::triggerDailyGreeting() {
         greetingSlot = 5; // Cozy cold/snow care greeting
     } else if (liveWeather == WeatherKind::Rain) {
         greetingSlot = 6; // Cozy rainy day greeting
+    } else if (needsUmbrellaToday()) {
+        greetingSlot = 9; // Proactive daily forecast umbrella reminder!
     } else {
         if (clockMin < 0) return;
         const int hour = (clockMin / 60) % 24;
@@ -5620,5 +5622,68 @@ void Scene::applyOfflineEcoElapsed(int elapsedMinutes) {
         ecoDirty = true;
     }
 }
+
+// ============================================================================
+// v16.0 Jukebox Track Title Banner, Gyro Feedforward, Daily Forecast & PC Messenger
+// ============================================================================
+
+void Scene::showJukeboxTrackBanner(uint8_t trackIdx, bool isCustom) {
+    jukeBannerCode = isCustom ? 3u : uint8_t(trackIdx % 3u);
+    jukeBannerUntil = time + 3.2f;
+}
+
+void Scene::setGyroSlosh(float gx, float gy) {
+    if (!std::isfinite(gx) || !std::isfinite(gy)) return;
+    gyroFeedX = clampf(gx, -1.0f, 1.0f);
+    gyroFeedY = clampf(gy, -1.0f, 1.0f);
+}
+
+void Scene::setDailyForecast(int8_t minC, int8_t maxC, int8_t rainProbPct) {
+    if (minC >= -60 && minC <= 65 && maxC >= -60 && maxC <= 65) {
+        if (minC > maxC) std::swap(minC, maxC);
+        dailyMinTempC = minC;
+        dailyMaxTempC = maxC;
+    } else {
+        dailyMinTempC = dailyMaxTempC = InvalidTempC;
+    }
+    dailyRainProb = (rainProbPct >= 0 && rainProbPct <= 100) ? rainProbPct : -1;
+}
+
+bool Scene::triggerMessengerNotice(const char *asciiTag) {
+    if (activeFishCount == 0) return false;
+    pcNoticeLabel[0] = '\0';
+    if (asciiTag && asciiTag[0]) {
+        size_t o = 0;
+        for (size_t i = 0; asciiTag[i] && o + 1 < sizeof(pcNoticeLabel); ++i) {
+            const char ch = asciiTag[i];
+            if (ch >= 0x20 && ch <= 0x7e) {
+                pcNoticeLabel[o++] = (ch >= 'a' && ch <= 'z') ? char(ch - 'a' + 'A') : ch;
+            }
+        }
+        pcNoticeLabel[o] = '\0';
+    }
+    // Summon our favorite swimming fish right to the front glass waving heart + bubbles!
+    int idx = 0;
+    const uint8_t favSp = favoriteSpecies();
+    for (int i = 0; i < activeFishCount; ++i) {
+        if (fish[i].species == favSp && fish[i].activity == FishActivity::Swim) { idx = i; break; }
+        if (fish[i].activity == FishActivity::Swim) idx = i;
+    }
+    auto &f = fish[idx];
+    f.zTarget = 0.96f;
+    f.glassPeekUntil = std::max(f.glassPeekUntil, time + 4.4f);
+    f.reactionUntil = std::max(f.reactionUntil, time + 3.5f);
+    f.vx = clampf((160.0f - f.x) * 1.1f, -38.0f, 38.0f);
+    setFishMood(f, FishMood::Heart, 3.6f);
+    spawnHeart(f.x, f.y - 12.0f);
+    spawnBigBubble(clampf(f.x, 26.0f, float(W - 26)), std::max(44.0f, f.y - 10.0f), 5.6f, 1);
+    rippleX = clampf(f.x, 30.0f, float(W - 30));
+    rippleY = clampf(f.y, 44.0f, 180.0f);
+    rippleTime = 0.50f;
+    pcNoticeUntil = time + 5.2f;
+    emitSoundAt(SoundEvent::ChimeBell, f.x);
+    return true;
+}
+
 
 

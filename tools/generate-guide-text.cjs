@@ -394,6 +394,16 @@ label('bannerEcoEggHatch', '小鱼苗破壳而出啦! 快陪它长大', 12);
 label('bannerEcoFryGrad', '小鱼苗长大游向大海 · 送仙女饵!', 12);
 label('bannerEcoEggCare', '温柔照看小鱼卵 · 孵化加速中~', 12);
 label('archEco', '生态孵育', 11);
+// v16.0 Jukebox Skip/Titles, Daily Forecast/Umbrella, Egg Guardian Badge & USB PC Messenger
+label('btnNextTrack', '切歌', 10);
+label('jukeBanner0', '留声机 · 浅海尤克里里', 12);
+label('jukeBanner1', '留声机 · 雨夜暖电钢', 12);
+label('jukeBanner2', '留声机 · 珊瑚马林巴舞', 12);
+label('jukeBannerCustom', '留声机 · 自定义专属曲', 12);
+label('greetUmbrella', '今日降水概率高 · 记得带伞!', 12);
+label('badgeUmbrella', '带伞', 10);
+label('eggGuardLabel', '护卵中', 10);
+label('bannerPcNotice', '电脑发来一条小提醒!', 12);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

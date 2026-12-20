@@ -20,15 +20,19 @@ struct NetSyncResult {
     uint8_t month = 0, day = 0, hour = 0, minute = 0, second = 0;
     int8_t tempC = Scene::InvalidTempC;
     WeatherKind weather = WeatherKind::Unknown;
+    bool hasDaily = false;
+    int8_t tempMinC = Scene::InvalidTempC;
+    int8_t tempMaxC = Scene::InvalidTempC;
+    int8_t rainProbPct = -1;
 };
 
-// Pure helper to extract a JSON numeric field right after `"key":` (no ArduinoJson dependency!).
+// Pure helper to extract a JSON numeric field right after `"key":` (handles both scalar and `[first]` arrays!).
 inline bool parseJsonNumber(const char *json, const char *key, float &out) {
     if (!json || !key) return false;
     const char *p = strstr(json, key);
     if (!p) return false;
     p += strlen(key);
-    while (*p == ' ' || *p == ':' || *p == '"') ++p;
+    while (*p == ' ' || *p == ':' || *p == '"' || *p == '[') ++p;
     char *end = nullptr;
     const float v = strtof(p, &end);
     if (!end || end == p || !std::isfinite(v)) return false;
@@ -113,9 +117,11 @@ inline NetSyncResult syncNtpAndWeather(const char *ssid, const char *pass,
         }
     }
     if (hasGeo && !cancelled()) {
-        char url[216];
+        char url[300];
         snprintf(url, sizeof(url),
-                 "http://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,wind_speed_10m",
+                 "http://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
+                 "&current=temperature_2m,weather_code,wind_speed_10m"
+                 "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto",
                  double(lat), double(lon));
         HTTPClient http;
         http.setConnectTimeout(3000);
@@ -132,6 +138,18 @@ inline NetSyncResult syncNtpAndWeather(const char *ssid, const char *pass,
                     parseJsonNumber(cur, "\"wind_speed_10m\"", windF);
                     res.weather = weatherKindFromWmo(int(std::round(wmoF)), windF);
                     res.hasWeather = true;
+                }
+                const char *dly = strstr(body.c_str(), "\"daily\"");
+                float maxF = 0.0f, minF = 0.0f, rainF = -1.0f;
+                if (dly && parseJsonNumber(dly, "\"temperature_2m_max\"", maxF) &&
+                    parseJsonNumber(dly, "\"temperature_2m_min\"", minF)) {
+                    res.tempMaxC = static_cast<int8_t>(std::max(-60.0f, std::min(65.0f, std::round(maxF))));
+                    res.tempMinC = static_cast<int8_t>(std::max(-60.0f, std::min(65.0f, std::round(minF))));
+                    if (res.tempMinC > res.tempMaxC) std::swap(res.tempMinC, res.tempMaxC);
+                    if (parseJsonNumber(dly, "\"precipitation_probability_max\"", rainF)) {
+                        res.rainProbPct = static_cast<int8_t>(std::max(0.0f, std::min(100.0f, std::round(rainF))));
+                    }
+                    res.hasDaily = true;
                 }
             }
             http.end();

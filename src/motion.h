@@ -144,6 +144,84 @@ public:
         return true;
     }
 
+    // v16.0 3-Axis Gyroscope (deg/s): auto zero-rate bias tracking + single-hand wrist-flick page turn
+    // + zero-latency liquid slosh & 3D parallax feedforward!
+    void updateGyro(float gxDps, float gyDps, float gzDps, float dt) {
+        if (!std::isfinite(gxDps) || !std::isfinite(gyDps) || !std::isfinite(gzDps) ||
+            !std::isfinite(dt) || dt <= 0.0f) return;
+        dt = std::fmin(dt, 0.1f);
+        flickCooldown = std::fmax(0.0f, flickCooldown - dt);
+        if (!gyroReady) {
+            gyroBiasX = gxDps; gyroBiasY = gyDps; gyroBiasZ = gzDps;
+            gyroReady = true;
+            return;
+        }
+        // Gently track steady zero-rate bias when stationary (<16 dps) so thermal drift vanishes
+        if (std::fabs(gxDps - gyroBiasX) < 16.0f &&
+            std::fabs(gyDps - gyroBiasY) < 16.0f &&
+            std::fabs(gzDps - gyroBiasZ) < 16.0f) {
+            const float bw = std::fmin(1.0f, dt * 0.45f);
+            gyroBiasX += (gxDps - gyroBiasX) * bw;
+            gyroBiasY += (gyDps - gyroBiasY) * bw;
+            gyroBiasZ += (gzDps - gyroBiasZ) * bw;
+        }
+        const float gx = gxDps - gyroBiasX;
+        const float gy = gyDps - gyroBiasY;
+        const float gz = gzDps - gyroBiasZ;
+
+        // Screen-aligned angular rates:
+        // yawRate: turning left/right like flipping a book; rollRate: tilting in-plane; pitchRate: nodding forward/back
+        const float yawRate = ScreenAxes::project(axes.down, gx, gy);
+        const float pitchRate = ScreenAxes::project(axes.right, gx, gy);
+        const float rollRate = gz;
+
+        // Zero-latency liquid inertia feedforward with crisp deadzone (<12 dps -> exact 0.0 when still!)
+        const float rawLat = (std::fabs(rollRate) >= std::fabs(yawRate)) ? rollRate : yawRate;
+        const float effLat = std::fabs(rawLat) > 12.0f
+            ? std::copysign(std::fmin(1.0f, (std::fabs(rawLat) - 12.0f) / 175.0f), rawLat) : 0.0f;
+        const float effPitch = std::fabs(pitchRate) > 12.0f
+            ? std::copysign(std::fmin(1.0f, (std::fabs(pitchRate) - 12.0f) / 175.0f), pitchRate) : 0.0f;
+        const float sw = std::fmin(1.0f, dt * 10.0f);
+        sloshFeedX += (effLat - sloshFeedX) * sw;
+        sloshFeedY += (effPitch - sloshFeedY) * sw;
+        if (std::fabs(sloshFeedX) < 0.004f) sloshFeedX = 0.0f;
+        if (std::fabs(sloshFeedY) < 0.004f) sloshFeedY = 0.0f;
+
+        // Deliberate single-hand Wrist-Flick page turn (>=110 dps sustained >=38ms, 0.65s refractory against snap-back!)
+        if (!faceDownLatched && flickCooldown <= 0.0f && cooldown <= 0.0f) {
+            const float flickRate = (std::fabs(yawRate) >= std::fabs(rollRate)) ? yawRate : rollRate;
+            if (std::fabs(flickRate) >= 110.0f) {
+                const int8_t dir = flickRate > 0.0f ? 1 : -1;
+                if (dir == flickDir) {
+                    flickHold += dt;
+                } else {
+                    flickDir = dir;
+                    flickHold = dt;
+                }
+                if (flickHold >= 0.038f) {
+                    pendingWristFlick = dir;
+                    flickCooldown = 0.65f;
+                    flickHold = 0.0f;
+                    flickDir = 0;
+                }
+            } else {
+                flickHold = 0.0f;
+                flickDir = 0;
+            }
+        } else {
+            flickHold = 0.0f;
+            flickDir = 0;
+        }
+    }
+
+    int8_t consumeWristFlick() {
+        const int8_t v = pendingWristFlick;
+        pendingWristFlick = 0;
+        return v;
+    }
+    float gyroSloshX() const { return sloshFeedX; }
+    float gyroSloshY() const { return sloshFeedY; }
+
     float tiltX() const {
         const float right = ScreenAxes::project(axes.right, gravityX, gravityY);
         const float down = ScreenAxes::project(axes.down, gravityX, gravityY);
@@ -182,6 +260,8 @@ public:
         invertTimer = 0; invertReturnWindow = 0; snowglobeArmed = false;
         faceDownTimer = 0; faceUpWakeTimer = 0; faceDownLatched = false;
         pendingDoubleKnock = false; pendingSnowglobe = false;
+        gyroReady = false; sloshFeedX = sloshFeedY = 0.0f;
+        flickHold = flickCooldown = 0.0f; flickDir = 0; pendingWristFlick = 0;
     }
     int8_t captureDownhillAxis() const {
         return ready ? ScreenAxes::downhillAxis(gravityX, gravityY, gravityZ) : 0;
@@ -219,5 +299,11 @@ private:
     float snowglobeCooldown = 0.0f;
     bool snowglobeArmed = false;
     bool pendingSnowglobe = false;
+    // 3-Axis Gyroscope state (bias, liquid slosh feedforward, wrist-flick page turn)
+    bool gyroReady = false;
+    float gyroBiasX = 0.0f, gyroBiasY = 0.0f, gyroBiasZ = 0.0f;
+    float sloshFeedX = 0.0f, sloshFeedY = 0.0f;
+    float flickHold = 0.0f, flickCooldown = 0.0f;
+    int8_t flickDir = 0, pendingWristFlick = 0;
 };
 }

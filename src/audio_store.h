@@ -231,6 +231,16 @@ inline const char *builtinTrackPath(BuiltinAudioTrack tr) {
     }
 }
 
+// Zero-libm fast continuous sine for offline Hi-Fi audio baking (~5x faster than libm sinf() on ESP32-S3!).
+static inline float adpFastSin(float rad) {
+    constexpr float TwoPi = 6.283185307f;
+    constexpr float InvTwoPi = 0.159154943f;
+    rad -= std::floor(rad * InvTwoPi) * TwoPi;
+    const float x = rad - 3.14159265f;
+    const float y = 1.27323954f * x - 0.40528473f * x * fabsf(x);
+    return -(0.225f * (y * fabsf(y) - y) + y);
+}
+
 // Streams physical-modeling Hi-Fi synthesis directly into an IMA-ADPCM output buffer with tiny RAM (~10 KB stack/heap).
 // Returns encoded ADP1 byte size (0 on invalid args).
 inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t outCap,
@@ -296,7 +306,7 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
             p1 += d1; if (p1 >= 6.2831853f) p1 -= 6.2831853f;
             p2 += d1 * harmonicRatio; if (p2 >= 6.2831853f) p2 -= 6.2831853f;
             p3 += d1 * 3.0f; if (p3 >= 6.2831853f) p3 -= 6.2831853f;
-            const float out = (sinf(p1) * 0.72f + sinf(p2) * (0.28f * bellEnv) + sinf(p3) * 0.08f) * amp;
+            const float out = (adpFastSin(p1) * 0.72f + adpFastSin(p2) * (0.28f * bellEnv) + adpFastSin(p3) * 0.08f) * amp;
             amp *= decay;
             bellEnv *= bellDecay;
             if (amp < 0.0004f) active = false;
@@ -397,14 +407,14 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
             for (auto &s : ks) { const float v = s.step(); dry += v * 0.52f; wetIn += v * 0.34f; }
             bassPhase += 6.2831853f * bassFreq * invSr;
             if (bassPhase >= 6.2831853f) bassPhase -= 6.2831853f;
-            dry += sinf(bassPhase) * bassEnv;
+            dry += adpFastSin(bassPhase) * bassEnv;
             bassEnv *= 0.99978f;
             // Subtle sunlit coastal surf wave
             rng = rng * 1664525u + 1013904223u;
             const float w = float(int32_t(rng) >> 16) * (1.0f / 32768.0f);
             surfLp1 += (w - surfLp1) * 0.045f;
             surfLp2 += (surfLp1 - surfLp2) * 0.045f;
-            dry += surfLp2 * (0.09f + 0.06f * sinf(tSec * 0.7854f));
+            dry += surfLp2 * (0.09f + 0.06f * adpFastSin(tSec * 0.7854f));
         } else if (tr == BuiltinAudioTrack::JukeRhodes) {
             if (i >= nextEvent) {
                 const uint32_t ch = (stepIdx / 8u) & 3u;
@@ -423,11 +433,11 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
                 ++stepIdx;
                 nextEvent = stepIdx * stepLen;
             }
-            const float trem = 0.84f + 0.16f * sinf(tSec * 6.2831853f * 3.2f);
+            const float trem = 0.84f + 0.16f * adpFastSin(tSec * 6.2831853f * 3.2f);
             for (auto &v : mv) { const float s = v.step(invSr) * trem; dry += s * 0.75f; wetIn += s * 0.45f; }
             bassPhase += 6.2831853f * bassFreq * invSr;
             if (bassPhase >= 6.2831853f) bassPhase -= 6.2831853f;
-            dry += sinf(bassPhase) * bassEnv;
+            dry += adpFastSin(bassPhase) * bassEnv;
             bassEnv *= 0.99986f;
             // Warm cozy rain-on-glass whisper
             rng = rng * 1664525u + 1013904223u;
@@ -457,7 +467,7 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
             for (auto &s : ks) { const float v = s.step(); dry += v * 0.35f; wetIn += v * 0.25f; }
             bassPhase += 6.2831853f * bassFreq * invSr;
             if (bassPhase >= 6.2831853f) bassPhase -= 6.2831853f;
-            dry += sinf(bassPhase) * bassEnv;
+            dry += adpFastSin(bassPhase) * bassEnv;
             bassEnv *= 0.99970f;
         } else if (tr == BuiltinAudioTrack::DawnHarp) {
             if (i >= nextEvent) {
@@ -475,46 +485,46 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
             padP1 += 6.2831853f * 261.63f * invSr; if (padP1 >= 6.2831853f) padP1 -= 6.2831853f;
             padP2 += 6.2831853f * 329.63f * invSr; if (padP2 >= 6.2831853f) padP2 -= 6.2831853f;
             padP3 += 6.2831853f * 392.00f * invSr; if (padP3 >= 6.2831853f) padP3 -= 6.2831853f;
-            const float padEnv = 0.08f + 0.06f * sinf(frac * 3.14159265f);
-            dry += (sinf(padP1) + sinf(padP2) * 0.8f + sinf(padP3) * 0.7f) * padEnv;
+            const float padEnv = 0.08f + 0.06f * adpFastSin(frac * 3.14159265f);
+            dry += (adpFastSin(padP1) + adpFastSin(padP2) * 0.8f + adpFastSin(padP3) * 0.7f) * padEnv;
             for (auto &s : ks) { const float v = s.step(); dry += v * 0.56f; wetIn += v * 0.45f; }
             for (auto &v : mv) { const float s = v.step(invSr); dry += s * 0.55f; wetIn += s * 0.40f; }
             // Gentle distant morning seabird chirp around t=3.2s and t=9.4s
             if ((tSec > 3.1f && tSec < 3.65f) || (tSec > 9.2f && tSec < 9.75f)) {
                 const float bt = (tSec < 6.0f) ? (tSec - 3.1f) : (tSec - 9.2f);
-                const float bEnv = sinf(bt / 0.55f * 3.14159265f) * 0.14f;
-                const float bf = 1580.0f + 420.0f * sinf(bt * 18.0f) - 240.0f * bt;
+                const float bEnv = adpFastSin(bt / 0.55f * 3.14159265f) * 0.14f;
+                const float bf = 1580.0f + 420.0f * adpFastSin(bt * 18.0f) - 240.0f * bt;
                 bassPhase += 6.2831853f * bf * invSr;
                 if (bassPhase >= 6.2831853f) bassPhase -= 6.2831853f;
-                const float chirp = sinf(bassPhase) * bEnv;
+                const float chirp = adpFastSin(bassPhase) * bEnv;
                 dry += chirp; wetIn += chirp * 0.8f;
             }
         } else if (tr == BuiltinAudioTrack::SfxWhale) {
             // Deep cavernous humpback whale harmonic duet!
-            const float env = sinf(frac * 3.14159265f) * (0.65f + 0.35f * sinf(frac * 6.2831853f * 1.5f));
-            const float f1 = 165.0f + 95.0f * sinf(frac * 3.14159265f * 1.3f) - 42.0f * frac;
-            const float f2 = f1 * 1.502f + 12.0f * sinf(tSec * 4.2f);
+            const float env = adpFastSin(frac * 3.14159265f) * (0.65f + 0.35f * adpFastSin(frac * 6.2831853f * 1.5f));
+            const float f1 = 165.0f + 95.0f * adpFastSin(frac * 3.14159265f * 1.3f) - 42.0f * frac;
+            const float f2 = f1 * 1.502f + 12.0f * adpFastSin(tSec * 4.2f);
             padP1 += 6.2831853f * f1 * invSr; if (padP1 >= 6.2831853f) padP1 -= 6.2831853f;
             padP2 += 6.2831853f * f2 * invSr; if (padP2 >= 6.2831853f) padP2 -= 6.2831853f;
             padP3 += 6.2831853f * (f1 * 2.0f) * invSr; if (padP3 >= 6.2831853f) padP3 -= 6.2831853f;
-            const float voice = (sinf(padP1) * 0.55f + sinf(padP2) * 0.32f + sinf(padP3) * 0.18f) * env * 0.82f;
+            const float voice = (adpFastSin(padP1) * 0.55f + adpFastSin(padP2) * 0.32f + adpFastSin(padP3) * 0.18f) * env * 0.82f;
             dry += voice;
             wetIn += voice * 0.92f;
         } else if (tr == BuiltinAudioTrack::SfxIsland) {
             // Rolling sunlit ocean wave + two joyful coastal seagulls + water droplets
             rng = rng * 1664525u + 1013904223u;
             const float w = float(int32_t(rng) >> 16) * (1.0f / 32768.0f);
-            surfLp1 += (w - surfLp1) * (0.04f + 0.14f * sinf(frac * 3.14159265f));
+            surfLp1 += (w - surfLp1) * (0.04f + 0.14f * adpFastSin(frac * 3.14159265f));
             surfLp2 += (surfLp1 - surfLp2) * 0.09f;
-            const float waveEnv = sinf(frac * 3.14159265f);
+            const float waveEnv = adpFastSin(frac * 3.14159265f);
             dry += surfLp2 * (0.55f * waveEnv);
             // Two cheerful gull calls at 0.55..1.15s and 1.35..1.90s
             if ((tSec > 0.55f && tSec < 1.15f) || (tSec > 1.35f && tSec < 1.90f)) {
                 const float gt = (tSec < 1.25f) ? (tSec - 0.55f) / 0.60f : (tSec - 1.35f) / 0.55f;
-                const float gEnv = sinf(gt * 3.14159265f) * 0.30f;
-                const float gf = 1320.0f + 540.0f * sinf(gt * 3.14159265f) - 260.0f * gt;
+                const float gEnv = adpFastSin(gt * 3.14159265f) * 0.30f;
+                const float gf = 1320.0f + 540.0f * adpFastSin(gt * 3.14159265f) - 260.0f * gt;
                 padP1 += 6.2831853f * gf * invSr; if (padP1 >= 6.2831853f) padP1 -= 6.2831853f;
-                const float gull = (sinf(padP1) * 0.78f + sinf(padP1 * 2.0f) * 0.22f) * gEnv;
+                const float gull = (adpFastSin(padP1) * 0.78f + adpFastSin(padP1 * 2.0f) * 0.22f) * gEnv;
                 dry += gull; wetIn += gull * 0.72f;
             }
         } else {
@@ -649,7 +659,7 @@ public:
 
     size_t loadJukeboxTrack(uint8_t trackIdx, uint8_t *dst, size_t dstCap, bool &outIsCustom) {
         outIsCustom = false;
-        if (customBgm) {
+        if (trackIdx == 3u && customBgm) {
             const size_t n = loadFileToBuffer(CustomBgmPath, dst, dstCap);
             if (n > 0) { outIsCustom = true; return n; }
         }

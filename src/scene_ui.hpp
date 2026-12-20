@@ -802,6 +802,13 @@ static void drawVolumePopup(uint16_t *p, const Scene &scene) {
     roundedCard(p, 221, 192, 36, 24, 7, ink);
     roundedCard(p, 223, 194, 32, 20, 5, amFill);
     drawLabel(p, 223 + (32 - int(amLbl.w)) / 2, 194 + (20 - int(amLbl.h)) / 2, amLbl, ink);
+    // v16.0 Quick Next-Track button right next to Jukebox pill!
+    if (am == AmbientMode::Jukebox) {
+        roundedCard(p, 178, 192, 38, 24, 7, ink);
+        roundedCard(p, 180, 194, 34, 20, 5, rgb(186, 244, 218));
+        drawLabel(p, 180 + (34 - int(guide_text::btnNextTrack.w)) / 2,
+                  194 + (20 - int(guide_text::btnNextTrack.h)) / 2, guide_text::btnNextTrack, ink);
+    }
 }
 
 void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power,
@@ -1012,6 +1019,30 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
             drawLabel(pixels, bx + 9, by + (bh - bLbl.h) / 2, bLbl, rgb(39, 47, 78));
             drawAsciiText(pixels, bx + 13 + int(bLbl.w), by + 8, estTxt, rgb(44, 112, 128), 1);
         }
+    } else if (scene.pcNoticeBannerActive()) {
+        const auto &pLbl = guide_text::bannerPcNotice;
+        const char *tag = scene.pcNoticeTag();
+        const int tagW = (tag && tag[0]) ? (asciiTextWidth(tag, 1) + 8) : 0;
+        const int bw = std::min(W - 12, int(pLbl.w) + tagW + 26), bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(206, 238, 255));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - pLbl.h) / 2, pLbl, rgb(39, 47, 78));
+        if (tag && tag[0] && bx + 24 + int(pLbl.w) + tagW <= bx + bw) {
+            drawAsciiText(pixels, bx + 24 + int(pLbl.w), by + 8, tag, rgb(44, 112, 128), 1);
+        }
+    } else if (scene.jukeBannerActive()) {
+        const uint8_t jt = scene.jukeBannerTrack();
+        const auto &jLbl = jt == 0 ? guide_text::jukeBanner0
+                         : jt == 1 ? guide_text::jukeBanner1
+                         : jt == 2 ? guide_text::jukeBanner2 : guide_text::jukeBannerCustom;
+        const int bw = jLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 202));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - jLbl.h) / 2, jLbl, rgb(39, 47, 78));
     } else if (scene.ecoBannerActive()) {
         const uint8_t ek = scene.ecoBannerType();
         const auto &eLbl = ek == 1 ? guide_text::bannerEcoBloom
@@ -1258,12 +1289,13 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
                          : gk == 4 ? guide_text::greetReunion
                          : gk == 5 ? guide_text::greetCold
                          : gk == 6 ? guide_text::greetRain
-                         : gk == 7 ? guide_text::greetXmas : guide_text::greetNewYear;
+                         : gk == 7 ? guide_text::greetXmas
+                         : gk == 9 ? guide_text::greetUmbrella : guide_text::greetNewYear;
         const int bw = gLbl.w + 26, bh = 24;
         const int bx = bannerX(bw), by = bannerY;
         roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
         const uint16_t gBg = (gk == 7 || gk == 8) ? rgb(255, 238, 224)
-                           : (gk == 5 || gk == 6) ? rgb(228, 246, 254) : rgb(255, 250, 234);
+                           : (gk == 5 || gk == 6 || gk == 9) ? rgb(228, 246, 254) : rgb(255, 250, 234);
         roundedCard(pixels, bx, by, bw, bh, 8, gBg);
         drawStarBadge(pixels, bx + 11, by + 12, true);
         drawLabel(pixels, bx + 20, by + (bh - gLbl.h) / 2, gLbl, rgb(39, 47, 78));
@@ -1414,7 +1446,18 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
                               : am == AmbientMode::RainNight ? rgb(186, 210, 246)
                               : am == AmbientMode::CrystalBowl ? rgb(214, 222, 255)
                               : am == AmbientMode::Jukebox ? rgb(255, 234, 172) : rgb(255, 224, 178);
-        drawRow(152, guide_text::lblAmbient, ambLbl, ambCol);
+        if (am == AmbientMode::Jukebox) {
+            drawLabel(p, 22, 152, guide_text::lblAmbient, ink);
+            roundedCard(p, 169, 151, 80, 19, 7, ink);
+            roundedCard(p, 171, 153, 76, 15, 5, ambCol);
+            drawLabel(p, 171 + (76 - int(ambLbl.w)) / 2, 153 + (15 - int(ambLbl.h)) / 2, ambLbl, ink);
+            roundedCard(p, 253, 151, 43, 19, 7, ink);
+            roundedCard(p, 255, 153, 39, 15, 5, mint);
+            drawLabel(p, 255 + (39 - int(guide_text::btnNextTrack.w)) / 2,
+                      153 + (15 - int(guide_text::btnNextTrack.h)) / 2, guide_text::btnNextTrack, ink);
+        } else {
+            drawRow(152, guide_text::lblAmbient, ambLbl, ambCol);
+        }
         const auto pv = scene.pureView();
         const auto &pvLbl = pv == PureViewMode::ClockOnly ? guide_text::pvClock
                           : pv == PureViewMode::BigClock ? guide_text::pvBigClock
@@ -1839,6 +1882,19 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
         const int mx = x + 300 - mw;
         roundedCard(p, mx, 184, mw, 14, 5, mBg);
         drawLabel(p, mx + 6, 184 + (14 - int(mLbl.h)) / 2, mLbl, tealSub);
+        // v16.0 Parent Egg-Guardian live incubation badge cleanly nestled in open bottom-right of fish preview card!
+        if (scene->eggClutchActive() && scene->eggClutchSpecies() == page) {
+            char pctBuf[8];
+            const int pct = std::max(1, std::min(99, int(scene->eggIncubationProgress() * 100.0f + 0.5f)));
+            snprintf(pctBuf, sizeof(pctBuf), "%d%%", pct);
+            const auto &egLbl = guide_text::eggGuardLabel;
+            const int ew = int(egLbl.w) + asciiTextWidth(pctBuf, 1) + 14;
+            const int ex = x + 300 - ew;
+            roundedCard(p, ex - 1, 113, ew + 2, 16, 6, rgb(196, 134, 34));
+            roundedCard(p, ex, 114, ew, 14, 5, rgb(255, 244, 200));
+            drawLabel(p, ex + 5, 114 + (14 - int(egLbl.h)) / 2, egLbl, rgb(168, 92, 24));
+            drawAsciiText(p, ex + 8 + int(egLbl.w), 118, pctBuf, ink, 1);
+        }
     }
 }
 
@@ -2104,10 +2160,21 @@ static void drawArchiveCard(uint16_t *p, float time, int x, const Scene *scene) 
                          : wk == WeatherKind::Rain ? guide_text::wRain
                          : wk == WeatherKind::Snow ? guide_text::wSnow
                          : wk == WeatherKind::Windy ? guide_text::wWindy : guide_text::wCloudy;
-        char tBuf[16];
-        snprintf(tBuf, sizeof(tBuf), "%d*C", int(scene->realTemperatureC()));
+        char tBuf[24];
+        if (scene->hasDailyTempRange()) {
+            snprintf(tBuf, sizeof(tBuf), "%d* %d~%d*", int(scene->realTemperatureC()),
+                     int(scene->dailyTempMinC()), int(scene->dailyTempMaxC()));
+        } else {
+            snprintf(tBuf, sizeof(tBuf), "%d*C", int(scene->realTemperatureC()));
+        }
         drawAsciiText(p, x + 84, wy + 5, tBuf, ink, 1);
-        drawLabel(p, x + 90 + asciiTextWidth(tBuf, 1), wy + 2, wLbl, ink);
+        const int afterT = x + 89 + asciiTextWidth(tBuf, 1);
+        drawLabel(p, afterT, wy + 2, wLbl, ink);
+        if (scene->needsUmbrellaToday() && afterT + int(wLbl.w) + int(guide_text::badgeUmbrella.w) + 10 < x + 256) {
+            const int ux = afterT + int(wLbl.w) + 5;
+            roundedCard(p, ux, wy + 2, int(guide_text::badgeUmbrella.w) + 8, 14, 4, rgb(174, 214, 248));
+            drawLabel(p, ux + 4, wy + 2 + (14 - int(guide_text::badgeUmbrella.h)) / 2, guide_text::badgeUmbrella, ink);
+        }
     } else {
         drawLabel(p, x + 84, wy + 2, guide_text::archNoWeather, rgb(118, 146, 156));
     }
@@ -2778,7 +2845,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V15.0 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V16.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

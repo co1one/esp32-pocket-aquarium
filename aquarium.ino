@@ -49,18 +49,22 @@ static bool jukeAlarmLoaded = false;
 static volatile bool audioBakerRunning = false;
 static volatile bool audioPackReadyFlag = false;
 
-static void loadJukeboxTrackNow(uint8_t idx) {
+static void loadJukeboxTrackNow(uint8_t idx, bool showBanner = false) {
   if (!jukePsramBuf || !audioStore.isReady() || audioBakerRunning) return;
   audio.stopJukeboxClip();
   jukeLoaded = false;
   jukeAlarmLoaded = false;
+  const uint8_t count = audioStore.hasCustomBgm() ? 4u : 3u;
+  const uint8_t sel = uint8_t(idx % count);
   bool isCust = false;
-  const size_t n = audioStore.loadJukeboxTrack(idx % 3u, jukePsramBuf, aquarium::AudioFlashStore::MaxTrackBytes, isCust);
+  const size_t n = audioStore.loadJukeboxTrack(sel, jukePsramBuf, aquarium::AudioFlashStore::MaxTrackBytes, isCust);
   if (n > 0) {
+    jukeTrackIdx = sel;
     jukeIsCustom = isCust;
     jukeLoaded = true;
     audio.setJukeboxClip(jukePsramBuf, n, true, 0.88f);
-    Serial.printf("aquarium jukebox loaded track=%u custom=%d bytes=%u\n", unsigned(idx % 3u), isCust ? 1 : 0, unsigned(n));
+    if (showBanner) scene.showJukeboxTrackBanner(sel, isCust);
+    Serial.printf("aquarium jukebox loaded track=%u custom=%d bytes=%u\n", unsigned(sel), isCust ? 1 : 0, unsigned(n));
   }
 }
 
@@ -158,6 +162,7 @@ static uint32_t imuSamples;
 static uint32_t shakeEvents;
 static bool flipSlept = false;
 static float ax, ay, az;
+static float gx, gy, gz;
 static uint32_t lastFrameUs;
 static uint32_t lastClockMs;
 static int rtcMinutes = -1;
@@ -464,7 +469,8 @@ static void pollTouch() {
   const uint8_t prevClearStage = guide.clearCacheStage();
   const Action action = guide.sample(pressed ? &location : nullptr, millis(),
                                      !scene.hudVisible(), scene.clockPillVisible(),
-                                     scene.pureView() == aquarium::PureViewMode::BigClock);
+                                     scene.pureView() == aquarium::PureViewMode::BigClock,
+                                     scene.ambientMode() == aquarium::AmbientMode::Jukebox);
   if (guide.clearCacheStage() > prevClearStage && !scene.isMuted() && scene.volume() > 0) {
     audio.play(guide.clearCacheStage() >= 2 ? aquarium::SoundEvent::CrabShy : aquarium::SoundEvent::TapWater);
   }
@@ -553,9 +559,21 @@ static void pollTouch() {
     audio.setVolume(scene.volume());
     audio.setAmbientMode(scene.ambientMode());
     audio.setTheme(scene.theme());
+    if (scene.ambientMode() == aquarium::AmbientMode::Jukebox && audioPackReadyFlag) {
+      loadJukeboxTrackNow(audioStore.hasCustomBgm() ? 3u : jukeTrackIdx, true);
+    }
     const bool saved = progressReady && progressStore.putUChar("amb_mode", static_cast<uint8_t>(scene.ambientMode())) == 1;
     if (progressReady) progressStore.putUChar("eco_preset", static_cast<uint8_t>(scene.currentEcoPreset()));
     Serial.printf("aquarium amb_mode=%u muted=%d saved=%d\n", static_cast<unsigned>(scene.ambientMode()), scene.isMuted(), saved);
+  } else if (action == Action::NextJukeTrack) {
+    const uint8_t count = audioStore.hasCustomBgm() ? 4u : 3u;
+    jukeTrackIdx = uint8_t((jukeTrackIdx + 1u) % count);
+    if (audioPackReadyFlag) {
+      loadJukeboxTrackNow(jukeTrackIdx, true);
+    } else {
+      scene.showJukeboxTrackBanner(jukeTrackIdx, false);
+    }
+    if (!scene.isMuted() && scene.volume() > 0) audio.play(aquarium::SoundEvent::TapWater);
   } else if (action == Action::CyclePureView) {
     scene.cyclePureView();
     if (progressReady) progressStore.putUChar("pure_view", static_cast<uint8_t>(scene.pureView()));
@@ -887,6 +905,12 @@ static bool loadProgress() {
     if (savedTemp != aquarium::Scene::InvalidTempC && savedTemp >= -60 && savedTemp <= 65 && savedWk <= 5) {
       scene.setLiveWeather(savedTemp, static_cast<aquarium::WeatherKind>(savedWk));
     }
+    const int8_t savedTMin = progressStore.getChar("t_min_c", aquarium::Scene::InvalidTempC);
+    const int8_t savedTMax = progressStore.getChar("t_max_c", aquarium::Scene::InvalidTempC);
+    const int8_t savedRainP = progressStore.getChar("rain_p", -1);
+    if (savedTMin != aquarium::Scene::InvalidTempC && savedTMax != aquarium::Scene::InvalidTempC) {
+      scene.setDailyForecast(savedTMin, savedTMax, savedRainP);
+    }
     scene.setHourlyChimeEnabled(progressStore.getBool("hr_chime", true));
     scene.totalFocusMinutes = progressStore.getUInt("f_tot_m", 0);
     scene.todayFocusCount = static_cast<uint16_t>(progressStore.getUShort("f_tod_c", 0));
@@ -1168,6 +1192,16 @@ static void applyNetworkSyncResult(const aquarium::NetSyncResult &res, bool inte
     }
     Serial.printf("aquarium weather synced temp=%dC kind=%u\n",
                   int(res.tempC), static_cast<unsigned>(res.weather));
+  }
+  if (res.hasDaily) {
+    scene.setDailyForecast(res.tempMinC, res.tempMaxC, res.rainProbPct);
+    if (progressReady) {
+      progressStore.putChar("t_min_c", res.tempMinC);
+      progressStore.putChar("t_max_c", res.tempMaxC);
+      progressStore.putChar("rain_p", res.rainProbPct);
+    }
+    Serial.printf("aquarium daily forecast synced min=%dC max=%dC rain=%d%%\n",
+                  int(res.tempMinC), int(res.tempMaxC), int(res.rainProbPct));
   }
   if (res.hasTime || res.hasWeather) {
     const int syncedAt = rtcMinutes >= 0 ? rtcMinutes : scene.currentClockMinutes();
@@ -1765,7 +1799,7 @@ static void performPhoneStudio() {
   audio.setTheme(scene.theme());
   audio.setAirStoneLevel(scene.airStoneLevel());
   if (remoteCmd == "juke" && audioPackReadyFlag) {
-    loadJukeboxTrackNow(jukeTrackIdx);
+    loadJukeboxTrackNow(jukeTrackIdx, true);
   } else if (remoteCmd == "sfx" && audioPackReadyFlag) {
     playFfatSfxNow(uint8_t(remoteId % 4));
   }
@@ -1921,6 +1955,49 @@ static void pollImuCalibration() {
       }
       Serial.printf("weather pushed temp=%dC kind=%d\n", tc, wk);
     }
+    return;
+  }
+  if (command == 'F') {
+    // PC Companion daily forecast push: "F<minC>,<maxC>,<rainPct>"
+    char buf[24]{};
+    size_t n = 0;
+    const uint32_t start = millis();
+    while (n < sizeof(buf) - 1 && millis() - start < 120) {
+      if (Serial.available()) {
+        const char ch = static_cast<char>(Serial.read());
+        if (ch == '\r' || ch == '\n') break;
+        buf[n++] = ch;
+      }
+    }
+    int tMin = -128, tMax = -128, rPct = -1;
+    if (sscanf(buf, "%d,%d,%d", &tMin, &tMax, &rPct) >= 2 &&
+        tMin >= -60 && tMin <= 65 && tMax >= -60 && tMax <= 65) {
+      scene.setDailyForecast(static_cast<int8_t>(tMin), static_cast<int8_t>(tMax),
+                             (rPct >= 0 && rPct <= 100) ? static_cast<int8_t>(rPct) : int8_t(-1));
+      if (progressReady) {
+        progressStore.putChar("t_min_c", scene.dailyTempMinC());
+        progressStore.putChar("t_max_c", scene.dailyTempMaxC());
+        progressStore.putChar("rain_p", scene.dailyRainProbPct());
+      }
+      Serial.printf("forecast pushed min=%dC max=%dC rain=%d%%\n", tMin, tMax, rPct);
+    }
+    return;
+  }
+  if (command == 'N') {
+    // PC Companion Messenger Fish Notification: "N" or "NBUILD OK"
+    char buf[18]{};
+    size_t n = 0;
+    const uint32_t start = millis();
+    while (n < sizeof(buf) - 1 && millis() - start < 120) {
+      if (Serial.available()) {
+        const char ch = static_cast<char>(Serial.read());
+        if (ch == '\r' || ch == '\n') break;
+        buf[n++] = ch;
+      }
+    }
+    scene.triggerMessengerNotice(buf);
+    lastActivityMs = millis();
+    Serial.printf("aquarium pc_messenger tag='%s'\n", buf);
     return;
   }
   if (command == 'W') {
@@ -2457,13 +2534,14 @@ void loop() {
   saveProgressIfDue(nowMs);
   const uint32_t renderStart = micros();
   const float dt = elapsed / 1000000.0f;
-  if (imuReady && imu.sample(ax, ay, az)) {
+  if (imuReady && imu.sample6(ax, ay, az, gx, gy, gz)) {
     ++imuSamples;
     if (motion.update(ax, ay, az, dt)) {
       scene.shake();
       ++shakeEvents;
       lastActivityMs = nowMs;
     }
+    motion.updateGyro(gx, gy, gz, dt);
     if (motion.faceDownSleeping()) {
       if (scene.isAlarmRinging()) {
         scene.dismissAlarm();
@@ -2479,6 +2557,26 @@ void loop() {
       LCD_Sleep(true);
       enterSleepCpuClock();
       return;
+    }
+    const int8_t wristFlick = motion.consumeWristFlick();
+    if (wristFlick != 0) {
+      if (guide.opened() && !guide.guideGridOpened()) {
+        if (guide.wristFlipGuide(wristFlick)) {
+          lastActivityMs = nowMs;
+          if (!scene.isMuted() && scene.volume() > 0) audio.play(aquarium::SoundEvent::TapWater);
+          Serial.printf("aquarium gyro wrist-flick guide dir=%d page=%u\n", int(wristFlick), guide.page());
+        }
+      } else if (guide.albumOpened() && !guide.albumSlideshow() && polaroidGalleryCount > 1) {
+        if (fadeFrame) {
+          const uint16_t *prevImg = (lcdAsyncReady && frameZeroCopySwap && presentFrame) ? presentFrame : frame;
+          memcpy(fadeFrame, prevImg, aquarium::W * aquarium::H * sizeof(uint16_t));
+          uiFadeStep = 1;
+        }
+        albumIdx = uint8_t((albumIdx + polaroidGalleryCount + (wristFlick > 0 ? 1 : -1)) % polaroidGalleryCount);
+        lastActivityMs = nowMs;
+        if (!scene.isMuted() && scene.volume() > 0) audio.play(aquarium::SoundEvent::TapWater);
+        Serial.printf("aquarium gyro wrist-flick album dir=%d idx=%u\n", int(wristFlick), unsigned(albumIdx));
+      }
     }
     if (!guide.overlayOpen()) {
       if (motion.consumeSnowglobe()) {
@@ -2499,8 +2597,10 @@ void loop() {
     }
     if (fabsf(motion.tiltX()) > 0.16f || fabsf(motion.tiltY()) > 0.16f) lastActivityMs = nowMs;
     scene.setTilt(motion.tiltX(), motion.tiltY());
+    scene.setGyroSlosh(motion.gyroSloshX(), motion.gyroSloshY());
   } else {
     scene.setTilt(0, 0);
+    scene.setGyroSlosh(0, 0);
   }
   pollBackgroundNetSync();
   pollImuCalibration();
