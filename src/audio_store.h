@@ -152,14 +152,28 @@ public:
     }
     float clipGain() const { return gain; }
 
-    // Decodes `count` mono samples into `outMono` (zeros any trailing frames if non-looping clip ends).
+    // Decodes `count` mono samples into `outMono` with 40 ms zero-click Hermite fade-in/out on clip boundaries!
     size_t decodeBlock(int16_t *outMono, size_t count) {
         if (!active || !data || !outMono || count == 0) return 0;
+        const uint32_t fadeLen = (totalSamples >= 8192u) ? std::min<uint32_t>(880u, totalSamples / 16u) : 0u; // 40 ms @ 22,050 Hz on music/SFX clips
         size_t written = 0;
         while (written < count && active) {
-            const uint8_t packed = data[samplePos >> 1];
-            const uint8_t nib = (samplePos & 1u) ? uint8_t(packed >> 4) : uint8_t(packed & 0x0Fu);
-            outMono[written++] = st.decodeNibble(nib);
+            const uint32_t pos = samplePos;
+            const uint8_t packed = data[pos >> 1];
+            const uint8_t nib = (pos & 1u) ? uint8_t(packed >> 4) : uint8_t(packed & 0x0Fu);
+            int32_t s = st.decodeNibble(nib);
+            if (fadeLen > 1u) {
+                if (pos < fadeLen) {
+                    const float t = float(pos) / float(fadeLen);
+                    const float env = t * t * (3.0f - 2.0f * t);
+                    s = static_cast<int32_t>(float(s) * env);
+                } else if (pos + fadeLen >= totalSamples) {
+                    const float t = float(totalSamples - 1u - pos) / float(fadeLen);
+                    const float env = t * t * (3.0f - 2.0f * t);
+                    s = static_cast<int32_t>(float(s) * env);
+                }
+            }
+            outMono[written++] = static_cast<int16_t>(s);
             if (++samplePos >= totalSamples) {
                 if (loop) {
                     samplePos = 0;

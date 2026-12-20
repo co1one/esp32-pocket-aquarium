@@ -1759,12 +1759,18 @@ void drawShutdownAnimation(uint16_t *p, float progress, float time, const Scene 
 
     drawLabel(p, (W - guide_text::goodnightTitle.w) / 2, scene ? 124 : 132, guide_text::goodnightTitle, cream);
     drawLabel(p, (W - guide_text::goodnightSub.w) / 2, scene ? 154 : 166, guide_text::goodnightSub, mint);
-    // v12.0 Warm Goodnight Daily Companion Recap pill!
+    // v12.0/v20.0 Warm Goodnight Daily Companion Recap pill (highlights today's focus when logged!)
     if (scene) {
-        char recap[56];
-        snprintf(recap, sizeof(recap), "DAY %u  %lu MEALS  %luM FOCUS",
-                 unsigned(scene->companionDays), (unsigned long)scene->meals,
-                 (unsigned long)scene->totalFocusMinutes);
+        char recap[60];
+        const uint16_t todayFocusM = scene->focusWeekDayMinutes(6);
+        if (todayFocusM > 0) {
+            snprintf(recap, sizeof(recap), "DAY %u  %lu MEALS  TODAY +%uM",
+                     unsigned(scene->companionDays), (unsigned long)scene->meals, unsigned(todayFocusM));
+        } else {
+            snprintf(recap, sizeof(recap), "DAY %u  %lu MEALS  %luM FOCUS",
+                     unsigned(scene->companionDays), (unsigned long)scene->meals,
+                     (unsigned long)scene->totalFocusMinutes);
+        }
         const int rw = asciiTextWidth(recap, 1);
         const int rx = (W - rw) / 2;
         roundedCard(p, rx - 8, 180, rw + 16, 15, 6, tint(34, 56, 94));
@@ -1849,10 +1855,21 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
     drawLabel(p, x + 22, 40, card[0], ink);
     drawLabel(p, x + 22, 65, card[1], tealSub);
 
-    // Row 3: Explicit '亲密' label + 3 affection stars + miniature golden crown (or Santa hat in Christmas week) at 3★!
+    // Row 3: Explicit '亲密' label + 3 affection stars + v20.0 sleek 2px pastel progress bar underneath!
     drawLabel(p, x + 22, 81, guide_text::lblAffection, tealSub);
     for (int s = 0; s < 3; ++s) {
         drawStarBadge(p, x + 54 + s * 14, 88, s < stars);
+    }
+    if (scene && page < TotalSpeciesCount) {
+        const uint8_t aff = scene->affection[page];
+        const int barX = x + 49, barY = 95, barW = 40;
+        const int fillW = std::min(barW, (int(aff) * barW + 74) / 75);
+        rect(p, barX, barY, barW, 2, rgb(142, 202, 214));
+        if (fillW > 0) {
+            const uint16_t fCol = stars >= 3 ? rgb(255, 216, 86) : rgb(244, 168, 72);
+            rect(p, barX, barY, fillW, 2, fCol);
+            if (stars >= 3) p[barY * W + barX + fillW - 1] = rgb(255, 252, 226);
+        }
     }
     if (stars >= 3) {
         const uint8_t hStyle = scene ? scene->speciesHat(page) : 0;
@@ -2935,7 +2952,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V19.0 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V20.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

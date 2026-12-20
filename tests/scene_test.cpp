@@ -5562,4 +5562,97 @@ static void testV190GrandPolishFinale() {
     }
 }
 
-int main(){testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV200LtsCraftPerfection() {
+    using namespace aquarium;
+    std::vector<uint16_t> px(W * H, 0);
+
+    // 1. AdpStreamPlayer 40 ms zero-click Hermite fade-in / fade-out envelope on clip boundaries!
+    {
+        constexpr size_t N = 11025; // 500 ms @ 22,050 Hz (real music/SFX clip length!)
+        std::vector<int16_t> src(N);
+        for (size_t i = 0; i < N; ++i) {
+            src[i] = static_cast<int16_t>(22000.0f * sinf(6.2831853f * 330.0f * float(i) / float(AdpSampleRate) + 1.1f));
+        }
+        std::vector<uint8_t> adp(sizeof(AdpHeader) + N / 2 + 16);
+        const size_t encLen = encodeImaAdpcmBuffer(src.data(), N, adp.data(), adp.size(), AdpFlagLoop);
+        assert(encLen > sizeof(AdpHeader));
+        AdpStreamPlayer pl;
+        pl.setClip(adp.data(), encLen, false, 1.0f);
+        std::vector<int16_t> out(N, 0);
+        assert(pl.decodeBlock(out.data(), N) == N);
+        assert(std::abs(out[0]) == 0);
+        assert(std::abs(out[1]) < 400);
+        assert(std::abs(out[N - 1]) == 0);
+        int midPeak = 0;
+        for (size_t i = N / 3; i < (N * 2) / 3; ++i) {
+            if (std::abs(out[i]) > midPeak) midPeak = std::abs(out[i]);
+        }
+        assert(midPeak > 12000);
+    }
+
+    // 2. Water-Surface Lotus Day-Open / Night-Fold Natural Rhythm + Full-Belly Content Bubble Burp!
+    {
+        Scene s(2001u);
+        s.applyCalendarDate({2026, 7, 15});
+        s.applyClockMinutes(11 * 60, true);
+        s.bloomLotusNow();
+        assert(s.isLotusBlooming() && s.lotusOpenFactor() > 0.9f);
+        std::vector<uint16_t> fDay(W * H, 0), fNightBud(W * H, 0);
+        s.draw(fDay.data());
+
+        // Transition to evening/quiet -> lotus gracefully folds into a cute sleeping bud instead of vanishing!
+        s.setQuiet(true, true);
+        for (int k = 0; k < 120; ++k) s.step(0.08f);
+        assert(s.isLotusBlooming() && s.lotusOpenFactor() < 0.20f);
+        s.draw(fNightBud.data());
+        assert(fDay != fNightBud);
+
+        // Full-belly happy bubble burp in awake daytime!
+        Scene sb(2002u);
+        sb.setQuiet(false, true);
+        for (int i = 0; i < sb.activeFishCount; ++i) {
+            sb.fish[i].activity = FishActivity::Swim;
+            sb.fish[i].quirk = FishQuirk::None;
+            sb.fish[i].fullUntil = sb.time + 30.0f;
+        }
+        for (int k = 0; k < 220 && sb.happyBurpCount() == 0; ++k) sb.step(0.05f);
+        assert(sb.happyBurpCount() >= 1);
+    }
+
+    // 3. Guide 2px Pastel Affection Progress Bar + Hourly BigClock Shimmer + Shutdown Today Focus + FW:V20.0!
+    {
+        Scene s(2003u);
+        s.applyCalendarDate({2026, 12, 21});
+        std::vector<uint16_t> g0(W * H, 0), gMid(W * H, 0), gMax(W * H, 0);
+        s.affection[0] = 0;
+        drawFishGuide(g0.data(), 0, 1.0f, -999, &s, 0.0f, -1, 0);
+        s.affection[0] = 38;
+        drawFishGuide(gMid.data(), 0, 1.0f, -999, &s, 0.0f, -1, 0);
+        s.affection[0] = 80;
+        drawFishGuide(gMax.data(), 0, 1.0f, -999, &s, 0.0f, -1, 0);
+        assert(g0 != gMid && gMid != gMax);
+
+        // Hourly BigClock Shimmer (10:00 vs 10:01) on both AnalogDial and Classic!
+        s.setPureView(PureViewMode::BigClock);
+        s.setBigClockStyle(BigClockStyle::AnalogDial);
+        std::vector<uint16_t> c0(W * H, 0), c1(W * H, 0);
+        s.applyClockMinutes(10 * 60, true);
+        drawAquarium(c0.data(), s, nullptr);
+        s.applyClockMinutes(10 * 60 + 1, true);
+        drawAquarium(c1.data(), s, nullptr);
+        assert(c0 != c1);
+
+        // Goodnight Shutdown Card displays today's focus when recorded!
+        std::vector<uint16_t> sd0(W * H, 0), sd1(W * H, 0);
+        drawShutdownAnimation(sd0.data(), 0.25f, 1.2f, &s);
+        s.recordFocusDayMinutes(25);
+        drawShutdownAnimation(sd1.data(), 0.25f, 1.2f, &s);
+        assert(sd0 != sd1);
+
+        HardwareDiagView dv{};
+        dv.fps = 33.4f; dv.customAudioCount = 3;
+        drawDiagnosticsCard(px.data(), dv, 1.5f);
+    }
+}
+
+int main(){testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

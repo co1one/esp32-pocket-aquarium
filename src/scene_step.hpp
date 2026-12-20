@@ -4322,11 +4322,13 @@ void Scene::stepLivingEcosystem(float dt) {
             }
         }
     }
-    // 9. v19.0 Blooming Water-Surface Pink-White Lotus lifecycle (auto-blooms in calm sunlit water, faster in Summer!)
+    // 9. v19.0/v20.0 Blooming Water-Surface Pink-White Lotus (opens wide in sunlit day, folds into sleeping bud at dusk/night!)
     if (lotusWobble > 0.0f) lotusWobble = std::max(0.0f, lotusWobble - dt * 1.4f);
+    const float targetLotusOpen = (!quiet && daylight >= 0.45f) ? 1.0f : 0.0f;
+    lotusOpenBlend += (targetLotusOpen - lotusOpenBlend) * std::min(1.0f, dt * 0.65f);
     if (lotusBlooming) {
         lotusBloomAge += dt;
-        if (lotusBloomAge >= 180.0f || quiet) {
+        if (lotusBloomAge >= 180.0f) {
             lotusBlooming = false;
             lotusBloomAge = 0.0f;
             lotusNextCheck = 140.0f;
@@ -4339,9 +4341,37 @@ void Scene::stepLivingEcosystem(float dt) {
             if (((v19Rng >> 16) % 100u) < (seasonKind() == SeasonKind::Summer ? 65u : 35u)) {
                 lotusBlooming = true;
                 lotusBloomAge = 0.0f;
+                lotusOpenBlend = 1.0f;
                 lotusWobble = 0.65f;
             }
             lotusNextCheck = 120.0f + float((v19Rng >> 8) % 90u);
+        }
+    }
+    // 10. v20.0 Full-Belly Content Bubble Burp: recently fed swimming fish occasionally pause happily and puff a tiny burp bubble!
+    if (fullBurpCd > 0.0f) fullBurpCd = std::max(0.0f, fullBurpCd - dt);
+    if (fullBurpCd <= 0.0f && !quiet && activeFishCount > 0) {
+        int fullCandidates[N]{};
+        int fullCount = 0;
+        for (int i = 0; i < activeFishCount; ++i) {
+            const auto &f = fish[i];
+            if (f.activity == FishActivity::Swim && f.quirk == FishQuirk::None && time < f.fullUntil) {
+                fullCandidates[fullCount++] = i;
+            }
+        }
+        if (fullCount > 0) {
+            v20Rng = v20Rng * 1664525u + 1013904223u;
+            auto &f = fish[fullCandidates[(v20Rng >> 16) % unsigned(fullCount)]];
+            const float dir = f.vx >= 0.0f ? 1.0f : -1.0f;
+            const float bx = clampf(f.x + dir * 11.0f, 14.0f, float(W - 14));
+            const float by = clampf(f.y - 2.0f, 34.0f, 198.0f);
+            spawnTrailDot(bx, by, dir * 3.5f, -21.0f, 3);
+            spawnTrailDot(bx + dir * 2.0f, by - 5.0f, dir * 1.5f, -26.0f, 2);
+            setFishMood(f, FishMood::Note, 1.4f);
+            f.petBlissUntil = std::max(f.petBlissUntil, time + 1.1f);
+            if (happyBurps < 65000u) ++happyBurps;
+            fullBurpCd = 11.0f + float((v20Rng >> 8) % 9u);
+        } else {
+            fullBurpCd = 4.0f;
         }
     }
 }

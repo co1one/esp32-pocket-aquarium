@@ -205,7 +205,7 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
 // Phone Wireless Studio 3.0 (100% offline-capable in SoftAP or LAN, 0 Wi-Fi power when closed!).
 static const char kPhoneStudioHtml[] PROGMEM = R"HTML(<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>口袋蜡笔鱼缸 · 手机小屋 5.0</title>
+<title>口袋蜡笔鱼缸 · 手机小屋 6.0</title>
 <style>
 body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
 .card{max-width:420px;margin:0 auto 12px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:13px;box-shadow:0 3px 0 #c6e2e4}
@@ -230,7 +230,7 @@ input[type=text],input[type=time],select{width:100%;box-sizing:border-box;paddin
 label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:#2c7080;font-weight:700}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 5.0</h1>
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 6.0</h1>
 <p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8 · 存储：<b id="fs">-</b></p>
 <div class="pills" id="live"></div>
 <div class="pills" id="roster"></div>
@@ -271,6 +271,8 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="chip peach" onclick="rem('bloom',0)">🌸 体验水草开花</button>
 <button class="chip gold" onclick="rem('eggs',0)">🥚 体验产卵孵化</button>
 <button class="chip sky" onclick="rem('nightlight',0)">🌙 切换微光夜灯</button>
+<button class="chip peach" onclick="rem('nltone',0)">🎨 切换夜灯光色</button>
+<button class="chip peach" onclick="rem('lotus',0)">🪷 绽放水面睡莲</button>
 <button class="chip mint" onclick="rem('resetlayout',0)">🪨 恢复清爽默认造景</button>
 </div>
 <div class="grid2">
@@ -355,7 +357,7 @@ let curSlot=-1,lastSt=null;
 function selPhoto(s){
   curSlot=s;
   const u=s<0?'/photo.bmp':'/photo.bmp?slot='+s;
-  document.getElementById('pic').src=u+'&t='+Date.now();
+  document.getElementById('pic').src=u+(u.includes('?')?'&t=':'?t=')+Date.now();
   const dl=document.getElementById('dlpic');dl.href=u;dl.download='aquarium_snap_'+(s<0?'live':(s+1))+'.bmp';
   document.querySelectorAll('.thumb').forEach(el=>el.classList.toggle('sel',Number(el.dataset.s)===s));
 }
@@ -378,7 +380,7 @@ function makeJournalCard(){
   ctx.fillText(`📅 ${dt}   ·   陪伴第 ${st.days||1} 天`,46,602);
   ctx.fillStyle='#3d7080';ctx.font='21px sans-serif';
   ctx.fillText(`👑 头号爱鱼：${fav}     🍤 累计投喂：${st.meals||0} 次`,46,646);
-  ctx.fillText(`${wx}     🌱 孵育 ${st.hatched||0} 苗 · 开花 ${st.blooms||0} 朵`,46,686);
+  ctx.fillText(`${wx}     🎯 本周专注：${st.weekFocus||0} 分钟`,46,686);
   ctx.fillStyle='#f8e8d0';ctx.fillRect(44,714,592,62);
   ctx.fillStyle='#784830';ctx.font='bold 20px sans-serif';ctx.textAlign='center';
   ctx.fillText('✨ “慢慢呼吸，听听水声，小鱼今天也在等你呀~”',340,753);

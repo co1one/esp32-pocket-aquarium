@@ -43,6 +43,7 @@ static aquarium::AudioFlashStore audioStore;
 static uint8_t *jukePsramBuf = nullptr;
 static uint8_t *sfxPsramBuf = nullptr;
 static uint8_t jukeTrackIdx = 0;
+static uint8_t savedJukeTrackIdx = 255;
 static bool jukeLoaded = false;
 static bool jukeIsCustom = false;
 static bool jukeAlarmLoaded = false;
@@ -64,6 +65,10 @@ static void loadJukeboxTrackNow(uint8_t idx, bool showBanner = false) {
     jukeLoaded = true;
     audio.setJukeboxClip(jukePsramBuf, n, true, 0.88f);
     if (showBanner) scene.showJukeboxTrackBanner(sel, isCust);
+    if (progressReady && savedJukeTrackIdx != sel) {
+      progressStore.putUChar("juke_tr", sel);
+      savedJukeTrackIdx = sel;
+    }
     Serial.printf("aquarium jukebox loaded track=%u custom=%d bytes=%u\n", unsigned(sel), isCust ? 1 : 0, unsigned(n));
   }
 }
@@ -564,9 +569,7 @@ static void pollTouch() {
     audio.setTheme(scene.theme());
     if (scene.ambientMode() == aquarium::AmbientMode::Jukebox && audioPackReadyFlag) {
       uint8_t startIdx = jukeTrackIdx;
-      for (uint8_t s = 0; s < aquarium::AudioFlashStore::CustomBgmSlots; ++s) {
-        if (audioStore.hasCustomBgmSlot(s)) { startIdx = uint8_t(3u + s); break; }
-      }
+      if (startIdx >= 3u && !audioStore.hasCustomBgmSlot(uint8_t(startIdx - 3u))) startIdx = 0u;
       loadJukeboxTrackNow(startIdx, true);
     }
     const bool saved = progressReady && progressStore.putUChar("amb_mode", static_cast<uint8_t>(scene.ambientMode())) == 1;
@@ -925,6 +928,8 @@ static bool loadProgress() {
     scene.todayFocusCount = static_cast<uint16_t>(progressStore.getUShort("f_tod_c", 0));
     scene.todayFocusDate = progressStore.getUInt("f_tod_d", 0);
     scene.setNightlightColorTone(progressStore.getUChar("nl_tone", 0));
+    jukeTrackIdx = uint8_t(progressStore.getUChar("juke_tr", 0) % 6u);
+    savedJukeTrackIdx = jukeTrackIdx;
     if (progressStore.getBytesLength("focus_7d") == sizeof(aquarium::FocusWeekRecord)) {
       aquarium::FocusWeekRecord fwRec{};
       if (progressStore.getBytes("focus_7d", fwRec, sizeof(fwRec)) == sizeof(fwRec)) {
@@ -1512,11 +1517,13 @@ static void performPhoneStudio() {
   });
   server.on("/status", HTTP_GET, [&]() {
     const auto pwr = power.status();
-    char js[768];
+    uint32_t weekFocus = 0;
+    for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
+    char js[800];
     int pos = snprintf(js, sizeof(js),
              "{\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
-             "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"roster\":[",
+             "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,\"roster\":[",
              scene.customBottleNoteCount(), scene.customFishNameCount(),
              unsigned(polaroidGalleryCount), unsigned(scene.alarmHourValue()),
              unsigned(scene.alarmMinuteValue()), scene.isAlarmEnabled() ? 1 : 0,
@@ -1525,7 +1532,8 @@ static void performPhoneStudio() {
              unsigned(scene.companionDays), (unsigned long)scene.meals,
              (unsigned long)audioStore.usedKb(), (unsigned long)audioStore.totalKb(),
              unsigned(scene.hatchedFryCount()), unsigned(scene.totalBloomsCount()),
-             unsigned(audioStore.customBgmMask()), unsigned(scene.favoriteSpecies()));
+             unsigned(audioStore.customBgmMask()), unsigned(scene.favoriteSpecies()),
+             (unsigned long)weekFocus);
     if (pos < 0) pos = 0;
     for (unsigned i = 0; i < scene.fishCount() && pos < int(sizeof(js)) - 56; ++i) {
       const uint8_t sp = scene.fish[i].species;
@@ -1828,6 +1836,16 @@ static void performPhoneStudio() {
   } else if (remoteCmd == "nightlight") {
     scene.setPureView(scene.isNightlightMode() ? aquarium::PureViewMode::Off : aquarium::PureViewMode::Nightlight);
     if (progressReady) progressStore.putUChar("pure_view", static_cast<uint8_t>(scene.pureView()));
+  } else if (remoteCmd == "nltone") {
+    scene.setPureView(aquarium::PureViewMode::Nightlight);
+    scene.cycleNightlightColorTone();
+    if (progressReady) {
+      progressStore.putUChar("pure_view", static_cast<uint8_t>(scene.pureView()));
+      progressStore.putUChar("nl_tone", scene.nightlightColorTone());
+      scene.nightlightToneDirty = false;
+    }
+  } else if (remoteCmd == "lotus") {
+    scene.bloomLotusNow();
   } else if (remoteCmd == "juke") {
     jukeTrackIdx = uint8_t(remoteId % 6);
     scene.setAmbientMode(aquarium::AmbientMode::Jukebox);

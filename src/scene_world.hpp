@@ -2873,6 +2873,25 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
     const int driftX = mins >= 0 ? ((mins % 5) - 2) : 0;
     const int driftY = mins >= 0 ? (((mins / 5) % 5) - 2) : 0;
     const int x0 = 100 + driftX; // Total width = 22+7+22+18+22+7+22 = 120 -> dead-center x=100..220!
+    // v20.0 Top-of-the-Hour Desk Clock Shimmer Ripple (gentle expanding golden-silver ring during HH:00!)
+    if (mins >= 0 && (mins % 60) == 0) {
+        const float hp = fmodf(scene.time * 0.44f, 1.0f);
+        const unsigned ha = static_cast<unsigned>(clampf((1.0f - hp) * 6.0f, 1.0f, 5.0f));
+        const uint16_t hCol = warmAmberNight ? rgb(255, 214, 134) : rgb(255, 250, 216);
+        if (sty == BigClockStyle::AnalogDial) {
+            const int rRing = 52 + int(hp * 16.0f);
+            const int hcx = W / 2 + driftX, hcy = 104 + driftY;
+            for (int a = 0; a < 90; ++a) {
+                const float ang = float(a) * (6.2831853f / 90.0f);
+                const int rx = hcx + int(fastCos(ang) * float(rRing) + 0.5f);
+                const int ry = hcy + int(fastSin(ang) * float(rRing) + 0.5f);
+                if (rx >= 1 && rx < W - 1 && ry >= 1 && ry < H - 1) blendPixel(p[ry * W + rx], hCol, ha + 2u);
+            }
+        } else {
+            blendEllipse(p, W / 2 + driftX, baseY + 24 + driftY,
+                         66 + int(hp * 22.0f), 26 + int(hp * 10.0f), hCol, ha);
+        }
+    }
 
     if (sty == BigClockStyle::AnalogDial) {
         // v12.0/v17.0 Translucent Submerged Scandinavian Analog Dial (crisp contrast rim over bright themes!)
@@ -5706,9 +5725,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     }
     // Four-Season floating water surface & corner micro-decorations!
     drawSeasonDecorations(p, currentSeason(), ambientTime, slosh, night, pRed, pGreen, pBlue);
-    // v19.0 Blooming Water-Surface Mini Pink-White Crayon Lotus (interactive — tap for petals & affection!)
+    // v19.0/v20.0 Blooming Water-Surface Mini Pink-White Crayon Lotus (opens in sunlit day, folds into cute bud at dusk/night!)
     if (lotusBlooming) {
-        const float openF = clampf(lotusBloomAge * 0.7f, 0.45f, 1.0f);
+        const float openF = clampf(lotusBloomAge * 0.7f, 0.45f, 1.0f) * (0.25f + 0.75f * lotusOpenBlend);
         const int lx = int(clampf(266.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28)));
         const int ly = 41 + int(fastSin(ambientTime * 2.0f + 1.7f) * 1.2f) + int(fastSin(time * 16.0f) * lotusWobble * 2.0f);
         const uint16_t inkL = night > 0.45f ? rgb(30, 44, 68) : rgb(39, 47, 78);
@@ -5724,27 +5743,34 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             ellipse(p, lx, ly + 4, 13, 4, inkL);
             ellipse(p, lx, ly + 4, 11, 3, padDark);
             ellipse(p, lx - 2, ly + 3, 7, 2, padLite);
-            // Tiny lilypad V-notch highlight on right edge
             blendEllipse(p, lx + 9, ly + 4, 2, 1, rgb(92, 178, 198), 10u);
         }
         // Subtle water surface reflection glow under the petals
-        blendEllipse(p, lx, ly + 3, int(9.0f * openF), 2, petMid, 5u);
-        const int sp = std::max(3, int(6.0f * openF));
-        // Outer wide pink petals (left + right) with crisp crayon outlines
-        ellipse(p, lx - sp, ly, 6, 3, inkL);
-        ellipse(p, lx + sp, ly, 6, 3, inkL);
-        ellipse(p, lx - sp, ly, 5, 2, petOuter);
-        ellipse(p, lx + sp, ly, 5, 2, petOuter);
-        // Mid blush petals angled upward
-        ellipse(p, lx - sp / 2 - 1, ly - 3, 4, 4, inkL);
-        ellipse(p, lx + sp / 2 + 1, ly - 3, 4, 4, inkL);
-        ellipse(p, lx - sp / 2 - 1, ly - 3, 3, 3, petMid);
-        ellipse(p, lx + sp / 2 + 1, ly - 3, 3, 3, petMid);
-        // Center upright creamy-white petal + warm golden stamen heart!
-        ellipse(p, lx, ly - 5, 4, 5, inkL);
-        ellipse(p, lx, ly - 5, 3, 4, petCore);
-        ellipse(p, lx, ly - 2, 3, 2, stamen);
-        if (lx >= 1 && lx < W - 1 && ly >= 6) p[(ly - 3) * W + lx] = rgb(255, 252, 224);
+        blendEllipse(p, lx, ly + 3, std::max(4, int(9.0f * openF)), 2, petMid, 5u);
+        if (lotusOpenBlend < 0.35f) {
+            // Dusk / Night Sleeping Lotus Bud: plump upright blushing teardrop nestled serenely on the lilypad!
+            ellipse(p, lx, ly - 3, 5, 6, inkL);
+            ellipse(p, lx, ly - 3, 4, 5, petOuter);
+            ellipse(p, lx, ly - 4, 2, 4, petCore);
+            if (lx >= 1 && lx < W - 1 && ly >= 7) p[(ly - 6) * W + lx] = rgb(255, 246, 250);
+        } else {
+            const int sp = std::max(3, int(6.0f * openF));
+            // Outer wide pink petals (left + right) with crisp crayon outlines
+            ellipse(p, lx - sp, ly, 6, 3, inkL);
+            ellipse(p, lx + sp, ly, 6, 3, inkL);
+            ellipse(p, lx - sp, ly, 5, 2, petOuter);
+            ellipse(p, lx + sp, ly, 5, 2, petOuter);
+            // Mid blush petals angled upward
+            ellipse(p, lx - sp / 2 - 1, ly - 3, 4, 4, inkL);
+            ellipse(p, lx + sp / 2 + 1, ly - 3, 4, 4, inkL);
+            ellipse(p, lx - sp / 2 - 1, ly - 3, 3, 3, petMid);
+            ellipse(p, lx + sp / 2 + 1, ly - 3, 3, 3, petMid);
+            // Center upright creamy-white petal + warm golden stamen heart!
+            ellipse(p, lx, ly - 5, 4, 5, inkL);
+            ellipse(p, lx, ly - 5, 3, 4, petCore);
+            ellipse(p, lx, ly - 2, 3, 2, stamen);
+            if (lx >= 1 && lx < W - 1 && ly >= 6) p[(ly - 3) * W + lx] = rgb(255, 252, 224);
+        }
     }
     // Seasonal / Real-Date Holiday & Live-Weather underwater micro-decorations!
     const HolidayKind holiday = currentHoliday();

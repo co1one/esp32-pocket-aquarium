@@ -5903,6 +5903,7 @@ void Scene::bloomLotusNow() {
     lotusBlooming = true;
     lotusBloomAge = 0.0f;
     lotusWobble = 0.85f;
+    lotusOpenBlend = (!quiet && daylight >= 0.45f) ? 1.0f : 0.0f;
     lotusNextCheck = 120.0f;
     const float lx = clampf(266.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
     const float ly = 41.0f + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;

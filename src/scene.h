@@ -503,6 +503,8 @@ public:
     void cycleNightlightColorTone();
     bool nightlightToneBannerActive() const { return time < nightlightToneBannerUntil; }
     bool isLotusBlooming() const { return lotusBlooming; }
+    float lotusOpenFactor() const { return lotusOpenBlend; }
+    uint16_t happyBurpCount() const { return happyBurps; }
     void bloomLotusNow();
     bool tapLotus(float x, float y);
     bool lotusBannerActive() const { return time < lotusBannerUntil; }
@@ -1538,6 +1540,11 @@ private:
     uint16_t focusWeekMins[7]{}; // Index 6 = today, index 0 = 6 days ago
     void rollFocusWeekToDate(uint32_t todayCode);
     uint32_t v19Rng = 0x192026E3u;
+    // v20.0 LTS Craft Perfection: Lotus day-open/night-fold rhythm & happy full-belly bubble burps!
+    float lotusOpenBlend = 1.0f; // 1.0 = sunlit blooming open petals, 0.0 = dusk/night folded sleeping bud
+    float fullBurpCd = 9.0f;
+    uint16_t happyBurps = 0;
+    uint32_t v20Rng = 0x202026A7u;
     void spawnPollenMote(float x, float y, float vx, float vy, bool isLeaf, uint8_t hue);
     void dispersePlantBloom(unsigned patch, bool byTap);
     void hatchEggClutch();
