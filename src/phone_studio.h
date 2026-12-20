@@ -100,7 +100,7 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
         "{\"v\":4,\"prog\":\"%s\",\"col\":\"%s\",\"won\":\"%s\",\"stat\":\"%s\","
         "\"lay\":\"%s\",\"hats\":\"%s\",\"pin\":%lu,\"chest\":%d,\"theme\":%u,"
         "\"amb\":%u,\"dgd\":%lu,\"dgm\":%u,\"bdg\":%u,\"wish\":%u,\"fm\":%lu,"
-        "\"airx\":%d,\"airm\":%u,\"alon\":%u,\"alm\":%d,\"adim\":%u}",
+        "\"airx\":%d,\"airm\":%u,\"alon\":%u,\"alm\":%d,\"adim\":%u,\"csty\":%u}",
         hProg, hCol, hWon, hStat, hLay, hHats,
         static_cast<unsigned long>(scene.pinnedMask()),
         int(scene.chestPositionX() + 0.5f),
@@ -115,7 +115,8 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
         unsigned(scene.airStoneLevel()),
         scene.isAlarmEnabled() ? 1u : 0u,
         scene.alarmMinutesOfDay(),
-        scene.isAutoDimEnabled() ? 1u : 0u);
+        scene.isAutoDimEnabled() ? 1u : 0u,
+        unsigned(scene.bigClockStyle()));
     return (n > 0 && size_t(n) < outCap) ? size_t(n) : 0;
 }
 
@@ -179,6 +180,7 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
         scene.setAlarm(alon != 0, uint8_t((alm / 60) % 24), uint8_t(alm % 60));
     }
     if (findUlong("\"adim\"", v)) scene.setAutoDim(v != 0);
+    if (findUlong("\"csty\"", v) && v < 3) scene.setBigClockStyle(static_cast<BigClockStyle>(v));
     scene.collectionDirty = scene.wonderDirty = scene.statsDirty = scene.layoutDirty = true;
     scene.pinnedDirty = scene.dailyGoalsDirty = scene.hatsDirty = scene.badgesDirty = true;
     return true;
@@ -242,6 +244,8 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="chip mint" onclick="rem('airstone',0)">🫧 切换氧气石</button>
 <button class="chip gold" onclick="rem('snap',0)">📷 唤鱼拍合影</button>
 <button class="chip sky" onclick="rem('alarmtest',0)">🌅 试听日出闹钟</button>
+<button class="chip peach" onclick="rem('boat',0)">⛵ 放折纸小船</button>
+<button class="chip mint" onclick="rem('snail',0)">🐌 召小螺上壁</button>
 </div>
 <div class="grid2">
 <button class="chip" onclick="rem('theme',0)">☀ 阳光浅海</button>

@@ -1,120 +1,174 @@
 #include "Display_ST7789.h"
 #include "src/panel_layout.h"
-   
-SPIClass LCDspi(FSPI);
+#include <driver/spi_master.h>
+#include <esp_heap_caps.h>
+#include <cstring>
+
+static constexpr int LcdBatchRows = 16;
+static_assert(aquarium::W % LcdBatchRows == 0);
+static constexpr size_t LcdStripeBytes = LcdBatchRows * aquarium::H * 2;
+static spi_device_handle_t s_lcdSpi = nullptr;
+static uint8_t *s_dmaStripe[2] = {nullptr, nullptr};
+
 void SPI_Init()
 {
-  LCDspi.begin(EXAMPLE_PIN_NUM_SCLK,EXAMPLE_PIN_NUM_MISO,EXAMPLE_PIN_NUM_MOSI); 
+  if (s_lcdSpi) return;
+  spi_bus_config_t buscfg{};
+  buscfg.mosi_io_num = EXAMPLE_PIN_NUM_MOSI;
+  buscfg.miso_io_num = -1;
+  buscfg.sclk_io_num = EXAMPLE_PIN_NUM_SCLK;
+  buscfg.quadwp_io_num = -1;
+  buscfg.quadhd_io_num = -1;
+  buscfg.max_transfer_sz = int(LcdStripeBytes + 16);
+  ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO));
+
+  spi_device_interface_config_t devcfg{};
+  devcfg.clock_speed_hz = SPIFreq; // 80 MHz GDMA hardware SPI!
+  devcfg.mode = 0;
+  devcfg.spics_io_num = -1;        // Manual CS holds low across all 20 ping-pong stripes!
+  devcfg.queue_size = 2;
+  devcfg.flags = SPI_DEVICE_NO_DUMMY;
+  ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &devcfg, &s_lcdSpi));
+
+  for (int i = 0; i < 2; ++i) {
+    s_dmaStripe[i] = static_cast<uint8_t *>(
+        heap_caps_aligned_alloc(32, LcdStripeBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+  }
 }
 
-void LCD_WriteCommand(uint8_t Cmd)  
-{ 
-  LCDspi.beginTransaction(SPISettings(SPIFreq, MSBFIRST, SPI_MODE0));
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);  
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, LOW); 
-  LCDspi.transfer(Cmd);
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);  
-  LCDspi.endTransaction();
+void LCD_WriteCommand(uint8_t Cmd)
+{
+  if (!s_lcdSpi) return;
+  spi_transaction_t t{};
+  t.flags = SPI_TRANS_USE_TXDATA;
+  t.length = 8;
+  t.tx_data[0] = Cmd;
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, LOW);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
+  spi_device_polling_transmit(s_lcdSpi, &t);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
 }
-void LCD_WriteData(uint8_t Data) 
-{ 
-  LCDspi.beginTransaction(SPISettings(SPIFreq, MSBFIRST, SPI_MODE0));
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);  
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);  
-  LCDspi.transfer(Data);  
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);  
-  LCDspi.endTransaction();
-}    
+
+void LCD_WriteData(uint8_t Data)
+{
+  if (!s_lcdSpi) return;
+  spi_transaction_t t{};
+  t.flags = SPI_TRANS_USE_TXDATA;
+  t.length = 8;
+  t.tx_data[0] = Data;
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
+  spi_device_polling_transmit(s_lcdSpi, &t);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
+}
+
 void LCD_WriteData_Word(uint16_t Data)
 {
-  LCDspi.beginTransaction(SPISettings(SPIFreq, MSBFIRST, SPI_MODE0));
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);  
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH); 
-  LCDspi.transfer16(Data);
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);  
-  LCDspi.endTransaction();
-}   
-void LCD_WriteData_nbyte(uint8_t* SetData,uint8_t* ReadData,uint32_t Size) 
-{ 
-  LCDspi.beginTransaction(SPISettings(SPIFreq, MSBFIRST, SPI_MODE0));
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);  
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);  
-  LCDspi.transferBytes(SetData, ReadData, Size);
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);  
-  LCDspi.endTransaction();
-} 
+  if (!s_lcdSpi) return;
+  spi_transaction_t t{};
+  t.flags = SPI_TRANS_USE_TXDATA;
+  t.length = 16;
+  t.tx_data[0] = uint8_t(Data >> 8);
+  t.tx_data[1] = uint8_t(Data & 0xFFu);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
+  spi_device_polling_transmit(s_lcdSpi, &t);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
+}
+
+void LCD_WriteData_nbyte(uint8_t* SetData, uint8_t* ReadData, uint32_t Size)
+{
+  (void)ReadData;
+  if (!s_lcdSpi || !SetData || !Size || !s_dmaStripe[0]) return;
+  spi_device_acquire_bus(s_lcdSpi, portMAX_DELAY);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
+  uint32_t offset = 0;
+  while (offset < Size) {
+    const uint32_t chunk = (Size - offset > LcdStripeBytes) ? uint32_t(LcdStripeBytes) : (Size - offset);
+    std::memcpy(s_dmaStripe[0], SetData + offset, chunk);
+    spi_transaction_t t{};
+    t.length = chunk * 8;
+    t.tx_buffer = s_dmaStripe[0];
+    spi_device_transmit(s_lcdSpi, &t);
+    offset += chunk;
+  }
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
+  spi_device_release_bus(s_lcdSpi);
+}
 
 void LCD_Reset(void)
 {
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);       
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
   delay(50);
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_RST, LOW); 
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_RST, LOW);
   delay(50);
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_RST, HIGH); 
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_RST, HIGH);
   delay(50);
 }
+
 void LCD_Init(void)
 {
   pinMode(EXAMPLE_PIN_NUM_LCD_CS, OUTPUT);
   pinMode(EXAMPLE_PIN_NUM_LCD_DC, OUTPUT);
-  pinMode(EXAMPLE_PIN_NUM_LCD_RST, OUTPUT); 
+  pinMode(EXAMPLE_PIN_NUM_LCD_RST, OUTPUT);
   SPI_Init();
 
   LCD_Reset();
-  //************* Start Initial Sequence **********// 
+  //************* Start Initial Sequence **********//
 
   delay(120);
   LCD_WriteCommand(0x29);    //Display on
-  delay(120);         
-  LCD_WriteCommand(0x11);     
-  delay(120);                //ms            
-  LCD_WriteCommand(0x36);     
-  LCD_WriteData(0x00);   
+  delay(120);
+  LCD_WriteCommand(0x11);
+  delay(120);                //ms
+  LCD_WriteCommand(0x36);
+  LCD_WriteData(0x00);
 
-  LCD_WriteCommand(0x3A);     
-  LCD_WriteData(0x05);   
+  LCD_WriteCommand(0x3A);
+  LCD_WriteData(0x05);
 
   LCD_WriteCommand(0xB0);
   LCD_WriteData(0x00);
   LCD_WriteData(0xE8); // 5 to 6-bit conversion: r0 = r5, b0 = b5
 
-  LCD_WriteCommand(0xB2);     
-  LCD_WriteData(0x0C);   
-  LCD_WriteData(0x0C);   
-  LCD_WriteData(0x00);   
-  LCD_WriteData(0x33);   
-  LCD_WriteData(0x33);   
+  LCD_WriteCommand(0xB2);
+  LCD_WriteData(0x0C);
+  LCD_WriteData(0x0C);
+  LCD_WriteData(0x00);
+  LCD_WriteData(0x33);
+  LCD_WriteData(0x33);
 
-  LCD_WriteCommand(0xB7);     
+  LCD_WriteCommand(0xB7);
   LCD_WriteData(0x75);   //VGH=14.97V,VGL=-7.67V
 
-  LCD_WriteCommand(0xBB);     
-  LCD_WriteData(0x1A);   
+  LCD_WriteCommand(0xBB);
+  LCD_WriteData(0x1A);
 
-  LCD_WriteCommand(0xC0);     
-  LCD_WriteData(0x2C);   
+  LCD_WriteCommand(0xC0);
+  LCD_WriteData(0x2C);
 
-  LCD_WriteCommand(0xC2);     
-  LCD_WriteData(0x01);    
-  LCD_WriteData(0xFF);     
+  LCD_WriteCommand(0xC2);
+  LCD_WriteData(0x01);
+  LCD_WriteData(0xFF);
 
-  LCD_WriteCommand(0xC3);     
-  LCD_WriteData(0x13);   
+  LCD_WriteCommand(0xC3);
+  LCD_WriteData(0x13);
 
-  LCD_WriteCommand(0xC4);     
-  LCD_WriteData(0x20);   
+  LCD_WriteCommand(0xC4);
+  LCD_WriteData(0x20);
 
-  LCD_WriteCommand(0xC6);     
-  LCD_WriteData(0x0F);   
+  LCD_WriteCommand(0xC6);
+  LCD_WriteData(0x0F);
 
-  LCD_WriteCommand(0xD0);     
-  LCD_WriteData(0xA4);   
-  LCD_WriteData(0xA1);   
+  LCD_WriteCommand(0xD0);
+  LCD_WriteData(0xA4);
+  LCD_WriteData(0xA1);
 
-  LCD_WriteCommand(0xD6);     
-  LCD_WriteData(0xA1);   
+  LCD_WriteCommand(0xD6);
+  LCD_WriteData(0xA1);
 
-  LCD_WriteCommand(0xE0);     
+  LCD_WriteCommand(0xE0);
   LCD_WriteData(0xD0);
   LCD_WriteData(0x0D);
   LCD_WriteData(0x14);
@@ -130,7 +184,7 @@ void LCD_Init(void)
   LCD_WriteData(0x2F);
   LCD_WriteData(0x30);
 
-  LCD_WriteCommand(0xE1);     
+  LCD_WriteCommand(0xE1);
   LCD_WriteData(0xD0);
   LCD_WriteData(0x09);
   LCD_WriteData(0x0F);
@@ -146,32 +200,22 @@ void LCD_Init(void)
   LCD_WriteData(0x2C);
   LCD_WriteData(0x2E);
 
-  LCD_WriteCommand(0x21);     
+  LCD_WriteCommand(0x21);
 
-  LCD_WriteCommand(0x29); 
+  LCD_WriteCommand(0x29);
 
-  LCD_WriteCommand(0x2C);     
-
+  LCD_WriteCommand(0x2C);
 }
-/******************************************************************************
-function: Set the cursor position
-parameter :
-    Xstart:   Start uint16_t x coordinate
-    Ystart:   Start uint16_t y coordinate
-    Xend  :   End uint16_t coordinates
-    Yend  :   End uint16_t coordinatesen
-******************************************************************************/
-void LCD_SetCursor(uint16_t Xstart, uint16_t Ystart, uint16_t Xend, uint16_t  Yend)
-{ 
+
+void LCD_SetCursor(uint16_t Xstart, uint16_t Ystart, uint16_t Xend, uint16_t Yend)
+{
   if (HORIZONTAL) {
-    // set the X coordinates
     LCD_WriteCommand(0x2A);
     LCD_WriteData(Xstart >> 8);
     LCD_WriteData(Xstart + Offset_X);
     LCD_WriteData(Xend >> 8);
     LCD_WriteData(Xend + Offset_X);
-    
-    // set the Y coordinates
+
     LCD_WriteCommand(0x2B);
     LCD_WriteData(Ystart >> 8);
     LCD_WriteData(Ystart + Offset_Y);
@@ -179,13 +223,11 @@ void LCD_SetCursor(uint16_t Xstart, uint16_t Ystart, uint16_t Xend, uint16_t  Ye
     LCD_WriteData(Yend + Offset_Y);
   }
   else {
-    // set the X coordinates
     LCD_WriteCommand(0x2A);
     LCD_WriteData(Ystart >> 8);
     LCD_WriteData(Ystart + Offset_Y);
     LCD_WriteData(Yend >> 8);
     LCD_WriteData(Yend + Offset_Y);
-    // set the Y coordinates
     LCD_WriteCommand(0x2B);
     LCD_WriteData(Xstart >> 8);
     LCD_WriteData(Xstart + Offset_X);
@@ -194,47 +236,35 @@ void LCD_SetCursor(uint16_t Xstart, uint16_t Ystart, uint16_t Xend, uint16_t  Ye
   }
   LCD_WriteCommand(0x2C);
 }
-/******************************************************************************
-function: Refresh the image in an area
-parameter :
-    Xstart:   Start uint16_t x coordinate
-    Ystart:   Start uint16_t y coordinate
-    Xend  :   End uint16_t coordinates
-    Yend  :   End uint16_t coordinates
-    color :   Set the color
-******************************************************************************/
-void LCD_addWindow(uint16_t Xstart, uint16_t Ystart, uint16_t Xend, uint16_t Yend,uint16_t* color)
-{             
+
+void LCD_addWindow(uint16_t Xstart, uint16_t Ystart, uint16_t Xend, uint16_t Yend, uint16_t* color)
+{
   uint16_t Show_Width = Xend - Xstart + 1;
   uint16_t Show_Height = Yend - Ystart + 1;
   uint32_t numBytes = Show_Width * Show_Height * sizeof(uint16_t);
   LCD_SetCursor(Xstart, Ystart, Xend, Yend);
-  LCD_WriteData_nbyte((uint8_t*)color, NULL, numBytes);        
+  LCD_WriteData_nbyte((uint8_t*)color, NULL, numBytes);
 }
-
 
 // backlight
 uint8_t LCD_Backlight = 50;
 void Backlight_Init()
 {
-  ledcAttach(LCD_Backlight_PIN, Frequency, Resolution);   
-  Set_Backlight(LCD_Backlight);      //0~100                 
+  ledcAttach(LCD_Backlight_PIN, Frequency, Resolution);
+  Set_Backlight(LCD_Backlight);      //0~100
 }
 
-void Set_Backlight(uint8_t Light)                     
+void Set_Backlight(uint8_t Light)
 {
-  if(Light > Backlight_MAX || Light < 0)
+  if (Light > Backlight_MAX || Light < 0)
     printf("Set Backlight parameters in the range of 0 to 100 \r\n");
-  else{
-    uint32_t Backlight = Light*10;
-    if(Backlight == 1000)
+  else {
+    uint32_t Backlight = Light * 10;
+    if (Backlight == 1000)
       Backlight = 1024;
     ledcWrite(LCD_Backlight_PIN, Backlight);
   }
 }
-
-
-
 
 void LCD_Sleep(bool sleep)
 {
@@ -252,21 +282,36 @@ void LCD_Sleep(bool sleep)
   }
 }
 
-// Use the vendor portrait address window and RAMCTRL little-endian pixels.
+// Use the vendor portrait address window and RAMCTRL little-endian pixels,
+// pipelined with ESP32-S3 80MHz GDMA double-buffered ping-pong stripes!
 void LCD_DrawLandscape(const uint16_t *pixels)
 {
-  // 16 horizontal pixels = 32 bytes = exact ESP32-S3 OPI PSRAM cache line size (cuts PSRAM bus traffic in half!).
-  constexpr int BatchRows = 16;
-  static_assert(aquarium::W % BatchRows == 0);
-  alignas(4) static uint8_t stripe[BatchRows * aquarium::H * 2];
+  if (!s_lcdSpi || !pixels || !s_dmaStripe[0] || !s_dmaStripe[1]) return;
   LCD_SetCursor(0, 0, aquarium::H - 1, aquarium::W - 1);
-  LCDspi.beginTransaction(SPISettings(SPIFreq, MSBFIRST, SPI_MODE0));
+  spi_device_acquire_bus(s_lcdSpi, portMAX_DELAY);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
-  for (int row = 0; row < aquarium::W; row += BatchRows) {
-    aquarium::packPortraitRows(pixels, stripe, row, BatchRows);
-    LCDspi.writeBytes(stripe, sizeof(stripe));
+  int cur = 0;
+  bool inFlight = false;
+  spi_transaction_t trans[2]{};
+  for (int row = 0; row < aquarium::W; row += LcdBatchRows) {
+    // Rotate & pack next stripe on Core 0 CPU WHILE hardware GDMA streams the previous stripe!
+    aquarium::packPortraitRows(pixels, s_dmaStripe[cur], row, LcdBatchRows);
+    if (inFlight) {
+      spi_transaction_t *done = nullptr;
+      spi_device_get_trans_result(s_lcdSpi, &done, portMAX_DELAY);
+    }
+    trans[cur] = {};
+    trans[cur].length = LcdStripeBytes * 8;
+    trans[cur].tx_buffer = s_dmaStripe[cur];
+    spi_device_queue_trans(s_lcdSpi, &trans[cur], portMAX_DELAY);
+    inFlight = true;
+    cur ^= 1;
+  }
+  if (inFlight) {
+    spi_transaction_t *done = nullptr;
+    spi_device_get_trans_result(s_lcdSpi, &done, portMAX_DELAY);
   }
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
-  LCDspi.endTransaction();
+  spi_device_release_bus(s_lcdSpi);
 }

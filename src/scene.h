@@ -108,6 +108,14 @@ enum class FishQuirk : uint8_t {
     Squabble,
     CrabTease,
     PlantWeave,
+    Sunbathe,
+    BestieSwim,
+};
+
+enum class BigClockStyle : uint8_t {
+    Classic = 0,      // Rounded translucent underwater bubble clock
+    FlipClock = 1,    // Retro storybook split-flap desk flip cards
+    MinimalAmber = 2, // Ultra-calm low-blue-light bedside dim amber clock
 };
 
 enum class AmbientMode : uint8_t {
@@ -525,6 +533,28 @@ public:
     void triggerAlarmNow();
     bool alarmWakeBannerActive() const { return time < alarmWakeBannerUntil; }
     float liveRainAmbientLevel() const;
+    // v7.0 Wall-Crawling Golden Mystery Snail, Floating Origami Paper Boat, 3 Desk Clock Faces & Living Fish Rhythms!
+    bool snailAtTouch(float x, float y) const;
+    bool tapSnail(float x, float y);
+    float snailPositionX() const { return snail.x; }
+    float snailPositionY() const { return snail.y; }
+    bool snailTucked() const { return time < snail.tuckedUntil; }
+    uint8_t snailSurface() const { return snail.surface; }
+    bool snailBannerActive() const { return time < snail.cleanBannerUntil; }
+    void summonSnailToWall(uint8_t wall = 0);
+    bool spawnPaperBoat();
+    bool paperBoatAtTouch(float x, float y) const;
+    bool tapPaperBoat(float x, float y);
+    bool paperBoatActive() const { return boat.active; }
+    float paperBoatX() const { return boat.x; }
+    bool paperBoatBannerActive() const { return time < boat.bannerUntil; }
+    BigClockStyle bigClockStyle() const { return clockStyle; }
+    void setBigClockStyle(BigClockStyle s) { clockStyle = static_cast<uint8_t>(s) < 3 ? s : BigClockStyle::Classic; }
+    void cycleBigClockStyle();
+    bool bestFriendsPair(int &idxA, int &idxB) const;
+    bool bestFriendsBannerActive() const { return time < bestieBannerUntil; }
+    uint8_t speciesMoodCode(unsigned sp) const;
+    bool isMiddaySunbatheHour() const;
     bool tapHermit(float x, float y);
     bool hermitHiding() const { return time < hermit.hideUntil; }
     uint8_t hermitShellStyle() const { return hermit.shellStyle; }
@@ -1102,6 +1132,29 @@ private:
     int16_t alarmDismissMin = -1;
     mutable float cachedSunrise = -1.0f;
     mutable bool cachedReefBaked = false;
+    // v7.0 Wall-Crawling Golden Mystery Snail + Floating Origami Paper Boat + Desk Clock Style + Living Rhythms
+    struct GoldenSnail {
+        uint8_t surface = 0; // 0=LeftWall, 1=Floor, 2=RightWall
+        int8_t dir = -1;     // -1=up on left wall, +1=down on left wall / right on floor / up on right wall
+        float x = 11.0f, y = 146.0f, vy = 0.0f;
+        float tuckedUntil = -1.0f;
+        bool falling = false;
+        float mistCleaned = 0.0f;
+        float cleanBannerUntil = -1.0f;
+        float wavePhase = 0.0f;
+    } snail{};
+    struct PaperBoat {
+        bool active = false;
+        float x = 160.0f, vx = 6.5f, phase = 0.0f, rock = 0.0f;
+        float elapsed = 0.0f, duration = 42.0f;
+        float nextBoatIn = 380.0f;
+        float bannerUntil = -1.0f;
+    } boat{};
+    BigClockStyle clockStyle = BigClockStyle::Classic;
+    float bestieBannerUntil = -1.0f;
+    float bestieCooldown = 14.0f;
+    float sunbatheCooldown = 12.0f;
+    uint32_t v7Rng = 0x7026BEEFu;
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;
     uint8_t savedVolume = DefaultVolume;

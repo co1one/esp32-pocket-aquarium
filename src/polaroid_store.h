@@ -1,0 +1,157 @@
+#pragma once
+#include <cstdint>
+#include <cstddef>
+#include <cstring>
+#include <cstdio>
+#ifdef ARDUINO
+#include <FFat.h>
+#endif
+
+namespace aquarium {
+
+constexpr int PolaroidGalleryCap = 6;
+
+struct PolaroidMeta {
+    uint16_t year = 0;
+    uint8_t month = 0;
+    uint8_t day = 0;
+    uint16_t shotNum = 0;
+    uint8_t valid = 0;
+    uint8_t pad = 0;
+};
+
+struct PolaroidAlbumView {
+    const uint16_t *pixels = nullptr; // 320x240 RGB565 snapshot (newest-first index)
+    PolaroidMeta meta{};
+    uint8_t index = 0;                // 0-based current photo index
+    uint8_t count = 0;                // total stored photos (0..6)
+    bool confirmDelete = false;       // 2-tap delete confirmation active
+};
+
+#ifdef ARDUINO
+
+// Persistent 6-photo Polaroid album backed by ESP32-S3 onboard 9.9 MB FFat flash partition!
+class PolaroidFlashStore {
+public:
+    static constexpr uint32_t Magic = 0x504F4C37u; // "POL7"
+    static constexpr size_t FrameBytes = 320u * 240u * sizeof(uint16_t);
+
+    struct MetaHeader {
+        uint32_t magic = Magic;
+        uint8_t count = 0;
+        uint8_t head = 0;
+        uint16_t totalShots = 0;
+        PolaroidMeta slots[PolaroidGalleryCap]{};
+    };
+
+    bool begin() {
+        if (ready) return true;
+        // Mount existing FAT partition, or format once cleanly if virgin flash.
+        if (!FFat.begin(true, "/ffat", 4)) return false;
+        if (!FFat.exists("/polaroids")) FFat.mkdir("/polaroids");
+        ready = true;
+        return true;
+    }
+
+    bool isReady() const { return ready; }
+
+    bool loadAll(uint16_t *buffers[PolaroidGalleryCap], PolaroidMeta metas[PolaroidGalleryCap],
+                 uint8_t &outCount, uint8_t &outHead, uint16_t &outTotalShots) {
+        outCount = 0;
+        outHead = 0;
+        outTotalShots = 0;
+        for (int i = 0; i < PolaroidGalleryCap; ++i) metas[i] = {};
+        if (!ready) return false;
+        File mf = FFat.open("/polaroids/meta.bin", FILE_READ);
+        if (!mf) return false;
+        MetaHeader hdr{};
+        const size_t n = mf.read(reinterpret_cast<uint8_t *>(&hdr), sizeof(hdr));
+        mf.close();
+        if (n != sizeof(hdr) || hdr.magic != Magic || hdr.count > PolaroidGalleryCap ||
+            hdr.head >= PolaroidGalleryCap) {
+            return false;
+        }
+        // Compact valid photos cleanly in chronological order so there are never empty holes!
+        uint8_t loaded = 0;
+        for (int k = 0; k < hdr.count; ++k) {
+            const int oldest = (int(hdr.head) + PolaroidGalleryCap - int(hdr.count) + k) % PolaroidGalleryCap;
+            if (!hdr.slots[oldest].valid || !buffers[loaded]) continue;
+            char path[32];
+            std::snprintf(path, sizeof(path), "/polaroids/s%d.raw", oldest);
+            File pf = FFat.open(path, FILE_READ);
+            if (!pf) continue;
+            const size_t rd = pf.read(reinterpret_cast<uint8_t *>(buffers[loaded]), FrameBytes);
+            pf.close();
+            if (rd == FrameBytes) {
+                metas[loaded] = hdr.slots[oldest];
+                ++loaded;
+            }
+        }
+        outCount = loaded;
+        outHead = uint8_t(loaded % PolaroidGalleryCap);
+        outTotalShots = hdr.totalShots;
+        return loaded > 0;
+    }
+
+    bool saveSlot(uint8_t physIdx, const uint16_t *frame, const PolaroidMeta metas[PolaroidGalleryCap],
+                  uint8_t count, uint8_t head, uint16_t totalShots) {
+        if (!ready || !frame || physIdx >= PolaroidGalleryCap) return false;
+        char path[32];
+        std::snprintf(path, sizeof(path), "/polaroids/s%u.raw", unsigned(physIdx));
+        File pf = FFat.open(path, FILE_WRITE);
+        if (!pf) return false;
+        const size_t wr = pf.write(reinterpret_cast<const uint8_t *>(frame), FrameBytes);
+        pf.close();
+        if (wr != FrameBytes) return false;
+        return writeMeta(metas, count, head, totalShots);
+    }
+
+    bool rewriteAll(uint16_t *buffers[PolaroidGalleryCap], const PolaroidMeta metas[PolaroidGalleryCap],
+                    uint8_t count, uint8_t head, uint16_t totalShots) {
+        if (!ready) return false;
+        for (int i = 0; i < PolaroidGalleryCap; ++i) {
+            char path[32];
+            std::snprintf(path, sizeof(path), "/polaroids/s%d.raw", i);
+            if (metas[i].valid && buffers[i]) {
+                File pf = FFat.open(path, FILE_WRITE);
+                if (pf) {
+                    pf.write(reinterpret_cast<const uint8_t *>(buffers[i]), FrameBytes);
+                    pf.close();
+                }
+            } else if (FFat.exists(path)) {
+                FFat.remove(path);
+            }
+        }
+        return writeMeta(metas, count, head, totalShots);
+    }
+
+    void clearAll() {
+        if (!ready) return;
+        for (int i = 0; i < PolaroidGalleryCap; ++i) {
+            char path[32];
+            std::snprintf(path, sizeof(path), "/polaroids/s%d.raw", i);
+            if (FFat.exists(path)) FFat.remove(path);
+        }
+        if (FFat.exists("/polaroids/meta.bin")) FFat.remove("/polaroids/meta.bin");
+    }
+
+private:
+    bool writeMeta(const PolaroidMeta metas[PolaroidGalleryCap], uint8_t count, uint8_t head, uint16_t totalShots) {
+        MetaHeader hdr{};
+        hdr.magic = Magic;
+        hdr.count = count;
+        hdr.head = head;
+        hdr.totalShots = totalShots;
+        for (int i = 0; i < PolaroidGalleryCap; ++i) hdr.slots[i] = metas[i];
+        File mf = FFat.open("/polaroids/meta.bin", FILE_WRITE);
+        if (!mf) return false;
+        const size_t wr = mf.write(reinterpret_cast<const uint8_t *>(&hdr), sizeof(hdr));
+        mf.close();
+        return wr == sizeof(hdr);
+    }
+
+    bool ready = false;
+};
+#endif // ARDUINO
+
+} // namespace aquarium

@@ -17,6 +17,7 @@
 #include "src/power_manager.h"
 #include "src/wifi_weather.h"
 #include "src/phone_studio.h"
+#include "src/polaroid_store.h"
 
 static aquarium::Scene scene;
 static aquarium::FishGuide guide;
@@ -36,10 +37,14 @@ static uint16_t *presentFrame;
 static uint16_t *fadeFrame;
 static uint8_t uiFadeStep = 0; // 0=idle, 1..6 = silky 0.19s cross-fade between Guide/Settings/Themes!
 static uint8_t lastUiScreenKey = 0;
-static constexpr int PolaroidGalleryCap = 6;
+static constexpr int PolaroidGalleryCap = aquarium::PolaroidGalleryCap;
+static aquarium::PolaroidFlashStore polaroidStore;
 static uint16_t *polaroidGallery[PolaroidGalleryCap]{};
+static aquarium::PolaroidMeta polaroidMetas[PolaroidGalleryCap]{};
 static uint8_t polaroidGalleryCount = 0;
 static uint8_t polaroidGalleryHead = 0;
+static uint16_t polaroidTotalShots = 0;
+static uint8_t albumIdx = 0;
 static bool polaroidSnapCapturedThisShot = false;
 static uint32_t lastManualBrightMs = 0;
 static uint16_t *bgCache;
@@ -74,6 +79,7 @@ static bool netSyncInteractive = true;
 static bool pendingWifiPortal = false;
 static bool pendingPhoneStudio = false;
 static bool bootAutoSyncDone = false;
+static bool bootRetrySyncDone = false;
 static uint32_t lastNetSyncMs = 0;
 static bool bootFadeActive = false;
 static uint32_t bootFadeStartMs = 0;
@@ -90,23 +96,83 @@ static uint32_t totalFrames;
 static uint32_t sampleFrames;
 static uint32_t renderTotalUs;
 static uint32_t transferTotalUs;
-static constexpr uint32_t FrameIntervalUs = 25000;    // Up to 40 FPS via dual-core async LCD pipeline!
+static constexpr uint32_t FrameIntervalUs = 20000;    // Up to 50 FPS via 80MHz SPI GDMA ping-pong pipeline!
 static constexpr uint32_t EcoFrameIntervalUs = 66667; // ~15 FPS eco mode after 2 min idle on pure battery
 static uint16_t workHistogram[101];
 
 static bool cpuSleepClocked = false;
-static void savePolaroidSnapshot(const uint16_t *src) {
+static void waitLcdIdle();
+static void savePolaroidSnapshot(const uint16_t *src, bool persistFlash = true) {
   if (!src) return;
-  uint16_t *dst = polaroidGallery[polaroidGalleryHead];
+  const uint8_t physIdx = polaroidGalleryHead;
+  uint16_t *dst = polaroidGallery[physIdx];
   if (!dst) return;
   memcpy(dst, src, aquarium::W * aquarium::H * sizeof(uint16_t));
+  polaroidMetas[physIdx].year = rtcDate.valid() ? rtcDate.year : 0;
+  polaroidMetas[physIdx].month = rtcDate.valid() ? rtcDate.month : 0;
+  polaroidMetas[physIdx].day = rtcDate.valid() ? rtcDate.day : 0;
+  polaroidMetas[physIdx].shotNum = persistFlash ? ++polaroidTotalShots : polaroidTotalShots;
+  polaroidMetas[physIdx].valid = 1;
   polaroidGalleryHead = uint8_t((polaroidGalleryHead + 1) % PolaroidGalleryCap);
   if (polaroidGalleryCount < PolaroidGalleryCap) ++polaroidGalleryCount;
+  if (persistFlash && polaroidStore.isReady()) {
+    waitLcdIdle();
+    const bool ok = polaroidStore.saveSlot(physIdx, dst, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
+    Serial.printf("aquarium polaroid saved slot=%u count=%u shot=#%u ffat=%d\n",
+                  unsigned(physIdx), unsigned(polaroidGalleryCount), unsigned(polaroidTotalShots), ok ? 1 : 0);
+  }
+}
+static int polaroidPhysicalIndex(int newestSlot) {
+  if (polaroidGalleryCount == 0 || newestSlot < 0 || newestSlot >= polaroidGalleryCount) return -1;
+  return (int(polaroidGalleryHead) + PolaroidGalleryCap - 1 - newestSlot) % PolaroidGalleryCap;
 }
 static const uint16_t *getPolaroidSlot(int slot) {
-  if (polaroidGalleryCount == 0 || slot < 0 || slot >= polaroidGalleryCount) return nullptr;
-  const int idx = (int(polaroidGalleryHead) + PolaroidGalleryCap - 1 - slot) % PolaroidGalleryCap;
-  return polaroidGallery[idx];
+  const int idx = polaroidPhysicalIndex(slot);
+  return idx >= 0 ? polaroidGallery[idx] : nullptr;
+}
+static aquarium::PolaroidMeta getPolaroidMeta(int slot) {
+  const int idx = polaroidPhysicalIndex(slot);
+  return idx >= 0 ? polaroidMetas[idx] : aquarium::PolaroidMeta{};
+}
+static void deletePolaroidSlot(uint8_t newestSlot) {
+  if (polaroidGalleryCount == 0 || newestSlot >= polaroidGalleryCount) return;
+  const int dropPhys = polaroidPhysicalIndex(int(newestSlot));
+  if (dropPhys < 0) return;
+  // Compact remaining valid photos in chronological order (oldest -> newest)
+  int keepPhys[PolaroidGalleryCap]{};
+  int keepCnt = 0;
+  for (int k = 0; k < polaroidGalleryCount; ++k) {
+    const int p = (int(polaroidGalleryHead) + PolaroidGalleryCap - int(polaroidGalleryCount) + k) % PolaroidGalleryCap;
+    if (p != dropPhys && polaroidMetas[p].valid) keepPhys[keepCnt++] = p;
+  }
+  uint16_t *newPtrs[PolaroidGalleryCap]{};
+  aquarium::PolaroidMeta newMetas[PolaroidGalleryCap]{};
+  for (int i = 0; i < keepCnt; ++i) {
+    newPtrs[i] = polaroidGallery[keepPhys[i]];
+    newMetas[i] = polaroidMetas[keepPhys[i]];
+  }
+  int nextFree = keepCnt;
+  for (int i = 0; i < PolaroidGalleryCap; ++i) {
+    bool used = false;
+    for (int j = 0; j < keepCnt; ++j) if (keepPhys[j] == i) { used = true; break; }
+    if (!used && nextFree < PolaroidGalleryCap) {
+      newPtrs[nextFree] = polaroidGallery[i];
+      newMetas[nextFree] = {};
+      ++nextFree;
+    }
+  }
+  for (int i = 0; i < PolaroidGalleryCap; ++i) {
+    polaroidGallery[i] = newPtrs[i];
+    polaroidMetas[i] = newMetas[i];
+  }
+  polaroidGalleryCount = uint8_t(keepCnt);
+  polaroidGalleryHead = uint8_t(keepCnt % PolaroidGalleryCap);
+  if (albumIdx >= polaroidGalleryCount && polaroidGalleryCount > 0) albumIdx = polaroidGalleryCount - 1;
+  if (polaroidStore.isReady()) {
+    waitLcdIdle();
+    polaroidStore.rewriteAll(polaroidGallery, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
+  }
+  Serial.printf("aquarium polaroid deleted remaining=%u\n", unsigned(polaroidGalleryCount));
 }
 static void enterSleepCpuClock() {
   if (!cpuSleepClocked) {
@@ -372,6 +438,29 @@ static void pollTouch() {
     scene.cyclePureView();
     if (progressReady) progressStore.putUChar("pure_view", static_cast<uint8_t>(scene.pureView()));
     Serial.printf("aquarium pure_view=%u\n", static_cast<unsigned>(scene.pureView()));
+  } else if (action == Action::CycleClockStyle) {
+    scene.cycleBigClockStyle();
+    if (progressReady) progressStore.putUChar("clock_sty", static_cast<uint8_t>(scene.bigClockStyle()));
+    Serial.printf("aquarium clock_style=%u\n", static_cast<unsigned>(scene.bigClockStyle()));
+  } else if (action == Action::OpenAlbum) {
+    albumIdx = 0;
+    audio.play(aquarium::SoundEvent::TapWater);
+    Serial.printf("aquarium polaroid album opened count=%u\n", unsigned(polaroidGalleryCount));
+  } else if (action == Action::AlbumPrev) {
+    if (polaroidGalleryCount > 1) {
+      albumIdx = uint8_t((albumIdx + polaroidGalleryCount - 1) % polaroidGalleryCount);
+      audio.play(aquarium::SoundEvent::TapWater);
+    }
+  } else if (action == Action::AlbumNext) {
+    if (polaroidGalleryCount > 1) {
+      albumIdx = uint8_t((albumIdx + 1) % polaroidGalleryCount);
+      audio.play(aquarium::SoundEvent::TapWater);
+    }
+  } else if (action == Action::AlbumDelete) {
+    deletePolaroidSlot(albumIdx);
+    audio.play(aquarium::SoundEvent::CrabShy);
+  } else if (action == Action::AlbumClose) {
+    audio.play(aquarium::SoundEvent::TapWater);
   } else if (action == Action::TogglePureViewQuick) {
     scene.togglePureViewQuick();
     if (progressReady) progressStore.putUChar("pure_view", static_cast<uint8_t>(scene.pureView()));
@@ -630,6 +719,7 @@ static bool loadProgress() {
       scene.setAmbientSound(progressStore.getBool("ambient", true));
     }
     scene.setPureView(static_cast<aquarium::PureViewMode>(progressStore.getUChar("pure_view", 0)));
+    scene.setBigClockStyle(static_cast<aquarium::BigClockStyle>(progressStore.getUChar("clock_sty", 0)));
     scene.setGlassMistEnabled(progressStore.getBool("glass_mist", true));
     scene.setHydrateMinutes(progressStore.getUChar("hydrate_m", 0));
     scene.setAutoDayNight(progressStore.getBool("auto_day", true));
@@ -1152,7 +1242,7 @@ static void performPhoneStudio() {
   // Ensure we always have at least 1 gorgeous snapshot in the 6-photo Polaroid gallery!
   if (polaroidGalleryCount == 0 && frame) {
     scene.draw(frame, false);
-    savePolaroidSnapshot(frame);
+    savePolaroidSnapshot(frame, false);
   }
   cancelAndWaitBgNetSync(4000);
 
@@ -1404,6 +1494,10 @@ static void performPhoneStudio() {
     }
   } else if (remoteCmd == "alarmtest") {
     scene.triggerAlarmNow();
+  } else if (remoteCmd == "boat") {
+    scene.spawnPaperBoat();
+  } else if (remoteCmd == "snail") {
+    scene.summonSnailToWall(0);
   }
   audio.resume(scene.isMuted());
   audio.setVolume(scene.volume());
@@ -1722,6 +1816,7 @@ static void flushAllStateNow() {
   progressStore.putBool("ambient", scene.isAmbientSound());
   progressStore.putUChar("amb_mode", static_cast<uint8_t>(scene.ambientMode()));
   progressStore.putUChar("pure_view", static_cast<uint8_t>(scene.pureView()));
+  progressStore.putUChar("clock_sty", static_cast<uint8_t>(scene.bigClockStyle()));
   progressStore.putBool("glass_mist", scene.isGlassMistEnabled());
   progressStore.putUChar("hydrate_m", scene.hydrateMinutes());
   progressStore.putBool("auto_day", scene.isAutoDayNight());
@@ -1823,6 +1918,10 @@ void setup() {
     polaroidGallery[gi] = static_cast<uint16_t *>(heap_caps_malloc(
         aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   }
+  const bool ffatOk = polaroidStore.begin();
+  if (ffatOk) {
+    polaroidStore.loadAll(polaroidGallery, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
+  }
   fadeFrame = static_cast<uint16_t *>(heap_caps_malloc(
       aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (presentFrame) {
@@ -1881,10 +1980,11 @@ void setup() {
                 imuReady ? "QMI8658C" : "unavailable", screenAxes.right, screenAxes.down,
                 audioReady ? "PCM5101" : "unavailable", scene.isMuted(), scene.volume(), scene.isAmbientSound(),
                 scene.fishCount(), pwr.voltage, int(pwr.percent), pwr.usbPowered ? 1 : 0, power.bootedFromBatteryKey() ? 1 : 0);
-  Serial.printf("aquarium boot setup_ms=%lu reset=%d psram=%u framebuffer=%s fcache=%d pcache=%d touch=%s rtc_min=%d progress=%s\n",
+  Serial.printf("aquarium boot setup_ms=%lu reset=%d psram=%u framebuffer=%s fcache=%d pcache=%d ffat=%d album=%u touch=%s rtc_min=%d progress=%s\n",
                 (unsigned long)(millis() - bootT0), esp_reset_reason(), ESP.getPsramSize(),
                 frame ? "ok" : "unavailable",
                 fishSpriteBuf != nullptr, propSpriteBuf != nullptr,
+                polaroidStore.isReady() ? 1 : 0, unsigned(polaroidGalleryCount),
                 touchReady ? "CST3530" : "unavailable", rtcMinutes,
                 restored ? "restored" : progressReady ? "default" : "unavailable");
   lastFrameUs = micros();
@@ -2121,12 +2221,17 @@ void loop() {
   pollBackgroundNetSync();
   pollImuCalibration();
   // Non-blocking background Wi-Fi auto-sync on Core 0 after smooth boot fade-in completes,
-  // plus silent hourly weather/RTC refresh while active (never freezes fish animation or touch!).
+  // plus one gentle 45s cold-boot retry if RTC is still uncalibrated and silent hourly weather/RTC refresh!
   if (!bootAutoSyncDone && !bootFadeActive && totalFrames >= 12) {
     bootAutoSyncDone = true;
     if (!lowBatEco && wifiSsid[0] && (rtcMinutes < 0 || !scene.hasRealTemp())) {
-      startBackgroundNetSync(7000);
+      startBackgroundNetSync(5500);
     }
+  } else if (!bootRetrySyncDone && bootAutoSyncDone && rtcMinutes < 0 && nowMs >= 45000UL &&
+             !lowBatEco && wifiSsid[0] && !bgNetSyncRunning && !pendingNetSync && !pendingWifiPortal &&
+             !guide.overlayOpen() && !dragGesture.captured()) {
+    bootRetrySyncDone = true;
+    startBackgroundNetSync(5500);
   } else if (!lowBatEco && wifiSsid[0] && !bgNetSyncRunning && !pendingNetSync && !pendingWifiPortal &&
              !guide.overlayOpen() && !dragGesture.captured() &&
              (!scene.pomodoroActive() || scene.pomodoroRemainingSec() > 90) &&
@@ -2201,26 +2306,37 @@ void loop() {
     progressDirty = true;
     scene.statsDirty = true;
   }
-  // Silky 6-frame (~0.19s) SWAR cross-fade transition whenever opening/closing Guide/Settings or switching Theme!
-  const uint8_t curScreenKey = static_cast<uint8_t>((guide.opened() ? 1u : guide.settingsOpened() ? 2u : 0u) |
+  // Silky 6-frame (~0.19s) SWAR cross-fade transition whenever opening/closing Album/Guide/Settings or switching Theme!
+  const uint8_t curScreenKey = static_cast<uint8_t>((guide.albumOpened() ? 3u : guide.opened() ? 1u : guide.settingsOpened() ? 2u : 0u) |
                                                     (static_cast<uint8_t>(scene.theme()) << 2));
   if (totalFrames > 2 && curScreenKey != lastUiScreenKey && fadeFrame) {
     memcpy(fadeFrame, frame, aquarium::W * aquarium::H * sizeof(uint16_t));
     uiFadeStep = 1;
   }
   lastUiScreenKey = curScreenKey;
-  if (guide.opened()) {
-    aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot());
+  if (guide.albumOpened()) {
+    aquarium::PolaroidAlbumView av{};
+    av.count = polaroidGalleryCount;
+    if (polaroidGalleryCount > 0) {
+      if (albumIdx >= polaroidGalleryCount) albumIdx = 0;
+      av.index = albumIdx;
+      av.pixels = getPolaroidSlot(albumIdx);
+      av.meta = getPolaroidMeta(albumIdx);
+    }
+    av.confirmDelete = guide.albumDeleteArmed();
+    aquarium::drawPolaroidAlbum(frame, av, scene.time);
+  } else if (guide.opened()) {
+    aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount);
   } else if (guide.settingsOpened()) {
     aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac());
   } else {
     const auto tp = guide.touchPosition();
     aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup(), guide.pressedButton(),
                            guide.pinchChargeProgress(), tp.x, tp.y, guide.pinchSprinkling());
-    // Auto-save crisp Polaroid snapshot right after shutter flash settles into 6-photo PSRAM gallery!
+    // Auto-save crisp Polaroid snapshot right after shutter flash settles into 6-photo PSRAM + persistent FFat album!
     if (polaroidGallery[0]) {
       if (scene.polaroidSnapReady() && !polaroidSnapCapturedThisShot) {
-        savePolaroidSnapshot(frame);
+        savePolaroidSnapshot(frame, true);
         polaroidSnapCapturedThisShot = true;
       } else if (!scene.polaroidFrameActive()) {
         polaroidSnapCapturedThisShot = false;

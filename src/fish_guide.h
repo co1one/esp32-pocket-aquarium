@@ -4,6 +4,7 @@
 #include <cmath>
 #include "touch_input.h"
 #include "power_logic.h"
+#include "polaroid_store.h"
 
 namespace aquarium {
 class FishGuide {
@@ -15,16 +16,21 @@ public:
         ToggleQuiet, ToggleMute, ToggleAmbient, CycleBrightness,
         ToggleAutoDay, ToggleAutoDim, CycleAlarm, ToggleBubbleClock, ToggleHourlyChime, CycleAutoSleep, CycleTheme, CycleEcoPreset,
         RandomizeTank, ResetDefaultLayout, ClearCacheConfirmed,
-        CyclePureView, TogglePureViewQuick, ToggleGlassMist, CycleHydrate, PeekHud, SyncNetwork, StartWifiPortal,
+        CyclePureView, CycleClockStyle, TogglePureViewQuick, ToggleGlassMist, CycleHydrate, PeekHud, SyncNetwork, StartWifiPortal,
         ClockHourDec, ClockHourInc, ClockMinDec, ClockMinInc, SaveClockTime,
         StartPomo15, StartPomo25, StartPomo45, StopPomo,
         StartLaserToy, StartBreathing, StartPhoneStudio,
         BrightnessSlide, BrightnessSlideEnd,
         VolumeSlide, VolumeSlideEnd,
-        GuidePoke, GuideInvite, GuidePin, GuideCycleHat, GuideNextInTank, SelectCharm, ReplayWonder
+        GuidePoke, GuideInvite, GuidePin, GuideCycleHat, GuideNextInTank, SelectCharm, ReplayWonder,
+        OpenAlbum, AlbumPrev, AlbumNext, AlbumDelete, AlbumClose
     };
 
     bool opened() const { return open; }
+    bool albumOpened() const { return albumOpen; }
+    void setAlbumOpened(bool v) { albumOpen = v; albumConfirmDel = false; }
+    bool albumDeleteArmed() const { return albumConfirmDel; }
+    void resetAlbumDelete() { albumConfirmDel = false; }
     bool settingsOpened() const { return settingsOpen; }
     uint8_t settingsTab() const { return tab; }
     void setSettingsTab(uint8_t nextTab) { tab = nextTab <= 2 ? nextTab : 0; resetClearCacheConfirm(); }
@@ -41,14 +47,14 @@ public:
         if (quietPress) return PressedBtn::Quiet;
         return PressedBtn::None;
     }
-    bool overlayOpen() const { return open || settingsOpen || popup != Popup::None; }
+    bool overlayOpen() const { return open || settingsOpen || albumOpen || popup != Popup::None; }
     unsigned page() const { return selected; }
     float position() const { return visual; }
     float sliderNormalized() const { return sliderVal; }
     uint8_t chosenCharmSlot() const { return charmSlot; }
     int8_t selectedWonderSlot() const { return wonderSlot; }
     void clearSelectedWonder() { wonderSlot = -1; }
-    void close() { open = false; settingsOpen = false; resetClearCacheConfirm(); popup = Popup::None; popupTimer = 0; visual = selected; }
+    void close() { open = false; settingsOpen = false; albumOpen = false; albumConfirmDel = false; resetClearCacheConfirm(); popup = Popup::None; popupTimer = 0; visual = selected; }
     void closePopup() { popup = Popup::None; popupTimer = 0; }
     void openPopup(Popup p) {
         if (open || settingsOpen) return;
@@ -120,6 +126,7 @@ public:
             if (!held || ++emptySamples != 3) return Action::None;
             held = false;
             dragging = false;
+            if (startedInAlbum) return finishAlbum();
             if (startedInGuide) return finishGuide();
             if (startedInSettings) return finishSettings();
             if (brightSliderPress) {
@@ -182,6 +189,10 @@ public:
             if (pomoBtnPress) {
                 pomoBtnPress = false;
                 if (!moved) {
+                    if (start.y >= 44 && start.y < 66) {
+                        popupTimer = PopupDuration * 1.5f;
+                        return Action::CycleClockStyle;
+                    }
                     popup = Popup::None;
                     popupTimer = 0.0f;
                     if (start.y >= 66 && start.y <= 97) {
@@ -269,15 +280,16 @@ public:
         }
         held = true;
         start = end = *point;
-        startedInGuide = open;
-        startedInSettings = settingsOpen;
+        startedInAlbum = albumOpen;
+        startedInGuide = !albumOpen && open;
+        startedInSettings = !albumOpen && settingsOpen;
         startedMs = lastRepeatMs = nowMs;
         moved = waterStir = pinchSent = soundLongSent = guideRepeated = false;
         brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = false;
         soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = waterPress = dismissPress = false;
         dragFrom = visual;
 
-        if (open || settingsOpen) return Action::None;
+        if (albumOpen || open || settingsOpen) return Action::None;
 
         // Unified 25x25 top-bar icon hitboxes (exact 6px gaps: Bright=18, Battery=49, Clock=144, Sound=239, Quiet=270, Guide=301).
         // When Pure Viewing Mode hides the HUD, tapping the top strip gently wakes the HUD for 6s without mis-triggering!
@@ -398,7 +410,36 @@ private:
     float sliderVal = 0.5f;
     float visual = 0, dragFrom = 0, previewReact = 0;
     bool dragging = false, moved = false;
-    bool open = false, settingsOpen = false, held = false, startedInGuide = false, startedInSettings = false;
+    bool open = false, settingsOpen = false, albumOpen = false, albumConfirmDel = false;
+    bool held = false, startedInGuide = false, startedInSettings = false, startedInAlbum = false;
+
+    Action finishAlbum() {
+        if (!albumOpen) return Action::None;
+        const int dx = end.x - start.x;
+        const int dy = end.y - start.y;
+        if (std::abs(dx) >= 34 && std::abs(dx) > std::abs(dy)) {
+            albumConfirmDel = false;
+            return dx < 0 ? Action::AlbumNext : Action::AlbumPrev;
+        }
+        if (moved || std::abs(dx) >= 14 || std::abs(dy) >= 14) return Action::None;
+        if (start.x < 64 && start.y < 40) {
+            albumOpen = false;
+            albumConfirmDel = false;
+            return Action::AlbumClose;
+        }
+        if (start.x > 246 && start.y < 40) {
+            if (!albumConfirmDel) {
+                albumConfirmDel = true;
+                return Action::None;
+            }
+            albumConfirmDel = false;
+            return Action::AlbumDelete;
+        }
+        albumConfirmDel = false;
+        if (start.x < 72 && start.y >= 46) return Action::AlbumPrev;
+        if (start.x > W - 72 && start.y >= 46) return Action::AlbumNext;
+        return Action::None;
+    }
 
     Action finishGuide() {
         if (!open) return Action::None;
@@ -420,7 +461,13 @@ private:
                 previewReact = 0.0f;
             }
             else if (start.y < 38 && start.x > 243) {
-                // Clickable top-right [缸 X/8] pill jumps straight to the next fish currently in the tank!
+                // On Archive page (page 24), top-right pill opens the on-device Polaroid Photo Album!
+                // On all other pages, it jumps straight to the next fish currently in the tank!
+                if (selected == ArchivePage) {
+                    albumOpen = true;
+                    albumConfirmDel = false;
+                    return Action::OpenAlbum;
+                }
                 return Action::GuideNextInTank;
             }
             else if (start.y >= H - 37 && start.x < 58) next(-1);
@@ -484,10 +531,13 @@ private:
             return Action::None;
         }
         if (tab == 0) {
-            // Tab 0 (鱼缸声画): Row 0 = 背景 + 套装, Row 1 = 声景, Row 2 = 纯净观赏, Row 3 = 安静模式
+            // Tab 0 (鱼缸声画): Row 0 = 背景 + 套装, Row 1 = 声景, Row 2 = 表盘 + 纯净观赏, Row 3 = 安静模式
             if (start.y >= 128 && start.y < 151) {
                 if (start.x >= 20 && start.x <= 158) return Action::CycleTheme;
                 if (start.x >= 160 && start.x <= 306) return Action::CycleEcoPreset;
+            }
+            if (start.y >= 173 && start.y < 195 && start.x >= 20 && start.x <= 158) {
+                return Action::CycleClockStyle;
             }
             if (start.x >= 165 && start.x <= 306) {
                 if (start.y >= 151 && start.y < 173) return Action::ToggleAmbient;
@@ -568,7 +618,9 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
                   FishGuide::PressedBtn pressedBtn = FishGuide::PressedBtn::None,
                   float pinchCharge = 0.0f, int pinchX = 0, int pinchY = 0, bool pinchActive = false);
 void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -999,
-                   const Scene *scene = nullptr, float previewReact = 0, int8_t selectedWonder = -1);
+                   const Scene *scene = nullptr, float previewReact = 0, int8_t selectedWonder = -1,
+                   uint8_t albumCount = 0);
+void drawPolaroidAlbum(uint16_t *pixels, const PolaroidAlbumView &view, float time);
 void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &power,
                       uint8_t tab = 0, int editClockMin = -1,
                       uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f);
