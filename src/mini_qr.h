@@ -150,7 +150,15 @@ public:
             const int pen = evalPenalty(trial);
             if (pen < bestPenalty) {
                 bestPenalty = pen;
-                std::memcpy(modules, trial, sizeof(modules));
+                std::memset(modules, 0, sizeof(modules));
+                for (int r = 0; r < sz; ++r) {
+                    for (int c = 0; c < sz; ++c) {
+                        if (trial[r * MaxSize + c]) {
+                            const int bitIdxOut = r * sz + c;
+                            modules[bitIdxOut >> 3] |= uint8_t(1u << (bitIdxOut & 7));
+                        }
+                    }
+                }
             }
         }
         ready = true;
@@ -160,13 +168,16 @@ public:
     bool valid() const { return ready; }
     int size() const { return sz; }
     bool at(int r, int c) const {
-        return ready && r >= 0 && r < sz && c >= 0 && c < sz && modules[r * MaxSize + c] != 0;
+        if (!ready || r < 0 || r >= sz || c < 0 || c >= sz) return false;
+        const int bitIdx = r * sz + c;
+        return ((modules[bitIdx >> 3] >> (bitIdx & 7)) & 1u) != 0;
     }
 
 private:
     bool ready = false;
     int ver = 0, sz = 0, dataCw = 0, ecCw = 0, alignPos = 0;
-    uint8_t modules[MaxSize * MaxSize]{};
+    // Compact 1-bit packed module matrix (106 B vs 841 B -> saves 735 B Internal SRAM!)
+    uint8_t modules[(MaxSize * MaxSize + 7) / 8]{};
 
     static uint8_t gfMul(uint8_t a, uint8_t b) {
         uint8_t p = 0;

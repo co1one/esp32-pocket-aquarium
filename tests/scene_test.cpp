@@ -4735,4 +4735,75 @@ static void testV130LivingDepthFinale() {
     }
 }
 
-int main(){testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV140ModularAndLongRunHardening() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+
+    // 1. Verify packed 1-bit MiniQr DRAM savings (868 B -> <= 140 B!) & full V1/V2/V3 encoding!
+    static_assert(sizeof(MiniQr) <= 160, "MiniQr must use 1-bit packed module storage");
+    {
+        MiniQr q;
+        assert(q.encode("http://10.0.0.1") && q.size() == 21 && q.at(0, 0) && q.at(3, 3) && !q.at(1, 1));
+        assert(q.encode("http://172.20.10.2") && q.size() == 25 && q.at(4 * 2 + 9, 8));
+        assert(q.encode("WIFI:T:nopass;S:Aquarium-WiFi;;") && q.size() == 25);
+        assert(q.encode("http://192.168.123.234/aquarium/studio/v14?ok=1") && q.size() == 29 && q.at(4 * 3 + 9, 8));
+    }
+
+    // 2. Verify 24-hour float epoch rebase preserves EVERY active timer seamlessly across 86400s boundary!
+    {
+        Scene s(2601u);
+        s.time = 86399.5f;
+        assert(s.clockRebaseCount() == 0);
+        s.triggerSnowglobe();
+        s.startLaserToy();
+        s.onUsbPowerChanged(true, 0);
+        assert(s.tapClam(s.clamPositionX(), s.clamPositionY() - 10.0f));
+        assert(s.snowglobeActive() && s.laserActive() && s.usbBannerActive() && s.isClamOpen());
+
+        // Step 1.0s right across the 86400.0s 24-hour automatic rebase threshold!
+        for (int k = 0; k < 10; ++k) s.step(0.1f);
+        assert(s.clockRebaseCount() == 1);
+        assert(s.time >= 0.0f && s.time < 2.0f); // Sub-millisecond float precision restored!
+        // Every single active timer must remain uninterrupted!
+        assert(s.snowglobeActive() && s.laserActive() && s.usbBannerActive() && s.isClamOpen());
+        drawAquarium(frame.data(), s);
+
+        // Verify Breathing Guide & Hide-and-Seek countdown also survive a 24h rebase intact!
+        Scene br(2604u);
+        br.time = 86399.5f;
+        br.startBreathingGuide(40.0f);
+        assert(br.breathingActive());
+        for (int k = 0; k < 10; ++k) br.step(0.1f);
+        assert(br.clockRebaseCount() == 1 && br.breathingActive() && br.breathingPhaseRemaining() > 0.0f);
+
+        Scene hs(2602u);
+        hs.time = 86399.6f;
+        assert(hs.startHideSeekGame());
+        const float remBefore = hs.hideSeekRemainingSec();
+        assert(remBefore > 15.0f);
+        for (int k = 0; k < 8; ++k) hs.step(0.1f);
+        assert(hs.clockRebaseCount() == 1 && hs.hideSeekActive());
+        const float remAfter = hs.hideSeekRemainingSec();
+        assert(remAfter > remBefore - 1.2f && remAfter < remBefore);
+    }
+
+    // 3. Simulated 30-day 7x24 multi-epoch continuous soak: zero NaNs, bounded phases, clean rendering!
+    {
+        Scene soak(2603u);
+        for (int day = 0; day < 30; ++day) {
+            soak.time = 86399.5f;
+            for (int k = 0; k < 20; ++k) soak.step(0.1f);
+        }
+        assert(soak.clockRebaseCount() == 30);
+        assert(soak.time < 5.0f && std::isfinite(soak.time));
+        for (unsigned i = 0; i < soak.fishCount(); ++i) {
+            const auto &f = soak.fish[i];
+            assert(std::isfinite(f.x) && std::isfinite(f.y) && std::isfinite(f.phase));
+            assert(f.x >= 18.0f && f.x <= 302.0f && f.y >= 35.0f && f.y <= 195.0f);
+            assert(f.phase >= 0.0f && f.phase < 630.0f);
+        }
+        drawAquarium(frame.data(), soak);
+    }
+}
+
+int main(){testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

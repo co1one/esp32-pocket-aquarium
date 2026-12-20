@@ -47,6 +47,7 @@ static uint16_t polaroidTotalShots = 0;
 static uint8_t albumIdx = 0;
 static bool polaroidSnapCapturedThisShot = false;
 static uint32_t lastManualBrightMs = 0;
+static bool hasManualBright = false;
 static uint16_t *bgCache;
 static uint32_t *fishSpriteBuf;
 static uint32_t *propSpriteBuf;
@@ -128,6 +129,7 @@ static uint8_t fpsHistHead = 0;
 static uint32_t lastFpsHistMs = 0;
 static uint32_t fpsHistFrames = 0;
 static uint32_t lastCritBatCueMs = 0;
+static bool hasCritBatCue = false;
 static int8_t lastUsbPowerState = -1;
 static uint32_t albumSlideLastMs = 0;
 static bool bootGreeted = false;
@@ -417,9 +419,11 @@ static void pollTouch() {
   if (action == Action::BrightnessSlide) {
     bootFadeActive = false;
     lastManualBrightMs = nowMs;
+    hasManualBright = true;
     scene.setBrightnessNormalized(guide.sliderNormalized());
   } else if (action == Action::BrightnessSlideEnd) {
     lastManualBrightMs = nowMs;
+    hasManualBright = true;
     if (progressReady) {
       progressStore.putUChar("day_bright", scene.dayBrightnessValue());
       progressStore.putUChar("night_bright", scene.nightBrightnessValue());
@@ -542,6 +546,7 @@ static void pollTouch() {
     Serial.println("aquarium pure_view HUD peek 6s");
   } else if (action == Action::CycleBrightness) {
     lastManualBrightMs = nowMs;
+    hasManualBright = true;
     scene.cycleBrightnessStep();
     bool saved = false;
     if (progressReady) {
@@ -553,6 +558,7 @@ static void pollTouch() {
   } else if (action == Action::ToggleAutoDim) {
     scene.setAutoDim(!scene.isAutoDimEnabled());
     lastManualBrightMs = 0;
+    hasManualBright = false;
     if (progressReady) progressStore.putBool("auto_dim", scene.isAutoDimEnabled());
     Serial.printf("aquarium auto_dim=%d\n", scene.isAutoDimEnabled());
   } else if (action == Action::CycleAlarm) {
@@ -1364,10 +1370,8 @@ static void performPhoneStudio() {
   });
   server.on("/status", HTTP_GET, [&]() {
     const auto pwr = power.status();
-    String js;
-    js.reserve(512);
-    char headBuf[240];
-    snprintf(headBuf, sizeof(headBuf),
+    char js[640];
+    int pos = snprintf(js, sizeof(js),
              "{\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,\"roster\":[",
              scene.customBottleNoteCount(), scene.customFishNameCount(),
@@ -1376,17 +1380,19 @@ static void performPhoneStudio() {
              double(pwr.voltage), int(pwr.percent), pwr.usbPowered ? 1 : 0,
              int(scene.realTemperatureC()), double(diagFps),
              unsigned(scene.companionDays), (unsigned long)scene.meals);
-    js += headBuf;
-    for (unsigned i = 0; i < scene.fishCount(); ++i) {
+    if (pos < 0) pos = 0;
+    for (unsigned i = 0; i < scene.fishCount() && pos < int(sizeof(js)) - 56; ++i) {
       const uint8_t sp = scene.fish[i].species;
-      char fBuf[48];
-      snprintf(fBuf, sizeof(fBuf), "%s{\"sp\":%u,\"aff\":%u,\"st\":%u,\"pin\":%d}",
+      const int n = snprintf(js + pos, sizeof(js) - size_t(pos),
+               "%s{\"sp\":%u,\"aff\":%u,\"st\":%u,\"pin\":%d}",
                i > 0 ? "," : "", unsigned(sp),
                unsigned(sp < aquarium::TotalSpeciesCount ? scene.affection[sp] : 0),
                unsigned(scene.affectionStars(sp)), scene.isPinned(sp) ? 1 : 0);
-      js += fBuf;
+      if (n > 0) pos += n;
     }
-    js += "]}";
+    if (pos < int(sizeof(js)) - 3) {
+      js[pos++] = ']'; js[pos++] = '}'; js[pos] = '\0';
+    }
     server.send(200, "application/json", js);
   });
   server.on("/sync_time", HTTP_POST, [&]() {
@@ -1544,7 +1550,7 @@ static void performPhoneStudio() {
   while (millis() - startMs < 180000UL) {
     server.handleClient();
     const uint32_t now = millis();
-    if (autoExitAtMs && now >= autoExitAtMs) break;
+    if (autoExitAtMs && int32_t(now - autoExitAtMs) >= 0) break;
     if (frame && (lastDrawMs == 0 || now - lastDrawMs >= 85)) {
       lastDrawMs = now;
       anim += 0.085f;
@@ -2373,7 +2379,7 @@ void loop() {
   }
   uint8_t baseBrightness = scene.brightness();
   if (scene.isAutoDimEnabled() && !scene.isCurtainActive() && rtcMinutes >= 0 && !scene.sunriseWakeNeeded() &&
-      (lastManualBrightMs == 0 || nowMs - lastManualBrightMs >= 1800000UL)) {
+      (!hasManualBright || nowMs - lastManualBrightMs >= 1800000UL)) {
     uint8_t dimB = aquarium::autoDimTargetBrightness(rtcMinutes, scene.dayBrightnessValue(), scene.nightBrightnessValue());
     if (lowBatEco && dimB > 50) dimB = 50;
     baseBrightness = dimB;
@@ -2456,14 +2462,16 @@ void loop() {
   }
   if (!pwr.usbPowered && pwr.batteryPresent && pwr.percent >= 0 && pwr.percent <= 12 &&
       !scene.isMuted() && scene.volume() > 0 &&
-      (lastCritBatCueMs == 0 || nowMs - lastCritBatCueMs >= 180000UL)) {
+      (!hasCritBatCue || nowMs - lastCritBatCueMs >= 180000UL)) {
     lastCritBatCueMs = nowMs;
+    hasCritBatCue = true;
     audio.play(aquarium::SoundEvent::HydrateCue, 0.0f);
     Serial.printf("aquarium critical battery gentle cue pct=%d vbat=%.2fV\n", int(pwr.percent), pwr.voltage);
   }
   if (guide.diagnosticsOpened()) {
     aquarium::HardwareDiagView dv{};
-    const uint32_t winMs = nowMs > lastReportMs ? (nowMs - lastReportMs) : 1u;
+    const uint32_t diffMs = nowMs - lastReportMs;
+    const uint32_t winMs = diffMs > 0 ? diffMs : 1u;
     dv.fps = diagFps > 0.1f ? diagFps : (sampleFrames > 0 ? float(sampleFrames * 1000.0 / winMs) : 0.0f);
     dv.renderMs = diagRenderMs > 0 ? diagRenderMs
                 : static_cast<uint16_t>((sampleFrames ? renderTotalUs / sampleFrames : 0) / 1000u);

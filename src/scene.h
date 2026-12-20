@@ -290,6 +290,8 @@ public:
     void setActiveFishSramCache(uint32_t *buffer, size_t capacityPixels);
     void setHotPropSramCache(uint32_t *buffer, size_t capacityPixels);
     void step(float dt);
+    void rebaseTimeClock(float shift = 86400.0f);
+    uint32_t clockRebaseCount() const { return clockRebases; }
     void draw(uint16_t *pixels, bool includeHearts = true) const;
     void drawHearts(uint16_t *pixels) const;
     bool isUnlocked(unsigned id) const;
@@ -1346,6 +1348,7 @@ private:
     };
     SandPuff sandPuffs[14]{};
     uint32_t v13Rng = 0x132026D1u;
+    uint32_t clockRebases = 0;
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;
     uint8_t savedVolume = DefaultVolume;
