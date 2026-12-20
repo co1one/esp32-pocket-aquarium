@@ -163,6 +163,9 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(gentleKnockBannerUntil, -1.0f);
     shiftUntil(ringDiveBannerUntil, -1.0f);
     shiftUntil(noseKissBannerUntil, -1.0f);
+    shiftUntil(nightlightToneBannerUntil, -1.0f);
+    shiftUntil(lotusBannerUntil, -1.0f);
+    shiftUntil(awayDiaryUntil, -1.0f);
     for (auto &lf : autumnLeaves) wrapPhase(lf.phase);
     for (auto &h : fry) {
         shiftUntil(h.spinUntil, -1.0f);
@@ -1787,6 +1790,7 @@ void Scene::step(float dt) {
                 pomoDoneUntil = time + 5.5f;
                 ++focusSessions;
                 totalFocusMinutes += doneMins;
+                recordFocusDayMinutes(doneMins);
                 activePomoMinutes = 0;
                 if (calDate.valid()) {
                     const uint32_t dc = calDate.code();
@@ -4316,6 +4320,28 @@ void Scene::stepLivingEcosystem(float dt) {
                 spawnPopBurst(bubblePass.x, bubblePass.y, 1);
                 emitSoundAt(SoundEvent::KeepyBoop, bubblePass.x);
             }
+        }
+    }
+    // 9. v19.0 Blooming Water-Surface Pink-White Lotus lifecycle (auto-blooms in calm sunlit water, faster in Summer!)
+    if (lotusWobble > 0.0f) lotusWobble = std::max(0.0f, lotusWobble - dt * 1.4f);
+    if (lotusBlooming) {
+        lotusBloomAge += dt;
+        if (lotusBloomAge >= 180.0f || quiet) {
+            lotusBlooming = false;
+            lotusBloomAge = 0.0f;
+            lotusNextCheck = 140.0f;
+        }
+    } else if (sunlit && liveWeather != WeatherKind::Rain && liveWeather != WeatherKind::Snow) {
+        const float seasonBoost = (seasonKind() == SeasonKind::Summer) ? 1.8f : 1.0f;
+        lotusNextCheck -= dt * seasonBoost;
+        if (lotusNextCheck <= 0.0f) {
+            v19Rng = v19Rng * 1664525u + 1013904223u;
+            if (((v19Rng >> 16) % 100u) < (seasonKind() == SeasonKind::Summer ? 65u : 35u)) {
+                lotusBlooming = true;
+                lotusBloomAge = 0.0f;
+                lotusWobble = 0.65f;
+            }
+            lotusNextCheck = 120.0f + float((v19Rng >> 8) % 90u);
         }
     }
 }

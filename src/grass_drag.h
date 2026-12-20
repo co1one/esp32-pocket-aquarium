@@ -138,7 +138,7 @@ public:
             }
             return true;
         }
-        if (!enabled || !point || scene.hideSeekActive()) return false;
+        if (!enabled || !point || scene.hideSeekActive() || scene.isNightlightMode()) return false;
         // Foreground-to-background capture priority:
         // Crab -> Pearl Clam -> Seabed Charm -> Sea Anemone -> Shelter Grass -> Cave -> Ribbon Waterweed.
         const auto captureTapOrDrag = [&](Target t) {

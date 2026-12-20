@@ -179,6 +179,7 @@ static bool bootRetrySyncDone = false;
 static uint32_t lastNetSyncMs = 0;
 static bool bootFadeActive = false;
 static uint32_t bootFadeStartMs = 0;
+static uint8_t bootFadeStartBrightness = 0;
 static volatile bool bgNetSyncRunning = false;
 static volatile bool bgNetSyncDone = false;
 static volatile bool bgNetSyncCancel = false;
@@ -470,7 +471,9 @@ static void pollTouch() {
   const Action action = guide.sample(pressed ? &location : nullptr, millis(),
                                      !scene.hudVisible(), scene.clockPillVisible(),
                                      scene.pureView() == aquarium::PureViewMode::BigClock,
-                                     scene.ambientMode() == aquarium::AmbientMode::Jukebox);
+                                     scene.ambientMode() == aquarium::AmbientMode::Jukebox,
+                                     scene.bigClockStyle() == aquarium::BigClockStyle::AnalogDial,
+                                     scene.isNightlightMode());
   if (guide.clearCacheStage() > prevClearStage && !scene.isMuted() && scene.volume() > 0) {
     audio.play(guide.clearCacheStage() >= 2 ? aquarium::SoundEvent::CrabShy : aquarium::SoundEvent::TapWater);
   }
@@ -837,7 +840,10 @@ static void pollTouch() {
     ++touchEvents;
     const auto point = (action == Action::Pinch || action == Action::PinchTick)
                      ? guide.touchPosition() : guide.feedingPoint();
-    if (action == Action::Pinch && scene.clamAtTouch(point.x, point.y)) {
+    if (scene.isNightlightMode()) {
+      scene.interact(point.x, point.y);
+      Serial.printf("aquarium nightlight tap at %d,%d tone=%u\n", point.x, point.y, unsigned(scene.nightlightColorTone()));
+    } else if (action == Action::Pinch && scene.clamAtTouch(point.x, point.y)) {
       scene.triggerMusicBubbles();
       Serial.println("aquarium clam music bubbles triggered!");
     } else if (action == Action::Single && (scene.wipeMist(point.x, point.y) || scene.interact(point.x, point.y))) {
@@ -918,6 +924,13 @@ static bool loadProgress() {
     scene.totalFocusMinutes = progressStore.getUInt("f_tot_m", 0);
     scene.todayFocusCount = static_cast<uint16_t>(progressStore.getUShort("f_tod_c", 0));
     scene.todayFocusDate = progressStore.getUInt("f_tod_d", 0);
+    scene.setNightlightColorTone(progressStore.getUChar("nl_tone", 0));
+    if (progressStore.getBytesLength("focus_7d") == sizeof(aquarium::FocusWeekRecord)) {
+      aquarium::FocusWeekRecord fwRec{};
+      if (progressStore.getBytes("focus_7d", fwRec, sizeof(fwRec)) == sizeof(fwRec)) {
+        aquarium::restoreFocusWeek(scene, fwRec);
+      }
+    }
     const int16_t savedClock = progressStore.getShort("last_min", -1);
     if (savedClock >= 0 && savedClock < 1440) savedLastClockMin = savedClock;
     const String savedSsid = progressStore.getString("wifi_ssid", "");
@@ -1149,6 +1162,17 @@ static void saveProgressIfDue(uint32_t now) {
     aquarium::encodeEco(scene, erec);
     if (progressStore.putBytes("eco_v1", erec, sizeof(erec)) == sizeof(erec)) {
       scene.ecoDirty = false;
+    }
+  }
+  if (scene.nightlightToneDirty) {
+    progressStore.putUChar("nl_tone", scene.nightlightColorTone());
+    scene.nightlightToneDirty = false;
+  }
+  if (scene.focusWeekDirty) {
+    aquarium::FocusWeekRecord fwRec{};
+    aquarium::encodeFocusWeek(scene, fwRec);
+    if (progressStore.putBytes("focus_7d", fwRec, sizeof(fwRec)) == sizeof(fwRec)) {
+      scene.focusWeekDirty = false;
     }
   }
 }
@@ -2279,11 +2303,42 @@ void setup() {
   presentFrame = static_cast<uint16_t *>(heap_caps_malloc(
       aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   frameZeroCopySwap = (frame != nullptr && presentFrame != nullptr && !esp_ptr_internal(frame));
+  // Cache all fish & prop sprites in OPI PSRAM (active 6 species comfortably fit in ESP32-S3's 32KB L1 D-cache!),
+  // reclaiming ~65 KB of internal SRAM for rock-solid Wi-Fi / WebServer / DMA headroom!
+  const size_t fishPx = aquarium::Scene::fishSpriteCachePixels();
+  fishSpriteBuf = static_cast<uint32_t *>(heap_caps_malloc(fishPx * sizeof(uint32_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!fishSpriteBuf) {
+    fishSpriteBuf = static_cast<uint32_t *>(heap_caps_malloc(fishPx * sizeof(uint32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  }
+  if (fishSpriteBuf) scene.setFishSpriteCache(fishSpriteBuf, fishPx);
+  const size_t propPx = aquarium::Scene::propSpriteCachePixels();
+  propSpriteBuf = static_cast<uint32_t *>(heap_caps_malloc(propPx * sizeof(uint32_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (propSpriteBuf) scene.setPropSpriteCache(propSpriteBuf, propPx);
+  allocHotSramCaches();
+
+  // Release CST3530 reset HIGH now so its 500ms boot window overlaps completely with LCD_Init()'s ~510ms!
+  TOUCH2_ReleaseReset();
+  LCD_Init();
+  // v19.0 Silky Crayon Cold-Boot Progress Bar: light gently right after LCD_Init so FFat/Album/Audio mount feels alive!
+  const uint8_t bootBl = scene.isNightlightMode()
+      ? 14u : std::min<uint8_t>(36u, std::max<uint8_t>(16u, scene.dayBrightnessValue()));
+  if (frame) {
+    aquarium::drawBootProgressScreen(frame, 0.35f, 0);
+    LCD_DrawLandscape(frame);
+    LCD_Backlight = bootBl;
+    Backlight_Init();
+    appliedBrightness = bootBl;
+  }
+
   for (int gi = 0; gi < PolaroidGalleryCap; ++gi) {
     polaroidGallery[gi] = static_cast<uint16_t *>(heap_caps_malloc(
         aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   }
   const bool ffatOk = polaroidStore.begin();
+  if (frame) {
+    aquarium::drawBootProgressScreen(frame, 0.62f, 1);
+    LCD_DrawLandscape(frame);
+  }
   if (ffatOk) {
     polaroidStore.loadAll(polaroidGallery, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
     jukePsramBuf = static_cast<uint8_t *>(heap_caps_malloc(aquarium::AudioFlashStore::MaxTrackBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -2309,22 +2364,10 @@ void setup() {
       }
     }
   }
-  // Cache all fish & prop sprites in OPI PSRAM (active 6 species comfortably fit in ESP32-S3's 32KB L1 D-cache!),
-  // reclaiming ~65 KB of internal SRAM for rock-solid Wi-Fi / WebServer / DMA headroom!
-  const size_t fishPx = aquarium::Scene::fishSpriteCachePixels();
-  fishSpriteBuf = static_cast<uint32_t *>(heap_caps_malloc(fishPx * sizeof(uint32_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (!fishSpriteBuf) {
-    fishSpriteBuf = static_cast<uint32_t *>(heap_caps_malloc(fishPx * sizeof(uint32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  if (frame) {
+    aquarium::drawBootProgressScreen(frame, 0.90f, 2);
+    LCD_DrawLandscape(frame);
   }
-  if (fishSpriteBuf) scene.setFishSpriteCache(fishSpriteBuf, fishPx);
-  const size_t propPx = aquarium::Scene::propSpriteCachePixels();
-  propSpriteBuf = static_cast<uint32_t *>(heap_caps_malloc(propPx * sizeof(uint32_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (propSpriteBuf) scene.setPropSpriteCache(propSpriteBuf, propPx);
-  allocHotSramCaches();
-
-  // Release CST3530 reset HIGH now so its 500ms boot window overlaps completely with LCD_Init()'s ~510ms!
-  TOUCH2_ReleaseReset();
-  LCD_Init();
   Wire.begin(11, 10, 400000); // 400 kHz Fast-Mode I2C for QMI8658C IMU & PCF85063A RTC (cuts per-frame IMU read 4x!)
   Wire.setTimeOut(10);
   imuReady = imu.begin();
@@ -2340,15 +2383,13 @@ void setup() {
   audio.setWhalePresence(scene.whaleAudioPresence());
   audio.setAirStoneLevel(scene.airStoneLevel());
 
-  // Render accurate Frame 1 into LCD GRAM while dark, then enter live 25+ FPS loop with smooth non-blocking fade-in!
+  // Render accurate Frame 1 seamlessly replacing the 90% boot progress card, then ease brightness smoothly to target!
   const auto pwr = power.status();
   if (frame) {
     aquarium::drawAquarium(frame, scene, &pwr);
     LCD_DrawLandscape(frame);
     ++totalFrames;
-    appliedBrightness = 0;
-    LCD_Backlight = 0;
-    Backlight_Init();
+    bootFadeStartBrightness = appliedBrightness;
     bootFadeActive = true;
     bootFadeStartMs = millis();
   }
@@ -2682,9 +2723,14 @@ void loop() {
     if (scene.ambientMode() == aquarium::AmbientMode::Jukebox && audioPackReadyFlag) {
       if (!jukeLoaded) {
         loadJukeboxTrackNow(jukeTrackIdx);
-      } else if (audio.consumeJukeboxCycleEnded() && !jukeIsCustom) {
-        jukeTrackIdx = uint8_t((jukeTrackIdx + 1u) % 3u);
-        loadJukeboxTrackNow(jukeTrackIdx);
+      } else if (audio.consumeJukeboxCycleEnded()) {
+        if (jukeIsCustom) {
+          const uint8_t nxt = audioStore.nextCustomBgmTrackIndex(jukeTrackIdx);
+          if (nxt != jukeTrackIdx) loadJukeboxTrackNow(nxt, true);
+        } else {
+          jukeTrackIdx = uint8_t((jukeTrackIdx + 1u) % 3u);
+          loadJukeboxTrackNow(jukeTrackIdx);
+        }
       }
     }
   }
@@ -2730,7 +2776,9 @@ void loop() {
     } else {
       const float t = float(fadeElapsed) / float(BootFadeMs);
       const float eased = 0.5f - 0.5f * cosf(t * 3.1415926f);
-      targetBrightness = static_cast<uint8_t>(targetBrightness * eased + 0.5f);
+      const float blended = float(bootFadeStartBrightness) +
+                            (float(targetBrightness) - float(bootFadeStartBrightness)) * eased;
+      targetBrightness = static_cast<uint8_t>(std::max(0.0f, std::min(100.0f, blended + 0.5f)));
     }
   }
   if (targetBrightness != appliedBrightness) {

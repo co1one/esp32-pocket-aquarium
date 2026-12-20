@@ -574,6 +574,16 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
     return needed;
 }
 
+// Pure C++ 3-slot custom BGM playlist auto-advance helper (shared between host unit tests & ESP32-S3).
+inline uint8_t nextCustomSlotFromMask(uint8_t curIdx, uint8_t slotMask) {
+    const uint8_t startSlot = (curIdx >= 3u && curIdx < 6u) ? uint8_t(curIdx - 3u) : 0u;
+    for (uint8_t step = 1; step <= 3u; ++step) {
+        const uint8_t s = uint8_t((startSlot + step) % 3u);
+        if ((slotMask & (1u << s)) != 0u) return uint8_t(3u + s);
+    }
+    return curIdx;
+}
+
 #ifdef ARDUINO
 
 // Onboard 9.9 MB FFat persistent audio library manager (/audio/*.adp).
@@ -624,6 +634,11 @@ public:
             if (customBgmSlot[cand - 3u]) return cand;
         }
         return 0u;
+    }
+
+    // Auto-advances across uploaded custom slots when >=2 custom tracks exist (loops single custom track seamlessly!).
+    uint8_t nextCustomBgmTrackIndex(uint8_t curIdx) const {
+        return nextCustomSlotFromMask(curIdx, customBgmMask());
     }
 
     void refreshFlags() {

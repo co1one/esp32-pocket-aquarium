@@ -498,6 +498,22 @@ public:
     bool isNightlightMode() const { return pureViewMode == PureViewMode::Nightlight; }
     void boostNightlight(float sec = 30.0f);
     bool isNightlightBoosted() const { return time < nightlightBoostUntil; }
+    uint8_t nightlightColorTone() const { return nightlightTone; }
+    void setNightlightColorTone(uint8_t tone);
+    void cycleNightlightColorTone();
+    bool nightlightToneBannerActive() const { return time < nightlightToneBannerUntil; }
+    bool isLotusBlooming() const { return lotusBlooming; }
+    void bloomLotusNow();
+    bool tapLotus(float x, float y);
+    bool lotusBannerActive() const { return time < lotusBannerUntil; }
+    bool awayDiaryBannerActive() const { return time < awayDiaryUntil && awayDiaryKind > 0; }
+    uint8_t awayDiaryType() const { return awayDiaryKind; }
+    void recordFocusDayMinutes(uint16_t mins);
+    uint16_t focusWeekDayMinutes(unsigned dayIdx) const { return dayIdx < 7 ? focusWeekMins[dayIdx] : 0; }
+    uint32_t focusWeekStampDate() const { return focusWeekDateCode; }
+    void restoreFocusWeek(uint32_t dateCode, const uint16_t mins[7]);
+    bool focusWeekDirty = false;
+    bool nightlightToneDirty = false;
     void gentleGlassKnock();
     bool gentleKnockBannerActive() const { return time < gentleKnockBannerUntil; }
     bool ringDiveBannerActive() const { return time < ringDiveBannerUntil; }
@@ -1508,6 +1524,20 @@ private:
     uint16_t ringDives = 0;
     uint16_t noseKisses = 0;
     uint32_t v18Rng = 0x182026D9u;
+    // v19.0 Grand Polish Finale: 3-tone Nightlight, Blooming Water Lotus, Away Diary & 7-Day Focus History!
+    uint8_t nightlightTone = 0; // 0=Warm Amber Candle, 1=Moonlight Deep Blue, 2=Rose Dawn Blush
+    float nightlightToneBannerUntil = -1.0f;
+    bool lotusBlooming = false;
+    float lotusBloomAge = 0.0f;
+    float lotusWobble = 0.0f;
+    float lotusNextCheck = 42.0f;
+    float lotusBannerUntil = -1.0f;
+    uint8_t awayDiaryKind = 0; // 0=none, 1=egg progressed, 2=plant grew lush, 3=snail polished glass
+    float awayDiaryUntil = -1.0f;
+    uint32_t focusWeekDateCode = 0;
+    uint16_t focusWeekMins[7]{}; // Index 6 = today, index 0 = 6 days ago
+    void rollFocusWeekToDate(uint32_t todayCode);
+    uint32_t v19Rng = 0x192026E3u;
     void spawnPollenMote(float x, float y, float vx, float vy, bool isLeaf, uint8_t hue);
     void dispersePlantBloom(unsigned patch, bool byTap);
     void hatchEggClutch();

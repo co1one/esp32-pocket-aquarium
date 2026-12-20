@@ -1083,6 +1083,24 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         roundedCard(pixels, bx, by, bw, bh, 8, rgb(224, 246, 255));
         drawStarBadge(pixels, bx + 11, by + 12, true);
         drawLabel(pixels, bx + 20, by + (bh - gLbl.h) / 2, gLbl, rgb(39, 47, 78));
+    } else if (scene.lotusBannerActive()) {
+        const auto &lLbl = guide_text::bannerLotusPop;
+        const int bw = lLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 232, 242));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - lLbl.h) / 2, lLbl, rgb(39, 47, 78));
+    } else if (scene.awayDiaryBannerActive()) {
+        const uint8_t ak = scene.awayDiaryType();
+        const auto &aLbl = ak == 1 ? guide_text::bannerAwayEgg
+                         : ak == 2 ? guide_text::bannerAwayGrowth : guide_text::bannerAwayClean;
+        const int bw = aLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 214));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - aLbl.h) / 2, aLbl, rgb(39, 47, 78));
     } else if (scene.ecoBannerActive()) {
         const uint8_t ek = scene.ecoBannerType();
         const auto &eLbl = ek == 1 ? guide_text::bannerEcoBloom
@@ -2181,6 +2199,27 @@ static void drawArchiveCard(uint16_t *p, float time, int x, const Scene *scene) 
     drawTile(0, 0, guide_text::archDays, bDays, &guide_text::archDaysUnit, rgb(255, 242, 202));
     drawTile(1, 0, guide_text::archMeals, bMeals, &guide_text::archTimesUnit, rgb(214, 244, 246));
     drawTile(0, 1, guide_text::archFocus, bFocus, hasFocusMins ? nullptr : &guide_text::archTimesUnit, rgb(255, 228, 220));
+    // v19.0 7-Day Focus History pastel mini spark-chart nested cleanly inside the Focus tile middle gap!
+    if (scene) {
+        const int focusValW = asciiTextWidth(bFocus, 1) + (hasFocusMins ? 0 : (guide_text::archTimesUnit.w + 2));
+        if (focusValW <= 42) {
+            const int fx0 = x + 18 + 60; // Left label ends ~+56, value starts >= +88
+            const int fBaseY = 44 + 22 + 15;
+            uint16_t maxM = 25u;
+            for (int d = 0; d < 7; ++d) {
+                if (scene->focusWeekDayMinutes(d) > maxM) maxM = scene->focusWeekDayMinutes(d);
+            }
+            for (int d = 0; d < 7; ++d) {
+                const uint16_t dm = scene->focusWeekDayMinutes(d);
+                const int bh = dm > 0 ? std::max(3, std::min(11, int((uint32_t(dm) * 11u + maxM - 1u) / maxM))) : 2;
+                const int bxBar = fx0 + d * 4;
+                const uint16_t col = dm == 0 ? rgb(232, 198, 188)
+                                   : (d == 6 ? rgb(242, 114, 88) : rgb(72, 174, 168));
+                rect(p, bxBar, fBaseY - bh + 1, 3, bh, col);
+                if (dm > 0 && d == 6) p[(fBaseY - bh + 1) * W + bxBar + 1] = rgb(255, 222, 176);
+            }
+        }
+    }
     if (scene && (scene->hatchedFryCount() > 0 || scene->totalBloomsCount() > 0)) {
         char bEco[16];
         snprintf(bEco, sizeof(bEco), "%u/%u", unsigned(scene->hatchedFryCount()), unsigned(scene->totalBloomsCount()));
@@ -2896,11 +2935,95 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V18.0 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V19.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);
 
     drawLabel(p, (W - int(guide_text::diagHint.w)) / 2, 212, guide_text::diagHint, teal);
+}
+
+// v19.0 Silky Crayon Cold-Boot Progress Card (shown immediately after LCD_Init so cold power-on feels alive!)
+void drawBootProgressScreen(uint16_t *p, float progress, uint8_t stage) {
+    if (!p) return;
+    const float prog = clampf(progress, 0.04f, 1.0f);
+    const uint16_t ink = rgb(39, 47, 78);
+    const uint16_t cream = rgb(255, 251, 240);
+    const uint16_t teal = rgb(44, 112, 128);
+    const uint16_t coral = rgb(248, 126, 94);
+    const uint16_t coralHi = rgb(255, 188, 152);
+    const uint16_t mintFill = rgb(86, 206, 174);
+    const uint16_t mintHi = rgb(164, 242, 218);
+
+    // Gentle pastel ocean-to-mint backdrop
+    for (int y = 0; y < H; ++y) {
+        const float f = float(y) / float(H - 1);
+        const uint8_t r = uint8_t(186.0f + (152.0f - 186.0f) * f);
+        const uint8_t g = uint8_t(238.0f + (222.0f - 238.0f) * f);
+        const uint8_t b = uint8_t(244.0f + (232.0f - 244.0f) * f);
+        const uint16_t col = rgb(r, g, b);
+        std::fill(p + y * W, p + (y + 1) * W, col);
+    }
+    // Floating translucent pastel bubbles in corners
+    const int bPos[6][3] = {{26, 36, 7}, {292, 42, 9}, {22, 196, 8}, {294, 198, 6}, {54, 218, 5}, {268, 22, 5}};
+    for (int i = 0; i < 6; ++i) {
+        blendEllipse(p, bPos[i][0], bPos[i][1], bPos[i][2], bPos[i][2], rgb(255, 255, 255), 5u);
+        ellipse(p, bPos[i][0] - bPos[i][2] / 3, bPos[i][1] - bPos[i][2] / 3, 1, 1, rgb(255, 255, 255));
+    }
+
+    // Storybook rounded crayon center card
+    roundedCard(p, 38, 42, 248, 158, 16, rgb(146, 204, 214));
+    roundedCard(p, 34, 38, 252, 158, 16, ink);
+    roundedCard(p, 36, 40, 248, 154, 14, cream);
+
+    // Adorable mini crayon goldfish swimming playfully across the header!
+    const int fx = 148 + int((prog - 0.5f) * 28.0f);
+    const int fy = 78;
+    // Fluttering tail fin
+    triangle(p, {fx - 13, fy}, {fx - 25, fy - 9}, {fx - 25, fy + 9}, ink);
+    triangle(p, {fx - 14, fy}, {fx - 23, fy - 7}, {fx - 23, fy + 7}, coral);
+    // Dorsal crest
+    ellipse(p, fx - 2, fy - 11, 7, 4, ink);
+    ellipse(p, fx - 2, fy - 10, 5, 3, coralHi);
+    // Plump oval goldfish body
+    ellipse(p, fx, fy, 15, 11, ink);
+    ellipse(p, fx, fy, 13, 9, coral);
+    ellipse(p, fx - 1, fy - 3, 9, 4, coralHi);
+    // Cute sparkly eye & rosy cheek
+    ellipse(p, fx + 7, fy - 2, 3, 3, ink);
+    p[(fy - 3) * W + (fx + 8)] = rgb(255, 255, 255);
+    ellipse(p, fx + 5, fy + 3, 3, 2, rgb(255, 168, 178));
+    // Two rising bubbles ahead of the little goldfish
+    ellipse(p, fx + 21, fy - 6, 3, 3, ink);
+    ellipse(p, fx + 21, fy - 6, 2, 2, rgb(198, 244, 252));
+    ellipse(p, fx + 27, fy - 13, 2, 2, rgb(156, 224, 240));
+
+    // Title label ("唤醒小鱼缸中...")
+    drawLabel(p, (W - int(guide_text::bootWaking.w)) / 2, 102, guide_text::bootWaking, ink);
+
+    // Plump rounded crayon progress bar
+    const int bx = 58, by = 126, bw = 204, bh = 20;
+    roundedCard(p, bx, by, bw, bh, 10, ink);
+    roundedCard(p, bx + 2, by + 2, bw - 4, bh - 4, 8, rgb(224, 244, 242));
+    const int fillW = std::max(14, int(float(bw - 4) * prog + 0.5f));
+    roundedCard(p, bx + 2, by + 2, fillW, bh - 4, 8, mintFill);
+    if (fillW > 18) {
+        roundedCard(p, bx + 6, by + 4, fillW - 8, 5, 2, mintHi);
+    }
+    // Little warm pearl bead riding the progress tip
+    const int tipX = std::min(bx + bw - 10, bx + 2 + fillW - 7);
+    ellipse(p, tipX, by + bh / 2, 4, 4, cream);
+    ellipse(p, tipX, by + bh / 2, 2, 2, coral);
+
+    // Stage subtitle + crisp percentage readout
+    const auto &sLbl = stage == 0 ? guide_text::bootStep0
+                     : stage == 1 ? guide_text::bootStep1 : guide_text::bootStep2;
+    char pctBuf[8];
+    snprintf(pctBuf, sizeof(pctBuf), "%u%%", unsigned(prog * 100.0f + 0.5f));
+    const int pctW = asciiTextWidth(pctBuf, 1);
+    const int totalW = int(sLbl.w) + 8 + pctW;
+    const int sx = (W - totalW) / 2;
+    drawLabel(p, sx, 158, sLbl, teal);
+    drawAsciiText(p, sx + int(sLbl.w) + 8, 161, pctBuf, ink, 1);
 }
 

@@ -5420,4 +5420,146 @@ void testV180SeasonsNightlightPlaylistAndTheater() {
     }
 }
 
-int main(){testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV190GrandPolishFinale() {
+    using namespace aquarium;
+    std::vector<uint16_t> px(W * H, 0);
+
+    // 1. Nightlight UX Hardening (blocks seabed drag + blocks pinch + corner clock opens popup + 3-color pearl lamp!)
+    {
+        Scene s(1901u);
+        s.applyClockMinutes(23 * 60 + 15, true);
+        s.setPureView(PureViewMode::Nightlight);
+        assert(s.isNightlightMode() && s.nightlightColorTone() == 0);
+
+        // AquariumDragGesture MUST ignore hidden seabed props in Nightlight!
+        AquariumDragGesture gd;
+        TouchPoint onClam{int(s.clamPositionX()), 205};
+        gd.sample(s, &onClam, true, 100);
+        assert(!gd.captured());
+        TouchPoint onGrass{s.grassPositionX(0), 210};
+        gd.sample(s, &onGrass, true, 200);
+        assert(!gd.captured());
+
+        // Corner HH:MM tap (280, 220) opens Clock Popup; long-press in Nightlight does NOT emit Action::Pinch!
+        FishGuide g;
+        TouchPoint center{160, 114};
+        assert(g.sample(&center, 100, true, false, false, false, false, true) == FishGuide::Action::None);
+        assert(g.sample(&center, 500, true, false, false, false, false, true) == FishGuide::Action::None); // No Pinch!
+        g.sample(nullptr, 520, true, false, false, false, false, true);
+        g.sample(nullptr, 540, true, false, false, false, false, true);
+        g.sample(nullptr, 560, true, false, false, false, false, true);
+
+        TouchPoint corner{280, 220};
+        g.sample(&corner, 700, true, false, false, false, false, true);
+        g.sample(nullptr, 720, true, false, false, false, false, true);
+        g.sample(nullptr, 740, true, false, false, false, false, true);
+        g.sample(nullptr, 760, true, false, false, false, false, true);
+        assert(g.activePopup() == FishGuide::Popup::Pomodoro);
+
+        // Center glowing pearl tap cycles 3 color tones (0 Warm Amber -> 1 Moonlight Blue -> 2 Rose Dawn -> 0)
+        std::vector<uint16_t> f0(W * H, 0), f1(W * H, 0), f2(W * H, 0);
+        drawAquarium(f0.data(), s, nullptr);
+        assert(s.interact(160.0f, 114.0f));
+        assert(s.nightlightColorTone() == 1 && s.nightlightToneBannerActive() && s.nightlightToneDirty);
+        drawAquarium(f1.data(), s, nullptr);
+        assert(s.interact(160.0f, 114.0f));
+        assert(s.nightlightColorTone() == 2);
+        drawAquarium(f2.data(), s, nullptr);
+        assert(f0 != f1 && f1 != f2 && f0 != f2);
+        assert(s.interact(160.0f, 114.0f));
+        assert(s.nightlightColorTone() == 0);
+    }
+
+    // 2. AnalogDial Full-Circle Hitbox + 3-Slot Custom Playlist Auto-Advance!
+    {
+        FishGuide g;
+        TouchPoint dialBottom{160, 138}; // Below classic y=108, inside AnalogDial circle y<=158!
+        g.sample(&dialBottom, 100, true, false, true, false, true, false);
+        g.sample(nullptr, 120, true, false, true, false, true, false);
+        g.sample(nullptr, 140, true, false, true, false, true, false);
+        g.sample(nullptr, 160, true, false, true, false, true, false);
+        assert(g.activePopup() == FishGuide::Popup::Pomodoro);
+
+        // 3-slot custom BGM auto-advance helper
+        assert(nextCustomSlotFromMask(3, 0b001) == 3); // Single track loops itself
+        assert(nextCustomSlotFromMask(3, 0b101) == 5); // 2 tracks advance 1->3->1
+        assert(nextCustomSlotFromMask(5, 0b101) == 3);
+        assert(nextCustomSlotFromMask(3, 0b111) == 4); // 3 tracks advance 1->2->3->1
+        assert(nextCustomSlotFromMask(4, 0b111) == 5);
+        assert(nextCustomSlotFromMask(5, 0b111) == 3);
+    }
+
+    // 3. Blooming Water-Surface Pink-White Lotus + Offline Away-Diary Report (>= 120m)!
+    {
+        Scene s(1902u);
+        s.applyCalendarDate({2026, 7, 15});
+        s.applyClockMinutes(11 * 60, true);
+        std::vector<uint16_t> beforeLotus(W * H, 0), afterLotus(W * H, 0);
+        s.draw(beforeLotus.data());
+        s.bloomLotusNow();
+        assert(s.isLotusBlooming());
+        s.draw(afterLotus.data());
+        assert(beforeLotus != afterLotus);
+        // Tap lotus -> ripples, petals, banner!
+        assert(s.interact(266.0f, 41.0f));
+        assert(s.lotusBannerActive());
+        drawAquarium(px.data(), s, nullptr);
+
+        // Away diary: >= 120m with lush plant growth -> kind 2; with egg >= 45% -> kind 1!
+        s.applyOfflineEcoElapsed(180);
+        assert(s.awayDiaryBannerActive() && (s.awayDiaryType() == 2 || s.awayDiaryType() == 3));
+        drawAquarium(px.data(), s, nullptr);
+        s.addAffection(s.fish[0].species, 90);
+        assert(s.spawnEggClutch(0, 0));
+        s.applyOfflineEcoElapsed(180);
+        assert(s.awayDiaryBannerActive() && s.awayDiaryType() == 1);
+    }
+
+    // 4. 7-Day Focus History (Record, Day-Roll, NVS Encode/Restore, Backup JSON) + Boot Progress Bar + FW:V19.0!
+    {
+        Scene s(1903u);
+        s.applyCalendarDate({2026, 12, 18});
+        s.recordFocusDayMinutes(25);
+        s.recordFocusDayMinutes(15);
+        assert(s.focusWeekDayMinutes(6) == 40 && s.focusWeekDirty);
+        // Roll forward 2 calendar days -> Dec 18 moves from index 6 to index 4, today (Dec 20) starts fresh!
+        s.applyCalendarDate({2026, 12, 20});
+        assert(s.focusWeekDayMinutes(4) == 40 && s.focusWeekDayMinutes(6) == 0);
+        s.recordFocusDayMinutes(25);
+        assert(s.focusWeekDayMinutes(6) == 25);
+
+        // NVS FocusWeekRecord round-trip
+        FocusWeekRecord rec{};
+        encodeFocusWeek(s, rec);
+        Scene s2(1904u);
+        assert(restoreFocusWeek(s2, rec));
+        assert(s2.focusWeekStampDate() == 20261220u);
+        assert(s2.focusWeekDayMinutes(4) == 40 && s2.focusWeekDayMinutes(6) == 25);
+
+        // Phone Studio Backup JSON round-trip preserves 7-day focus history & Nightlight tone!
+        s.setNightlightColorTone(2);
+        char bk[900]{};
+        assert(encodeBackupJson(s, bk, sizeof(bk)) > 180);
+        Scene s3(1905u);
+        assert(restoreBackupJson(s3, bk));
+        assert(s3.nightlightColorTone() == 2);
+        assert(s3.focusWeekDayMinutes(4) == 40 && s3.focusWeekDayMinutes(6) == 25);
+
+        // Render Archive card with 7-day spark-chart + Boot Progress Bar stages 0/1/2 + FW:V19.0 Diagnostics!
+        s.totalFocusMinutes = 65;
+        s.todayFocusCount = 1;
+        drawFishGuide(px.data(), ArchivePage, 1.0f, -999, &s, 0.0f, -1, 2);
+
+        std::vector<uint16_t> b0(W * H, 0), b1(W * H, 0), b2(W * H, 0);
+        drawBootProgressScreen(b0.data(), 0.25f, 0);
+        drawBootProgressScreen(b1.data(), 0.62f, 1);
+        drawBootProgressScreen(b2.data(), 0.94f, 2);
+        assert(b0 != b1 && b1 != b2);
+
+        HardwareDiagView dv{};
+        dv.fps = 33.0f; dv.customAudioCount = 3;
+        drawDiagnosticsCard(px.data(), dv, 1.5f);
+    }
+}
+
+int main(){testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

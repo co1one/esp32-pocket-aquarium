@@ -132,7 +132,8 @@ public:
 
     // Valid null reports debounce release. Callers skip failed I2C reads.
     Action sample(const TouchPoint *point, uint32_t nowMs, bool hudHidden = false,
-                  bool clockVisible = true, bool bigClockActive = false, bool jukeboxMode = false) {
+                  bool clockVisible = true, bool bigClockActive = false, bool jukeboxMode = false,
+                  bool analogDialActive = false, bool nightlightActive = false) {
         lastSampleMs = nowMs;
         jukeActive = jukeboxMode;
         if (!point) {
@@ -292,12 +293,12 @@ public:
             }
             // Continuous Pinch-Sprinkle Feeding:
             // Hold still 340ms -> first pinch (3 pellets); keep holding -> every 350ms sprinkles 2 pellets right under fingertip!
-            if (waterPress && !waterStir && !pinchSent && nowMs - startedMs >= 340) {
+            if (waterPress && !nightlightActive && !waterStir && !pinchSent && nowMs - startedMs >= 340) {
                 pinchSent = true;
                 lastPinchTickMs = nowMs;
                 return Action::Pinch;
             }
-            if (waterPress && pinchSent && nowMs - lastPinchTickMs >= 350) {
+            if (waterPress && !nightlightActive && pinchSent && nowMs - lastPinchTickMs >= 350) {
                 lastPinchTickMs = nowMs;
                 return Action::PinchTick;
             }
@@ -399,9 +400,17 @@ public:
             dismissPress = true;
             return Action::None;
         }
-        // Minimalist Desk Big Clock: direct tap on the floating big-clock capsule opens the Clock/Menu popup cleanly!
-        if (bigClockActive && popup == Popup::None &&
-            point->x >= 92 && point->x <= 228 && point->y >= 42 && point->y <= 108) {
+        // Minimalist Desk Big Clock: direct tap on the floating big-clock capsule (or full Analog Dial circle!) opens the Clock/Menu popup cleanly!
+        if (bigClockActive && popup == Popup::None) {
+            const bool hitClassic = point->x >= 92 && point->x <= 228 && point->y >= 42 && point->y <= 108;
+            const bool hitAnalog = analogDialActive && point->x >= 106 && point->x <= 214 && point->y >= 48 && point->y <= 158;
+            if (hitClassic || hitAnalog) {
+                clockPress = true;
+                return Action::None;
+            }
+        }
+        // Bedside Micro-Nightlight: direct tap on the lower-right HH:MM corner clock opens Clock/Exit menu cleanly!
+        if (nightlightActive && popup == Popup::None && point->x >= 234 && point->y >= 200) {
             clockPress = true;
             return Action::None;
         }
@@ -695,6 +704,7 @@ void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position =
                    uint8_t albumCount = 0, bool gridOpen = false);
 void drawPolaroidAlbum(uint16_t *pixels, const PolaroidAlbumView &view, float time);
 void drawDiagnosticsCard(uint16_t *pixels, const HardwareDiagView &diag, float time);
+void drawBootProgressScreen(uint16_t *pixels, float progress, uint8_t stage);
 void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &power,
                       uint8_t tab = 0, int editClockMin = -1,
                       uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f);

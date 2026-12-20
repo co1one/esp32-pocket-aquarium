@@ -3417,10 +3417,10 @@ static void drawSeasonDecorations(uint16_t *p, uint8_t season, float ambientTime
         }
     } else if (season == 1) {
         // Summer (Jun-Aug): hand-painted storybook crayon floating Water Lily Pads with blooming pink lotus!
-        const int xs[2] = {88, 198};
+        const int xs[2] = {76, 266};
         for (int i = 0; i < 2; ++i) {
             const int lx = xs[i] + int(fastSin(ambientTime * 0.9f + i * 2.3f) * 5.0f + slosh * 0.45f);
-            const int ly = 36 + int(fastSin(ambientTime * 2.0f + i * 1.7f) * 1.2f);
+            const int ly = 41 + int(fastSin(ambientTime * 2.0f + i * 1.7f) * 1.2f);
             blendEllipse(p, lx, ly + 4, 14, 3, rgb(28, 68, 86), 4);
             drawV4SpriteAnchored(p, v4_sprites::lilypad_lotus, lx, ly + 5, i == 0, rMap, gMap, bMap);
         }
@@ -3464,25 +3464,25 @@ static void drawSeasonDecorations(uint16_t *p, uint8_t season, float ambientTime
 
 void Scene::draw(uint16_t *p, bool includeHearts) const {
     if (!p) return;
-    // v18.0 Ultra-Calm Bedside Breathing Micro-Nightlight Mode (<4ms render, ~15 FPS power-saving pearl lamp!)
+    // v18.0/v19.0 Ultra-Calm Bedside Breathing Micro-Nightlight Mode (3 gentle color tones, tap pearl to cycle!)
     if (pureViewMode == PureViewMode::Nightlight) {
         const float breath = 0.5f + 0.5f * fastSin(time * 0.72f);
         const bool boosted = time < nightlightBoostUntil;
-        const bool auroraLamp = (tankTheme == TankTheme::Aurora);
+        const uint8_t tone = nightlightTone % 3u; // 0=Warm Amber, 1=Moonlight Blue, 2=Rose Dawn
         const float gx = float(W / 2) + fastSin(time * 0.25f) * 6.0f;
         const float gy = 114.0f + fastCos(time * 0.22f) * 4.0f;
         const float invRx2 = 1.0f / ((118.0f + breath * 18.0f) * (118.0f + breath * 18.0f));
         const float invRy2 = 1.0f / ((88.0f + breath * 14.0f) * (88.0f + breath * 14.0f));
         const float glowAmp = (boosted ? 1.15f : 0.72f) * (0.76f + 0.24f * breath);
-        const float gR = auroraLamp ? 36.0f : 74.0f;
-        const float gG = auroraLamp ? 66.0f : 50.0f;
-        const float gB = auroraLamp ? 96.0f : 24.0f;
-        // Seamless per-pixel smooth radial twilight-to-amber bedside lamp gradient (ZERO banding steps!)
+        const float gR = tone == 1 ? 36.0f : (tone == 2 ? 82.0f : 74.0f);
+        const float gG = tone == 1 ? 66.0f : (tone == 2 ? 44.0f : 50.0f);
+        const float gB = tone == 1 ? 96.0f : (tone == 2 ? 68.0f : 24.0f);
+        // Seamless per-pixel smooth radial twilight-to-pearl bedside lamp gradient (ZERO banding steps!)
         for (int y = 0; y < H; ++y) {
             const float f = float(y) / float(H - 1);
-            const float baseR = 8.0f - f * 4.0f;
+            const float baseR = (tone == 2 ? 12.0f : 8.0f) - f * 4.0f;
             const float baseG = 14.0f - f * 7.0f;
-            const float baseB = 28.0f - f * 14.0f;
+            const float baseB = (tone == 1 ? 32.0f : 28.0f) - f * 14.0f;
             const float dy = float(y) - gy;
             const float dy2 = dy * dy * invRy2;
             uint16_t *row = p + y * W;
@@ -3500,12 +3500,15 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 row[x] = rgb(r, g, b);
             }
         }
-        const uint16_t innerCol = auroraLamp ? rgb(164, 232, 255) : rgb(255, 214, 148);
-        // Subtle floating translucent glowing pearl core in center of the breathing aura
+        const uint16_t innerCol = tone == 1 ? rgb(164, 232, 255)
+                                : tone == 2 ? rgb(255, 196, 218) : rgb(255, 214, 148);
+        const uint16_t coreCol  = tone == 1 ? rgb(222, 248, 255)
+                                : tone == 2 ? rgb(255, 232, 242) : rgb(255, 242, 212);
+        // Subtle floating translucent glowing pearl core in center of the breathing aura (tap to switch color tone!)
         const int pcx = int(gx + 0.5f), pcy = int(gy + 0.5f);
-        blendEllipse(p, pcx, pcy, 15, 15, innerCol, boosted ? 4u : 2u);
-        blendEllipse(p, pcx, pcy, 9, 9, rgb(255, 242, 212), boosted ? 5u : 3u);
-        blendEllipse(p, pcx - 3, pcy - 3, 2, 2, rgb(255, 252, 238), boosted ? 8u : 5u);
+        blendEllipse(p, pcx, pcy, 16, 16, innerCol, boosted ? 5u : 2u);
+        blendEllipse(p, pcx, pcy, 9, 9, coreCol, boosted ? 6u : 3u);
+        blendEllipse(p, pcx - 3, pcy - 3, 2, 2, rgb(255, 252, 244), boosted ? 9u : 5u);
         // 2 dreamy ultra-slow glowing moon-jellyfish gliding peacefully across the nightlight
         for (int j = 0; j < 2; ++j) {
             const float cyc = fmodf(ambientTime * (0.018f + j * 0.007f) + j * 0.52f, 1.0f);
@@ -3522,20 +3525,27 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             blendEllipse(p, mx, my, 2, 2, innerCol, std::max(1u, ma / 2u));
             blendPixel(p[my * W + mx], rgb(255, 248, 224), ma);
         }
-        // Gentle translucent mini HH:MM corner bedside clock with ±2px anti-burn-in drift!
+        // Gentle translucent mini HH:MM corner bedside clock with ±2px anti-burn-in drift! (Tap corner to open Clock menu)
         const int mins = currentClockMinutes();
         if (mins >= 0) {
             const int dX = (mins % 5) - 2, dY = ((mins / 5) % 5) - 2;
             char cBuf[16];
             snprintf(cBuf, sizeof(cBuf), "%02d:%02d", (mins / 60) % 24, mins % 60);
-            const uint16_t cCol = boosted ? rgb(255, 218, 154) : rgb(156, 128, 92);
+            const uint16_t cCol = boosted ? innerCol
+                                : (tone == 1 ? rgb(104, 146, 174) : tone == 2 ? rgb(166, 118, 142) : rgb(156, 128, 92));
             drawAsciiText(p, W - 70 + dX, H - 24 + dY, cBuf, cCol, 2);
         }
-        if (boosted) {
+        if (nightlightToneBannerActive()) {
+            const auto &tLbl = tone == 1 ? guide_text::bannerNightTone1
+                             : tone == 2 ? guide_text::bannerNightTone2 : guide_text::bannerNightTone0;
+            const int hx = (W - int(tLbl.w)) / 2;
+            blendEllipse(p, W / 2, 18, int(tLbl.w) / 2 + 12, 8, rgb(14, 22, 38), 10u);
+            drawLabel(p, hx, 13, tLbl, coreCol);
+        } else if (boosted) {
             const auto &hLbl = guide_text::bannerNightlightHint;
             const int hx = (W - int(hLbl.w)) / 2;
             blendEllipse(p, W / 2, 18, int(hLbl.w) / 2 + 12, 8, rgb(12, 20, 36), 8u);
-            drawLabel(p, hx, 13, hLbl, rgb(255, 228, 178));
+            drawLabel(p, hx, 13, hLbl, coreCol);
         }
         if (includeHearts) drawHearts(p);
         return;
@@ -4253,18 +4263,20 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         return best;
     };
 
-    // Real-Time Seabed Cast Shadows for swimming fish, babies & guests (scales with height, depth Z & sun slant!).
+    // Real-Time Soft Dual-Penumbra Seabed Cast Shadows for swimming fish, babies, fry & guests!
     {
-        const uint16_t shadowCol = sceneColor(78, 86, 94);
+        const uint16_t shadowCol = sceneColor(72, 82, 92);
         const auto castShadow = [&](float fx, float fy, float fz, float extraScale) {
             const float hFrac = clampf((204.0f - fy) / 168.0f, 0.0f, 1.0f);
             const float dScale = fishDepthScale(fz) * extraScale;
             const int shX = int(fx + (0.5f - fz) * parallaxX * 15.5f + castSlant * hFrac);
             const int shY = std::max(208, std::min(233, int(210.0f + fz * 19.0f + (0.5f - fz) * parallaxY * 3.2f)));
-            const int rx = std::max(4, int((11.0f + hFrac * 6.0f) * dScale));
-            const int ry = std::max(2, int((2.5f + hFrac * 1.3f) * dScale));
-            const unsigned sa = static_cast<unsigned>(clampf((8.2f - hFrac * 4.6f) * (1.0f - night * 0.52f), 1.0f, 8.0f));
-            if (sa >= 1u && shX >= -rx && shX < W + rx) {
+            const int rx = std::max(4, int((11.0f + hFrac * 6.5f) * dScale));
+            const int ry = std::max(2, int((2.6f + hFrac * 1.4f) * dScale));
+            const unsigned sa = static_cast<unsigned>(clampf((7.8f - hFrac * 4.4f) * (1.0f - night * 0.52f), 1.0f, 7.0f));
+            if (sa >= 1u && shX >= -rx - 4 && shX < W + rx + 4) {
+                // Soft outer penumbra feather + deeper contact shadow core for authentic 3D sandbed depth!
+                if (sa >= 2u) blendEllipse(p, shX, shY, rx + 3, ry + 1, shadowCol, std::max(1u, sa / 2u));
                 blendEllipse(p, shX, shY, rx, ry, shadowCol, sa);
             }
         };
@@ -4278,6 +4290,11 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             if (!b.active || b.parentIdx >= activeFishCount || fish[b.parentIdx].activity != FishActivity::Swim) continue;
             castShadow(b.x, b.y, fish[b.parentIdx].z, 0.55f);
         }
+        for (const auto &h : fry) {
+            if (!h.active) continue;
+            castShadow(h.x, h.y, h.z, 0.42f);
+        }
+        if (visitor.active) castShadow(visitor.x, visitor.y, 0.62f, 1.0f);
         if (dropIn.active) castShadow(dropIn.x, dropIn.y, 0.55f, 0.95f);
     }
 
@@ -5689,6 +5706,46 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     }
     // Four-Season floating water surface & corner micro-decorations!
     drawSeasonDecorations(p, currentSeason(), ambientTime, slosh, night, pRed, pGreen, pBlue);
+    // v19.0 Blooming Water-Surface Mini Pink-White Crayon Lotus (interactive — tap for petals & affection!)
+    if (lotusBlooming) {
+        const float openF = clampf(lotusBloomAge * 0.7f, 0.45f, 1.0f);
+        const int lx = int(clampf(266.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28)));
+        const int ly = 41 + int(fastSin(ambientTime * 2.0f + 1.7f) * 1.2f) + int(fastSin(time * 16.0f) * lotusWobble * 2.0f);
+        const uint16_t inkL = night > 0.45f ? rgb(30, 44, 68) : rgb(39, 47, 78);
+        const uint16_t padDark = night > 0.45f ? rgb(66, 128, 96) : rgb(92, 186, 114);
+        const uint16_t padLite = night > 0.45f ? rgb(98, 166, 126) : rgb(148, 224, 146);
+        const uint16_t petOuter = night > 0.45f ? rgb(206, 122, 152) : rgb(255, 156, 188);
+        const uint16_t petMid   = night > 0.45f ? rgb(228, 162, 186) : rgb(255, 202, 222);
+        const uint16_t petCore  = night > 0.45f ? rgb(240, 224, 232) : rgb(255, 248, 250);
+        const uint16_t stamen   = rgb(255, 218, 94);
+        // Outside Summer, draw a cozy little floating crayon lilypad directly under the blooming lotus!
+        if (currentSeason() != 1) {
+            blendEllipse(p, lx, ly + 6, 14, 3, rgb(28, 68, 86), 4u);
+            ellipse(p, lx, ly + 4, 13, 4, inkL);
+            ellipse(p, lx, ly + 4, 11, 3, padDark);
+            ellipse(p, lx - 2, ly + 3, 7, 2, padLite);
+            // Tiny lilypad V-notch highlight on right edge
+            blendEllipse(p, lx + 9, ly + 4, 2, 1, rgb(92, 178, 198), 10u);
+        }
+        // Subtle water surface reflection glow under the petals
+        blendEllipse(p, lx, ly + 3, int(9.0f * openF), 2, petMid, 5u);
+        const int sp = std::max(3, int(6.0f * openF));
+        // Outer wide pink petals (left + right) with crisp crayon outlines
+        ellipse(p, lx - sp, ly, 6, 3, inkL);
+        ellipse(p, lx + sp, ly, 6, 3, inkL);
+        ellipse(p, lx - sp, ly, 5, 2, petOuter);
+        ellipse(p, lx + sp, ly, 5, 2, petOuter);
+        // Mid blush petals angled upward
+        ellipse(p, lx - sp / 2 - 1, ly - 3, 4, 4, inkL);
+        ellipse(p, lx + sp / 2 + 1, ly - 3, 4, 4, inkL);
+        ellipse(p, lx - sp / 2 - 1, ly - 3, 3, 3, petMid);
+        ellipse(p, lx + sp / 2 + 1, ly - 3, 3, 3, petMid);
+        // Center upright creamy-white petal + warm golden stamen heart!
+        ellipse(p, lx, ly - 5, 4, 5, inkL);
+        ellipse(p, lx, ly - 5, 3, 4, petCore);
+        ellipse(p, lx, ly - 2, 3, 2, stamen);
+        if (lx >= 1 && lx < W - 1 && ly >= 6) p[(ly - 3) * W + lx] = rgb(255, 252, 224);
+    }
     // Seasonal / Real-Date Holiday & Live-Weather underwater micro-decorations!
     const HolidayKind holiday = currentHoliday();
     if (snowActive()) {

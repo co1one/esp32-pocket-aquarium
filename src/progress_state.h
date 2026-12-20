@@ -249,4 +249,33 @@ inline bool restoreEco(Scene &scene, const EcoRecord &r) {
     scene.ecoDirty = false;
     return true;
 }
+
+using FocusWeekRecord = uint8_t[19];
+
+inline void encodeFocusWeek(const Scene &scene, FocusWeekRecord &r) {
+    r[0] = 1;
+    const uint32_t dc = scene.focusWeekStampDate();
+    r[1] = uint8_t(dc & 0xffu);
+    r[2] = uint8_t((dc >> 8) & 0xffu);
+    r[3] = uint8_t((dc >> 16) & 0xffu);
+    r[4] = uint8_t((dc >> 24) & 0xffu);
+    for (unsigned i = 0; i < 7u; ++i) {
+        const uint16_t m = scene.focusWeekDayMinutes(i);
+        r[5 + i * 2] = uint8_t(m & 0xffu);
+        r[6 + i * 2] = uint8_t((m >> 8) & 0xffu);
+    }
+}
+
+inline bool restoreFocusWeek(Scene &scene, const FocusWeekRecord &r) {
+    if (r[0] != 1) return false;
+    const uint32_t dc = uint32_t(r[1]) | (uint32_t(r[2]) << 8) | (uint32_t(r[3]) << 16) | (uint32_t(r[4]) << 24);
+    uint16_t mins[7]{};
+    for (unsigned i = 0; i < 7u; ++i) {
+        mins[i] = uint16_t(r[5 + i * 2]) | (uint16_t(r[6 + i * 2]) << 8);
+        if (mins[i] > 1440u) return false;
+    }
+    scene.restoreFocusWeek(dc, mins);
+    scene.focusWeekDirty = false;
+    return true;
+}
 }

@@ -1377,6 +1377,7 @@ void Scene::applyCalendarDate(const CalendarDate &date) {
     if (!date.valid()) return;
     calDate = date;
     const uint32_t code = date.code();
+    rollFocusWeekToDate(code);
     if (lastDateCode == 0) {
         lastDateCode = code;
         if (companionDays == 0) companionDays = 1;
@@ -4427,7 +4428,16 @@ void Scene::checkMilestoneBadges() {
 
 bool Scene::interact(float x, float y) {
     if (!inside(x, y)) return false;
-    if (pureViewMode == PureViewMode::Nightlight) boostNightlight(30.0f);
+    if (pureViewMode == PureViewMode::Nightlight) {
+        boostNightlight(30.0f);
+        // Tap the center glowing pearl orb (radius 38px) to cycle 3 gentle bedside color tones!
+        const float pdx = x - float(W / 2);
+        const float pdy = y - 114.0f;
+        if (pdx * pdx + pdy * pdy <= 38.0f * 38.0f) {
+            cycleNightlightColorTone();
+        }
+        return true; // Never trigger hidden seabed props or feed pellets while in Nightlight!
+    }
     idleAttentionTimer = 0.0f;
     begAttentionIdx = -1;
     if (tapHydratePrompt(x, y)) return true;
@@ -4448,6 +4458,7 @@ bool Scene::interact(float x, float y) {
     if (tapHatchling(x, y)) return true;
     if (tapEggs(x, y)) return true;
     if (tapPlantBloom(x, y)) return true;
+    if (tapLotus(x, y)) return true;
     if (brushSandTreasure(x, y)) return true;
     if (tapVisitor(x, y)) return true;
     if (tapDropInGuest(x, y)) return true;
@@ -5732,16 +5743,30 @@ bool Scene::tapHatchling(float x, float y) {
 void Scene::applyOfflineEcoElapsed(int elapsedMinutes) {
     if (elapsedMinutes <= 0) return;
     const float mins = float(std::min(elapsedMinutes, 1440));
+    bool plantGrew = false;
     // Gentle bounded offline plant photosynthesis (never exceeds 0.80 while off so blooming waits for owner!)
     for (unsigned p = 0; p < GrassPatchCount; ++p) {
         if (plantEco[p].growth < 0.80f) {
-            plantEco[p].growth = std::min(0.80f, plantEco[p].growth + mins * 0.0012f);
+            const float nextG = std::min(0.80f, plantEco[p].growth + mins * 0.0012f);
+            if (nextG >= plantEco[p].growth + 0.05f) plantGrew = true;
+            plantEco[p].growth = nextG;
         }
     }
     // Gentle offline egg incubation strictly capped at 0.94 so user ALWAYS gets to witness hatching!
     if (eggs.active && eggs.progress < 0.94f) {
         eggs.progress = std::min(0.94f, eggs.progress + mins * 0.015f);
         ecoDirty = true;
+    }
+    // v19.0 Warm "Away Diary" report when owner returns after >= 2 hours away!
+    if (elapsedMinutes >= 120) {
+        if (eggs.active && eggs.progress >= 0.45f) {
+            awayDiaryKind = 1;
+        } else if (plantGrew || plantEco[0].growth >= 0.62f || plantEco[1].growth >= 0.62f) {
+            awayDiaryKind = 2;
+        } else {
+            awayDiaryKind = 3;
+        }
+        awayDiaryUntil = time + 5.2f;
     }
 }
 
@@ -5856,6 +5881,101 @@ bool Scene::triggerMessengerNotice(const char *asciiTag) {
     emitSoundAt(SoundEvent::ChimeBell, f.x);
     return true;
 }
+
+// ============================================================================
+// v19.0 Grand Polish Finale: 3-Tone Nightlight, Blooming Water Lotus & 7-Day Focus History
+// ============================================================================
+
+void Scene::setNightlightColorTone(uint8_t tone) {
+    nightlightTone = uint8_t(tone % 3u);
+}
+
+void Scene::cycleNightlightColorTone() {
+    nightlightTone = uint8_t((nightlightTone + 1u) % 3u);
+    nightlightToneBannerUntil = time + 2.8f;
+    nightlightToneDirty = true;
+    boostNightlight(30.0f);
+    spawnBigBubble(float(W / 2), 114.0f, 5.8f, nightlightTone);
+    emitSoundAt(SoundEvent::ChimeBell, float(W / 2));
+}
+
+void Scene::bloomLotusNow() {
+    lotusBlooming = true;
+    lotusBloomAge = 0.0f;
+    lotusWobble = 0.85f;
+    lotusNextCheck = 120.0f;
+    const float lx = clampf(266.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
+    const float ly = 41.0f + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
+    rippleX = clampf(lx, 24.0f, float(W - 24));
+    rippleY = clampf(ly + 2.0f, 32.0f, 58.0f);
+    rippleTime = 0.45f;
+}
+
+bool Scene::tapLotus(float x, float y) {
+    if (!lotusBlooming) return false;
+    const float lx = clampf(266.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
+    const float ly = 41.0f + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
+    if (fabsf(x - lx) > 24.0f || fabsf(y - (ly - 1.0f)) > 20.0f) return false;
+    lotusWobble = 1.0f;
+    rippleX = lx;
+    rippleY = ly + 2.0f;
+    rippleTime = 0.50f;
+    spawnPetal(lx - 4.0f, ly + 1.0f, -10.0f, 7.5f, 0);
+    spawnPetal(lx + 4.0f, ly + 1.0f, 10.0f, 8.5f, 0);
+    spawnHeart(lx, ly + 10.0f);
+    int cheered = 0;
+    for (int i = 0; i < activeFishCount && cheered < 2; ++i) {
+        auto &f = fish[i];
+        if (f.activity != FishActivity::Swim) continue;
+        addAffection(f.species, 2);
+        setFishMood(f, FishMood::Heart, 2.0f);
+        ++cheered;
+    }
+    lotusBannerUntil = time + 3.0f;
+    completeDailyGoal(DailyPlay);
+    emitSoundAt(SoundEvent::BloomChime, lx);
+    return true;
+}
+
+void Scene::rollFocusWeekToDate(uint32_t todayCode) {
+    if (todayCode < 20240101u) return;
+    if (focusWeekDateCode == 0) {
+        focusWeekDateCode = todayCode;
+        return;
+    }
+    if (todayCode <= focusWeekDateCode) return;
+    const uint32_t j0 = dateCodeToJulianDay(focusWeekDateCode);
+    const uint32_t j1 = dateCodeToJulianDay(todayCode);
+    if (j0 > 0 && j1 > j0) {
+        const uint32_t delta = j1 - j0;
+        if (delta >= 7u) {
+            for (int i = 0; i < 7; ++i) focusWeekMins[i] = 0;
+        } else {
+            for (unsigned i = 0; i < 7u - delta; ++i) focusWeekMins[i] = focusWeekMins[i + delta];
+            for (unsigned i = 7u - delta; i < 7u; ++i) focusWeekMins[i] = 0;
+        }
+        focusWeekDateCode = todayCode;
+        focusWeekDirty = true;
+    }
+}
+
+void Scene::recordFocusDayMinutes(uint16_t mins) {
+    if (mins == 0) return;
+    if (calDate.valid()) rollFocusWeekToDate(calDate.code());
+    const uint32_t sum = uint32_t(focusWeekMins[6]) + uint32_t(mins);
+    focusWeekMins[6] = uint16_t(sum > 1440u ? 1440u : sum);
+    focusWeekDirty = true;
+}
+
+void Scene::restoreFocusWeek(uint32_t dateCode, const uint16_t mins[7]) {
+    focusWeekDateCode = dateCode;
+    for (int i = 0; i < 7; ++i) {
+        focusWeekMins[i] = mins ? std::min<uint16_t>(1440u, mins[i]) : 0u;
+    }
+    focusWeekDirty = false;
+    if (calDate.valid()) rollFocusWeekToDate(calDate.code());
+}
+
 
 
 

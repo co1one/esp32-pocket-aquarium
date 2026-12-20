@@ -88,22 +88,25 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
     StatsRecord stat{}; encodeStats(scene, stat);
     LayoutRecord lay{}; encodeLayout(scene, lay);
     EcoRecord eco{}; encodeEco(scene, eco);
+    FocusWeekRecord fw{}; encodeFocusWeek(scene, fw);
     char hProg[sizeof(prog) * 2 + 1], hCol[sizeof(col) * 2 + 1], hWon[sizeof(won) * 2 + 1];
-    char hStat[sizeof(stat) * 2 + 1], hLay[sizeof(lay) * 2 + 1], hEco[sizeof(eco) * 2 + 1], hHats[TotalSpeciesCount * 2 + 1];
+    char hStat[sizeof(stat) * 2 + 1], hLay[sizeof(lay) * 2 + 1], hEco[sizeof(eco) * 2 + 1];
+    char hFw[sizeof(fw) * 2 + 1], hHats[TotalSpeciesCount * 2 + 1];
     encodeBytesToHex(prog, sizeof(prog), hProg);
     encodeBytesToHex(col, sizeof(col), hCol);
     encodeBytesToHex(won, sizeof(won), hWon);
     encodeBytesToHex(stat, sizeof(stat), hStat);
     encodeBytesToHex(lay, sizeof(lay), hLay);
     encodeBytesToHex(eco, sizeof(eco), hEco);
+    encodeBytesToHex(fw, sizeof(fw), hFw);
     encodeBytesToHex(scene.allSpeciesHats(), TotalSpeciesCount, hHats);
     const int n = std::snprintf(
         out, outCap,
         "{\"v\":4,\"prog\":\"%s\",\"col\":\"%s\",\"won\":\"%s\",\"stat\":\"%s\","
-        "\"lay\":\"%s\",\"eco\":\"%s\",\"hats\":\"%s\",\"pin\":%lu,\"chest\":%d,\"theme\":%u,"
+        "\"lay\":\"%s\",\"eco\":\"%s\",\"fw\":\"%s\",\"hats\":\"%s\",\"pin\":%lu,\"chest\":%d,\"theme\":%u,"
         "\"amb\":%u,\"dgd\":%lu,\"dgm\":%u,\"bdg\":%u,\"wish\":%u,\"fm\":%lu,"
-        "\"airx\":%d,\"airm\":%u,\"alon\":%u,\"alm\":%d,\"adim\":%u,\"csty\":%u}",
-        hProg, hCol, hWon, hStat, hLay, hEco, hHats,
+        "\"airx\":%d,\"airm\":%u,\"alon\":%u,\"alm\":%d,\"adim\":%u,\"csty\":%u,\"nlt\":%u}",
+        hProg, hCol, hWon, hStat, hLay, hEco, hFw, hHats,
         static_cast<unsigned long>(scene.pinnedMask()),
         int(scene.chestPositionX() + 0.5f),
         unsigned(scene.theme()),
@@ -118,7 +121,8 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
         scene.isAlarmEnabled() ? 1u : 0u,
         scene.alarmMinutesOfDay(),
         scene.isAutoDimEnabled() ? 1u : 0u,
-        unsigned(scene.bigClockStyle()));
+        unsigned(scene.bigClockStyle()),
+        unsigned(scene.nightlightColorTone()));
     return (n > 0 && size_t(n) < outCap) ? size_t(n) : 0;
 }
 
@@ -168,6 +172,8 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
     if (findUlong("\"amb\"", v) && v <= 5) scene.setAmbientMode(static_cast<AmbientMode>(v));
     EcoRecord eco{};
     if (findHex("\"eco\"", eco, sizeof(eco))) restoreEco(scene, eco);
+    FocusWeekRecord fw{};
+    if (findHex("\"fw\"", fw, sizeof(fw))) restoreFocusWeek(scene, fw);
     unsigned long dgd = 0, dgm = 0;
     if (findUlong("\"dgd\"", dgd) && findUlong("\"dgm\"", dgm)) scene.restoreDailyGoals(uint32_t(dgd), uint8_t(dgm));
     unsigned long bdg = 0, wish = 0;
@@ -185,8 +191,10 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
     }
     if (findUlong("\"adim\"", v)) scene.setAutoDim(v != 0);
     if (findUlong("\"csty\"", v) && v < 4) scene.setBigClockStyle(static_cast<BigClockStyle>(v));
+    if (findUlong("\"nlt\"", v) && v < 3) scene.setNightlightColorTone(uint8_t(v));
     scene.collectionDirty = scene.wonderDirty = scene.statsDirty = scene.layoutDirty = true;
     scene.pinnedDirty = scene.dailyGoalsDirty = scene.hatsDirty = scene.badgesDirty = true;
+    scene.focusWeekDirty = scene.nightlightToneDirty = true;
     return true;
 }
 
