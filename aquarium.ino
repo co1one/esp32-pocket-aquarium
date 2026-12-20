@@ -641,7 +641,7 @@ static void pollTouch() {
       Serial.printf("aquarium pomodoro started=%u min\n", mins);
     }
   } else if (action == Action::StopPomo) {
-    if (scene.pomodoroActive()) {
+    if (scene.pomodoroActive() || scene.pomodoroInBreak()) {
       scene.stopPomodoro();
       Serial.println("aquarium timer stopped");
     } else {

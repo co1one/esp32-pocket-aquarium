@@ -426,6 +426,10 @@ public:
     uint16_t pomodoroRemainingSec() const;
     float pomodoroProgress() const;
     bool pomodoroDoneBannerActive() const { return time < pomoDoneUntil; }
+    bool pomodoroInBreak() const { return pomoBreakRemaining > 0.0f; }
+    uint16_t pomodoroBreakRemainingSec() const;
+    float pomodoroBreakProgress() const;
+    bool breakDoneBannerActive() const { return time < breakDoneUntil; }
     bool tapWater(float x, float y);
     void callFishToGlass(float x, float y);
     bool photoRallyActive() const { return time < photoRallyUntil; }
@@ -625,6 +629,12 @@ public:
     unsigned activeGlassDewdrops() const;
     bool popBubbleRing(float x, float y);
     uint32_t foodRaceCount() const { return foodRaces; }
+    // v13.0 Distant Deep-Sea Silver Minnow School + Tactile Seabed Sand Puffs!
+    float deepSchoolX() const { return school.cx; }
+    int8_t deepSchoolDir() const { return school.dir; }
+    void startleDeepSchool(float fromX = 160.0f);
+    void spawnSandPuff(float x, float y = 228.0f, float vx = 0.0f, float vy = -14.0f);
+    unsigned activeSandPuffs() const;
     bool tapHermit(float x, float y);
     bool hermitHiding() const { return time < hermit.hideUntil; }
     uint8_t hermitShellStyle() const { return hermit.shellStyle; }
@@ -1127,6 +1137,7 @@ private:
     uint8_t autoSleepMin = 0; // 0=always on, 5, 15, 30
     TankTheme tankTheme = TankTheme::Sunlit;
     float pomoTotal = 0.0f, pomoRemaining = 0.0f, pomoDoneUntil = 0.0f;
+    float pomoBreakTotal = 0.0f, pomoBreakRemaining = 0.0f, breakDoneUntil = -1.0f;
     uint8_t activePomoMinutes = 0;
     int8_t lastChimeHour = -1;
     float lastWaterTapTime = -10.0f, lastWaterTapX = 0.0f, lastWaterTapY = 0.0f;
@@ -1322,6 +1333,19 @@ private:
     bool usbBannerPlugged = true;
     uint16_t usbBannerEstMin = 0;
     uint32_t v12Rng = 0x122026E7u;
+    // v13.0 Distant Deep-Sea Silver Minnow School & Tactile Sand Puffs (isolated v13Rng!)
+    struct DeepSchool {
+        float cx = 96.0f, cy = 86.0f, vx = 11.0f, vy = 0.0f;
+        float phase = 0.0f, boost = 0.0f, turnCd = 0.0f;
+        int8_t dir = 1;
+    } school{};
+    struct SandPuff {
+        bool active = false;
+        float x = 0.0f, y = 228.0f, vx = 0.0f, vy = -14.0f;
+        float r = 3.0f, age = 0.0f;
+    };
+    SandPuff sandPuffs[14]{};
+    uint32_t v13Rng = 0x132026D1u;
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;
     uint8_t savedVolume = DefaultVolume;

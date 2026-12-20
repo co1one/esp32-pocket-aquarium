@@ -4650,4 +4650,89 @@ static void testV120DialWeatherAndCraft() {
     }
 }
 
-int main(){testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV130LivingDepthFinale() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+
+    // 1. Distant Deep-Sea Silver Minnow School & Tactile Seabed Sand Puffs!
+    {
+        Scene s(2501u);
+        const float sx0 = s.deepSchoolX();
+        for (int k = 0; k < 20; ++k) s.step(0.05f);
+        assert(s.deepSchoolX() != sx0);
+        // Startle from right side -> school turns left (-1) and speeds up!
+        s.startleDeepSchool(s.deepSchoolX() + 40.0f);
+        assert(s.deepSchoolDir() == -1);
+        const float sx1 = s.deepSchoolX();
+        s.step(0.05f);
+        assert(s.deepSchoolX() < sx1);
+
+        assert(s.activeSandPuffs() == 0);
+        s.stirWater(120.0f, 224.0f);
+        s.endStir();
+        assert(s.activeSandPuffs() >= 2);
+        drawAquarium(frame.data(), s);
+        for (int k = 0; k < 32; ++k) s.step(0.05f); // 1.6s -> puffs settle cleanly
+        assert(s.activeSandPuffs() == 0);
+
+        s.shake();
+        assert(s.activeSandPuffs() >= 6);
+        drawAquarium(frame.data(), s);
+    }
+
+    // 2. Complete Pomodoro Loop (15m Focus -> Auto 5m Sea-Break -> ChimeBell) + BigClock FOCUS/BREAK readout!
+    {
+        Scene s(2502u);
+        s.applyCalendarDate({2026, 12, 20});
+        s.applyClockMinutes(14 * 60 + 25, true);
+        s.setPureView(PureViewMode::BigClock);
+        s.startPomodoro(15);
+        s.step(0.05f);
+        drawAquarium(frame.data(), s); // BigClock FOCUS MM:SS readout
+        for (int k = 0; k < 15 * 60 * 10 + 5; ++k) s.step(0.1f);
+        assert(!s.pomodoroActive() && s.pomodoroInBreak());
+        assert(s.pomodoroBreakRemainingSec() >= 298 && s.pomodoroBreakRemainingSec() <= 300);
+        drawAquarium(frame.data(), s); // BigClock BREAK MM:SS readout
+        s.setPureView(PureViewMode::Off);
+        drawAquarium(frame.data(), s); // Top-center pastel-mint Sea-Break hourglass pill!
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        for (int k = 0; k < 3010; ++k) s.step(0.1f); // 301s -> 5m Sea-Break finishes!
+        assert(!s.pomodoroInBreak() && s.breakDoneBannerActive());
+        bool gotBell = false;
+        for (;;) {
+            const auto ev = s.popSoundEvent();
+            if (ev == SoundEvent::None) break;
+            if (ev == SoundEvent::ChimeBell) gotBell = true;
+        }
+        assert(gotBell);
+        // StopPomo cleanly cancels an active Sea-Break!
+        s.startPomodoro(15);
+        for (int k = 0; k < 15 * 60 * 10 + 5; ++k) s.step(0.1f);
+        assert(s.pomodoroInBreak());
+        s.stopPomodoro();
+        assert(!s.pomodoroInBreak() && !s.pomodoroActive());
+    }
+
+    // 3. Live Fish Guide Mood States (Hiding=5, GlassPeek=6, Parade=7) & 22-Fish Grid Collection Progress Pill!
+    {
+        Scene s(2503u);
+        const uint8_t sp0 = s.fish[0].species;
+        s.fish[0].activity = FishActivity::HiddenGrass;
+        assert(s.speciesMoodCode(sp0) == 5);
+        drawFishGuide(frame.data(), sp0, 1.5f, -999, &s, 0.0f, -1, 4, false);
+
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].glassPeekUntil = s.time + 3.0f;
+        assert(s.speciesMoodCode(sp0) == 6);
+        drawFishGuide(frame.data(), sp0, 1.5f, -999, &s, 0.0f, -1, 4, false);
+
+        s.fish[0].glassPeekUntil = -1.0f;
+        s.fish[0].quirk = FishQuirk::ParadeSwim;
+        assert(s.speciesMoodCode(sp0) == 7);
+        drawFishGuide(frame.data(), sp0, 1.5f, -999, &s, 0.0f, -1, 4, false);
+
+        drawFishGuide(frame.data(), sp0, 1.5f, -999, &s, 0.0f, -1, 4, true);
+    }
+}
+
+int main(){testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

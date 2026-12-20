@@ -394,8 +394,11 @@ void Scene::startPomodoro(uint8_t minutes) {
     activePomoMinutes = minutes;
     pomoTotal = float(minutes) * 60.0f;
     pomoRemaining = pomoTotal;
+    pomoBreakTotal = 0.0f;
+    pomoBreakRemaining = 0.0f;
     pomoDoneUntil = 0.0f;
     shortDoneUntil = 0.0f;
+    breakDoneUntil = -1.0f;
     emitSound(SoundEvent::TapWater);
 }
 
@@ -405,14 +408,19 @@ void Scene::startShortTimer(uint8_t minutes) {
     activePomoMinutes = minutes;
     pomoTotal = float(minutes) * 60.0f;
     pomoRemaining = pomoTotal;
+    pomoBreakTotal = 0.0f;
+    pomoBreakRemaining = 0.0f;
     pomoDoneUntil = 0.0f;
     shortDoneUntil = 0.0f;
+    breakDoneUntil = -1.0f;
     emitSound(SoundEvent::TapWater);
 }
 
 void Scene::stopPomodoro() {
     pomoTotal = 0.0f;
     pomoRemaining = 0.0f;
+    pomoBreakTotal = 0.0f;
+    pomoBreakRemaining = 0.0f;
     activePomoMinutes = 0;
     pomoIsShort = false;
 }
@@ -425,6 +433,16 @@ uint16_t Scene::pomodoroRemainingSec() const {
 float Scene::pomodoroProgress() const {
     if (pomoTotal <= 0.0f || pomoRemaining <= 0.0f) return 0.0f;
     return clampf(1.0f - pomoRemaining / pomoTotal, 0.0f, 1.0f);
+}
+
+uint16_t Scene::pomodoroBreakRemainingSec() const {
+    if (pomoBreakRemaining <= 0.0f) return 0;
+    return static_cast<uint16_t>(ceilf(pomoBreakRemaining));
+}
+
+float Scene::pomodoroBreakProgress() const {
+    if (pomoBreakTotal <= 0.0f || pomoBreakRemaining <= 0.0f) return 0.0f;
+    return clampf(1.0f - pomoBreakRemaining / pomoBreakTotal, 0.0f, 1.0f);
 }
 
 void Scene::callFishToGlass(float x, float y) {
@@ -2422,6 +2440,7 @@ bool Scene::feed(float x, float y) {
     completeDailyGoal(DailyFeed);
     splash(x, y);
     emitSoundAt(SoundEvent::TapWater, x);
+    startleDeepSchool(x);
     return true;
 }
 
@@ -2583,6 +2602,8 @@ bool Scene::tapCrab(float x, float y) {
         spawnTrailDot(crabX + (i - 1) * 6.0f, crabY - 14.0f - i * 3.0f,
                       (i - 1) * 8.0f, -14.0f - i * 4.0f, 3);
     }
+    spawnSandPuff(crabX - 6.0f, 230.0f, -10.0f, -15.0f);
+    spawnSandPuff(crabX + 6.0f, 230.0f, 10.0f, -13.0f);
     return true;
 }
 
@@ -4135,13 +4156,43 @@ uint8_t Scene::speciesMoodCode(unsigned sp) const {
         const auto &f = fish[i];
         if (f.species != sp) continue;
         if (f.activity == FishActivity::Hidden || f.activity == FishActivity::HiddenGrass ||
-            f.activity == FishActivity::PeekGrass || f.napPose > 0.35f) return 2; // Sleepy
+            f.activity == FishActivity::PeekGrass) return 5; // Hiding in grass/cave!
+        if (time < f.glassPeekUntil || time < f.petBlissUntil) return 6; // Peeking at you / being petted!
+        if (f.quirk == FishQuirk::BubbleElevator || f.quirk == FishQuirk::ParadeSwim) return 7; // Parade / Bubble ride!
+        if (f.napPose > 0.35f) return 2; // Sleepy nap!
         if (f.quirk == FishQuirk::Sunbathe) return 4; // Sunbathing!
         if (f.quirk == FishQuirk::BestieSwim || (hasBesties && (i == bA || i == bB))) return 3; // Best friends!
         if (f.hunger >= 0.70f) return 1; // Hungry
         return 0; // Happy & full
     }
     return 0;
+}
+
+void Scene::startleDeepSchool(float fromX) {
+    if (school.turnCd > 0.0f) return;
+    school.dir = (school.cx >= fromX) ? 1 : -1;
+    school.boost = 1.0f;
+    school.turnCd = 0.85f;
+}
+
+void Scene::spawnSandPuff(float x, float y, float vx, float vy) {
+    SandPuff *slot = nullptr;
+    for (auto &sp : sandPuffs) {
+        if (!sp.active) { slot = &sp; break; }
+    }
+    if (!slot) {
+        slot = &sandPuffs[0];
+        for (auto &sp : sandPuffs) if (sp.age > slot->age) slot = &sp;
+    }
+    v13Rng = v13Rng * 1664525u + 1013904223u;
+    const float rr = 2.6f + float((v13Rng >> 16) % 3u) * 0.7f;
+    *slot = {true, clampf(x, 12.0f, float(W - 12)), clampf(y, 206.0f, 236.0f), vx, vy, rr, 0.0f};
+}
+
+unsigned Scene::activeSandPuffs() const {
+    unsigned n = 0;
+    for (const auto &sp : sandPuffs) if (sp.active) ++n;
+    return n;
 }
 
 bool Scene::tapHermit(float x, float y) {
@@ -4640,6 +4691,16 @@ void Scene::stirWater(float x, float y) {
     brushSandTreasure(x, y);
     if (y >= 188.0f && (quiet || daylight < 0.38f)) {
         spawnBioSand(x, y, 7.5f);
+    }
+    if (y >= 198.0f) {
+        // v13.0 Tactile seabed sand puffs kicked up gently by fingertip!
+        const int puffCnt = (sandTreasureBuried() && fabsf(x - treasure.x) < 38.0f) ? 3 : 2;
+        for (int k = 0; k < puffCnt; ++k) {
+            v13Rng = v13Rng * 1664525u + 1013904223u;
+            const float ox = float(int((v13Rng >> 16) % 11u) - 5);
+            const float svx = clampf(stirVx * 0.14f + ox * 1.4f, -24.0f, 24.0f);
+            spawnSandPuff(x + ox, clampf(y + 4.0f, 214.0f, 234.0f), svx, -12.0f - float(k) * 4.0f);
+        }
     }
     bool eelSpooked = false;
     for (const auto &e : eels) {
@@ -5275,6 +5336,10 @@ void Scene::shake() {
     }
     const float impulse = 105;
     sloshVelocity = sloshVelocity > 0 ? -impulse : impulse;
+    startleDeepSchool(160.0f);
+    for (int k = 0; k < 6; ++k) {
+        spawnSandPuff(38.0f + float(k) * 48.0f, 229.0f, (k & 1 ? 10.0f : -10.0f), -16.0f - float(k % 3) * 4.0f);
+    }
     bool occupied[GrassCount]{};
     for (int i = 0; i < activeFishCount; ++i) {
         auto &f = fish[i];
@@ -6367,6 +6432,25 @@ void Scene::step(float dt) {
                 }
             }
         }
+        // 2.14. v13.0 Distant Deep-Sea Silver Minnow School & Tactile Sand Puffs!
+        school.phase += dt * (2.6f + school.boost * 3.4f);
+        school.boost = std::max(0.0f, school.boost - dt * 0.85f);
+        school.turnCd = std::max(0.0f, school.turnCd - dt);
+        const float schoolSpd = (quiet ? 6.5f : 10.5f) + school.boost * 24.0f;
+        school.vx = float(school.dir) * schoolSpd;
+        school.cx += school.vx * dt;
+        school.cy = 84.0f + fastSin(school.phase * 0.28f) * 18.0f;
+        if (school.cx < 34.0f) { school.cx = 34.0f; school.dir = 1; }
+        else if (school.cx > float(W - 34)) { school.cx = float(W - 34); school.dir = -1; }
+        for (auto &sp : sandPuffs) {
+            if (!sp.active) continue;
+            sp.age += dt;
+            sp.x = clampf(sp.x + (sp.vx + sloshVelocity * 0.04f) * dt, 8.0f, float(W - 8));
+            sp.y = clampf(sp.y + sp.vy * dt, 186.0f, 236.0f);
+            sp.vx *= (1.0f - std::min(0.45f, dt * 1.6f));
+            sp.vy += 15.0f * dt;
+            if (sp.age >= 1.35f) sp.active = false;
+        }
     }
     // 3. Shy Shell-Swapping Mini Hermit Crab patrolling left-center sand (x=58..136)
     if (!hermit.spareActive && !quiet && time >= hermit.hideUntil) {
@@ -6882,7 +6966,21 @@ void Scene::step(float dt) {
                     spawnShockWave(228.0f, 102.0f, 46.0f, 0.90f, 1);
                     focusRewardBannerUntil = time + 5.2f;
                     if (wonder.type == WonderType::None) spawnWonder(WonderType::Bottle);
+                    // v13.0 Auto-queue a gentle 5-minute Sea-Break countdown to complete the Pomodoro cycle!
+                    pomoBreakTotal = 300.0f;
+                    pomoBreakRemaining = 300.0f;
                 }
+            }
+        }
+    } else if (pomoBreakRemaining > 0.0f) {
+        pomoBreakRemaining -= dt;
+        if (pomoBreakRemaining <= 0.0f) {
+            pomoBreakRemaining = 0.0f;
+            pomoBreakTotal = 0.0f;
+            breakDoneUntil = time + 4.8f;
+            emitSound(SoundEvent::ChimeBell);
+            for (int i = 0; i < 5; ++i) {
+                spawnBigBubble(52.0f + float(i) * 54.0f, 186.0f - float(i % 2) * 14.0f, 5.8f, uint8_t(i % 3));
             }
         }
     }
@@ -11812,10 +11910,13 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
             drawAsciiText(p, sx, sy, tempBuf, fg, 1);
         }
     }
-    // Compact translucent Pomodoro focus bar directly under date row when focusing in BigClock mode!
-    if (scene.pomodoroActive()) {
+    // Compact translucent Pomodoro Focus / Sea-Break bar + crisp MM:SS readout in BigClock mode!
+    const bool hasFocusBar = scene.pomodoroActive();
+    const bool hasBreakBar = !hasFocusBar && scene.pomodoroInBreak();
+    if (hasFocusBar || hasBreakBar) {
         const int barX = 104, barY = (sty == BigClockStyle::AnalogDial ? 173 : (baseY + 62)), barW = 112;
-        const float rem = clampf(1.0f - scene.pomodoroProgress(), 0.0f, 1.0f);
+        const float rem = clampf(1.0f - (hasFocusBar ? scene.pomodoroProgress() : scene.pomodoroBreakProgress()), 0.0f, 1.0f);
+        const uint16_t barCol = hasFocusBar ? rgb(255, 194, 174) : rgb(156, 236, 198);
         for (int dy = 0; dy < 4; ++dy) {
             for (int dx = 0; dx < barW; ++dx) {
                 blendPixel(p[(barY + dy) * W + (barX + dx)], sh, 5);
@@ -11824,9 +11925,17 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         const int fillW = int(float(barW) * rem + 0.5f);
         for (int dy = 1; dy < 3; ++dy) {
             for (int dx = 0; dx < fillW; ++dx) {
-                blendPixel(p[(barY + dy) * W + (barX + dx)], rgb(255, 194, 174), 13);
+                blendPixel(p[(barY + dy) * W + (barX + dx)], barCol, 13);
             }
         }
+        const uint16_t sec = hasFocusBar ? scene.pomodoroRemainingSec() : scene.pomodoroBreakRemainingSec();
+        char tLbl[20];
+        snprintf(tLbl, sizeof(tLbl), "%s %02u:%02u", hasFocusBar ? "FOCUS" : "BREAK",
+                 unsigned(sec / 60), unsigned(sec % 60));
+        const int tw = asciiTextWidth(tLbl, 1);
+        const int tx = (W - tw) / 2, ty = barY + 6;
+        drawAsciiText(p, tx + 1, ty + 1, tLbl, sh, 1);
+        drawAsciiText(p, tx, ty, tLbl, barCol, 1);
     }
     // Minimal pure-battery bedside capsule on BigClock so users on battery can glance at remaining charge!
     if (!scene.isUsbPoweredHint() && scene.batteryPercentHint() >= 0) {
@@ -11836,8 +11945,8 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         const int bw = 16 + 4 + asciiTextWidth(bTxt, 1);
         const int bx = (W - bw) / 2;
         const int by = sty == BigClockStyle::AnalogDial
-                     ? (scene.pomodoroActive() ? 181 : 173)
-                     : (scene.pomodoroActive() ? (baseY + 71) : (baseY + 63));
+                     ? ((hasFocusBar || hasBreakBar) ? 189 : 173)
+                     : ((hasFocusBar || hasBreakBar) ? (baseY + 78) : (baseY + 63));
         const uint16_t bCol = pct <= 18 ? rgb(246, 128, 118)
                             : warmAmberNight ? rgb(255, 206, 134) : rgb(186, 244, 214);
         blendEllipse(p, W / 2, by + 3, bw / 2 + 8, 6, sh, 4);
@@ -12822,6 +12931,24 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     }
     // Deep background ocean wonders (Whale, Manta, Mini Submarine, Moonlight Jellies, Post-Rain Rainbow).
     drawBackgroundWonder(p, night, pRed, pGreen, pBlue);
+    // v13.0 Ambient Distant Deep-Sea Silver Minnow School (soft misty background depth behind kelp & fish!)
+    {
+        static constexpr int8_t mOffX[6] = {0, -9, -11, -19, -22, -29};
+        static constexpr int8_t mOffY[6] = {0, -5, 5, -9, 2, 7};
+        const int d = school.dir >= 0 ? 1 : -1;
+        const uint16_t silCol = night > 0.45f ? rgb(98, 162, 196)
+                              : tankTheme == TankTheme::Sakura ? rgb(216, 206, 224)
+                              : tankTheme == TankTheme::Amber ? rgb(214, 212, 184) : rgb(172, 226, 232);
+        const unsigned silA = night > 0.45f ? 3u : 4u;
+        for (int m = 0; m < 6; ++m) {
+            const int mx = int(school.cx + float(d * mOffX[m]) + fastSin(school.phase + float(m) * 1.1f) * 2.2f);
+            const int my = int(school.cy + float(mOffY[m]) + fastCos(school.phase * 0.8f + float(m) * 0.9f) * 1.8f);
+            if (mx >= 6 && mx < W - 6 && my >= 36 && my < 176) {
+                blendEllipse(p, mx, my, 4, 1, silCol, silA);
+                blendEllipse(p, mx - d * 5, my, 1, 2, silCol, silA > 1u ? silA - 1u : 1u);
+            }
+        }
+    }
 
     // 5-Layer Naked-Eye 3D IMU Parallax offsets (strictly 0 when flat/at rest!) & volumetric underwater lighting palette!
     const int bgPx = int(parallaxX * 6.5f);
@@ -13719,6 +13846,24 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const unsigned aIn = std::max(1u, static_cast<unsigned>(fade * 13.0f));
             blendEllipse(p, bx, by, rx, ry, bioOuter, aOut);
             blendEllipse(p, bx, by, std::max(2, rx / 2), std::max(1, ry / 2), bioCore, aIn);
+        }
+    }
+    // v13.0 Tactile Seabed Fine Sand Puffs (kicked up gently by fingertip swipes, crab & board shake!)
+    {
+        const uint16_t puffOut = sceneColor(246, 224, 174);
+        const uint16_t puffIn = sceneColor(255, 244, 212);
+        for (const auto &sp : sandPuffs) {
+            if (!sp.active) continue;
+            const float fade = clampf(1.0f - sp.age / 1.35f, 0.0f, 1.0f);
+            const float swell = 1.0f + sp.age * 0.55f;
+            const int sx = int(sp.x + 0.5f) + fgSandPx;
+            const int sy = int(sp.y + 0.5f);
+            const int rx = std::max(2, int(sp.r * swell + 0.5f));
+            const int ry = std::max(2, int(sp.r * 0.72f * swell + 0.5f));
+            const unsigned aOut = std::max(1u, static_cast<unsigned>(fade * 6.0f));
+            const unsigned aIn = std::max(1u, static_cast<unsigned>(fade * 9.0f));
+            blendEllipse(p, sx, sy, rx, ry, puffOut, aOut);
+            blendEllipse(p, sx, sy - 1, std::max(1, rx / 2), std::max(1, ry / 2), puffIn, aIn);
         }
     }
     // Cute baby sand crab patrolling the sunny foreground sand bed (draggable & flutters softly down!).
@@ -15350,14 +15495,16 @@ static void drawWeatherIcon(uint16_t *p, int cx, int cy, WeatherKind wk, bool ni
 
 static void drawBubbleClock(uint16_t *p, const Scene &scene, bool popupActive, bool pressed = false) {
     const bool pomo = scene.pomodoroActive();
+    const bool isBreak = !pomo && scene.pomodoroInBreak();
+    const bool hasTimer = pomo || isBreak;
     const int mins = scene.currentClockMinutes();
-    if (!pomo && !scene.isBubbleClockShown()) return;
+    if (!hasTimer && !scene.isBubbleClockShown()) return;
     const uint16_t ink = rgb(39, 47, 78);
-    const bool nightBg = scene.isQuiet() && !popupActive && !pressed && !pomo;
+    const bool nightBg = scene.isQuiet() && !popupActive && !pressed && !hasTimer;
     const uint16_t bg = pressed ? rgb(255, 232, 166)
                       : popupActive ? rgb(255, 240, 186)
                       : scene.isQuiet() ? rgb(46, 76, 114) : rgb(255, 250, 236);
-    const uint16_t pillBg = pomo ? rgb(255, 247, 236) : bg;
+    const uint16_t pillBg = pomo ? rgb(255, 247, 236) : isBreak ? rgb(238, 252, 244) : bg;
     const uint16_t textCol = nightBg ? rgb(232, 246, 252) : ink;
     const uint16_t subCol = nightBg ? rgb(164, 212, 232) : rgb(44, 112, 128);
     const int dy = pressed ? 1 : 0;
@@ -15390,14 +15537,14 @@ static void drawBubbleClock(uint16_t *p, const Scene &scene, bool popupActive, b
         ph = 26;
         py = 8 + dy;
         centerX = W / 2;
-        if (pomo) {
+        if (hasTimer) {
             const int cw = 10 + 29 + 6 + timeW + (showTemp ? (6 + wxBlockW) : 0);
             pw = std::max(114, std::min(198, cw + 18));
         } else {
             const int cw = (dateW ? dateW + 7 : 0) + timeW + (showTemp ? (7 + wxBlockW) : 0);
             pw = std::max(76, std::min(190, cw + 18));
         }
-    } else if (pomo) {
+    } else if (hasTimer) {
         centerX = 156;
         pw = hasWxIcon ? 112 : 98;
     } else if (showTemp) {
@@ -15414,16 +15561,16 @@ static void drawBubbleClock(uint16_t *p, const Scene &scene, bool popupActive, b
     const int innerH = ph - 4;
     const int cr = innerH / 2 - 2;
     const uint16_t rimInk = rgb(44, 58, 92);
-    drawFrostedPillCard(p, px, py, pw, ph, cr + 2, rimInk, pillBg, pomo ? 15u : (nightBg ? 12u : 13u), nightBg);
+    drawFrostedPillCard(p, px, py, pw, ph, cr + 2, rimInk, pillBg, hasTimer ? 15u : (nightBg ? 12u : 13u), nightBg);
 
-    if (pomo) {
+    if (hasTimer) {
         // Horizontal Hourglass Receding Sand Bar clipped strictly to the inner rounded capsule silhouette
-        // so it drains smoothly all the way down to 1% with ZERO overflow outside the pill border!
-        const float remainFrac = clampf(1.0f - scene.pomodoroProgress(), 0.0f, 1.0f);
+        // (warm peach for Focus, serene pastel mint for automatic 5-min Sea-Break!)
+        const float remainFrac = clampf(1.0f - (pomo ? scene.pomodoroProgress() : scene.pomodoroBreakProgress()), 0.0f, 1.0f);
         const int fillW = std::max(0, std::min(innerW, int(float(innerW) * remainFrac + 0.5f)));
-        const uint16_t sandFill = rgb(255, 212, 194);
-        const uint16_t sandEdge = rgb(242, 134, 120);
-        const uint16_t railTrack = rgb(244, 224, 212);
+        const uint16_t sandFill = pomo ? rgb(255, 212, 194) : rgb(188, 242, 214);
+        const uint16_t sandEdge = pomo ? rgb(242, 134, 120) : rgb(78, 186, 136);
+        const uint16_t railTrack = pomo ? rgb(244, 224, 212) : rgb(212, 240, 226);
         if (fillW > 0) {
             const int x0 = px + 2, y0 = py + 2;
             const int rightClip = x0 + fillW;
@@ -15458,9 +15605,9 @@ static void drawBubbleClock(uint16_t *p, const Scene &scene, bool popupActive, b
         const int railY = py + ph - 5;
         rect(p, px + 8, railY, pw - 16, 2, railTrack);
         const int railFill = int(float(pw - 16) * remainFrac + 0.5f);
-        if (railFill > 0) rect(p, px + 8, railY, railFill, 2, rgb(236, 98, 92));
+        if (railFill > 0) rect(p, px + 8, railY, railFill, 2, pomo ? rgb(236, 98, 92) : rgb(52, 172, 118));
 
-        const uint16_t sec = scene.pomodoroRemainingSec();
+        const uint16_t sec = pomo ? scene.pomodoroRemainingSec() : scene.pomodoroBreakRemainingSec();
         char pBuf[16], cBuf[16];
         snprintf(pBuf, sizeof(pBuf), "%02u:%02u", unsigned(sec / 60), unsigned(sec % 60));
         if (mins >= 0) snprintf(cBuf, sizeof(cBuf), "%02d:%02d", mins / 60, mins % 60);
@@ -15471,11 +15618,17 @@ static void drawBubbleClock(uint16_t *p, const Scene &scene, bool popupActive, b
         const int totalW = 10 + pW + 6 + cW + extraWx;
         int sx = px + 2 + std::max(2, (innerW - totalW) / 2);
         const int textY = py + (deskClock ? 8 : 7);
-        // Cute tiny crayon tomato + countdown on left, subtle dot + real time + optional weather!
+        // Cute tiny crayon tomato (Focus) or fresh mint leaf (5-min Sea-Break)!
         const int tx = sx + 3, ty = textY + 3;
-        ellipse(p, tx, ty, 3, 3, rgb(232, 86, 82));
-        rect(p, tx - 1, ty - 4, 3, 2, rgb(88, 182, 114));
-        drawAsciiText(p, sx + 10, textY, pBuf, rgb(172, 48, 48), 1);
+        if (pomo) {
+            ellipse(p, tx, ty, 3, 3, rgb(232, 86, 82));
+            rect(p, tx - 1, ty - 4, 3, 2, rgb(88, 182, 114));
+            drawAsciiText(p, sx + 10, textY, pBuf, rgb(172, 48, 48), 1);
+        } else {
+            ellipse(p, tx, ty, 3, 2, rgb(56, 174, 118));
+            line(p, tx - 3, ty + 2, tx + 2, ty - 2, rgb(32, 128, 86));
+            drawAsciiText(p, sx + 10, textY, pBuf, rgb(32, 126, 88), 1);
+        }
         sx += 10 + pW;
         rect(p, sx + 2, textY + 3, 1, 2, rgb(146, 128, 124));
         sx += 6;
@@ -15584,9 +15737,10 @@ static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
     // Row 2 (y=100..125): [结束计时] when active OR [泡茶短时 / 番茄专注] mode toggle when idle + [纯净画框 / 退出纯净]
     const bool pureOn = scene.pureView() != PureViewMode::Off;
     const auto &pvLbl = pureOn ? guide_text::btnExitPure : guide_text::btnPureView;
-    const auto &leftLbl = scene.pomodoroActive() ? guide_text::btnStopTimer
+    const bool anyTimerActive = scene.pomodoroActive() || scene.pomodoroInBreak();
+    const auto &leftLbl = anyTimerActive ? guide_text::btnStopTimer
                         : (shortM ? guide_text::btnFocusMode : guide_text::btnShortMode);
-    const uint16_t leftBg = scene.pomodoroActive() ? coral
+    const uint16_t leftBg = anyTimerActive ? coral
                           : (shortM ? rgb(196, 238, 242) : rgb(255, 240, 186));
     roundedCard(p, 84, 100, 72, 25, 7, ink);
     roundedCard(p, 86, 102, 68, 21, 5, leftBg);
@@ -15922,6 +16076,14 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 204));
         drawStarBadge(pixels, bx + 11, by + 12, true);
         drawLabel(pixels, bx + 20, by + (bh - sLbl.h) / 2, sLbl, rgb(39, 47, 78));
+    } else if (scene.breakDoneBannerActive()) {
+        const auto &bLbl = guide_text::bannerBreakDone;
+        const int bw = bLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(206, 248, 226));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - bLbl.h) / 2, bLbl, rgb(39, 47, 78));
     } else if (scene.focusRewardBannerActive()) {
         const auto &fLbl = guide_text::bannerFocusReward;
         const int bw = fLbl.w + 26, bh = 24;
@@ -16696,11 +16858,17 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
     drawLabel(p, x + 24, 168, card[3], ink);
     if (inTank && scene) {
         const uint8_t mc = scene->speciesMoodCode(page);
-        const auto &mLbl = mc == 4 ? guide_text::moodSunbathe
+        const auto &mLbl = mc == 7 ? guide_text::moodParade
+                         : mc == 6 ? guide_text::moodGlassPeek
+                         : mc == 5 ? guide_text::moodHiding
+                         : mc == 4 ? guide_text::moodSunbathe
                          : mc == 3 ? guide_text::moodBestie
                          : mc == 2 ? guide_text::moodSleepy
                          : mc == 1 ? guide_text::moodHungry : guide_text::moodHappyFull;
-        const uint16_t mBg = mc == 3 ? rgb(255, 228, 236)
+        const uint16_t mBg = mc == 6 ? rgb(255, 224, 236)
+                           : mc == 5 ? rgb(206, 246, 220)
+                           : mc == 7 ? rgb(214, 242, 255)
+                           : mc == 3 ? rgb(255, 228, 236)
                            : mc == 4 ? rgb(255, 242, 198)
                            : mc == 2 ? rgb(222, 234, 250)
                            : mc == 1 ? rgb(255, 232, 214) : rgb(212, 246, 226);
@@ -17246,10 +17414,24 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
     chevron(p, 20, 17, -1, ink);
     line(p, 16, 17, 31, 17, ink);
 
-    // v12.0 22-Fish One-Screen Quick-Jump Grid (6 cols x 4 rows -> 1 tap jumps directly to any species!)
+    // v12.0 / v13.0 22-Fish One-Screen Quick-Jump Grid (6 cols x 4 rows + live collection progress pill!)
     if (gridOpen) {
-        drawLabel(p, 44 + (W - 48 - int(guide_text::guideGridTitle.w)) / 2,
+        drawLabel(p, 44 + (200 - int(guide_text::guideGridTitle.w)) / 2,
                   7 + (21 - int(guide_text::guideGridTitle.h)) / 2, guide_text::guideGridTitle, cream);
+        if (scene) {
+            unsigned unlockedCnt = 0;
+            for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+                if (scene->isUnlocked(sp)) ++unlockedCnt;
+            }
+            char progTxt[14];
+            snprintf(progTxt, sizeof(progTxt), "%u/%d %u/%d",
+                     unlockedCnt, TotalSpeciesCount, scene->fishCount(), N);
+            const int pillX = 242, pillW = 72;
+            roundedCard(p, pillX, 5, pillW, 25, 7, ink);
+            roundedCard(p, pillX + 2, 7, pillW - 4, 21, 5, rgb(216, 248, 232));
+            const int pw = asciiTextWidth(progTxt, 1);
+            drawAsciiText(p, pillX + 2 + std::max(1, (pillW - 4 - pw) / 2), 14, progTxt, rgb(34, 118, 108), 1);
+        }
         uint8_t idR[32], idG[64], idB[32];
         for (int i = 0; i < 32; ++i) { idR[i] = uint8_t(i); idB[i] = uint8_t(i); }
         for (int i = 0; i < 64; ++i) idG[i] = uint8_t(i);
@@ -17621,7 +17803,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V12.0 %s", diag.ffatReady ? "FS:OK" : "FS:--");
+    snprintf(buf, sizeof(buf), "FW:V13.0 %s", diag.ffatReady ? "FS:OK" : "FS:--");
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

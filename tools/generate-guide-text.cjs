@@ -379,6 +379,11 @@ label('guideGridTitle', '22种小鱼速览 · 点选直达', 12);
 label('guideGridHint', '绿=在缸 · 金=常驻 · 轻点直达', 10);
 label('bannerUsbCharge', '已接通充电 · 星光充能中!', 12);
 label('bannerBatUnplug', '纯电池模式 · 预计', 12);
+// v13.0 Pomodoro 5-Min Break Loop & Live Fish Guide Mood States
+label('bannerBreakDone', '海底休息结束 · 元气继续出发!', 12);
+label('moodHiding', '躲草丛玩', 10);
+label('moodGlassPeek', '贴玻璃看你', 10);
+label('moodParade', '开心巡游中', 10);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));
