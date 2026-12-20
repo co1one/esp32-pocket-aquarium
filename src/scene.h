@@ -609,6 +609,12 @@ public:
     void triggerInstantSnap();
     bool snapSavedBannerActive() const { return time < snapSavedBannerUntil; }
     bool popSoundEventEx(SoundEvent &outEv, float &outPan);
+    // v11.0 Front-Glass Gravity Sliding Dewdrops, Tappable Bubble Rings & Feeding Race Theater!
+    bool spawnGlassDewdrop(float x = -1.0f, float y = 36.0f);
+    bool tapGlassDewdrop(float x, float y);
+    unsigned activeGlassDewdrops() const;
+    bool popBubbleRing(float x, float y);
+    uint32_t foodRaceCount() const { return foodRaces; }
     bool tapHermit(float x, float y);
     bool hermitHiding() const { return time < hermit.hideUntil; }
     uint8_t hermitShellStyle() const { return hermit.shellStyle; }
@@ -1284,6 +1290,17 @@ private:
     float favGreetBannerUntil = -1.0f;
     float snapSavedBannerUntil = -1.0f;
     uint32_t v10Rng = 0x102026A5u;
+    // v11.0 Caustics, Front-Glass Dewdrops & Living Theater 2.0 state (isolated v11Rng!)
+    struct GlassDewdrop {
+        bool active = false;
+        float x = 0.0f, y = 36.0f, vx = 0.0f, vy = 9.0f;
+        float r = 3.2f, pause = 0.0f, age = 0.0f;
+    };
+    GlassDewdrop dewdrops[3]{};
+    float nextDewdropIn = 18.0f;
+    uint32_t foodRaces = 0;
+    float bubbleRingBreathCd = 18.0f;
+    uint32_t v11Rng = 0x112026C3u;
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;
     uint8_t savedVolume = DefaultVolume;

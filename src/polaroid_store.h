@@ -46,6 +46,11 @@ struct HardwareDiagView {
     float tiltX = 0.0f, tiltY = 0.0f;
     bool touchOk = true;
     char wifiSsid[24]{};
+    // v11.0 Rolling live FPS sparkline history (28 samples, stored as uint8_t(fps * 2) for 0.5 FPS resolution!)
+    static constexpr int FpsHistCap = 28;
+    uint8_t fpsHist[FpsHistCap]{};
+    uint8_t fpsHistCount = 0;
+    uint8_t fpsHistHead = 0;
 };
 
 #ifdef ARDUINO

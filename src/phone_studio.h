@@ -193,7 +193,7 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
 // Phone Wireless Studio 3.0 (100% offline-capable in SoftAP or LAN, 0 Wi-Fi power when closed!).
 static const char kPhoneStudioHtml[] PROGMEM = R"HTML(<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>口袋蜡笔鱼缸 · 手机小屋 3.0</title>
+<title>口袋蜡笔鱼缸 · 手机小屋 4.0</title>
 <style>
 body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
 .card{max-width:420px;margin:0 auto 12px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:13px;box-shadow:0 3px 0 #c6e2e4}
@@ -206,6 +206,9 @@ img{width:100%;border-radius:10px;border:2px solid #272f4e;image-rendering:pixel
 .grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:6px}
 .chip{padding:7px 4px;border-radius:10px;border:2px solid #272f4e;background:#fff;font-weight:700;font-size:12px;color:#272f4e;cursor:pointer;text-align:center}
 .chip.mint{background:#c2f2df}.chip.peach{background:#ffdec8}.chip.sky{background:#c6eef8}.chip.gold{background:#fff0b4}
+.pills{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.pill{padding:3px 7px;border-radius:99px;border:1.5px solid #272f4e;background:#eaf8fa;font-size:11px;font-weight:700;color:#272f4e}
+.pill.star{background:#fff1be}
 .thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
 .thumb{border:2px solid #272f4e;border-radius:8px;overflow:hidden;cursor:pointer;background:#d2eef2;text-align:center;font-size:11px;padding-bottom:2px}
 .thumb.sel{border-color:#e8745a;box-shadow:0 0 0 2px #ffcab8}
@@ -215,8 +218,10 @@ input[type=text],input[type=time],select{width:100%;box-sizing:border-box;paddin
 label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:#2c7080;font-weight:700}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 3.0</h1>
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 4.0</h1>
 <p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8</p>
+<div class="pills" id="live"></div>
+<div class="pills" id="roster"></div>
 </div>
 <div class="card">
 <h2>📸 拍立得成长相册墙（最多存 12 张）</h2>
@@ -307,12 +312,27 @@ function selPhoto(s){
   const dl=document.getElementById('dlpic');dl.href=u;dl.download='aquarium_snap_'+(s<0?'live':(s+1))+'.bmp';
   document.querySelectorAll('.thumb').forEach(el=>el.classList.toggle('sel',Number(el.dataset.s)===s));
 }
+const SP=['金鱼','蓝倒吊','斗鱼','小丑鱼','珍珠马甲','孔雀鱼','斑点鲀','霓虹灯','神仙鱼','七彩鱼','小海马','狮子鱼','金斑豚','珊瑚豚','星水母','美西螈','小章鱼','小海龟','小木瓜','丹顶鲤','小白鲸','叶海龙'];
 async function refreshStatus(){
   try{
     const r=await fetch('/status');const j=await r.json();
     document.getElementById('nc').textContent=j.notes;
     document.getElementById('nmc').textContent=j.names;
     document.getElementById('gc').textContent=j.gallery||0;
+    const lv=document.getElementById('live');lv.innerHTML='';
+    const addP=(t,cls='')=>{const s=document.createElement('span');s.className='pill '+cls;s.textContent=t;lv.appendChild(s);};
+    if(j.usb!==undefined)addP(j.usb?`⚡ USB供电 ${j.batPct>=0?j.batPct+'%':''}`:`🔋 电量 ${j.batPct}% (${(j.vbat||0).toFixed(2)}V)`);
+    if(j.temp!==undefined&&j.temp>-90)addP(`🌡️ ${j.temp}°C`);
+    if(j.fps!==undefined)addP(`✨ ${Number(j.fps).toFixed(1)} FPS`);
+    if(j.days!==undefined)addP(`📅 陪伴 ${j.days} 天 · 投喂 ${j.meals||0} 次`);
+    const ro=document.getElementById('roster');ro.innerHTML='';
+    if(Array.isArray(j.roster)){
+      j.roster.forEach(f=>{
+        const s=document.createElement('span');s.className='pill'+(f.st>=3?' star':'');
+        s.textContent=`${f.pin?'📌':''}${SP[f.sp]||('#'+f.sp)} ${'★'.repeat(f.st)}${'☆'.repeat(3-f.st)} (${f.aff})`;
+        ro.appendChild(s);
+      });
+    }
     if(j.alarm){document.getElementById('altm').value=j.alarm;document.getElementById('alon').value=j.alarmOn?'1':'0';}
     const g=document.getElementById('gal');g.innerHTML='';
     const cnt=j.gallery||0;

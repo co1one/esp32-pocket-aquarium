@@ -9,6 +9,7 @@
 #include "../src/power_logic.h"
 #include "../src/grass_drag.h"
 #include "../src/phone_studio.h"
+#include "../src/mini_qr.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -4429,4 +4430,98 @@ static void testV100GrandFinale() {
     }
 }
 
-int main(){testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV110CausticsQrAndCraft() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+
+    // 1. ISO-18004 MiniQr V1 / V2 / V3 encoding & Phone Studio / Wi-Fi Portal QR overlays!
+    {
+        MiniQr q;
+        assert(!q.encode(nullptr) && !q.encode(""));
+        assert(q.encode("http://10.0.0.1") && q.valid() && q.size() == 21);
+        assert(q.encode("http://172.20.10.2") && q.size() == 25);
+        assert(q.encode("WIFI:T:nopass;S:Aquarium-WiFi;;") && q.size() == 25);
+        assert(q.encode("http://192.168.123.234/aquarium/studio/v11?ok=1") && q.size() == 29);
+        assert(!q.encode("01234567890123456789012345678901234567890123456789012345")); // >53B rejected cleanly
+        assert(q.at(0, 0) && q.at(3, 3) && !q.at(1, 1) && q.at(4 * 3 + 9, 8));
+
+        drawWifiPortalOverlay(frame.data(), 1.2f);
+        drawPhoneStudioOverlay(frame.data(), 1.2f, "CONNECTING...", "LAN WIFI");
+        drawPhoneStudioOverlay(frame.data(), 1.2f, "172.20.10.2", "HTTP://172.20.10.2");
+    }
+
+    // 2. Daytime Underwater Caustics + Sunbeam Dorsal Highlight + Gravity Sliding Glass Dewdrops!
+    {
+        Scene s(2101u);
+        s.setQuiet(false, true);
+        s.applyClockMinutes(12 * 60 + 30, true);
+        assert(s.activeGlassDewdrops() == 0);
+        assert(s.spawnGlassDewdrop(140.0f, 42.0f));
+        assert(s.activeGlassDewdrops() == 1);
+        s.setTilt(0.45f, 0.25f);
+        for (int k = 0; k < 25; ++k) s.step(0.05f);
+        assert(s.activeGlassDewdrops() == 1);
+        for (int t = 0; t < 4; ++t) {
+            s.setTheme(static_cast<TankTheme>(t));
+            drawAquarium(frame.data(), s);
+        }
+        Scene dt(2102u);
+        assert(dt.spawnGlassDewdrop(160.0f, 70.0f));
+        assert(dt.tapGlassDewdrop(164.0f, 72.0f));
+        assert(dt.activeGlassDewdrops() == 0);
+    }
+
+    // 3. Fish Theater 2.0: Feeding Race + 3-Star Cozy Bubble-Ring & Pop + Octopus Cave-Nap Camo!
+    {
+        Scene s(2103u);
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[1].activity = FishActivity::Swim;
+        s.fish[0].hunger = 0.85f;
+        s.fish[1].hunger = 0.85f;
+        s.fish[0].x = 152.0f; s.fish[0].y = 100.0f; s.fish[0].vx = 20.0f;
+        s.fish[1].x = 132.0f; s.fish[1].y = 100.0f; s.fish[1].vx = 24.0f;
+        assert(s.feed(156.0f, 100.0f));
+        s.step(0.05f);
+        assert(s.foodRaceCount() >= 1);
+        assert(s.fish[1].mood == FishMood::Question);
+
+        Scene br(2104u);
+        br.addAffection(br.fish[0].species, 80);
+        br.fish[0].activity = FishActivity::Swim;
+        br.fish[0].hunger = 0.05f;
+        br.fish[0].nextRest = 9999.0f;
+        for (int k = 0; k < 420 && br.activeBubbleRings() == 0; ++k) br.step(0.05f);
+        assert(br.activeBubbleRings() >= 1);
+        br.fish[0].species = 16;
+        br.fish[0].fullUntil = br.time + 5.0f;
+        br.fish[0].x = float(br.cavePositionX());
+        br.step(0.05f);
+        assert(br.fish[0].camoUntil > br.time);
+        drawAquarium(frame.data(), br);
+    }
+
+    // 4. Live FPS Sparkline Graph in Diagnostics Dashboard & Critical <=12% Low-Battery Banner!
+    {
+        HardwareDiagView dv{};
+        dv.fps = 32.4f; dv.renderMs = 20; dv.spiMs = 10;
+        dv.freeHeapKb = 31; dv.freePsramKb = 5915; dv.albumCount = 8; dv.ffatReady = true;
+        dv.vbat = 3.55f; dv.batPct = 11; dv.usbPowered = false; dv.ecoMode = true; dv.estMinutes = 42;
+        dv.tiltX = 0.04f; dv.tiltY = -0.02f; dv.touchOk = true;
+        std::snprintf(dv.wifiSsid, sizeof(dv.wifiSsid), "cococo");
+        drawDiagnosticsCard(frame.data(), dv, 1.0f);
+        for (int i = 0; i < HardwareDiagView::FpsHistCap; ++i) {
+            dv.fpsHist[i] = uint8_t(58 + (i % 7) * 2);
+        }
+        dv.fpsHistCount = HardwareDiagView::FpsHistCap;
+        dv.fpsHistHead = 11;
+        drawDiagnosticsCard(frame.data(), dv, 2.0f);
+
+        Scene batS(2105u);
+        PowerStatus critPwr{};
+        critPwr.voltage = 3.52f; critPwr.percent = 11; critPwr.batteryPresent = true;
+        critPwr.usbPowered = false; critPwr.lowBattery = true; critPwr.ecoMode = true;
+        drawAquarium(frame.data(), batS, &critPwr);
+    }
+}
+
+int main(){testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

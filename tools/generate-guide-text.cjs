@@ -369,6 +369,10 @@ label('bannerPearlMarble', '贝壳滚出小珍珠! 倾斜板子玩滚珠', 12);
 label('bannerFocusReward', '专注完成! 奖励彩虹仙女饵+烟花', 12);
 label('bannerSnapSaved', '已抓拍存入永久拍立得相册!', 12);
 label('bannerFavGreet', '头号爱鱼游来贴玻璃打招呼啦!', 12);
+// v11.0 QR Connect, Caustics, Dewdrops & Critical Low-Battery Warning labels
+label('qrScanHint', '手机扫码直达小屋', 11);
+label('qrWifiHint', '扫码直连配网热点', 11);
+label('critBatWarn', '电量极低(<=12%) 请尽快充电!', 12);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

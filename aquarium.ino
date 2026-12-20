@@ -122,6 +122,12 @@ static uint32_t transferTotalUs;
 static float diagFps = 0.0f;
 static uint16_t diagRenderMs = 0;
 static uint16_t diagSpiMs = 0;
+static uint8_t fpsHistBuf[aquarium::HardwareDiagView::FpsHistCap]{};
+static uint8_t fpsHistCount = 0;
+static uint8_t fpsHistHead = 0;
+static uint32_t lastFpsHistMs = 0;
+static uint32_t fpsHistFrames = 0;
+static uint32_t lastCritBatCueMs = 0;
 static uint32_t albumSlideLastMs = 0;
 static bool bootGreeted = false;
 static constexpr uint32_t FrameIntervalUs = 20000;    // Up to 50 FPS via 80MHz SPI GDMA ping-pong pipeline!
@@ -1356,12 +1362,30 @@ static void performPhoneStudio() {
     server.send_P(200, "text/html; charset=utf-8", aquarium::kPhoneStudioHtml);
   });
   server.on("/status", HTTP_GET, [&]() {
-    char js[128];
-    snprintf(js, sizeof(js),
-             "{\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d}",
+    const auto pwr = power.status();
+    String js;
+    js.reserve(512);
+    char headBuf[240];
+    snprintf(headBuf, sizeof(headBuf),
+             "{\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
+             "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,\"roster\":[",
              scene.customBottleNoteCount(), scene.customFishNameCount(),
              unsigned(polaroidGalleryCount), unsigned(scene.alarmHourValue()),
-             unsigned(scene.alarmMinuteValue()), scene.isAlarmEnabled() ? 1 : 0);
+             unsigned(scene.alarmMinuteValue()), scene.isAlarmEnabled() ? 1 : 0,
+             double(pwr.voltage), int(pwr.percent), pwr.usbPowered ? 1 : 0,
+             int(scene.realTemperatureC()), double(diagFps),
+             unsigned(scene.companionDays), (unsigned long)scene.meals);
+    js += headBuf;
+    for (unsigned i = 0; i < scene.fishCount(); ++i) {
+      const uint8_t sp = scene.fish[i].species;
+      char fBuf[48];
+      snprintf(fBuf, sizeof(fBuf), "%s{\"sp\":%u,\"aff\":%u,\"st\":%u,\"pin\":%d}",
+               i > 0 ? "," : "", unsigned(sp),
+               unsigned(sp < aquarium::TotalSpeciesCount ? scene.affection[sp] : 0),
+               unsigned(scene.affectionStars(sp)), scene.isPinned(sp) ? 1 : 0);
+      js += fBuf;
+    }
+    js += "]}";
     server.send(200, "application/json", js);
   });
   server.on("/sync_time", HTTP_POST, [&]() {
@@ -2405,6 +2429,25 @@ void loop() {
     uiFadeStep = 1;
   }
   lastUiScreenKey = curScreenKey;
+  // v11.0 1-second rolling FPS sparkline ring buffer & polite critical low-battery audio cue (<=12% pure battery!)
+  ++fpsHistFrames;
+  if (lastFpsHistMs == 0) lastFpsHistMs = nowMs;
+  if (nowMs - lastFpsHistMs >= 1000UL) {
+    const float instFps = float(fpsHistFrames * 1000.0) / float(nowMs - lastFpsHistMs);
+    const int q = int(instFps * 2.0f + 0.5f);
+    fpsHistBuf[fpsHistHead] = static_cast<uint8_t>(q < 0 ? 0 : (q > 120 ? 120 : q));
+    fpsHistHead = static_cast<uint8_t>((fpsHistHead + 1u) % aquarium::HardwareDiagView::FpsHistCap);
+    if (fpsHistCount < aquarium::HardwareDiagView::FpsHistCap) ++fpsHistCount;
+    fpsHistFrames = 0;
+    lastFpsHistMs = nowMs;
+  }
+  if (!pwr.usbPowered && pwr.batteryPresent && pwr.percent >= 0 && pwr.percent <= 12 &&
+      !scene.isMuted() && scene.volume() > 0 &&
+      (lastCritBatCueMs == 0 || nowMs - lastCritBatCueMs >= 180000UL)) {
+    lastCritBatCueMs = nowMs;
+    audio.play(aquarium::SoundEvent::HydrateCue, 0.0f);
+    Serial.printf("aquarium critical battery gentle cue pct=%d vbat=%.2fV\n", int(pwr.percent), pwr.voltage);
+  }
   if (guide.diagnosticsOpened()) {
     aquarium::HardwareDiagView dv{};
     const uint32_t winMs = nowMs > lastReportMs ? (nowMs - lastReportMs) : 1u;
@@ -2427,6 +2470,9 @@ void loop() {
     dv.touchOk = touchReady;
     strncpy(dv.wifiSsid, wifiSsid, sizeof(dv.wifiSsid) - 1);
     dv.wifiSsid[sizeof(dv.wifiSsid) - 1] = '\0';
+    memcpy(dv.fpsHist, fpsHistBuf, sizeof(dv.fpsHist));
+    dv.fpsHistCount = fpsHistCount;
+    dv.fpsHistHead = fpsHistHead;
     aquarium::drawDiagnosticsCard(frame, dv, scene.time);
   } else if (guide.albumOpened()) {
     aquarium::PolaroidAlbumView av{};
