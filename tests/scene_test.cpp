@@ -8,6 +8,7 @@
 #include "../src/audio_synth.h"
 #include "../src/power_logic.h"
 #include "../src/grass_drag.h"
+#include "../src/phone_studio.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -3341,4 +3342,200 @@ static void testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat() {
     assert(f.fish[0].quirk == FishQuirk::LoopRoll);
 }
 
-int main(){testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV30HardwareEcosystemWardrobeBreathAndStudio() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+
+    // 1. Flip-to-Sleep (face-up armed -> face-down >1.05s sleeps -> flipped upright wakes!)
+    {
+        MotionInput m;
+        for (int i = 0; i < 20; ++i) assert(!m.update(0.0f, -0.2f, -0.98f, 0.04f));
+        assert(!m.faceDownSleeping());
+        for (int i = 0; i < 40; ++i) m.update(0.0f, 0.0f, 0.98f, 0.04f);
+        assert(m.faceDownSleeping());
+        for (int i = 0; i < 20; ++i) m.update(0.0f, -0.3f, -0.95f, 0.04f);
+        assert(!m.faceDownSleeping());
+    }
+
+    // 2. Knock-on-Desk double-knock below shake threshold -> triggers consumeDoubleKnock & Scene::onDeskKnock!
+    {
+        MotionInput m;
+        for (int i = 0; i < 15; ++i) assert(!m.update(0.0f, -0.2f, -0.98f, 0.04f));
+        // Knock 1 (+0.22g pulse on Z, below 0.32g shake threshold!)
+        assert(!m.update(0.0f, -0.2f, -0.76f, 0.04f));
+        // Brief calm gap (~0.16s)
+        for (int i = 0; i < 4; ++i) assert(!m.update(0.0f, -0.2f, -0.98f, 0.04f));
+        // Knock 2 (+0.22g pulse on Z)
+        assert(!m.update(0.0f, -0.2f, -0.76f, 0.04f));
+        assert(m.consumeDoubleKnock());
+        assert(!m.consumeDoubleKnock());
+
+        Scene s(1201u);
+        s.onDeskKnock();
+        assert(s.deskKnockActive());
+        assert(s.fish[0].zTarget >= 0.90f);
+    }
+
+    // 3. Underwater Snowglobe (upside-down invert -> upright return) + Zero-G lift!
+    {
+        MotionInput m;
+        for (int i = 0; i < 15; ++i) m.update(0.0f, -0.96f, -0.15f, 0.04f); // normal upright (down = +0.96)
+        for (int i = 0; i < 25; ++i) m.update(0.0f, 0.96f, -0.10f, 0.04f);  // inverted upside-down (down = -0.96)
+        bool triggered = false;
+        for (int i = 0; i < 25; ++i) {
+            m.update(0.0f, -0.94f, -0.15f, 0.04f); // returned upright!
+            if (m.consumeSnowglobe()) { triggered = true; break; }
+        }
+        assert(triggered);
+
+        Scene s(1202u);
+        s.triggerSnowglobe();
+        assert(s.snowglobeActive());
+        for (int k = 0; k < 60; ++k) s.step(0.05f); // ~3.0s near midpoint!
+        assert(s.snowglobeLift() > 0.85f);
+        s.draw(frame.data());
+    }
+
+    // 4. Night Lanternfish visitor + tap bulb color cycle!
+    {
+        Scene s(1203u);
+        s.setQuiet(true);
+        assert(s.spawnLanternfish() && s.lanternfishActive());
+        for (int k = 0; k < 80; ++k) s.step(0.05f);
+        const uint8_t c0 = s.lanternBulbColor();
+        assert(s.tapLanternfish(s.lanternX(), s.lanternY()));
+        assert(s.lanternBulbColor() == (c0 + 1) % 3);
+        s.draw(frame.data());
+    }
+
+    // 5. Sunken Treasure Chest + Shy Shell-Swapping Hermit Crab!
+    {
+        Scene s(1204u);
+        assert(s.tapChest(s.chestPositionX(), s.chestPositionY() - 6.0f));
+        assert(s.chestOpen() && s.chestBannerActive());
+        assert(s.tapHermit(s.hermitPositionX(), s.hermitPositionY() - 4.0f));
+        assert(s.hermitHiding());
+        // Let hide expire, drop spare shell right next to hermit, watch it inspect & swap shells!
+        for (int k = 0; k < 80; ++k) s.step(0.05f);
+        assert(!s.hermitHiding());
+        const uint8_t oldStyle = s.hermitShellStyle();
+        assert(s.spawnSpareHermitShell(s.hermitPositionX() + 6.0f));
+        assert(s.hermitSpareActive());
+        for (int k = 0; k < 50; ++k) s.step(0.05f);
+        assert(!s.hermitSpareActive());
+        assert(s.hermitShellStyle() != oldStyle);
+        assert(s.hermitBannerActive());
+    }
+
+    // 6. Midnight Shooting Star Wish (drops Rainbow Fairy Treat!) + Four Seasons!
+    {
+        Scene s(1205u);
+        s.setQuiet(true);
+        s.applyCalendarDate({2026, 4, 15}); assert(s.currentSeason() == 0);
+        s.applyCalendarDate({2026, 7, 15}); assert(s.currentSeason() == 1);
+        s.applyCalendarDate({2026, 10, 15}); assert(s.currentSeason() == 2);
+        s.applyCalendarDate({2026, 12, 20}); assert(s.currentSeason() == 3);
+        assert(s.spawnShootingStar() && s.shootingStarActive());
+        s.step(0.3f);
+        assert(s.wishOnShootingStar(160.0f, 96.0f));
+        assert(!s.shootingStarActive() && s.starWishBannerActive());
+        bool hasFairy = false;
+        for (const auto &pel : s.food) if (pel.active && pel.fairy) hasFairy = true;
+        assert(hasFairy);
+    }
+
+    // 7. 3-Star Hat Wardrobe cycle, restore & FishGuide tap hitbox!
+    {
+        Scene s(1206u);
+        s.addAffection(0, 100);
+        assert(s.speciesHat(0) == 0);
+        assert(s.cycleSpeciesHat(0) == 1 && s.hatsDirty);
+        assert(s.cycleSpeciesHat(0) == 2);
+        Scene s2(1207u);
+        s2.restoreSpeciesHats(s.allSpeciesHats(), TotalSpeciesCount);
+        assert(s2.speciesHat(0) == 2 && !s2.hatsDirty);
+
+        auto tapGuide = [](FishGuide &fg, int x, int y, uint32_t t0) {
+            TouchPoint pt{x, y};
+            fg.sample(&pt, t0);
+            fg.sample(nullptr, t0 + 20);
+            fg.sample(nullptr, t0 + 40);
+            return fg.sample(nullptr, t0 + 60);
+        };
+        FishGuide g;
+        g.setPage(0);
+        tapGuide(g, 301, 21, 10);
+        assert(g.opened());
+        assert(tapGuide(g, 126, 87, 100) == FishGuide::Action::GuideCycleHat);
+    }
+
+    // 8 & 9. Laser Dot Toy + 4-7-8 Breathing Guide Halo + Hub Popup Row 4 hitboxes!
+    {
+        Scene s(1208u);
+        s.startLaserToy(150.0f, 110.0f);
+        assert(s.laserActive());
+        s.moveLaserToy(210.0f, 95.0f);
+        assert(std::fabs(s.laserPosX() - 210.0f) < 1.0f);
+        for (int k = 0; k < 10; ++k) s.step(0.05f);
+        s.draw(frame.data());
+
+        s.startBreathingGuide(57.0f);
+        assert(s.breathingActive() && !s.laserActive());
+        assert(s.breathingPhase() == 0); // 0..4s Inhale
+        for (int k = 0; k < 45; ++k) s.step(0.1f); // 4.5s -> Hold
+        assert(s.breathingPhase() == 1);
+        for (int k = 0; k < 70; ++k) s.step(0.1f); // 11.5s -> Exhale
+        assert(s.breathingPhase() == 2);
+        s.draw(frame.data());
+        assert(s.tapWater(160.0f, 120.0f) && !s.breathingActive()); // Tap exits cleanly!
+
+        auto tapGuide = [](FishGuide &fg, int x, int y, uint32_t t0) {
+            TouchPoint pt{x, y};
+            fg.sample(&pt, t0);
+            fg.sample(nullptr, t0 + 20);
+            fg.sample(nullptr, t0 + 40);
+            return fg.sample(nullptr, t0 + 60);
+        };
+        FishGuide g;
+        g.openPopup(FishGuide::Popup::Pomodoro);
+        assert(tapGuide(g, 120, 174, 10) == FishGuide::Action::StartLaserToy);
+        g.openPopup(FishGuide::Popup::Pomodoro);
+        assert(tapGuide(g, 200, 174, 100) == FishGuide::Action::StartBreathing);
+    }
+
+    // 10. Phone Studio 24-bit BMP Encoder + Hex Bitmap Decoder + Custom Drift Bottle Whisper Notes!
+    {
+        uint8_t hdr[BmpHeaderSize]{};
+        encodeBmpHeader24(hdr, W, H);
+        assert(hdr[0] == 'B' && hdr[1] == 'M');
+        const uint32_t fileSize = uint32_t(hdr[2]) | (uint32_t(hdr[3]) << 8) |
+                                  (uint32_t(hdr[4]) << 16) | (uint32_t(hdr[5]) << 24);
+        assert(fileSize == uint32_t(BmpHeaderSize + W * 3 * H));
+        uint16_t testRow[3] = {0xF800u, 0x07E0u, 0x001Fu}; // Red, Green, Blue in RGB565
+        uint8_t bgr[9]{};
+        encodeRgb565RowToBgr24(testRow, bgr, 3);
+        assert(bgr[2] == 255 && bgr[1] == 0 && bgr[0] == 0);   // Red -> BGR(0,0,255)
+        assert(bgr[5] == 0 && bgr[4] == 255 && bgr[3] == 0);   // Green -> BGR(0,255,0)
+        assert(bgr[8] == 0 && bgr[7] == 0 && bgr[6] == 255);   // Blue -> BGR(255,0,0)
+
+        uint8_t bits[8]{};
+        assert(decodeHexBitmap("A5FF01", bits, sizeof(bits)) == 3);
+        assert(bits[0] == 0xA5u && bits[1] == 0xFFu && bits[2] == 0x01u);
+
+        Scene s(1209u);
+        assert(s.appendCustomBottleNote(0, 0, nullptr, "HELLO FISH!"));
+        assert(s.customBottleNoteCount() == 1 && s.bottleNotesDirty);
+        assert(s.spawnWonder(WonderType::Bottle));
+        // Tap right on the floating drift bottle -> unrolls parchment whisper card!
+        s.step(0.1f);
+        // Drift bottle spawns around x=90..230, y=28; verify showBottleNoteCard & render!
+        s.showBottleNoteCard(0, 6.0f);
+        assert(s.bottleNoteCardActive());
+        s.draw(frame.data());
+        drawPhoneStudioOverlay(frame.data(), 1.2f, "192.168.4.1", "WIFI: AQUARIUM-28");
+        s.clearCustomBottleNotes();
+        assert(s.customBottleNoteCount() == 0);
+    }
+}
+
+int main(){testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

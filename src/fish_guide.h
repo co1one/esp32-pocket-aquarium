@@ -18,9 +18,10 @@ public:
         CyclePureView, TogglePureViewQuick, ToggleGlassMist, CycleHydrate, PeekHud, SyncNetwork, StartWifiPortal,
         ClockHourDec, ClockHourInc, ClockMinDec, ClockMinInc, SaveClockTime,
         StartPomo15, StartPomo25, StartPomo45, StopPomo,
+        StartLaserToy, StartBreathing, StartPhoneStudio,
         BrightnessSlide, BrightnessSlideEnd,
         VolumeSlide, VolumeSlideEnd,
-        GuidePoke, GuideInvite, GuidePin, GuideNextInTank, SelectCharm, ReplayWonder
+        GuidePoke, GuideInvite, GuidePin, GuideCycleHat, GuideNextInTank, SelectCharm, ReplayWonder
     };
 
     bool opened() const { return open; }
@@ -196,6 +197,10 @@ public:
                         if (start.x < 160) return Action::SyncNetwork;
                         return Action::StartWifiPortal;
                     }
+                    if (start.y > 160 && start.y <= 192) {
+                        if (start.x < 160) return Action::StartLaserToy;
+                        return Action::StartBreathing;
+                    }
                 }
                 return Action::None;
             }
@@ -313,7 +318,7 @@ public:
 
         // Active popup hitboxes (Brightness, Volume, or Unified Clock/Weather/Pomodoro hub).
         if (popup == Popup::Pomodoro) {
-            if (point->x >= 74 && point->x <= 246 && point->y >= 40 && point->y <= 184) {
+            if (point->x >= 74 && point->x <= 246 && point->y >= 40 && point->y <= 212) {
                 pomoBtnPress = true;
                 popupTimer = PopupDuration * 1.6f;
                 return Action::None;
@@ -451,7 +456,10 @@ private:
                     if (start.x >= 164 && start.x <= 304) { charmSlot = 4; return Action::SelectCharm; }
                 }
             } else if (selected < TotalSpeciesCount) {
-                if (start.x >= 16 && start.x <= 96 && start.y >= 110 && start.y <= 136) {
+                if (start.x >= 94 && start.x <= 165 && start.y >= 76 && start.y <= 98) {
+                    previewReact = 1.15f;
+                    return Action::GuideCycleHat;
+                } else if (start.x >= 16 && start.x <= 96 && start.y >= 110 && start.y <= 136) {
                     return Action::GuideInvite;
                 } else if (start.x >= 97 && start.x <= 164 && start.y >= 110 && start.y <= 136) {
                     return Action::GuidePin;
@@ -511,7 +519,12 @@ private:
                 if (start.x >= 160 && start.x <= 306) return Action::CycleHydrate;
             }
         } else {
-            // Tab 2 (更多管理): Card 1 = Randomize Tank + Default Layout; Card 2 = 3-Step Confirmed Soft Cache Reset!
+            // Tab 2 (更多管理): Card 1 = Randomize Tank + Default Layout + Phone Studio; Card 2 = 3-Step Soft Cache Reset!
+            if (start.y >= 44 && start.y <= 78 && start.x >= 206 && start.x <= 306) {
+                resetClearCacheConfirm();
+                settingsOpen = false;
+                return Action::StartPhoneStudio;
+            }
             if (start.y >= 84 && start.y <= 120) {
                 if (start.x >= 18 && start.x <= 208) {
                     resetClearCacheConfirm();
@@ -558,4 +571,5 @@ void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &p
 void drawShutdownAnimation(uint16_t *pixels, float progress, float time);
 void drawSyncingOverlay(uint16_t *pixels, float time);
 void drawWifiPortalOverlay(uint16_t *pixels, float time);
+void drawPhoneStudioOverlay(uint16_t *pixels, float time, const char *urlText, const char *apHint);
 }

@@ -404,6 +404,7 @@ public:
     void callFishToGlass(float x, float y);
     bool photoRallyActive() const { return time < photoRallyUntil; }
     bool polaroidFrameActive() const { return photoFrameAge >= 0.0f && photoFrameAge < 1.55f; }
+    bool polaroidSnapReady() const { return photoFrameAge >= 0.22f && photoFrameAge < 0.42f; }
     bool dropFairyTreat(float x, float y);
     uint8_t activeCharmAnimKind() const { return charmAnimAge >= 0.0f ? charmAnimKind : 0; }
     unsigned activeBabies() const;
@@ -462,6 +463,72 @@ public:
     bool tapAnemone(float x, float y);
     bool tapGardenEels(float x, float y);
     bool gardenEelAtTouch(float x, float y) const;
+    // Stage 2: Night Lanternfish, Sunken Treasure Chest + Bubble Column, Hermit Crab, Shooting Star & Seasons!
+    bool spawnLanternfish();
+    bool lanternfishActive() const { return lantern.active; }
+    uint8_t lanternBulbColor() const { return lantern.bulbColor; }
+    float lanternX() const { return lantern.x; }
+    float lanternY() const { return lantern.y; }
+    bool tapLanternfish(float x, float y);
+    bool tapChest(float x, float y);
+    bool chestOpen() const { return time < chestOpenUntil; }
+    bool chestBannerActive() const { return time < chestBannerUntil; }
+    float chestPositionX() const { return chestX; }
+    float chestPositionY() const { return chestY; }
+    bool tapHermit(float x, float y);
+    bool hermitHiding() const { return time < hermit.hideUntil; }
+    uint8_t hermitShellStyle() const { return hermit.shellStyle; }
+    float hermitPositionX() const { return hermit.x; }
+    float hermitPositionY() const { return hermit.y; }
+    bool spawnSpareHermitShell(float atX = -1.0f);
+    bool hermitSpareActive() const { return hermit.spareActive; }
+    bool hermitBannerActive() const { return time < hermitBannerUntil; }
+    bool spawnShootingStar();
+    bool shootingStarActive() const { return star.active && !star.wished; }
+    bool wishOnShootingStar(float x, float y);
+    bool starWishBannerActive() const { return time < starWishBannerUntil; }
+    uint8_t currentSeason() const; // 0=Spring, 1=Summer, 2=Autumn, 3=Winter, 255=unset
+    // Stage 3: 3-Star Hat Wardrobe, Underwater Laser Dot Toy, 4-7-8 Breathing Guide Halo!
+    static constexpr uint8_t HatStyleCount = 5; // 0=Crown/Xmas, 1=PinkBow, 2=Pirate, 3=Sprout, 4=None
+    uint8_t speciesHat(unsigned sp) const { return sp < TotalSpeciesCount ? speciesHats[sp] : 0; }
+    void setSpeciesHat(unsigned sp, uint8_t style);
+    uint8_t cycleSpeciesHat(unsigned sp);
+    const uint8_t *allSpeciesHats() const { return speciesHats; }
+    void restoreSpeciesHats(const uint8_t *hats, unsigned count);
+    bool hatsDirty = false;
+    bool laserActive() const { return time < laserUntil; }
+    void startLaserToy(float x = 160.0f, float y = 116.0f);
+    void moveLaserToy(float x, float y);
+    void stopLaserToy() { laserUntil = -1.0f; }
+    float laserPosX() const { return laserX; }
+    float laserPosY() const { return laserY; }
+    bool breathingActive() const { return time < breathUntil; }
+    void startBreathingGuide(float durationSec = 57.0f);
+    void stopBreathingGuide() { breathUntil = -1.0f; }
+    uint8_t breathingPhase() const; // 0=Inhale(4s), 1=Hold(7s), 2=Exhale(8s)
+    float breathingPhaseProgress() const;
+    float breathingPhaseRemaining() const;
+    // Stage 4: Custom Drift Bottle Whisper Notes (1-bit pre-rasterized bitmap from phone Canvas + ASCII fallback!)
+    static constexpr int MaxBottleNotes = 4;
+    static constexpr int BottleNoteW = 160;
+    static constexpr int BottleNoteH = 18;
+    static constexpr int BottleNoteBytes = (BottleNoteW / 8) * BottleNoteH; // 360 bytes
+    struct CustomBottleNote {
+        bool active = false;
+        uint8_t width = 0;
+        uint8_t height = 0;
+        uint8_t bits[BottleNoteBytes]{};
+        char asciiFallback[32]{};
+    };
+    bool setCustomBottleNote(unsigned slot, uint8_t w, uint8_t h, const uint8_t *bits, const char *ascii = nullptr);
+    bool appendCustomBottleNote(uint8_t w, uint8_t h, const uint8_t *bits, const char *ascii = nullptr);
+    void clearCustomBottleNotes();
+    unsigned customBottleNoteCount() const;
+    const CustomBottleNote *customBottleNote(unsigned slot) const { return slot < MaxBottleNotes ? &bottleNotes[slot] : nullptr; }
+    bool bottleNoteCardActive() const { return activeBottleNoteIdx >= 0 && time < bottleNoteCardUntil; }
+    int activeBottleNoteSlot() const { return activeBottleNoteIdx; }
+    void showBottleNoteCard(int slot, float durationSec = 6.5f);
+    bool bottleNotesDirty = false;
     bool starlightWandActive() const { return stirring && stirHoldTime >= 0.35f; }
     void applyCalendarDate(const CalendarDate &date);
     CalendarDate calendarDate() const { return calDate; }
@@ -523,6 +590,11 @@ public:
     void dragGrassTo(int touchX, int touchY);
     void endGrassDrag();
     void shake();
+    void onDeskKnock();
+    bool deskKnockActive() const { return time < deskKnockUntil; }
+    void triggerSnowglobe();
+    bool snowglobeActive() const { return time < snowglobeUntil; }
+    float snowglobeLift() const;
     bool feed(float x, float y);
     bool inflatePuffer(float x, float y);
     bool interactFish(float x, float y);
@@ -759,6 +831,57 @@ private:
     float treasureBannerUntil = 0.0f;
     float nextGlassPeekIn = 38.0f;
     float nextEelRelocateAt = 32.0f;
+    // Night-exclusive Lanternfish glowing visitor
+    struct LanternVisitor {
+        bool active = false;
+        float x = -34.0f, y = 136.0f, vx = 13.0f;
+        float phase = 0.0f;
+        uint8_t bulbColor = 0; // 0=Gold, 1=Sakura Pink, 2=Ice Cyan
+        float pulseUntil = -1.0f;
+        float stayUntil = -1.0f;
+        float nextIn = 46.0f;
+    } lantern{};
+    // Sunken miniature treasure chest + bubble-surfing column
+    float chestX = 294.0f, chestY = 222.0f;
+    float chestOpenUntil = -1.0f;
+    float chestBubbleCd = 0.25f;
+    float chestBannerUntil = -1.0f;
+    // Shy shell-swapping mini hermit crab (patrols left-center sand x=58..136)
+    struct HermitCrab {
+        float x = 96.0f, y = 231.0f, vx = 7.2f;
+        float facing = 1.0f;
+        uint8_t shellStyle = 0; // 0=Striped Conch, 1=Pink Coral, 2=Golden Nautilus
+        float hideUntil = -1.0f;
+        float inspectUntil = -1.0f;
+        float danceUntil = -1.0f;
+        bool spareActive = false;
+        float spareX = 120.0f, spareY = 231.0f;
+        uint8_t spareStyle = 1;
+        float nextSpareIn = 36.0f;
+    } hermit{};
+    float hermitBannerUntil = -1.0f;
+    // Midnight shooting star reflection & wish
+    struct ShootingStar {
+        bool active = false;
+        bool wished = false;
+        float age = 0.0f, duration = 2.6f;
+        float startX = 56.0f, startY = 20.0f;
+        float vx = 76.0f, vy = 15.0f;
+        float nextIn = 28.0f;
+    } star{};
+    float starWishBannerUntil = -1.0f;
+    // Stage 3: 3-star per-species hat wardrobe, laser dot toy, 4-7-8 breathing halo
+    uint8_t speciesHats[TotalSpeciesCount]{};
+    float laserX = 160.0f, laserY = 116.0f, laserVx = 92.0f, laserVy = 64.0f;
+    float laserUntil = -1.0f, laserZigIn = 0.9f, laserBumpCd = 0.0f;
+    float laserTrailX[4]{}, laserTrailY[4]{};
+    float breathStart = -10.0f, breathUntil = -1.0f;
+    uint8_t lastBreathPhase = 255;
+    CustomBottleNote bottleNotes[MaxBottleNotes]{};
+    uint8_t nextBottleNoteSlot = 0;
+    uint8_t bottleNoteReadCursor = 0;
+    int8_t activeBottleNoteIdx = -1;
+    float bottleNoteCardUntil = -1.0f;
     float pickGardenEelColonyX(float oldBaseX);
     uint32_t lastPearlDateCode = 0;
     bool dailyPearlClaimed = false;
@@ -813,6 +936,9 @@ private:
     float photoRallyX = 0.0f, photoRallyY = 0.0f, photoRallyUntil = 0.0f;
     float photoShutterAt = -1.0f;
     float photoFrameAge = -1.0f;
+    float deskKnockUntil = -1.0f;
+    float snowglobeStart = -10.0f;
+    float snowglobeUntil = -1.0f;
     uint16_t *bgCache = nullptr;
     mutable float cachedNight = -1.0f;
     mutable float cachedWarm = -1.0f;

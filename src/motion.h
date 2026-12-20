@@ -46,6 +46,8 @@ public:
             return false;
         }
         cooldown = std::fmax(0.0f, cooldown - dt);
+        knockCooldown = std::fmax(0.0f, knockCooldown - dt);
+        snowglobeCooldown = std::fmax(0.0f, snowglobeCooldown - dt);
         const float dx = x - gravityX;
         const float dy = y - gravityY;
         const float dz = z - gravityZ;
@@ -53,8 +55,92 @@ public:
         gravityX += dx * weight;
         gravityY += dy * weight;
         gravityZ += dz * weight;
-        if (cooldown > 0 || dx * dx + dy * dy + dz * dz < 0.32f * 0.32f) return false;
-        cooldown = 0.85f;
+
+        // 1. Flip-to-Sleep (screen flat face-down on desk: +Z >= 0.80g after having been seen upright/face-up)
+        if (gravityZ < 0.45f) {
+            faceUpSeenTime = std::fmin(2.0f, faceUpSeenTime + dt);
+            if (faceUpSeenTime >= 0.45f) seenFaceUp = true;
+        }
+        const bool flatFaceDown = (gravityZ > 0.80f && std::fabs(gravityX) < 0.44f && std::fabs(gravityY) < 0.44f);
+        if (seenFaceUp && flatFaceDown) {
+            faceDownTimer += dt;
+            faceUpWakeTimer = 0.0f;
+            if (faceDownTimer >= 1.05f) faceDownLatched = true;
+        } else if (faceDownLatched && gravityZ < 0.38f) {
+            faceUpWakeTimer += dt;
+            faceDownTimer = 0.0f;
+            if (faceUpWakeTimer >= 0.30f) faceDownLatched = false;
+        } else if (!faceDownLatched) {
+            faceDownTimer = 0.0f;
+        }
+
+        // 2. Underwater Snowglobe (gentle 180-deg upside-down invert in screen plane -> return upright)
+        const float downComp = ScreenAxes::project(axes.down, gravityX, gravityY);
+        if (!faceDownLatched && snowglobeCooldown <= 0.0f && downComp <= -0.62f) {
+            invertTimer += dt;
+            invertReturnWindow = 0.0f;
+            if (invertTimer >= 0.28f && invertTimer <= 3.5f) snowglobeArmed = true;
+            else if (invertTimer > 3.5f) snowglobeArmed = false;
+        } else {
+            invertTimer = 0.0f;
+            if (snowglobeArmed) {
+                invertReturnWindow += dt;
+                if (!faceDownLatched && (downComp >= 0.32f || gravityZ <= -0.62f)) {
+                    pendingSnowglobe = true;
+                    snowglobeArmed = false;
+                    snowglobeCooldown = 7.0f;
+                } else if (invertReturnWindow > 2.4f) {
+                    snowglobeArmed = false;
+                }
+            }
+        }
+
+        // 3. Shake vs. Double-Knock on desk/casing (light crisp double-tap below shake threshold!)
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        if (cooldown <= 0.0f && d2 >= 0.32f * 0.32f) {
+            cooldown = 0.85f;
+            knockStage = 0;
+            knockAge = 0.0f;
+            knockQuiet = 0.0f;
+            return true;
+        }
+        if (!faceDownLatched && cooldown <= 0.0f && knockCooldown <= 0.0f) {
+            const bool knockPulse = (d2 >= 0.135f * 0.135f && d2 < 0.315f * 0.315f);
+            const bool isCalm = (d2 < 0.085f * 0.085f);
+            if (knockStage == 0) {
+                if (knockPulse) {
+                    knockStage = 1;
+                    knockAge = 0.0f;
+                    knockQuiet = 0.0f;
+                }
+            } else {
+                knockAge += dt;
+                if (isCalm) knockQuiet += dt;
+                if (knockPulse && knockAge >= 0.11f && knockAge <= 0.65f && knockQuiet >= 0.055f) {
+                    pendingDoubleKnock = true;
+                    knockStage = 0;
+                    knockAge = 0.0f;
+                    knockQuiet = 0.0f;
+                    knockCooldown = 1.6f;
+                } else if (knockAge > 0.65f) {
+                    knockStage = 0;
+                    knockAge = 0.0f;
+                    knockQuiet = 0.0f;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool faceDownSleeping() const { return faceDownLatched; }
+    bool consumeDoubleKnock() {
+        if (!pendingDoubleKnock) return false;
+        pendingDoubleKnock = false;
+        return true;
+    }
+    bool consumeSnowglobe() {
+        if (!pendingSnowglobe) return false;
+        pendingSnowglobe = false;
         return true;
     }
 
@@ -90,7 +176,13 @@ public:
         return true;
     }
 
-    void recenter() { ready = false; cooldown = 0; }
+    void recenter() {
+        ready = false; cooldown = 0;
+        knockStage = 0; knockAge = 0; knockQuiet = 0; knockCooldown = 0;
+        invertTimer = 0; invertReturnWindow = 0; snowglobeArmed = false;
+        faceDownTimer = 0; faceUpWakeTimer = 0; faceDownLatched = false;
+        pendingDoubleKnock = false; pendingSnowglobe = false;
+    }
     int8_t captureDownhillAxis() const {
         return ready ? ScreenAxes::downhillAxis(gravityX, gravityY, gravityZ) : 0;
     }
@@ -109,5 +201,23 @@ private:
     float neutralX = 0, neutralY = 0;
     bool ready = false;
     float gravityX = 0, gravityY = 0, gravityZ = 0, cooldown = 0;
+    // Flip-to-Sleep state
+    bool seenFaceUp = false;
+    float faceUpSeenTime = 0.0f;
+    float faceDownTimer = 0.0f;
+    float faceUpWakeTimer = 0.0f;
+    bool faceDownLatched = false;
+    // Knock-on-Desk state
+    uint8_t knockStage = 0;
+    float knockAge = 0.0f;
+    float knockQuiet = 0.0f;
+    float knockCooldown = 0.0f;
+    bool pendingDoubleKnock = false;
+    // Underwater Snowglobe (invert & return) state
+    float invertTimer = 0.0f;
+    float invertReturnWindow = 0.0f;
+    float snowglobeCooldown = 0.0f;
+    bool snowglobeArmed = false;
+    bool pendingSnowglobe = false;
 };
 }
