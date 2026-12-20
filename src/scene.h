@@ -120,9 +120,10 @@ enum class BigClockStyle : uint8_t {
 
 enum class AmbientMode : uint8_t {
     Off = 0,
-    OceanFlow = 1, // Warm soothing underwater flow & distant bubbles
-    RainNight = 2, // Continuous gentle raindrop patter on water surface
-    MusicBox = 3,  // Slow pentatonic underwater music-box lullaby
+    OceanFlow = 1,   // Warm soothing underwater flow & distant bubbles
+    RainNight = 2,   // Continuous gentle raindrop patter on water surface
+    MusicBox = 3,    // Slow pentatonic underwater music-box lullaby
+    CrystalBowl = 4, // Ethereal underwater singing crystal bowl + deep slow tide
 };
 
 enum class PureViewMode : uint8_t {
@@ -555,6 +556,17 @@ public:
     bool bestFriendsBannerActive() const { return time < bestieBannerUntil; }
     uint8_t speciesMoodCode(unsigned sp) const;
     bool isMiddaySunbatheHour() const;
+    // v8.0 Zero-UI Hidden Micro-Game: Underwater Hide-and-Seek (long-press stone cave!) & Cold/Hot Temp Atmosphere!
+    bool startHideSeekGame();
+    bool hideSeekActive() const { return hideSeek.active; }
+    uint8_t hideSeekFoundCount() const { return hideSeek.foundCount; }
+    uint8_t hideSeekTotalCount() const { return hideSeek.totalCount; }
+    float hideSeekRemainingSec() const { return hideSeek.active ? std::max(0.0f, hideSeek.endAt - time) : 0.0f; }
+    bool tapHideSeekSpot(float x, float y);
+    bool hideSeekBannerActive() const { return time < hideSeek.bannerUntil; }
+    uint8_t hideSeekBannerKind() const { return hideSeek.bannerKind; } // 0=start, 1=found, 2=win, 3=over
+    bool isColdWeatherActive() const { return hasRealTemp() && realTempC <= 5; }
+    bool isHotWeatherActive() const { return hasRealTemp() && realTempC >= 28; }
     bool tapHermit(float x, float y);
     bool hermitHiding() const { return time < hermit.hideUntil; }
     uint8_t hermitShellStyle() const { return hermit.shellStyle; }
@@ -1155,6 +1167,19 @@ private:
     float bestieCooldown = 14.0f;
     float sunbatheCooldown = 12.0f;
     uint32_t v7Rng = 0x7026BEEFu;
+    // v8.0 Underwater Hide-and-Seek hidden mini-game (long-press stone cave!)
+    struct HideSeekState {
+        bool active = false;
+        uint8_t totalCount = 0;
+        uint8_t foundCount = 0;
+        int8_t fishIdx[4]{-1, -1, -1, -1}; // Spot 0:Cave, 1:Grass0, 2:Grass1, 3:Anemone/Clam
+        bool spotFound[4]{};
+        float endAt = -1.0f;
+        float bannerUntil = -1.0f;
+        uint8_t bannerKind = 0; // 0=start, 1=found, 2=win, 3=over
+        float nextClueBubble = 0.0f;
+    } hideSeek{};
+    float coldBreathTimer = 2.0f;
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;
     uint8_t savedVolume = DefaultVolume;

@@ -340,6 +340,14 @@ label('moodHungry', '盼着你撒一把鱼食', 10);
 label('moodSleepy', '躲在窝里暖呼呼打盹', 10);
 label('moodBestie', '和鱼缸好朋友贴贴中', 10);
 label('moodSunbathe', '在阳光柱里悠闲晒背', 10);
+// v8.0 Craft & Acoustic labels (Crystal Bowl soundscape + Hide-and-Seek mini-game)
+label('ambBowl', '水晶冥想钵', 11);
+label('ambShortBowl', '晶钵', 10);
+label('bannerHideStart', '海底捉迷藏! 戳出藏起来的小鱼', 12);
+label('bannerHideFound', '哇! 找到一只小可爱啦', 12);
+label('bannerHideWin', '全部找到啦! 奖励彩虹仙女饵', 12);
+label('bannerHideOver', '时间到! 小鱼们笑着出来啦', 12);
+label('lblHideSeek', '捉迷藏', 11);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

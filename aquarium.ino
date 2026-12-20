@@ -304,6 +304,10 @@ static void pollTouch() {
       scene.triggerMusicBubbles();
       Serial.println("aquarium clam music bubbles triggered!");
     }
+    if (dragGesture.consumeCaveLongPress()) {
+      scene.startHideSeekGame();
+      Serial.printf("aquarium hide-and-seek started hidden=%u\n", unsigned(scene.hideSeekTotalCount()));
+    }
     aquarium::AquariumDragGesture::Target tapWhich{};
     aquarium::TouchPoint propTap{};
     if (dragGesture.consumePropTap(tapWhich, propTap)) {

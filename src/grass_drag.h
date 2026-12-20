@@ -87,6 +87,7 @@ public:
     bool sample(Scene &scene, const TouchPoint *point, bool enabled = true, uint32_t nowMs = 0) {
         tappedTarget = Target::None;
         clamLongPressed = false;
+        caveLongPressed = false;
         if (target != Target::None) {
             if (point) {
                 emptySamples = 0;
@@ -97,7 +98,13 @@ public:
                     clamLongPressed = true;
                     return true;
                 }
-                if (!isDragging && !clamLongSent && dragThreshold) {
+                if (!isDragging && target == Target::Cave && !caveLongSent && !dragThreshold &&
+                    nowMs > 0 && startedMs > 0 && nowMs - startedMs >= 520) {
+                    caveLongSent = true;
+                    caveLongPressed = true;
+                    return true;
+                }
+                if (!isDragging && !clamLongSent && !caveLongSent && dragThreshold) {
                     if (target == Target::Cave) isDragging = scene.beginCaveDrag(anchor.x, anchor.y);
                     else if (target == Target::Clam) isDragging = scene.beginClamDrag(anchor.x, anchor.y);
                     else if (target == Target::Anemone) isDragging = scene.beginAnemoneDrag(anchor.x, anchor.y);
@@ -118,7 +125,7 @@ public:
                     else if (target == Target::AirStone) scene.dragAirStoneTo(point->x, point->y);
                 }
             } else if (++emptySamples >= 3) {
-                if (!isDragging && !clamLongSent &&
+                if (!isDragging && !clamLongSent && !caveLongSent &&
                     (target == Target::Cave || target == Target::Clam ||
                      target == Target::Anemone || target == Target::Crab ||
                      target == Target::Charm || target == Target::Chest ||
@@ -131,13 +138,14 @@ public:
             }
             return true;
         }
-        if (!enabled || !point) return false;
+        if (!enabled || !point || scene.hideSeekActive()) return false;
         // Foreground-to-background capture priority:
         // Crab -> Pearl Clam -> Seabed Charm -> Sea Anemone -> Shelter Grass -> Cave -> Ribbon Waterweed.
         const auto captureTapOrDrag = [&](Target t) {
             target = t;
             isDragging = false;
             clamLongSent = false;
+            caveLongSent = false;
             anchor = *point;
             startedMs = nowMs;
             emptySamples = 0;
@@ -187,11 +195,17 @@ public:
         clamLongPressed = false;
         return true;
     }
+    bool consumeCaveLongPress() {
+        if (!caveLongPressed) return false;
+        caveLongPressed = false;
+        return true;
+    }
 
     void cancel(Scene &scene) {
         release(scene);
         tappedTarget = Target::None;
         clamLongPressed = clamLongSent = false;
+        caveLongPressed = caveLongSent = false;
         emptySamples = 0;
     }
 
@@ -211,12 +225,15 @@ private:
         target = Target::None;
         isDragging = false;
         clamLongSent = false;
+        caveLongSent = false;
     }
     uint8_t emptySamples = 0;
     Target target = Target::None;
     bool isDragging = false;
     bool clamLongSent = false;
     bool clamLongPressed = false;
+    bool caveLongSent = false;
+    bool caveLongPressed = false;
     uint32_t startedMs = 0;
     TouchPoint anchor{};
     TouchPoint tapPoint{};

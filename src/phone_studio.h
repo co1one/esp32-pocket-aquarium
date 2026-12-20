@@ -163,7 +163,7 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
     if (findUlong("\"pin\"", v)) scene.setPinnedMask(uint32_t(v));
     if (findUlong("\"chest\"", v) && v >= 24 && v <= unsigned(W - 24)) scene.setChestPositionX(float(v));
     if (findUlong("\"theme\"", v) && v < TankThemeCount) scene.setTheme(static_cast<TankTheme>(v));
-    if (findUlong("\"amb\"", v) && v <= 3) scene.setAmbientMode(static_cast<AmbientMode>(v));
+    if (findUlong("\"amb\"", v) && v <= 4) scene.setAmbientMode(static_cast<AmbientMode>(v));
     unsigned long dgd = 0, dgm = 0;
     if (findUlong("\"dgd\"", dgd) && findUlong("\"dgm\"", dgm)) scene.restoreDailyGoals(uint32_t(dgd), uint8_t(dgm));
     unsigned long bdg = 0, wish = 0;

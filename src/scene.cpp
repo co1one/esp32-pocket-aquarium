@@ -526,12 +526,12 @@ bool Scene::replayWonder(uint8_t wonderSlot) {
 
 void Scene::setAmbientMode(AmbientMode m) {
     const uint8_t raw = static_cast<uint8_t>(m);
-    ambMode = raw <= 3 ? m : AmbientMode::OceanFlow;
+    ambMode = raw <= 4 ? m : AmbientMode::OceanFlow;
     ecoPreset = EcoPreset::Custom;
 }
 
 void Scene::cycleAmbientMode() {
-    ambMode = static_cast<AmbientMode>((static_cast<uint8_t>(ambMode) + 1) % 4);
+    ambMode = static_cast<AmbientMode>((static_cast<uint8_t>(ambMode) + 1) % 5);
     emitSound(SoundEvent::TapWater);
 }
 
@@ -3597,6 +3597,124 @@ bool Scene::isMiddaySunbatheHour() const {
     return !quiet && daylight > 0.65f && (clockMin < 0 || (clockMin >= 690 && clockMin <= 870));
 }
 
+// v8.0 Zero-UI Hidden Micro-Game: Underwater Hide-and-Seek (long-press stone cave ~0.55s!)
+bool Scene::startHideSeekGame() {
+    if (hideSeek.active || activeFishCount == 0) return false;
+    stopLaserToy();
+    stopBreathingGuide();
+    hideSeek = {};
+    // Collect up to 4 active fish to scatter into 4 iconic hiding spots:
+    // Spot 0: Stone Cave, Spot 1: Left Seagrass, Spot 2: Right Seagrass, Spot 3: Coral Anemone!
+    int8_t pool[N]{};
+    uint8_t poolCnt = 0;
+    for (int i = 0; i < activeFishCount && poolCnt < 4; ++i) {
+        if (fish[i].activity == FishActivity::Swim) pool[poolCnt++] = int8_t(i);
+    }
+    if (poolCnt < 2) {
+        for (int i = 0; i < activeFishCount && poolCnt < 4; ++i) {
+            bool dup = false;
+            for (uint8_t k = 0; k < poolCnt; ++k) if (pool[k] == i) dup = true;
+            if (!dup) pool[poolCnt++] = int8_t(i);
+        }
+    }
+    if (poolCnt == 0) return false;
+    hideSeek.active = true;
+    hideSeek.totalCount = poolCnt;
+    hideSeek.foundCount = 0;
+    hideSeek.endAt = time + 18.0f;
+    hideSeek.bannerKind = 0;
+    hideSeek.bannerUntil = time + 3.2f;
+    hideSeek.nextClueBubble = time + 0.6f;
+    const float spotX[4] = {float(caveX), float(grassX[0]), float(grassX[1]), anemoneX};
+    const float spotY[4] = {206.0f, float(grassY[0]) + 4.0f, float(grassY[1]) + 22.0f, anemoneY - 8.0f};
+    for (uint8_t s = 0; s < poolCnt; ++s) {
+        hideSeek.fishIdx[s] = pool[s];
+        hideSeek.spotFound[s] = false;
+        auto &f = fish[pool[s]];
+        f.activity = (s == 1 || s == 2) ? FishActivity::HiddenGrass : FishActivity::Hidden;
+        f.hiding = true;
+        f.grassPatch = (s == 1) ? 0 : (s == 2) ? 1 : -2;
+        f.grassSlot = 0;
+        f.wakeTime = time + 24.0f;
+        f.x = spotX[s];
+        f.y = spotY[s];
+        f.quirk = FishQuirk::None;
+        spawnTrailDot(spotX[s], spotY[s] - 10.0f, (s & 1) ? -8.0f : 8.0f, -18.0f, 2);
+        spawnTrailDot(spotX[s] + 4.0f, spotY[s] - 14.0f, 0.0f, -22.0f, 1);
+    }
+    emitSound(SoundEvent::ChimeBell);
+    rippleX = float(caveX);
+    rippleY = 200.0f;
+    rippleTime = 0.55f;
+    return true;
+}
+
+bool Scene::tapHideSeekSpot(float x, float y) {
+    if (!hideSeek.active || !inside(x, y)) return false;
+    const float spotX[4] = {float(caveX), float(grassX[0]), float(grassX[1]), anemoneX};
+    const float spotY[4] = {200.0f, float(grassY[0]) + 4.0f, float(grassY[1]) + 22.0f, anemoneY - 10.0f};
+    const int ix = int(x + 0.5f), iy = int(y + 0.5f);
+    int bestS = -1;
+    float bestD2 = 1e9f;
+    for (uint8_t s = 0; s < hideSeek.totalCount; ++s) {
+        if (hideSeek.spotFound[s]) continue;
+        const float dx = x - spotX[s], dy = y - spotY[s];
+        const float d2 = dx * dx + dy * dy;
+        const bool hitProp = (s == 0 && caveAtTouch(ix, iy)) ||
+                             (s == 1 && grassAtTouch(ix, iy) == 0) ||
+                             (s == 2 && grassAtTouch(ix, iy) == 1) ||
+                             (s == 3 && anemoneAtTouch(ix, iy));
+        if ((d2 <= 36.0f * 36.0f || hitProp) && d2 < bestD2) {
+            bestD2 = d2;
+            bestS = int(s);
+        }
+    }
+    if (bestS >= 0) {
+        const uint8_t s = uint8_t(bestS);
+        hideSeek.spotFound[s] = true;
+        ++hideSeek.foundCount;
+        const int idx = hideSeek.fishIdx[s];
+        if (idx >= 0 && idx < activeFishCount) {
+            auto &f = fish[idx];
+            f.activity = FishActivity::Swim;
+            f.hiding = false;
+            f.grassPatch = -1;
+            f.x = clampf(spotX[s], 28.0f, float(W - 28));
+            f.y = clampf(spotY[s] - 18.0f, 48.0f, 178.0f);
+            f.vx = (s & 1) ? 32.0f : -32.0f;
+            f.vy = -24.0f;
+            f.quirk = FishQuirk::LoopRoll;
+            f.quirkUntil = time + 1.15f;
+            f.rollAngle = 0.0f;
+            f.quirkMidFired = false;
+            f.reactionUntil = time + 2.2f;
+            f.nextRest = time + 25.0f;
+            setFishMood(f, FishMood::Heart, 2.4f);
+            addAffection(f.species, 5);
+            spawnHeart(f.x, f.y - 12.0f);
+        }
+        spawnPopBurst(spotX[s], spotY[s] - 10.0f, s % 3);
+        rippleX = spotX[s];
+        rippleY = spotY[s] - 8.0f;
+        rippleTime = 0.45f;
+        if (hideSeek.foundCount >= hideSeek.totalCount) {
+            hideSeek.active = false;
+            hideSeek.bannerKind = 2;
+            hideSeek.bannerUntil = time + 4.4f;
+            emitSound(SoundEvent::ChimeConcert);
+            triggerDailyFireworks();
+            dropFairyTreat(160.0f, 44.0f);
+            completeDailyGoal(DailyPlay);
+        } else {
+            hideSeek.bannerKind = 1;
+            hideSeek.bannerUntil = time + 1.9f;
+            emitSound(SoundEvent::FishHappy);
+        }
+        return true;
+    }
+    return false;
+}
+
 uint8_t Scene::speciesMoodCode(unsigned sp) const {
     if (sp >= TotalSpeciesCount) return 0;
     int bA = -1, bB = -1;
@@ -3922,6 +4040,7 @@ bool Scene::interact(float x, float y) {
     idleAttentionTimer = 0.0f;
     begAttentionIdx = -1;
     if (tapHydratePrompt(x, y)) return true;
+    if (hideSeek.active && tapHideSeekSpot(x, y)) return true;
     if (breathingActive()) {
         stopBreathingGuide();
         return true;
@@ -5398,6 +5517,53 @@ void Scene::step(float dt) {
                 bestieCooldown = 14.0f;
             }
         }
+        // 2.10. Underwater Hide-and-Seek live timer & clue bubbles + Cold-weather fish warm breath puffs!
+        if (hideSeek.active) {
+            const float spotX[4] = {float(caveX), float(grassX[0]), float(grassX[1]), anemoneX};
+            const float spotY[4] = {196.0f, float(grassY[0]) + 4.0f, float(grassY[1]) + 22.0f, anemoneY - 12.0f};
+            if (time >= hideSeek.nextClueBubble) {
+                hideSeek.nextClueBubble = time + 0.95f;
+                for (uint8_t s = 0; s < hideSeek.totalCount; ++s) {
+                    if (!hideSeek.spotFound[s]) {
+                        spawnTrailDot(spotX[s] + float(int(nextV7() % 11u) - 5), spotY[s] - 4.0f, 0.0f, -18.0f, 2);
+                    }
+                }
+            }
+            if (time >= hideSeek.endAt) {
+                hideSeek.active = false;
+                hideSeek.bannerKind = 3;
+                hideSeek.bannerUntil = time + 3.2f;
+                emitSound(SoundEvent::BubblePop);
+                for (uint8_t s = 0; s < hideSeek.totalCount; ++s) {
+                    if (hideSeek.spotFound[s]) continue;
+                    const int idx = hideSeek.fishIdx[s];
+                    if (idx >= 0 && idx < activeFishCount) {
+                        auto &f = fish[idx];
+                        f.activity = FishActivity::Swim;
+                        f.hiding = false;
+                        f.grassPatch = -1;
+                        f.x = clampf(spotX[s], 28.0f, float(W - 28));
+                        f.y = clampf(spotY[s] - 16.0f, 48.0f, 178.0f);
+                        f.vy = -18.0f;
+                        f.nextRest = time + 20.0f;
+                        setFishMood(f, FishMood::Note, 2.0f);
+                    }
+                }
+            }
+        }
+        if (isColdWeatherActive() && !quiet) {
+            coldBreathTimer -= dt;
+            if (coldBreathTimer <= 0.0f) {
+                coldBreathTimer = 2.2f + float(nextV7() % 14u) * 0.12f;
+                const int pick = int(nextV7() % std::max<uint32_t>(1u, uint32_t(activeFishCount)));
+                const auto &cf = fish[pick];
+                if (cf.activity == FishActivity::Swim) {
+                    const float mDir = cf.facing >= 0.0f ? 1.0f : -1.0f;
+                    spawnTrailDot(clampf(cf.x + mDir * 12.0f, 8.0f, float(W - 8)), cf.y - 2.0f, mDir * 7.0f, -15.0f, 2);
+                    spawnTrailDot(clampf(cf.x + mDir * 15.0f, 8.0f, float(W - 8)), cf.y - 5.0f, mDir * 5.0f, -19.0f, 1);
+                }
+            }
+        }
     }
     // 3. Shy Shell-Swapping Mini Hermit Crab patrolling left-center sand (x=58..136)
     if (!hermit.spareActive && !quiet && time >= hermit.hideUntil) {
@@ -6140,6 +6306,7 @@ void Scene::step(float dt) {
                     f.phase += 4 * dt;
                     if (swimTo(f, exitX, patchY - 9, 35, dt)) {
                         f.activity = FishActivity::Swim;
+                        f.hiding = false;
                         f.grassPatch = -1;
                         f.nextRest = std::max(f.nextRest, time + (quiet ? 6u + random() % 7 : 6u));
                     }
@@ -11990,10 +12157,60 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
         drawPellet(p, int(pellet.x), int(pellet.y), variant, night, pellet.starlight, time, dissolve, pellet.fairy);
     }
+    // v8.0 Four Themes' Exclusive Hand-Painted Miniature Landmarks on the mid-background sand ridge (x=124)!
+    {
+        const int lmX = 124 + midBackPx;
+        const int lmBotY = 213;
+        blendEllipse(p, lmX, lmBotY + 1, 13, 3, sceneColor(94, 88, 78), 5);
+        if (tankTheme == TankTheme::Sakura) {
+            // Miniature mossy Japanese stone lantern (toro) with warm honey-gold glowing window!
+            const float lanPulse = 0.78f + 0.22f * fastSin(ambientTime * 2.6f);
+            const unsigned gA = static_cast<unsigned>((night > 0.35f ? 6.5f : 3.0f) * lanPulse);
+            blendEllipse(p, lmX, lmBotY - 16, 17, 15, rgb(255, 212, 128), std::max(1u, gA / 2u));
+            blendEllipse(p, lmX, lmBotY - 16, 9, 8, rgb(255, 238, 178), gA);
+            drawV4Sprite(p, v4_sprites::theme_sakura_lantern, lmX, lmBotY - 16, false, pRed, pGreen, pBlue);
+        } else if (tankTheme == TankTheme::Aurora) {
+            // Glowing pastel cyan-violet arctic ice crystal cluster!
+            const float cryPulse = 0.72f + 0.28f * fastSin(ambientTime * 2.2f);
+            const unsigned cA = static_cast<unsigned>((night > 0.35f ? 6.5f : 3.5f) * cryPulse);
+            blendEllipse(p, lmX, lmBotY - 13, 18, 16, rgb(134, 238, 255), std::max(1u, cA / 2u));
+            blendEllipse(p, lmX, lmBotY - 13, 10, 10, rgb(204, 248, 255), cA);
+            drawV4Sprite(p, v4_sprites::theme_ice_crystal, lmX, lmBotY - 13, false, pRed, pGreen, pBlue);
+        } else if (tankTheme == TankTheme::Amber) {
+            // Retro brass café underwater oil lantern radiating warm flickering candlelight!
+            const float flk = 0.80f + 0.20f * fastSin(ambientTime * 5.8f);
+            const unsigned lA = static_cast<unsigned>((night > 0.35f ? 7.5f : 4.5f) * flk);
+            blendEllipse(p, lmX, lmBotY - 16, 26, 20, rgb(255, 194, 102), std::max(1u, lA / 3u));
+            blendEllipse(p, lmX, lmBotY - 16, 15, 13, rgb(255, 224, 146), std::max(2u, lA * 2u / 3u));
+            blendEllipse(p, lmX, lmBotY - 16, 7, 7, rgb(255, 248, 208), lA);
+            drawV4Sprite(p, v4_sprites::theme_amber_lamp, lmX, lmBotY - 19, false, pRed, pGreen, pBlue);
+        } else {
+            // Sunlit shallow reef: swaying hand-painted pink-peach staghorn sea coral!
+            const float cSway = fastSin(ambientTime * 1.4f) * 1.6f + tiltX * 2.5f;
+            drawV4SpriteAnchored(p, v4_sprites::theme_coral, lmX, lmBotY, false, pRed, pGreen, pBlue, cSway, 0.5f, ambientTime * 2.0f);
+        }
+    }
     // Cozy hand-drawn cobblestone cave with subtle grounded shadow & knock wobble!
     const int knockShift = caveKnockBounce > 0.01f ? int(sinf(caveKnockBounce * 18.8f) * 2.5f * caveKnockBounce) : 0;
     blendEllipse(p, caveX + midBackPx, caveY + 23, 38, 6, sceneColor(94, 88, 78), 6);
     drawPropSprite(p, getProp(0, prop_sprites::cave), caveX + midBackPx + knockShift, caveY + 25, pRed, pGreen, pBlue);
+    // v8.0 Cold-Weather Cozy Warm Hearth Glow softly shining inside the Stone Cave archway (temp <= 5°C)!
+    if (isColdWeatherActive()) {
+        const float hFlick = 0.82f + 0.18f * fastSin(ambientTime * 4.8f);
+        const int hx = caveX + midBackPx + knockShift + 1;
+        const int hy = caveY + 12;
+        const unsigned aOut = static_cast<unsigned>((night > 0.35f ? 6.2f : 4.2f) * hFlick);
+        const unsigned aMid = static_cast<unsigned>((night > 0.35f ? 10.0f : 6.8f) * hFlick);
+        blendEllipse(p, hx, hy, 19, 14, rgb(255, 148, 56), aOut);
+        blendEllipse(p, hx, hy + 1, 11, 9, rgb(255, 198, 96), aMid);
+        blendEllipse(p, hx, hy + 2, 5, 4, rgb(255, 242, 178), std::min(13u, aMid + 3u));
+    }
+    // v8.0 Sakura Theme Exclusive: Blossoming Sakura Branch arching gracefully over the Stone Cave crown!
+    if (tankTheme == TankTheme::Sakura) {
+        const int bx = clampf(float(caveX + midBackPx + knockShift + 14), 26.0f, float(W - 22));
+        const int by = caveY - 17 + int(fastSin(ambientTime * 1.3f) * 1.2f);
+        drawV4Sprite(p, v4_sprites::theme_sakura_branch, bx, by, false, pRed, pGreen, pBlue);
+    }
     // If the user knocked on an occupied cave, ONLY show the peeking face while that exact resident is STILL Hidden inside!
     if (time < cavePeekUntil && !caveDragged && !caveSettling &&
         cavePeekFishIdx >= 0 && cavePeekFishIdx < activeFishCount &&
@@ -12998,8 +13215,11 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const float baseY = clampf(11.0f + tiltY * 13.0f, 4.0f, 22.0f);
         const uint16_t airTint = night > 0.45f ? rgb(20, 36, 70) : sceneColor(232, 249, 255);
         const uint16_t backCol = night > 0.45f ? rgb(124, 178, 224) : sceneColor(178, 242, 246);
-        const uint16_t foam = night > 0.45f ? rgb(196, 232, 250) : warm > 0.30f ? rgb(255, 238, 212) : sceneColor(232, 253, 250);
-        const uint16_t crest = night > 0.45f ? rgb(118, 176, 216) : sceneColor(168, 238, 244);
+        const uint16_t foam = night > 0.45f ? rgb(196, 232, 250)
+                            : isHotWeatherActive() ? rgb(208, 255, 248)
+                            : warm > 0.30f ? rgb(255, 238, 212) : sceneColor(232, 253, 250);
+        const uint16_t crest = night > 0.45f ? rgb(118, 176, 216)
+                             : isHotWeatherActive() ? rgb(138, 246, 236) : sceneColor(168, 238, 244);
         const unsigned airA = tiltedOrSloshing ? (night > 0.45f ? 7u : 5u) : (night > 0.45f ? 2u : 1u);
         const unsigned backA = tiltedOrSloshing ? 6u : 4u;
         const unsigned foamA = tiltedOrSloshing ? 13u : (windySurf || rainSurf ? 10u : 8u);
@@ -13089,6 +13309,17 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
             drawV4Sprite(p, v4_sprites::paper_boat, bx, by, boat.vx < -0.5f, fRed, fGreen, fBlue);
         }
+        // v8.0 Aurora Theme Exclusive: Floating Miniature Glacier Iceberg drifting serenely along the waterline!
+        if (tankTheme == TankTheme::Aurora) {
+            const float iceX = clampf(114.0f + fastSin(ambientTime * 0.24f) * 26.0f + slosh * 0.9f, 74.0f, 196.0f);
+            const int ici = std::max(0, std::min(159, int(iceX * 0.5f)));
+            const int ix = int(iceX + 0.5f);
+            const int iy = std::max(44, int(syArr[ici]) + 15 + int(fastSin(ambientTime * 1.9f) * 1.4f));
+            if (iy + 7 < H) {
+                blendSpanFast(p + (iy + 7) * W, std::max(2, ix - 16), std::min(W - 3, ix + 16), packRgb565(foam) * 5u + 0x01004008u, 11u);
+            }
+            drawV4Sprite(p, v4_sprites::theme_ice_floe, ix, iy, false, fRed, fGreen, fBlue);
+        }
         // Short-lived glossy bubbles rise from the sand when the tank is shaken.
         if (disturbance > .02f) {
             for (int i = 0; i < 14; ++i) {
@@ -13134,6 +13365,56 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
         if (tucked && !snail.falling && (snail.tuckedUntil - time) < 1.2f) {
             drawQuestionMark(p, clampf(float(sx), 14.0f, float(W - 14)), std::max(30, sy - 14));
+        }
+    }
+    // v8.0 Cold-Weather Crystalline Winter Frost Filigree in the 4 glass corners (temp <= 5°C)!
+    if (isColdWeatherActive()) {
+        const uint16_t fIce = rgb(232, 248, 255);
+        const uint16_t fGlow = rgb(192, 232, 252);
+        const int corners[4][2] = {{4, 30}, {W - 5, 30}, {4, H - 5}, {W - 5, H - 5}};
+        for (int c = 0; c < 4; ++c) {
+            const int cx = corners[c][0], cy = corners[c][1];
+            const int dx = (c & 1) ? -1 : 1;
+            const int dy = (c >= 2) ? -1 : 1;
+            blendEllipse(p, cx + dx * 6, cy + dy * 5, 16, 12, fGlow, 3u);
+            blendEllipse(p, cx + dx * 3, cy + dy * 2, 9, 7, fIce, 5u);
+            // Tiny twinkling frost crystal crosslet
+            const int fx = cx + dx * 11, fy = cy + dy * 8;
+            if (fx >= 2 && fx < W - 2 && fy >= 28 && fy < H - 2) {
+                blendPixel(p[fy * W + fx], fIce, 11u);
+                blendPixel(p[fy * W + fx - 1], fIce, 7u);
+                blendPixel(p[fy * W + fx + 1], fIce, 7u);
+                blendPixel(p[(fy - 1) * W + fx], fIce, 7u);
+                blendPixel(p[(fy + 1) * W + fx], fIce, 7u);
+            }
+        }
+    }
+    // v8.0 Underwater Hide-and-Seek Playful Peeking Clues at each unfound hiding spot!
+    if (hideSeek.active) {
+        const int spotX[4] = {caveX + midBackPx, grassX[0] + fgGrassPx, grassX[1] + fgGrassPx, int(anemoneX + 0.5f) + fgSandPx};
+        const int spotY[4] = {caveY + 10, int(grassY[0] + 0.5f) + 4, int(grassY[1] + 0.5f) + 22, int(anemoneY + 0.5f) - 10};
+        const uint16_t eyeW = rgb(255, 254, 246);
+        const uint16_t ink = rgb(39, 47, 78);
+        for (uint8_t s = 0; s < hideSeek.totalCount; ++s) {
+            if (hideSeek.spotFound[s]) continue;
+            const int idx = hideSeek.fishIdx[s];
+            const uint8_t sp = (idx >= 0 && idx < activeFishCount) ? fish[idx].species : 0;
+            const uint16_t tailCol = species[sp].body;
+            const int wig = int(fastSin(time * 7.5f + float(s) * 1.9f) * 2.2f);
+            const int ex = std::max(10, std::min(W - 10, spotX[s] + wig));
+            const int ey = std::max(34, std::min(H - 12, spotY[s]));
+            // Cute wiggling peeking tail fin tip + blinking eyes peering out of hiding!
+            ellipse(p, ex + 8, ey + 2, 4, 3, tailCol);
+            const bool blink = fmodf(time + float(s) * 0.7f, 2.6f) > 2.42f;
+            if (!blink) {
+                ellipse(p, ex - 3, ey, 2, 2, eyeW);
+                ellipse(p, ex + 2, ey, 2, 2, eyeW);
+                p[ey * W + ex - 3] = ink;
+                p[ey * W + ex + 2] = ink;
+            }
+            if (fmodf(time + float(s) * 0.5f, 1.8f) < 0.9f) {
+                drawQuestionMark(p, ex, std::max(30, ey - 14));
+            }
         }
     }
     // Same screen-space vector used by fish and food. Hidden in Pure Viewing Mode until HUD peeks.
@@ -14037,14 +14318,16 @@ static void drawVolumePopup(uint16_t *p, const Scene &scene) {
     ellipse(p, mx, my, 11, 11, ink);
     ellipse(p, mx, my, 9, 9, mFill);
     drawSpeakerGlyph(p, mx, my, muted, scene.volume(), ink, mAccent);
-    // Quick 1-tap Soundscape Switcher Pill right below Mute (暖流 / 雨夜 / 音盒 / 无声)!
+    // Quick 1-tap Soundscape Switcher Pill right below Mute (暖流 / 雨夜 / 音盒 / 晶钵 / 无声)!
     const auto am = scene.ambientMode();
     const auto &amLbl = am == AmbientMode::OceanFlow ? guide_text::ambShortFlow
                       : am == AmbientMode::RainNight ? guide_text::ambShortRain
-                      : am == AmbientMode::MusicBox ? guide_text::ambShortBox : guide_text::ambShortOff;
+                      : am == AmbientMode::MusicBox ? guide_text::ambShortBox
+                      : am == AmbientMode::CrystalBowl ? guide_text::ambShortBowl : guide_text::ambShortOff;
     const uint16_t amFill = am == AmbientMode::Off ? rgb(228, 236, 236)
                           : am == AmbientMode::OceanFlow ? rgb(174, 228, 238)
-                          : am == AmbientMode::RainNight ? rgb(186, 210, 246) : rgb(255, 224, 178);
+                          : am == AmbientMode::RainNight ? rgb(186, 210, 246)
+                          : am == AmbientMode::CrystalBowl ? rgb(214, 222, 255) : rgb(255, 224, 178);
     roundedCard(p, 221, 192, 36, 24, 7, ink);
     roundedCard(p, 223, 194, 32, 20, 5, amFill);
     drawLabel(p, 223 + (32 - int(amLbl.w)) / 2, 194 + (20 - int(amLbl.h)) / 2, amLbl, ink);
@@ -14196,6 +14479,31 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 206));
         drawStarBadge(pixels, bx + 11, by + 12, true);
         drawLabel(pixels, bx + 20, by + (bh - wLbl.h) / 2, wLbl, rgb(39, 47, 78));
+    } else if (scene.hideSeekBannerActive()) {
+        const uint8_t hk = scene.hideSeekBannerKind();
+        const auto &hLbl = hk == 0 ? guide_text::bannerHideStart
+                         : hk == 1 ? guide_text::bannerHideFound
+                         : hk == 2 ? guide_text::bannerHideWin : guide_text::bannerHideOver;
+        const int bw = hLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, hk == 2 ? rgb(255, 244, 194) : rgb(216, 248, 238));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - hLbl.h) / 2, hLbl, rgb(39, 47, 78));
+    } else if (scene.hideSeekActive()) {
+        // Compact live Hide-and-Seek score & countdown pill: [★ 捉迷藏 2/4 · 14s]
+        char hsTxt[20];
+        snprintf(hsTxt, sizeof(hsTxt), "%u/%u %us", unsigned(scene.hideSeekFoundCount()),
+                 unsigned(scene.hideSeekTotalCount()), unsigned(ceilf(scene.hideSeekRemainingSec())));
+        const int tw = asciiTextWidth(hsTxt, 1);
+        const int bw = int(guide_text::lblHideSeek.w) + tw + 30;
+        const int bh = 22;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 9, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 7, rgb(255, 248, 224));
+        drawStarBadge(pixels, bx + 10, by + 11, true);
+        drawLabel(pixels, bx + 19, by + (bh - int(guide_text::lblHideSeek.h)) / 2, guide_text::lblHideSeek, rgb(39, 47, 78));
+        drawAsciiText(pixels, bx + 24 + int(guide_text::lblHideSeek.w), by + 7, hsTxt, rgb(44, 112, 128), 1);
     } else if (scene.chimeConcertBannerActive()) {
         const auto &cLbl = guide_text::bannerChimeConcert;
         const int bw = cLbl.w + 26, bh = 24;
@@ -14505,10 +14813,12 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         const auto am = scene.ambientMode();
         const auto &ambLbl = am == AmbientMode::OceanFlow ? guide_text::ambFlow
                            : am == AmbientMode::RainNight ? guide_text::ambRain
-                           : am == AmbientMode::MusicBox ? guide_text::ambBox : guide_text::optOff;
+                           : am == AmbientMode::MusicBox ? guide_text::ambBox
+                           : am == AmbientMode::CrystalBowl ? guide_text::ambBowl : guide_text::optOff;
         const uint16_t ambCol = am == AmbientMode::Off ? rgb(228, 236, 236)
                               : am == AmbientMode::OceanFlow ? rgb(174, 228, 238)
-                              : am == AmbientMode::RainNight ? rgb(186, 210, 246) : rgb(255, 224, 178);
+                              : am == AmbientMode::RainNight ? rgb(186, 210, 246)
+                              : am == AmbientMode::CrystalBowl ? rgb(214, 222, 255) : rgb(255, 224, 178);
         drawRow(152, guide_text::lblAmbient, ambLbl, ambCol);
         const auto pv = scene.pureView();
         const auto &pvLbl = pv == PureViewMode::ClockOnly ? guide_text::pvClock

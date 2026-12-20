@@ -33,7 +33,7 @@ public:
     float airStoneLevel() const { return airStoneTarget; }
     bool shouldStream() const {
         if (!muted && volumePercent > 0 && (ambientMode != AmbientMode::Off || rainTarget > 0.01f || airStoneTarget > 0.01f || active())) return true;
-        return masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || musicBoxGain > 0.002f || airStoneGain > 0.002f || active());
+        return masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || musicBoxGain > 0.002f || bowlGain > 0.002f || airStoneGain > 0.002f || revEnergy > 0.0015f || active());
     }
 
     void trigger(SoundEvent ev) {
@@ -327,12 +327,15 @@ public:
         const float targetGain = (muted || volumePercent == 0) ? 0.0f : (MaxMasterGain * curvedVol);
         const bool soundOn = !muted && volumePercent > 0;
         const float targetAmbient = (soundOn && ambientMode != AmbientMode::Off)
-            ? (ambientMode == AmbientMode::OceanFlow ? 1.0f : ambientMode == AmbientMode::MusicBox ? 0.35f : 0.45f)
+            ? (ambientMode == AmbientMode::OceanFlow ? 1.0f
+               : ambientMode == AmbientMode::MusicBox ? 0.35f
+               : ambientMode == AmbientMode::CrystalBowl ? 0.28f : 0.45f)
             : 0.0f;
         const float targetRain = (soundOn && (ambientMode == AmbientMode::RainNight || (ambientMode != AmbientMode::Off && rainTarget > 0.01f)))
             ? (ambientMode == AmbientMode::RainNight ? std::max(0.85f, rainTarget) : rainTarget)
             : 0.0f;
         const float targetMusicBox = (soundOn && ambientMode == AmbientMode::MusicBox) ? 1.0f : 0.0f;
+        const float targetBowl = (soundOn && ambientMode == AmbientMode::CrystalBowl) ? 1.0f : 0.0f;
         const float targetAirStone = (soundOn && airStoneTarget > 0.01f) ? airStoneTarget : 0.0f;
         const bool anyVoice = active();
         // Update ultra-slow breathing wave LFOs once per chunk (~23ms) instead of every sample.
@@ -353,8 +356,10 @@ public:
             ambientGain += (targetAmbient - ambientGain) * 0.0025f;
             rainGain += (targetRain - rainGain) * 0.0018f;
             musicBoxGain += (targetMusicBox - musicBoxGain) * 0.0020f;
+            bowlGain += (targetBowl - bowlGain) * 0.0018f;
             airStoneGain += (targetAirStone - airStoneGain) * 0.0025f;
             float mix = 0.0f;
+            float wetSend = 0.0f;
 
             // 1) Velvety 2-pole low-passed ocean flow whisper + soft warm bubble murmurs.
             if (ambientGain > 0.001f) {
@@ -542,6 +547,50 @@ public:
                     --mv.left;
                 }
                 mix += mbMix * musicBoxGain;
+                wetSend += mbMix * musicBoxGain * 0.72f;
+            }
+
+            // 3.25) 4th Soundscape: Ethereal Underwater Crystal Singing Bowl (slow bloom + 2.756x crystal rim shimmer)!
+            if (bowlGain > 0.002f) {
+                if (bowlNextStrike > 0) {
+                    --bowlNextStrike;
+                } else {
+                    static constexpr float kBowlNotes[5] = {261.63f, 392.00f, 293.66f, 440.00f, 329.63f};
+                    const float pitchScale = audioTheme == TankTheme::Aurora ? 1.122f
+                                           : audioTheme == TankTheme::Amber ? 0.891f : 1.0f;
+                    auto &bv = bowlVoices[bowlIdx & 1];
+                    bowlIdx ^= 1;
+                    bv.freq = kBowlNotes[bowlStep % 5] * pitchScale;
+                    bv.phase1 = 0.0f;
+                    bv.phase2 = 0.0f;
+                    bv.phaseRim = 0.0f;
+                    bv.total = SampleRate * (nightAmbience ? 5400u : 4600u) / 1000u;
+                    bv.left = bv.total;
+                    bowlStep = (bowlStep + 1) % 5;
+                    const uint32_t gapMs = nightAmbience ? 5600u : 4400u;
+                    bowlNextStrike = SampleRate * gapMs / 1000u;
+                }
+                float bMix = 0.0f;
+                for (auto &bv : bowlVoices) {
+                    if (bv.left == 0) continue;
+                    const float p = float(bv.total - bv.left) / float(bv.total);
+                    const float dtS = 1.0f / float(SampleRate);
+                    bv.phase1 += 6.2831853f * bv.freq * dtS;
+                    if (bv.phase1 >= 6.2831853f) bv.phase1 -= 6.2831853f;
+                    bv.phase2 += 6.2831853f * (bv.freq + 1.55f) * dtS; // Gentle meditative binaural shimmer beat!
+                    if (bv.phase2 >= 6.2831853f) bv.phase2 -= 6.2831853f;
+                    bv.phaseRim += 6.2831853f * (bv.freq * 2.756f) * dtS; // Authentic singing-bowl metallic rim partial!
+                    if (bv.phaseRim >= 6.2831853f) bv.phaseRim -= 6.2831853f;
+                    const float atk = p < 0.08f ? (p / 0.08f) : 1.0f;
+                    const float rem = 1.0f - p;
+                    const float env = atk * rem * rem * (0.45f + 0.55f * rem);
+                    const float tone = 0.64f * fastSin(bv.phase1) + 0.22f * fastSin(bv.phase2) +
+                                       0.14f * fastSin(bv.phaseRim) * rem;
+                    bMix += tone * env * (nightAmbience ? 0.14f : 0.17f);
+                    --bv.left;
+                }
+                mix += bMix * bowlGain;
+                wetSend += bMix * bowlGain * 0.85f;
             }
 
             // 3.5) Delicate fizzy seabed Air Stone micro-bubble effervescence!
@@ -621,17 +670,30 @@ public:
                     const float rem = 1.0f - progress;
                     const float env = attack * rem * rem;
                     const float voiceSoft = nightAmbience ? 0.65f : 1.0f;
-                    mix += sample * env * v.amp * voiceSoft;
+                    const float vOut = sample * env * v.amp * voiceSoft;
+                    mix += vOut;
+                    wetSend += vOut * (v.wave == Wave::NoiseWater ? 0.25f : 0.88f);
 
                     if (++v.sampleIndex >= v.totalSamples) v.active = false;
                 }
             }
-            // Gentle soft clip keeps polyphonic mixes warm and never distorted.
-            const float scaled = mix * masterGain;
-            const float limited = scaled / (1.0f + fabsf(scaled) * 0.35f);
-            const int16_t pcm = static_cast<int16_t>(std::max(-26000.0f, std::min(26000.0f, limited * 32767.0f)));
-            out[i * 2] = pcm;
-            out[i * 2 + 1] = pcm;
+            // 4) Underwater Glass-Tank Shimmer Reverb (2-tap mutually-prime damped stereo reflections: 53ms + 85ms)!
+            const float tapA = float(revBuf[(revIdx - 1171u) & RevMask]) * (1.0f / 32768.0f);
+            const float tapB = float(revBuf[(revIdx - 1877u) & RevMask]) * (1.0f / 32768.0f);
+            const float revRaw = (tapA + tapB) * 0.5f;
+            revLp += (revRaw - revLp) * 0.34f; // Warm underwater high-frequency absorption!
+            const float fb = std::max(-0.95f, std::min(0.95f, wetSend + revLp * 0.42f));
+            revBuf[revIdx] = static_cast<int16_t>(fb * 32767.0f);
+            revIdx = (revIdx + 1u) & RevMask;
+            revEnergy = revEnergy * 0.997f + fabsf(revLp) * 0.003f;
+
+            // Gentle soft clip + subtle L/R glass-tank stereo spread!
+            const float scaledL = (mix + tapA * 0.26f + tapB * 0.14f) * masterGain;
+            const float scaledR = (mix + tapB * 0.26f + tapA * 0.14f) * masterGain;
+            const float limL = scaledL / (1.0f + fabsf(scaledL) * 0.35f);
+            const float limR = scaledR / (1.0f + fabsf(scaledR) * 0.35f);
+            out[i * 2] = static_cast<int16_t>(std::max(-26000.0f, std::min(26000.0f, limL * 32767.0f)));
+            out[i * 2 + 1] = static_cast<int16_t>(std::max(-26000.0f, std::min(26000.0f, limR * 32767.0f)));
         }
     }
 
@@ -660,6 +722,16 @@ private:
     float airPopF0 = 420.0f, airPopPhase = 0.0f;
     uint32_t airPopTotal = 1, airPopLeft = 0, airNextPop = SampleRate / 6;
     float musicBoxGain = 0.0f;
+    struct BowlVoice { float freq = 261.63f, phase1 = 0.0f, phase2 = 0.0f, phaseRim = 0.0f; uint32_t total = 1, left = 0; };
+    BowlVoice bowlVoices[2]{};
+    float bowlGain = 0.0f;
+    uint32_t bowlNextStrike = SampleRate / 8;
+    uint8_t bowlStep = 0, bowlIdx = 0;
+    static constexpr uint32_t RevSize = 2048u;
+    static constexpr uint32_t RevMask = RevSize - 1u;
+    int16_t revBuf[RevSize]{};
+    uint32_t revIdx = 0;
+    float revLp = 0.0f, revEnergy = 0.0f;
     float mbPadPhase1 = 0.0f, mbPadPhase2 = 0.0f;
     uint32_t mbNextNote = SampleRate / 5;
     uint8_t mbStep = 0, mbSong = 0, mbVoiceIdx = 0;

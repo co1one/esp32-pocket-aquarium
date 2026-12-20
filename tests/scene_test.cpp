@@ -548,8 +548,9 @@ static void testAudioSynthAndMute() {
         for (int chunk = 0; chunk < 130 && one.active(); ++chunk) {
             one.renderStereo(buf, 256);
             for (int i = 0; i < 256; ++i) {
-                assert(buf[i * 2] == buf[i * 2 + 1]);
-                const int32_t a = std::abs(int(buf[i * 2]));
+                const int32_t aL = std::abs(int(buf[i * 2]));
+                const int32_t aR = std::abs(int(buf[i * 2 + 1]));
+                const int32_t a = std::max(aL, aR);
                 if (a > peak) peak = a;
             }
         }
@@ -3917,4 +3918,164 @@ static void testV70LivingMasterpiece() {
     }
 }
 
-int main(){testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV80CraftAndAcoustic() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+
+    // 1. Underwater Glass-Tank Shimmer Reverb + 4th Soundscape CrystalBowl (AmbientMode::CrystalBowl = 4)
+    {
+        Scene s(1801u);
+        s.setAmbientMode(AmbientMode::Off);
+        assert(s.ambientMode() == AmbientMode::Off);
+        s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::OceanFlow);
+        s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::RainNight);
+        s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::MusicBox);
+        s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::CrystalBowl);
+        s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::Off);
+        s.setAmbientMode(AmbientMode::CrystalBowl);
+
+        // Verify Backup JSON preserves AmbientMode::CrystalBowl (amb == 4)!
+        char bk[768]{};
+        assert(encodeBackupJson(s, bk, sizeof(bk)) > 150);
+        Scene dst(1802u);
+        assert(restoreBackupJson(dst, bk) && dst.ambientMode() == AmbientMode::CrystalBowl);
+
+        // Verify AudioSynth CrystalBowl produces calm, bounded stereo PCM AND melodic chime builds stereo reverb tail!
+        AudioSynth syn;
+        syn.setMuted(false);
+        syn.setVolume(75);
+        syn.setAmbientMode(AmbientMode::CrystalBowl);
+        int16_t pcm[512]{};
+        int peak = 0;
+        int64_t stereoDiff = 0;
+        for (int c = 0; c < 30; ++c) {
+            syn.renderStereo(pcm, 256);
+            for (int i = 0; i < 256; ++i) {
+                const int l = pcm[i * 2], r = pcm[i * 2 + 1];
+                peak = std::max(peak, std::max(std::abs(l), std::abs(r)));
+                stereoDiff += std::abs(l - r);
+            }
+        }
+        assert(peak > 120 && peak <= 26000);
+        assert(stereoDiff > 1000); // True stereo shimmer spread!
+
+        // Pure SFX chime with Ambient=Off: verify stereo reverb sustains decaying stereo tail after dry note fades!
+        AudioSynth revSyn;
+        revSyn.setMuted(false);
+        revSyn.setVolume(80);
+        revSyn.setAmbientMode(AmbientMode::Off);
+        revSyn.setAirStoneLevel(0);
+        revSyn.trigger(SoundEvent::ChimeBell);
+        int64_t earlyEnergy = 0, tailStereoDiff = 0;
+        for (int c = 0; c < 40; ++c) {
+            revSyn.renderStereo(pcm, 256);
+            for (int i = 0; i < 256; ++i) {
+                const int l = pcm[i * 2], r = pcm[i * 2 + 1];
+                if (c < 10) earlyEnergy += std::abs(l) + std::abs(r);
+                else if (c >= 12 && c < 26) tailStereoDiff += std::abs(l - r);
+            }
+        }
+        assert(earlyEnergy > 5000 && tailStereoDiff > 400);
+
+        // Volume Popup & Settings Tab 0 render cleanly with CrystalBowl label!
+        drawAquarium(frame.data(), s, nullptr, FishGuide::Popup::Volume);
+        PowerStatus ps{};
+        ps.voltage = 4.10f; ps.percent = 90; ps.usbPowered = true;
+        drawSettingsMenu(frame.data(), s, ps, 0, 12 * 60, 0, 0.0f);
+    }
+
+    // 2. Zero-UI Hidden Micro-Game: Underwater Hide-and-Seek (Cave long-press >= 520ms -> pop all 4 -> Fairy Treat + Win!)
+    {
+        Scene s(1803u);
+        s.step(0.1f);
+        AquariumDragGesture dg;
+        const TouchPoint cavePt{s.cavePositionX(), 202};
+        assert(dg.sample(s, &cavePt, true, 1000));
+        assert(!dg.consumeCaveLongPress());
+        assert(dg.sample(s, &cavePt, true, 1300));
+        assert(!dg.consumeCaveLongPress());
+        assert(dg.sample(s, &cavePt, true, 1550)); // >= 520ms hold!
+        assert(dg.consumeCaveLongPress());
+        for (int k = 0; k < 3; ++k) dg.sample(s, nullptr, true, 1600 + k * 20);
+
+        assert(s.startHideSeekGame() && s.hideSeekActive());
+        assert(s.hideSeekTotalCount() == 4 && s.hideSeekFoundCount() == 0);
+        assert(s.hideSeekBannerActive() && s.hideSeekBannerKind() == 0);
+
+        // While Hide-and-Seek is active, AquariumDragGesture MUST yield so taps pop hiding fish instead of dragging props!
+        const TouchPoint grassPt{s.grassPositionX(0), 210};
+        assert(!dg.sample(s, &grassPt, true, 2000));
+
+        // Step & draw peeking clues + progress pill cleanly!
+        for (int k = 0; k < 12; ++k) s.step(0.1f);
+        drawAquarium(frame.data(), s);
+
+        // Tap all 4 hiding spots via interact(): Stone Cave, Left Grass, Right Grass, Coral Anemone!
+        const float spots[4][2] = {
+            {float(s.cavePositionX()), 200.0f},
+            {float(s.grassPositionX(0)), 176.0f},
+            {float(s.grassPositionX(1)), 156.0f},
+            {s.anemonePositionX(), s.anemonePositionY() - 10.0f}
+        };
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        for (int k = 0; k < 4; ++k) {
+            assert(s.interact(spots[k][0], spots[k][1]));
+            assert(s.hideSeekFoundCount() == uint8_t(k + 1));
+        }
+        assert(!s.hideSeekActive() && s.hideSeekBannerActive() && s.hideSeekBannerKind() == 2);
+        bool gotWinConcert = false;
+        for (;;) {
+            const auto ev = s.popSoundEvent();
+            if (ev == SoundEvent::None) break;
+            if (ev == SoundEvent::ChimeConcert) gotWinConcert = true;
+        }
+        assert(gotWinConcert);
+        // Verify Rainbow Fairy Treat was dropped as reward!
+        bool hasFairyReward = false;
+        for (int i = 0; i < MAX_FOOD; ++i) {
+            if (s.food[i].active && s.food[i].fairy) hasFairyReward = true;
+        }
+        assert(hasFairyReward);
+        drawAquarium(frame.data(), s);
+
+        // Also test 18-second timeout releases all remaining hidden fish cleanly!
+        Scene tmo(1804u);
+        assert(tmo.startHideSeekGame() && tmo.hideSeekActive());
+        for (int k = 0; k < 200; ++k) tmo.step(0.1f); // 20s > 18s
+        assert(!tmo.hideSeekActive() && tmo.hideSeekBannerKind() == 3);
+        for (unsigned i = 0; i < tmo.fishCount(); ++i) {
+            assert(tmo.fish[i].activity == FishActivity::Swim && !tmo.fish[i].hiding);
+        }
+    }
+
+    // 3. Four Themes' Exclusive Hand-Painted Landmarks + Live Temperature-Aware Micro-Atmosphere (Cold <= 5°C / Hot >= 28°C)!
+    {
+        Scene s(1805u);
+        s.applyCalendarDate({2026, 12, 20});
+        for (int th = 0; th < 4; ++th) {
+            s.setTheme(static_cast<TankTheme>(th));
+            // Day & Night renders for every theme landmark (Sunlit Coral, Sakura Lantern+Branch, Aurora Crystals+Iceberg, Amber Lamp)
+            s.setQuiet(false, true);
+            for (int k = 0; k < 5; ++k) s.step(0.05f);
+            drawAquarium(frame.data(), s);
+            s.setQuiet(true, true);
+            for (int k = 0; k < 5; ++k) s.step(0.05f);
+            drawAquarium(frame.data(), s);
+        }
+        // Cold weather (<= 5°C): cozy cave hearth glow + 4-corner frost filigree + warm fish breath puffs!
+        s.setTheme(TankTheme::Amber);
+        s.setQuiet(false, true);
+        s.setLiveWeather(-5, WeatherKind::Clear);
+        assert(s.isColdWeatherActive() && !s.isHotWeatherActive());
+        for (int k = 0; k < 70; ++k) s.step(0.05f); // 3.5s -> triggers cold-weather warm breath puffs!
+        drawAquarium(frame.data(), s);
+        // Hot weather (>= 28°C): tropical mint-aqua waterline shimmer!
+        s.setTheme(TankTheme::Sunlit);
+        s.setLiveWeather(31, WeatherKind::Clear);
+        assert(s.isHotWeatherActive() && !s.isColdWeatherActive());
+        s.step(0.05f);
+        drawAquarium(frame.data(), s);
+    }
+}
+
+int main(){testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
