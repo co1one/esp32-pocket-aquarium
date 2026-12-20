@@ -601,15 +601,15 @@ private:
                 if (start.x >= 20 && start.x <= 158) return Action::CycleTheme;
                 if (start.x >= 160 && start.x <= 306) return Action::CycleEcoPreset;
             }
-            if (start.y >= 173 && start.y < 195 && start.x >= 20 && start.x <= 158) {
-                return Action::CycleClockStyle;
+            if (start.y >= 173 && start.y < 195) {
+                if (start.x >= 20 && start.x <= 142) return Action::CycleClockStyle;
+                if (start.x >= 146 && start.x <= 306) return Action::CyclePureView;
             }
             if (start.x >= 165 && start.x <= 306) {
                 if (start.y >= 151 && start.y < 173) {
                     if (jukeActive && start.x >= 253) return Action::NextJukeTrack;
                     return Action::ToggleAmbient;
                 }
-                if (start.y >= 173 && start.y < 195) return Action::CyclePureView;
                 if (start.y >= 195 && start.y < 219) return Action::ToggleQuiet;
             }
         } else if (tab == 1) {

@@ -1625,8 +1625,8 @@ void Scene::cycleEcoPreset() {
 }
 
 void Scene::resetDefaultLayout() {
-    applySceneryLayout(252, 44, 203, 103, 293, 148.0f, 76.0f, 114.0f);
-    chestX = 294.0f; chestY = 222.0f; chestDragged = chestSettling = false; chestFallVelocity = 0.0f;
+    applySceneryLayout(260, 36, 208, 103, 293, 148.0f, 74.0f, 112.0f);
+    chestX = 296.0f; chestY = 222.0f; chestDragged = chestSettling = false; chestFallVelocity = 0.0f;
     airStoneX = AirStoneDefaultX; airStoneY = AirStoneDefaultY; airStoneDragged = airStoneSettling = false; airStoneFallVelocity = 0.0f;
     triggerGardenEelRelocate();
     layoutDirty = true;
@@ -2473,6 +2473,8 @@ bool Scene::tapClam(float x, float y) {
 bool Scene::tapCrab(float x, float y) {
     if (!inside(x, y)) return false;
     if (fabsf(x - crabX) > 22.0f || y < crabY - 24.0f || y > crabY + 6.0f) return false;
+    crabSleeping = false;
+    crabWakeUntil = time + 12.0f;
     crabShyUntil = time + CrabShyDuration;
     crabWaveUntil = time + CrabShyDuration + 1.5f;
     crabHop = 1.0f;
@@ -2613,8 +2615,8 @@ bool Scene::interactFish(float x, float y) {
     f.lastTapAt = time;
     f.reactionUntil = time + 2.6f;
     const float selScale = f.activity == FishActivity::Swim ? fishDepthScale(f.z) : 1.0f;
-    const float selRx = f.x + (f.activity == FishActivity::Swim ? (0.5f - f.z) * parallaxX * 11.0f : 0.0f);
-    const float selRy = f.y + (f.activity == FishActivity::Swim ? (0.5f - f.z) * parallaxY * 4.5f : 0.0f);
+    const float selRx = f.x + (f.activity == FishActivity::Swim ? (0.5f - f.z) * parallaxX * 15.5f : 0.0f);
+    const float selRy = f.y + (f.activity == FishActivity::Swim ? (0.5f - f.z) * parallaxY * 6.0f : 0.0f);
     rippleX = selRx;
     rippleY = selRy;
     rippleTime = .48f;
@@ -2662,6 +2664,28 @@ bool Scene::interactFish(float x, float y) {
         triggerFishLoopRoll(selected);
         addAffection(f.species, 4);
         emitSound(SoundEvent::FlipWhoosh);
+        return true;
+    }
+
+    // v17.0 Front-Glass Nose-Boop Easter Egg: tapping a fish while it's pressed up close peeking through the glass!
+    if (time < f.glassPeekUntil) {
+        f.glassPeekUntil = time + 1.15f;
+        f.petBlissUntil = time + 2.4f;
+        f.giggleUntil = time + 1.8f;
+        f.scareUntil = 0.0f;
+        f.quirk = FishQuirk::HeadPet;
+        f.quirkUntil = time + 1.6f;
+        f.quirkAnchorX = selRx;
+        f.quirkAnchorY = selRy;
+        setFishMood(f, FishMood::Heart, 2.2f);
+        spawnHeart(selRx - 5.0f, selRy - 14.0f);
+        spawnHeart(selRx + 7.0f, selRy - 20.0f);
+        spawnPopBurst(selRx, selRy, 1);
+        for (int b = 0; b < 3; ++b) {
+            spawnTrailDot(selRx + float(b - 1) * 6.0f, selRy - 6.0f, float(b - 1) * 5.0f, -18.0f - float(b) * 2.5f, 2);
+        }
+        addAffection(f.species, 6);
+        emitSoundAt(SoundEvent::FishHappy, selRx);
         return true;
     }
 
@@ -4084,6 +4108,8 @@ unsigned Scene::activeSandPuffs() const {
 bool Scene::tapHermit(float x, float y) {
     if (!inside(x, y)) return false;
     if (fabsf(x - hermit.x) > 18.0f || y < hermit.y - 20.0f || y > hermit.y + 8.0f) return false;
+    hermitSleeping = false;
+    hermitWakeUntil = time + 12.0f;
     hermit.hideUntil = time + 3.6f;
     hermit.inspectUntil = -1.0f;
     emitSound(SoundEvent::CrabShy);
@@ -4412,6 +4438,11 @@ bool Scene::interact(float x, float y) {
     if (tapGlassDewdrop(x, y)) return true;
     if (popBubbleRing(x, y)) return true;
     if (popBubble(x, y)) return true;
+    // v17.0 Foreground Swimming Fish & 3★ Companion Babies win tap priority over background seabed props!
+    if (foregroundFishAtTouch(x, y)) {
+        if (tapCompanionBaby(x, y)) return true;
+        if (interactFish(x, y)) return true;
+    }
     if (tapChest(x, y)) return true;
     if (tapPaperBoat(x, y)) return true;
     if (tapSnail(x, y)) return true;
@@ -4422,7 +4453,71 @@ bool Scene::interact(float x, float y) {
     if (tapAnemone(x, y)) return true;
     if (tapClam(x, y)) return true;
     if (tapCharm(x, y)) return true;
+    if (tapCompanionBaby(x, y)) return true;
     return interactFish(x, y);
+}
+
+bool Scene::foregroundFishAtTouch(float x, float y) const {
+    if (!inside(x, y)) return false;
+    for (int i = 0; i < activeFishCount; ++i) {
+        const auto &f = fish[i];
+        if (f.activity != FishActivity::Swim) continue;
+        if (f.z < 0.58f && time >= f.glassPeekUntil) continue;
+        const auto &sprite = fish_sprites::sprites[f.species];
+        const float scale = fishDepthScale(f.z) * (isPuffer(f.species) ? 1.0f + 0.78f * f.puff : 1.0f);
+        const float rx = f.x + (0.5f - f.z) * parallaxX * 15.5f;
+        const float ry = f.y + (0.5f - f.z) * parallaxY * 6.0f;
+        const float height = sprite.displayHeight * scale;
+        const float width = sprite.width * height / sprite.height;
+        const float dx = (x - rx) / std::max(8.0f, width * 0.52f);
+        const float dy = (y - ry) / std::max(8.0f, height * 0.52f);
+        if (dx * dx + dy * dy <= 0.96f) return true;
+    }
+    for (int bi = 0; bi < MaxBabyFish; ++bi) {
+        const auto &b = babies[bi];
+        if (!b.active) continue;
+        const float bz = (b.parentIdx < activeFishCount) ? fish[b.parentIdx].z : 0.65f;
+        const float bx = b.x + (0.5f - bz) * parallaxX * 15.5f;
+        const float by = b.y + (0.5f - bz) * parallaxY * 6.0f;
+        const float dx = x - bx, dy = y - by;
+        if (dx * dx + dy * dy <= 15.0f * 15.0f) return true;
+    }
+    return false;
+}
+
+bool Scene::tapCompanionBaby(float x, float y) {
+    if (!inside(x, y)) return false;
+    for (int bi = 0; bi < MaxBabyFish; ++bi) {
+        auto &b = babies[bi];
+        if (!b.active) continue;
+        const float bz = (b.parentIdx < activeFishCount) ? fish[b.parentIdx].z : 0.65f;
+        const float bx = b.x + (0.5f - bz) * parallaxX * 15.5f;
+        const float by = b.y + (0.5f - bz) * parallaxY * 6.0f;
+        const float dx = x - bx, dy = y - by;
+        if (dx * dx + dy * dy > 16.0f * 16.0f) continue;
+        b.spinUntil = time + 0.95f;
+        b.petJoinUntil = time + 2.4f;
+        b.wandering = false;
+        rippleX = bx;
+        rippleY = by;
+        rippleTime = 0.42f;
+        spawnHeart(bx, by - 10.0f);
+        for (int k = 0; k < 3; ++k) {
+            spawnTrailDot(bx + float(k - 1) * 4.0f, by - 4.0f, float(k - 1) * 5.0f, -15.0f - float(k) * 2.0f, 1);
+        }
+        if (b.parentIdx < activeFishCount) {
+            auto &pf = fish[b.parentIdx];
+            if (pf.activity == FishActivity::Swim) {
+                pf.vx = clampf((b.x - pf.x) * 0.6f, -24.0f, 24.0f);
+                setFishMood(pf, FishMood::Heart, 1.8f);
+            }
+            addAffection(pf.species, 3);
+        }
+        completeDailyGoal(DailyPlay);
+        emitSoundAt(SoundEvent::GiggleBubbles, bx);
+        return true;
+    }
+    return false;
 }
 
 bool Scene::petFishAt(float x, float y) {

@@ -520,6 +520,11 @@ public:
     float anemonePositionX() const { return anemoneX; }
     float anemonePositionY() const { return anemoneY; }
     float crabPositionX() const { return crabX; }
+    bool isCrabSleeping() const { return crabSleeping; }
+    bool isHermitSleeping() const { return hermitSleeping; }
+    bool isSnailNibbling() const { return time < snail.nibbleUntil; }
+    bool foregroundFishAtTouch(float x, float y) const;
+    bool tapCompanionBaby(float x, float y);
     float crabPositionY() const { return crabY; }
     float charmPositionX() const { return charmX; }
     float charmPositionY() const { return charmY; }
@@ -560,7 +565,7 @@ public:
     float chestPositionX() const { return chestX; }
     float chestPositionY() const { return chestY; }
     // v6.0 Seabed Air Stone Bubbler (draggable + 3-mode soft/rich/off effervescent bubble curtain!)
-    static constexpr float AirStoneDefaultX = 206.0f;
+    static constexpr float AirStoneDefaultX = 234.0f;
     static constexpr float AirStoneDefaultY = 232.0f;
     bool airStoneAtTouch(float x, float y) const;
     bool tapAirStone(float x, float y);
@@ -1014,17 +1019,17 @@ private:
     uint32_t heartSequence = 0;
     uint32_t randomState;
     uint32_t random();
-    int grassX[GrassPatchCount] = {44, 203};
+    int grassX[GrassPatchCount] = {36, 208};
     float grassY[GrassPatchCount] = {184, 158};
     float grassFallVelocity[GrassPatchCount]{};
     bool grassSettling[GrassPatchCount]{};
     int draggedGrass = -1, grassDragOffset = 0;
     int grassDragOffsetY = 0;
-    int caveX = 252, caveY = 189;
+    int caveX = 260, caveY = 189;
     int caveDragOffsetX = 0, caveDragOffsetY = 0;
     bool caveDragged = false, caveSettling = false;
     float caveFallVelocity = 0;
-    float caveExitX = 215, caveExitY = 185;
+    float caveExitX = 223, caveExitY = 185;
     float caveKnockBounce = 0, cavePeekUntil = 0;
     uint8_t cavePeekSpecies = 0;
     int8_t cavePeekFishIdx = -1;
@@ -1039,10 +1044,10 @@ private:
     bool clamDragged = false, clamSettling = false;
     float clamOpenUntil = 0, clamBounce = 0, clamBubbleTimer = 0;
     float nextAmbientBigBubble = 6.5f;
-    float anemoneX = 76.0f, anemoneY = 216.0f, anemoneFallVelocity = 0.0f;
+    float anemoneX = 74.0f, anemoneY = 216.0f, anemoneFallVelocity = 0.0f;
     int anemoneDragOffsetX = 0, anemoneDragOffsetY = 0;
     bool anemoneDragged = false, anemoneSettling = false;
-    float charmX = 114.0f, charmY = 224.0f, charmFallVelocity = 0.0f;
+    float charmX = 112.0f, charmY = 224.0f, charmFallVelocity = 0.0f;
     int charmDragOffsetX = 0, charmDragOffsetY = 0;
     bool charmDragged = false, charmSettling = false;
     float charmAnimAge = -1.0f;
@@ -1083,7 +1088,7 @@ private:
         float nextIn = 46.0f;
     } lantern{};
     // Sunken miniature treasure chest + bubble-surfing column (draggable & persisted!)
-    float chestX = 294.0f, chestY = 222.0f, chestFallVelocity = 0.0f;
+    float chestX = 296.0f, chestY = 222.0f, chestFallVelocity = 0.0f;
     int chestDragOffsetX = 0, chestDragOffsetY = 0;
     bool chestDragged = false, chestSettling = false;
     float chestOpenUntil = -1.0f;
@@ -1289,6 +1294,8 @@ private:
         float mistCleaned = 0.0f;
         float cleanBannerUntil = -1.0f;
         float wavePhase = 0.0f;
+        float nibbleUntil = -1.0f;
+        float nibbleBubbleCd = 0.0f;
     } snail{};
     struct PaperBoat {
         bool active = false;
@@ -1453,6 +1460,13 @@ private:
     int8_t dailyRainProb = -1;
     float pcNoticeUntil = -1.0f;
     char pcNoticeLabel[16]{};
+    // v17.0 Craft Harmony & Living Behavior Polish (isolated v17Rng!)
+    bool crabSleeping = false;
+    float crabWakeUntil = -1.0f;
+    bool hermitSleeping = false;
+    float hermitWakeUntil = -1.0f;
+    float wonderCuriousCd = 4.0f;
+    uint32_t v17Rng = 0x172026B9u;
     void spawnPollenMote(float x, float y, float vx, float vy, bool isLeaf, uint8_t hue);
     void dispersePlantBloom(unsigned patch, bool byTap);
     void hatchEggClutch();

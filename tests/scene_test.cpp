@@ -8,6 +8,7 @@
 #include "../src/audio_synth.h"
 #include "../src/power_logic.h"
 #include "../src/grass_drag.h"
+#include "../src/v4_sprite_data.h"
 #include "../src/phone_studio.h"
 #include "../src/mini_qr.h"
 #include "../src/audio_store.h"
@@ -2843,7 +2844,7 @@ static void testRandomizeTankAndMultiStepCacheReset() {
             }
         }
         s.resetDefaultLayout();
-        assert(s.cavePositionX() == 252 && int(s.clamPositionX()) == 148 && int(s.anemonePositionX()) == 76);
+        assert(s.cavePositionX() == 260 && int(s.clamPositionX()) == 148 && int(s.anemonePositionX()) == 74);
         s.showCacheClearedBanner();
         assert(s.cacheClearedBannerActive());
         s.draw(fb.data());
@@ -4260,6 +4261,7 @@ static void testV100GrandFinale() {
         assert(s.pearlBounceCount() == bBefore + 1);
         // Curious low fish boops the rolling pearl!
         s.setTilt(0.0f, 0.0f);
+        for (int i = 1; i < s.activeFishCount; ++i) s.fish[i].y = 82.0f; // Keep non-test fish clear while cooldown resets
         for (int k = 0; k < 36; ++k) s.step(0.05f); // Clear any prior boop cooldown
         s.fish[0].activity = FishActivity::Swim;
         s.fish[0].x = s.rollingPearlX();
@@ -5109,4 +5111,166 @@ static void testV160GyroJukeboxForecastAndCompanion() {
     }
 }
 
-int main(){testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+void testV170CraftHarmonyAndBehaviors() {
+    using namespace aquarium;
+    std::vector<uint16_t> px(W * H, 0);
+
+    // 1. Adorable Cute Golden Snail Sprites + Real Mist-Nibbling Pause!
+    {
+        assert(v4_sprites::golden_snail.width == 26 && v4_sprites::golden_snail.height == 19);
+        assert(v4_sprites::golden_snail_tucked.width == 21 && v4_sprites::golden_snail_tucked.height == 17);
+        Scene s(1701u);
+        s.spawnGlassMist();
+        assert(s.glassMistActive());
+        bool sawNibble = false;
+        for (int k = 0; k < 240; ++k) {
+            s.step(0.05f);
+            if (s.isSnailNibbling()) { sawNibble = true; break; }
+        }
+        assert(sawNibble);
+        drawAquarium(px.data(), s, nullptr);
+    }
+
+    // 2. Ponyo-Style Crystal Dewdrop Egg (early star-core -> mid baby-fish embryo -> pre-hatch shimmer)
+    //    + Plump Curved Crayon Seagrass Sprouts + Settings Tab 0 Clean Hitboxes & Clock Hub Daily Temp Range!
+    {
+        Scene s(1702u);
+        s.setLiveWeather(18, WeatherKind::Clear);
+        s.setDailyForecast(12, 22, 15);
+        s.applyClockMinutes(12 * 60 + 30, true);
+        s.applyCalendarDate({2026, 6, 15});
+        s.addAffection(s.fish[0].species, 90);
+        assert(s.bloomPlantNow(0));
+        assert(s.spawnEggClutch(0, 1));
+        drawAquarium(px.data(), s, nullptr, FishGuide::Popup::Pomodoro);
+        // Advance egg to baby-fish embryo stage (progress >= 0.40) and render cleanly!
+        s.restoreEggClutch(true, 0, s.fish[0].species, 1, 0.56f);
+        assert(s.eggIncubationProgress() >= 0.40f);
+        drawAquarium(px.data(), s, nullptr, FishGuide::Popup::Volume);
+        // Advance to ready-to-hatch shimmer (>= 0.78)
+        s.restoreEggClutch(true, 0, s.fish[0].species, 1, 0.86f);
+        assert(s.eggIncubationProgress() >= 0.78f);
+        drawAquarium(px.data(), s, nullptr);
+
+        // Settings Tab 0 row y=173..195 clean separation between 表盘 (left) & 纯净观赏 (right)
+        FishGuide g;
+        TouchPoint gearPt{50, 21};
+        g.sample(&gearPt, 100);
+        for (int k = 0; k < 3; ++k) g.sample(nullptr, 120 + k * 20);
+        assert(g.settingsOpened() && g.settingsTab() == 0);
+        TouchPoint clockBtn{96, 182}, pureLbl{160, 182}, pureBtn{250, 182};
+        auto tapSet = [&](TouchPoint pt, uint32_t t0) {
+            FishGuide::Action act = FishGuide::Action::None;
+            g.sample(&pt, t0);
+            for (int k = 0; k < 3; ++k) {
+                auto r = g.sample(nullptr, t0 + 20u * uint32_t(k + 1));
+                if (r != FishGuide::Action::None) act = r;
+            }
+            return act;
+        };
+        assert(tapSet(clockBtn, 300) == FishGuide::Action::CycleClockStyle);
+        assert(tapSet(pureLbl, 500) == FishGuide::Action::CyclePureView);
+        assert(tapSet(pureBtn, 700) == FishGuide::Action::CyclePureView);
+        PowerStatus ps{}; ps.usbPowered = true; ps.percent = 88;
+        drawSettingsMenu(px.data(), s, ps, 0, 750, 0, 0.0f);
+        assert(px[0] != px[W * H / 2]);
+    }
+
+    // 3. Shy Crab & Hermit Crab Nighttime Nap ('zZ') + Wake on Tap!
+    {
+        Scene s(1703u);
+        s.setQuiet(true, true);
+        for (int k = 0; k < 400; ++k) s.step(0.05f);
+        assert(s.isCrabSleeping() && s.isHermitSleeping());
+        drawAquarium(px.data(), s, nullptr);
+        assert(s.tapCrab(s.crabPositionX(), 224.0f));
+        assert(!s.isCrabSleeping());
+        assert(s.tapHermit(s.hermitPositionX(), 224.0f));
+        assert(!s.isHermitSleeping());
+    }
+
+    // 4. Foreground Fish Priority over Seabed Props + Unified Parallax + 3★ Companion Baby Tap + Glass Nose-Boop!
+    {
+        Scene s(1704u);
+        s.setTilt(0.45f, 0.0f);
+        for (int k = 0; k < 25; ++k) s.step(0.05f); // settle parallaxX
+        // Place foreground fish (z=0.88) right over the giant clam!
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].z = 0.88f;
+        s.fish[0].zTarget = 0.88f;
+        s.fish[0].x = s.clamPositionX();
+        s.fish[0].y = s.clamPositionY() - 12.0f;
+        s.fish[0].facing = 1.0f;
+        s.fish[0].vx = 14.0f;
+        const float rx = s.fish[0].x + (0.5f - s.fish[0].z) * s.parallaxOffsetX() * 15.5f;
+        const float ry = s.fish[0].y + (0.5f - s.fish[0].z) * s.parallaxOffsetY() * 6.0f;
+        assert(s.foregroundFishAtTouch(rx, ry));
+        // DragGesture MUST yield to foreground fish instead of capturing Clam!
+        AquariumDragGesture dg;
+        TouchPoint fgPt{int(rx + 0.5f), int(ry + 0.5f)};
+        assert(!dg.sample(s, &fgPt, true, 100));
+        // interact() MUST pet the foreground fish, NOT open the Clam behind it!
+        assert(s.interact(rx, ry));
+        assert(!s.isClamOpen());
+
+        // Glass Nose-Boop Easter Egg on fish[1]!
+        s.setTilt(0.0f, 0.0f);
+        for (int k = 0; k < 40; ++k) s.step(0.05f);
+        s.fish[1].activity = FishActivity::Swim;
+        s.fish[1].x = 160.0f; s.fish[1].y = 108.0f; s.fish[1].z = 0.90f;
+        s.fish[1].glassPeekUntil = s.time + 3.0f;
+        const uint8_t affBefore = s.affection[s.fish[1].species];
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        assert(s.interactFish(160.0f, 108.0f));
+        assert(s.affection[s.fish[1].species] >= affBefore + 6);
+        assert(s.fish[1].mood == FishMood::Heart);
+
+        // 3★ Companion Baby Tap -> joy barrel roll + GiggleBubbles + parent Heart!
+        s.addAffection(s.fish[0].species, 90);
+        for (int k = 0; k < 15; ++k) s.step(0.05f); // spawn companion baby
+        bool tappedBaby = false;
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        for (int ox = -44; ox <= 44 && !tappedBaby; ox += 4) {
+            for (int oy = -28; oy <= 28 && !tappedBaby; oy += 4) {
+                if (s.tapCompanionBaby(s.fish[0].x + float(ox), s.fish[0].y + float(oy))) tappedBaby = true;
+            }
+        }
+        assert(tappedBaby);
+        bool heardGiggle = false;
+        for (int k = 0; k < 4; ++k) {
+            if (s.popSoundEvent() == SoundEvent::GiggleBubbles) heardGiggle = true;
+        }
+        assert(heardGiggle);
+        assert(s.fish[0].mood == FishMood::Heart);
+    }
+
+    // 5. 3★ Parent Food-Sharing with Hatchling Fry + Whole-Tank Blossom Curiosity!
+    {
+        Scene s(1705u);
+        s.addAffection(s.fish[0].species, 90);
+        assert(s.spawnEggClutch(0, 0));
+        s.restoreEggClutch(true, 0, s.fish[0].species, 1, 0.99f);
+        for (int k = 0; k < 240 && s.activeHatchlings() == 0; ++k) s.step(0.1f);
+        assert(s.activeHatchlings() >= 1);
+        // Drop a pellet right beside the hatchling -> fry nibbles it & grows happily!
+        const float g0 = s.hatchlingGrowth(0);
+        assert(s.feed(float(s.grassPositionX(0)), 142.0f));
+        for (int k = 0; k < 80; ++k) s.step(0.05f);
+        assert(s.hatchlingGrowth(0) > g0 + 0.01f);
+        // Trigger bloom on grass 1 & move fish[1] nearby -> turns curiously with Note mood!
+        assert(s.bloomPlantNow(1));
+        s.fish[1].activity = FishActivity::Swim;
+        s.fish[1].quirk = FishQuirk::None;
+        s.fish[1].mood = FishMood::None;
+        s.fish[1].x = float(s.grassPositionX(1)) - 22.0f;
+        s.fish[1].y = 140.0f;
+        bool sawWonderMood = false;
+        for (int k = 0; k < 140; ++k) {
+            s.step(0.05f);
+            if (s.fish[1].mood == FishMood::Note) { sawWonderMood = true; break; }
+        }
+        assert(sawWonderMood);
+    }
+}
+
+int main(){testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

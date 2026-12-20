@@ -644,18 +644,31 @@ static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
                           : wk == WeatherKind::Rain ? guide_text::wxRain
                           : wk == WeatherKind::Snow ? guide_text::wxSnow
                           : wk == WeatherKind::Windy ? guide_text::wxWindy : guide_text::wxClear;
-        char tBuf[8];
-        snprintf(tBuf, sizeof(tBuf), "%d*", int(scene.realTemperatureC()));
-        const int tW = asciiTextWidth(tBuf, 1);
         const int iconW = wk != WeatherKind::Unknown ? 11 : 0;
-        const int rightW = iconW + tW + 3 + int(wxLbl.w);
-        int rx = 232 - rightW;
-        if (wk != WeatherKind::Unknown) {
-            drawWeatherIcon(p, rx + 4, 55, wk, scene.isQuiet(), aquaBar);
-            rx += 11;
+        if (scene.hasDailyTempRange()) {
+            char tBuf[20];
+            snprintf(tBuf, sizeof(tBuf), "%d* %d~%d*",
+                     int(scene.realTemperatureC()), int(scene.dailyTempMinC()), int(scene.dailyTempMaxC()));
+            const int tW = asciiTextWidth(tBuf, 1);
+            int rx = std::max(160, 232 - (iconW + tW));
+            if (wk != WeatherKind::Unknown) {
+                drawWeatherIcon(p, rx + 4, 55, wk, scene.isQuiet(), aquaBar);
+                rx += 11;
+            }
+            drawAsciiText(p, rx, 52, tBuf, tealSub, 1);
+        } else {
+            char tBuf[8];
+            snprintf(tBuf, sizeof(tBuf), "%d*", int(scene.realTemperatureC()));
+            const int tW = asciiTextWidth(tBuf, 1);
+            const int rightW = iconW + tW + 3 + int(wxLbl.w);
+            int rx = 232 - rightW;
+            if (wk != WeatherKind::Unknown) {
+                drawWeatherIcon(p, rx + 4, 55, wk, scene.isQuiet(), aquaBar);
+                rx += 11;
+            }
+            drawAsciiText(p, rx, 52, tBuf, tealSub, 1);
+            drawLabel(p, rx + tW + 3, 46 + (19 - int(wxLbl.h)) / 2, wxLbl, ink);
         }
-        drawAsciiText(p, rx, 52, tBuf, tealSub, 1);
-        drawLabel(p, rx + tW + 3, 46 + (19 - int(wxLbl.h)) / 2, wxLbl, ink);
     } else {
         drawLabel(p, 232 - int(guide_text::wxUnset.w), 46 + (19 - int(guide_text::wxUnset.h)) / 2,
                   guide_text::wxUnset, tealSub);
@@ -882,9 +895,9 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
     else if (activePopup == FishGuide::Popup::Volume) drawVolumePopup(pixels, scene);
     else if (activePopup == FishGuide::Popup::Pomodoro) drawPomodoroPopup(pixels, scene);
     const auto bannerX = [&](int bw) {
-        if (activePopup == FishGuide::Popup::Volume) return 54;
-        if (activePopup == FishGuide::Popup::Brightness) return std::max(46, (W - bw) / 2);
-        return (W - bw) / 2;
+        if (activePopup == FishGuide::Popup::Volume) return std::max(4, std::min(210 - bw, (W - bw) / 2));
+        if (activePopup == FishGuide::Popup::Brightness) return std::max(46, std::min(W - bw - 4, (W - bw) / 2));
+        return std::max(4, (W - bw) / 2);
     };
     const int bannerY = (scene.pureView() == PureViewMode::BigClock && !showHud) ? 10 : 39;
     const bool hideForPomo = (activePopup == FishGuide::Popup::Pomodoro);
@@ -1473,13 +1486,13 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
                              : cs == BigClockStyle::MinimalAmber ? rgb(252, 212, 168)
                              : cs == BigClockStyle::AnalogDial ? rgb(206, 246, 228) : rgb(198, 238, 246);
         drawLabel(p, 22, 174, guide_text::lblClockStyle, ink);
-        roundedCard(p, 54, 173, 96, 19, 7, ink);
-        roundedCard(p, 56, 175, 92, 15, 5, csCol);
-        drawLabel(p, 56 + (92 - csLbl.w) / 2, 175 + (15 - csLbl.h) / 2, csLbl, ink);
-        drawLabel(p, 162, 174, guide_text::lblPureView, ink);
-        roundedCard(p, 210, 173, 86, 19, 7, ink);
-        roundedCard(p, 212, 175, 82, 15, 5, pvCol);
-        drawLabel(p, 212 + (82 - pvLbl.w) / 2, 175 + (15 - pvLbl.h) / 2, pvLbl, ink);
+        roundedCard(p, 52, 173, 86, 19, 7, ink);
+        roundedCard(p, 54, 175, 82, 15, 5, csCol);
+        drawLabel(p, 54 + (82 - int(csLbl.w)) / 2, 175 + (15 - int(csLbl.h)) / 2, csLbl, ink);
+        drawLabel(p, 148, 174, guide_text::lblPureView, ink);
+        roundedCard(p, 208, 173, 88, 19, 7, ink);
+        roundedCard(p, 210, 175, 84, 15, 5, pvCol);
+        drawLabel(p, 210 + (84 - int(pvLbl.w)) / 2, 175 + (15 - int(pvLbl.h)) / 2, pvLbl, ink);
         drawRow(194, guide_text::lblQuiet, scene.isQuiet() ? guide_text::optOn : guide_text::optOff,
                 scene.isQuiet() ? mint : rgb(228, 236, 236));
     } else if (tab == 1) {

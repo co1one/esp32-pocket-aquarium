@@ -151,6 +151,8 @@ public:
             emptySamples = 0;
             return true;
         };
+        // v17.0 Foreground fish & 3★ companion babies swimming in front of seabed props always get tap priority!
+        if (scene.foregroundFishAtTouch(point->x, point->y)) return false;
         if (scene.crabAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Crab);
         if (scene.chestAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Chest);
         if (scene.airStoneAtTouch(point->x, point->y)) return captureTapOrDrag(Target::AirStone);

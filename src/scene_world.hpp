@@ -2872,28 +2872,31 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
     const int x0 = 100; // Total width = 22+7+22+18+22+7+22 = 120 -> dead-center x=100..220!
 
     if (sty == BigClockStyle::AnalogDial) {
-        // v12.0 Translucent Submerged Scandinavian Analog Dial (fish swim gracefully in front & behind!)
+        // v12.0/v17.0 Translucent Submerged Scandinavian Analog Dial (crisp contrast rim over bright themes!)
         const int cx = W / 2, cy = 104, rad = 50;
-        const uint16_t dialTint = warmAmberNight ? rgb(32, 42, 66) : rgb(228, 250, 252);
-        const uint16_t rimCol = warmAmberNight ? rgb(255, 206, 134) : rgb(255, 253, 242);
-        const uint16_t secCol = rgb(252, 138, 122);
-        blendEllipse(p, cx, cy, rad, rad, dialTint, warmAmberNight ? 4u : 3u);
-        // Continuous silky-smooth luminous circular glass ring
+        const uint16_t dialTint = warmAmberNight ? rgb(24, 34, 58) : rgb(214, 244, 248);
+        const uint16_t rimCol = warmAmberNight ? rgb(255, 212, 142) : rgb(255, 254, 244);
+        const uint16_t secCol = rgb(252, 132, 116);
+        blendEllipse(p, cx, cy, rad + 2, rad + 2, sh, warmAmberNight ? 5u : 4u);
+        blendEllipse(p, cx, cy, rad, rad, dialTint, warmAmberNight ? 5u : 4u);
+        // Continuous silky-smooth luminous circular glass ring with subtle dark contrast halo
         for (int a = 0; a < 180; ++a) {
             const float ang = float(a) * (6.2831853f / 180.0f);
             const int rx = cx + int(fastCos(ang) * float(rad) + 0.5f);
             const int ry = cy + int(fastSin(ang) * float(rad) + 0.5f);
-            if (rx >= 1 && rx < W - 1 && ry >= 1 && ry < H - 1) {
-                blendPixel(p[ry * W + rx], rimCol, 10u);
+            if (rx >= 2 && rx < W - 2 && ry >= 2 && ry < H - 2) {
+                blendPixel(p[(ry + 1) * W + (rx + 1)], sh, 7u);
+                blendPixel(p[ry * W + rx], rimCol, 12u);
             }
         }
-        // 12 pearlescent hour markers (cardinal 12/3/6/9 slightly larger!)
+        // 12 pearlescent hour markers (cardinal 12/3/6/9 slightly larger with crisp shadow halo!)
         for (int h = 0; h < 12; ++h) {
             const float ang = float(h) * (6.2831853f / 12.0f) - 1.5707963f;
             const bool card = (h % 3) == 0;
             const int mx = cx + int(fastCos(ang) * float(rad - 7) + 0.5f);
             const int my = cy + int(fastSin(ang) * float(rad - 7) + 0.5f);
-            blendEllipse(p, mx, my, card ? 2 : 1, card ? 2 : 1, rimCol, card ? 14u : 9u);
+            blendEllipse(p, mx + 1, my + 1, card ? 2 : 1, card ? 2 : 1, sh, card ? 8u : 6u);
+            blendEllipse(p, mx, my, card ? 2 : 1, card ? 2 : 1, rimCol, card ? 15u : 11u);
         }
         const float curM = mins >= 0 ? float(mins % 60) : 0.0f;
         const float curH = mins >= 0 ? float((mins / 60) % 12) + curM / 60.0f : 10.15f;
@@ -2902,11 +2905,17 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
             const float ca = fastCos(ang), sa = fastSin(ang);
             const int x1 = cx - int(ca * tail + 0.5f), y1 = cy - int(sa * tail + 0.5f);
             const int x2 = cx + int(ca * len + 0.5f), y2 = cy + int(sa * len + 0.5f);
+            const int px = fabsf(sa) > 0.5f ? 1 : 0;
+            const int py = fabsf(ca) > 0.5f ? 1 : 0;
+            // Subtle dark contrast rim behind hands so they pop cleanly over bright Amber sunset & fish!
             line(p, x1 + 1, y1 + 1, x2 + 1, y2 + 1, sh);
+            if (thick) {
+                line(p, x1 - px, y1 - py, x2 - px, y2 - py, sh);
+                line(p, x1 + px + 1, y1 + py + 1, x2 + px + 1, y2 + py + 1, sh);
+            }
             line(p, x1, y1, x2, y2, col);
             if (thick) {
-                line(p, x1 + (fabsf(sa) > 0.5f ? 1 : 0), y1 + (fabsf(ca) > 0.5f ? 1 : 0),
-                     x2 + (fabsf(sa) > 0.5f ? 1 : 0), y2 + (fabsf(ca) > 0.5f ? 1 : 0), col);
+                line(p, x1 + px, y1 + py, x2 + px, y2 + py, col);
             }
         };
         const float hAng = curH * (6.2831853f / 12.0f) - 1.5707963f;
@@ -3010,7 +3019,7 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         int sx = (W - totalW) / 2;
         const int sy = sty == BigClockStyle::AnalogDial ? 162
                      : (baseY + (sty == BigClockStyle::FlipClock ? 53 : 49));
-        blendEllipse(p, W / 2, sy + 3, totalW / 2 + 12, 7, sh, 4);
+        blendEllipse(p, W / 2, sy + 3, totalW / 2 + 14, 8, sh, warmAmberNight ? 7u : 6u);
         if (dw) {
             drawAsciiText(p, sx + 1, sy + 1, dateBuf, sh, 1);
             drawAsciiText(p, sx, sy, dateBuf, fg, 1);
@@ -4002,34 +4011,41 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const float illum = 0.5f * (1.0f - cosf(phase * 6.2831853f)); // 0..1 brightness fraction
             const uint16_t moonCol = superMoon ? rgb(255, 228, 140) : rgb(246, 242, 214);
             const uint16_t haloCol = superMoon ? rgb(255, 206, 114) : rgb(186, 218, 248);
-            const unsigned haloA = static_cast<unsigned>(clampf(starVis * (2.5f + illum * (superMoon ? 5.5f : 3.2f)), 1.0f, 8.0f));
-            blendEllipse(p, mcx, mcy, mr + (superMoon ? 9 : 6), mr + (superMoon ? 9 : 6), haloCol, haloA);
+            const unsigned haloA = static_cast<unsigned>(clampf(starVis * (2.6f + illum * (superMoon ? 5.2f : 3.4f)), 1.0f, 8.0f));
+            // Dual-ring feathered watercolor moon halo (soft dreamy falloff instead of a sharp disc edge!)
+            blendEllipse(p, mcx, mcy, mr + (superMoon ? 13 : 10), mr + (superMoon ? 13 : 10), haloCol, std::max(1u, haloA / 2u));
+            blendEllipse(p, mcx, mcy, mr + (superMoon ? 6 : 4), mr + (superMoon ? 6 : 4), haloCol, haloA);
             const float cosP = cosf(phase * 6.2831853f); // +1 new, 0 quarter, -1 full
             const bool waxing = phase <= 0.5f;
-            const unsigned litA = static_cast<unsigned>(clampf(starVis * (superMoon ? 13.0f : 10.5f), 2.0f, 13.0f));
-            const unsigned dimA = static_cast<unsigned>(clampf(starVis * 2.5f, 1.0f, 3.0f));
+            const float fLitA = clampf(starVis * (superMoon ? 12.5f : 10.0f), 2.0f, 12.5f);
+            const float fDimA = clampf(starVis * 2.2f, 1.0f, 3.0f);
+            const float fMr = float(mr);
             for (int dy = -mr; dy <= mr; ++dy) {
                 const int py = mcy + dy;
                 if (py < 14 || py >= H - 20) continue;
                 const float halfW = sqrtf(float(std::max(0, mr * mr - dy * dy)));
                 const float termX = halfW * cosP; // terminator X inside [-halfW, +halfW]
-                const int rippleDx = int(fastSin(float(py) * 0.45f - ambientTime * 1.9f) * 1.1f);
+                const int rippleDx = int(fastSin(float(py) * 0.42f - ambientTime * 1.8f) * 1.25f);
                 const int iHW = int(halfW);
                 for (int dx = -iHW; dx <= iHW; ++dx) {
                     const int px = mcx + dx + rippleDx;
                     if (px < 0 || px >= W) continue;
+                    const float dist = sqrtf(float(dx * dx + dy * dy));
+                    const float edgeF = clampf((fMr + 0.4f - dist) * 0.55f, 0.22f, 1.0f);
                     const bool lit = waxing ? (float(dx) >= termX) : (float(dx) <= -termX);
-                    blendPixel(p[py * W + px], lit ? moonCol : haloCol, lit ? litA : dimA);
+                    const unsigned pa = std::max(1u, static_cast<unsigned>((lit ? fLitA : fDimA) * edgeF + 0.5f));
+                    blendPixel(p[py * W + px], lit ? moonCol : haloCol, pa);
                 }
             }
-            // Soft shimmering moonlight water-reflection bands dancing beneath the moon!
+            // Soft shimmering moonlight water-reflection ripples dancing gently beneath the moon!
             const int bands = superMoon ? 7 : 5;
             for (int b = 0; b < bands; ++b) {
-                const int by = mcy + mr + 6 + b * 6;
+                const int by = mcy + mr + 5 + b * 6;
                 if (by >= H - 30) break;
-                const int bw = std::max(3, int((float(mr) * (1.05f - b * 0.12f)) * (0.45f + 0.55f * illum)));
-                const int bx = mcx + int(fastSin(ambientTime * 2.1f + b * 1.3f) * (3.2f + b * 0.7f));
-                const unsigned ba = static_cast<unsigned>(clampf(starVis * (0.35f + 0.65f * illum) * (superMoon ? 8.0f : 5.5f) * (1.0f - b * 0.11f), 1.0f, 8.0f));
+                const int bw = std::max(3, int((float(mr) * (1.12f - b * 0.13f)) * (0.45f + 0.55f * illum)));
+                const int bx = mcx + int(fastSin(ambientTime * 2.0f + b * 1.35f) * (3.0f + b * 0.65f));
+                const unsigned ba = static_cast<unsigned>(clampf(starVis * (0.35f + 0.65f * illum) * (superMoon ? 7.5f : 5.2f) * (1.0f - b * 0.12f), 1.0f, 7.5f));
+                blendEllipse(p, bx, by, bw + 2, 2, haloCol, std::max(1u, ba / 2u));
                 blendEllipse(p, bx, by, bw, 1, moonCol, ba);
             }
         }
@@ -4777,28 +4793,45 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         drawHotOrProp(i ? 2 : 1, i ? prop_sprites::grass_right : prop_sprites::grass_left,
                       patchX, root + (i ? 6 : 5) + trimSink, pRed, pGreen, pBlue, false,
                       swayTip, 2.0f, 2.4f, phase);
-        // v15.0 Self-balancing seagrass sprouts & luminous underwater flower bud/blossom!
+        // v15.0/v17.0 Plump Crayon Seagrass Leaf Sprouts & Luminous Underwater Blossom!
         {
             const auto &pe = plantEco[i];
-            const float sproutF = clampf((pe.growth - 0.30f) / 0.70f, 0.0f, 1.0f);
-            const uint16_t ink = applyTint(rgb(39, 47, 78), pRed, pGreen, pBlue);
-            const uint16_t leafCol = applyTint(rgb(96, 198, 134), pRed, pGreen, pBlue);
-            const uint16_t tipCol = applyTint(rgb(164, 236, 162), pRed, pGreen, pBlue);
+            const float sproutF = clampf((pe.growth - 0.52f) / 0.48f, 0.0f, 1.0f);
+            const uint16_t ink = applyTint(rgb(56, 74, 92), pRed, pGreen, pBlue);
+            const uint16_t leafDark = applyTint(rgb(102, 172, 106), pRed, pGreen, pBlue);
+            const uint16_t leafCol = applyTint(rgb(142, 208, 124), pRed, pGreen, pBlue);
+            const uint16_t tipCol = applyTint(rgb(198, 238, 154), pRed, pGreen, pBlue);
+            const uint16_t dewHi = applyTint(rgb(242, 255, 226), pRed, pGreen, pBlue);
             if (sproutF > 0.08f) {
-                const int spH = std::max(3, int(sproutF * 12.0f + 0.5f));
-                const int baseTopY = root - (i ? 42 : 33);
-                const int offs[3] = {i ? -9 : -11, i ? 2 : -2, i ? 10 : 10};
+                const int spH = std::max(5, int(sproutF * 13.0f + 0.5f));
+                const int baseTopY = root - (i ? 50 : 41);
+                const int offs[3] = {i ? -9 : -11, i ? 1 : -1, i ? 9 : 10};
+                const float curls[3] = {-3.8f, 1.2f, 3.8f};
                 for (int s = 0; s < 3; ++s) {
-                    const int hSub = s == 1 ? spH : std::max(2, (spH * 3) / 4);
-                    const int bx = patchX + offs[s] + int(swayTip * 0.52f);
-                    const int tx = bx + int(swayTip * 0.24f + fastSin(phase + float(s) * 1.1f) * 2.2f);
-                    const int ty = std::max(40, baseTopY - hSub);
-                    // Thick crayon sprout blade with bright dew tip
-                    line(p, bx - 1, baseTopY + 1, tx - 1, ty, ink);
-                    line(p, bx + 1, baseTopY + 1, tx + 1, ty, ink);
-                    line(p, bx, baseTopY + 1, tx, ty + 1, leafCol);
-                    ellipse(p, tx, ty, 2, 2, ink);
-                    ellipse(p, tx, ty, 1, 1, tipCol);
+                    const int hSub = s == 1 ? spH : std::max(4, (spH * 3) / 4);
+                    const float bx = float(patchX + offs[s]) + swayTip * 0.58f;
+                    const float bend = swayTip * 0.25f + curls[s] + fastSin(phase + float(s) * 1.15f) * 2.0f;
+                    // Smoothly tapered curved crayon leaf emerging from the grass crown (no harsh bottom cutoff!)
+                    for (int pass = 0; pass < 2; ++pass) {
+                        for (int k = 1; k <= 5; ++k) {
+                            const float u = float(k) * 0.20f;
+                            const int lx = int(bx + bend * (u * u) + 0.5f);
+                            const int ly = std::max(38, baseTopY - int(float(hSub) * u + 0.5f));
+                            const int rx = (k <= 2) ? 2 : 1;
+                            const int ry = (k <= 3) ? 2 : 1;
+                            if (pass == 0) {
+                                ellipse(p, lx, ly, rx + 1, ry + 1, ink);
+                            } else {
+                                const uint16_t fc = (k <= 1) ? leafDark : (k >= 4 ? tipCol : leafCol);
+                                ellipse(p, lx, ly, rx, ry, fc);
+                            }
+                        }
+                    }
+                    // Blend base softly into grass crown without dark horizontal border
+                    ellipse(p, int(bx + 0.5f), baseTopY, 2, 2, leafDark);
+                    const int tipX = std::max(2, std::min(W - 3, int(bx + bend + 0.5f)));
+                    const int tipY = std::max(39, baseTopY - hSub);
+                    p[tipY * W + tipX] = dewHi;
                 }
             }
             if (pe.bloomState > 0) {
@@ -4814,6 +4847,11 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 const uint16_t petalHi  = tankTheme == TankTheme::Aurora ? rgb(224, 248, 255) : rgb(255, 242, 232);
                 const uint16_t coreCol  = rgb(255, 232, 118);
                 const unsigned haloA = static_cast<unsigned>(clampf((4.5f + night * 5.0f) * pulse, 2.0f, 11.0f));
+                // Tiny plump emerald calyx cradling the bud/blossom on the crayon leaf tip
+                ellipse(p, cx - 2, cy + 4, 3, 2, ink);
+                ellipse(p, cx + 2, cy + 4, 3, 2, ink);
+                ellipse(p, cx - 2, cy + 4, 2, 1, leafCol);
+                ellipse(p, cx + 2, cy + 4, 2, 1, leafCol);
                 if (pe.bloomState == 1) {
                     // Crayon teardrop bud gently glowing before opening
                     blendEllipse(p, cx, cy, 8, 8, petalCol, haloA);
@@ -4841,41 +4879,82 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     if (cx - 1 >= 0 && cy - 1 >= 0) p[(cy - 1) * W + (cx - 1)] = rgb(255, 255, 244);
                 }
             }
-            // v15.0 Pearlescent Fish Egg Clutch nestled gently on the seagrass fronds!
+            // v17.0 Ponyo-Style Crystal Dewdrop Bubble Egg cradled by two tender crayon leaves!
+            // (Single large translucent water-crystal orb with cute baby-fish embryo inside — zero Apple-Snail look!)
             if (eggs.active && eggs.patch == uint8_t(i)) {
                 float ex = 0, ey = 0;
                 eggClusterPos(ex, ey);
-                const bool jiggling = (time < eggs.jiggleUntil) || (eggs.progress >= 0.78f);
-                const float jigAmp = time < eggs.jiggleUntil ? 2.2f : (eggs.progress >= 0.78f ? 1.2f : 0.0f);
-                const int jigX = jiggling ? int(fastSin(time * 22.0f) * jigAmp) : 0;
+                const bool ready = eggs.progress >= 0.78f;
+                const bool jiggling = (time < eggs.jiggleUntil) || ready;
+                const float jigAmp = time < eggs.jiggleUntil ? 2.1f : (ready ? 1.1f : 0.0f);
+                const int jigX = jiggling ? int(fastSin(time * 20.0f) * jigAmp) : 0;
+                const int floatY = int(fastSin(time * 2.8f) * 1.1f);
                 const int cx = std::max(14, std::min(W - 14, int(ex + 0.5f) + fgGrassPx + jigX));
-                const int cy = std::max(44, std::min(H - 14, int(ey + 0.5f)));
-                const uint16_t yolkCol = applyTint(species[eggs.species].body, fRed, fGreen, fBlue);
-                const uint16_t shellCol = rgb(224, 248, 252);
+                const int cy = std::max(44, std::min(H - 14, int(ey + 0.5f) + floatY));
+                const uint16_t spCol = applyTint(species[eggs.species].body, fRed, fGreen, fBlue);
+                const uint16_t auraCol = tankTheme == TankTheme::Aurora ? rgb(174, 232, 255)
+                                       : tankTheme == TankTheme::Sakura ? rgb(255, 214, 230)
+                                       : rgb(255, 244, 206);
+                const uint16_t aquaGlass = rgb(198, 244, 254);
+                const uint16_t rimIce = ready ? ((int(time * 5.0f) & 1) ? rgb(255, 224, 244) : rgb(206, 254, 240))
+                                              : rgb(228, 252, 255);
                 const uint16_t hiCol = rgb(255, 255, 255);
-                const float pulse = 0.72f + 0.28f * fastSin(time * 4.4f);
-                blendEllipse(p, cx, cy, 13, 10, rgb(255, 244, 212),
-                             static_cast<unsigned>(clampf((4.0f + night * 4.5f) * pulse, 2.0f, 10.0f)));
-                const int offs[4][2] = {{-5, 2}, {0, -3}, {5, 2}, {1, 4}};
-                const int ec = std::min<int>(4, std::max<int>(3, eggs.count));
-                const int glance = int(roundf(fastSin(time * 2.1f) * 0.7f));
-                for (int e = 0; e < ec; ++e) {
-                    const int ox = cx + offs[e][0];
-                    const int oy = cy + offs[e][1] + ((e & 1) ? 0 : (jigX / 2));
-                    ellipse(p, ox, oy, 4, 4, ink);
-                    blendEllipse(p, ox, oy, 3, 3, shellCol, 13u);
-                    ellipse(p, ox, oy + 1, 2, 2, yolkCol);
-                    if (eggs.progress >= 0.40f) {
-                        // Adorable tiny embryo eyes appear inside each translucent egg!
-                        const int e1x = ox - 1 + glance, e2x = ox + 1 + glance, eyP = oy;
-                        if (eyP >= 0 && eyP < H) {
-                            if (e1x >= 0 && e1x < W) p[eyP * W + e1x] = ink;
-                            if (e2x >= 0 && e2x < W) p[eyP * W + e2x] = ink;
+                const float pulse = 0.72f + 0.28f * fastSin(time * 4.0f);
+                // Soft dreamy warm glow behind the crystal orb
+                blendEllipse(p, cx, cy, 13, 12, auraCol,
+                             static_cast<unsigned>(clampf((4.5f + night * 4.8f) * pulse, 2.0f, 10.0f)));
+                // Two plump curved crayon cradle leaves hugging the bottom-left & bottom-right of the dewdrop!
+                ellipse(p, cx - 5, cy + 5, 5, 3, ink);
+                ellipse(p, cx + 5, cy + 5, 5, 3, ink);
+                ellipse(p, cx - 5, cy + 5, 4, 2, leafCol);
+                ellipse(p, cx + 5, cy + 5, 4, 2, leafCol);
+                ellipse(p, cx - 6, cy + 4, 2, 1, tipCol);
+                ellipse(p, cx + 6, cy + 4, 2, 1, tipCol);
+                // Large translucent Aqua-Crystal Dewdrop Orb (r=7px, airy glass feel!)
+                blendEllipse(p, cx, cy, 8, 8, ink, 7u);          // soft delicate crayon outline
+                blendEllipse(p, cx, cy, 7, 7, aquaGlass, 9u);    // translucent icy-aqua water gel
+                blendEllipse(p, cx, cy - 1, 6, 6, rimIce, 5u);   // luminous upper meniscus refraction
+                if (eggs.progress < 0.38f) {
+                    // Early stage: dreamy warm peach-gold pulsing starlight heart-core inside crystal orb!
+                    const int hr = pulse > 0.86f ? 3 : 2;
+                    blendEllipse(p, cx, cy + 1, hr + 2, hr + 1, rgb(255, 228, 174), 9u);
+                    ellipse(p, cx, cy + 1, hr, hr, spCol);
+                    if (cx >= 1 && cy >= 1) p[(cy) * W + (cx - 1)] = hiCol;
+                } else {
+                    // Mid/Late stage: adorable curled mini baby-fish embryo floating inside the crystal bubble!
+                    const int glance = int(roundf(fastSin(time * 2.2f) * 0.7f));
+                    const int tailWag = int(roundf(fastSin(time * (ready ? 14.0f : 6.5f)) * 1.1f));
+                    // Tiny wiggling tail fin curling to the right
+                    ellipse(p, cx + 4, cy + 1 + tailWag, 2, 2, ink);
+                    ellipse(p, cx + 4, cy + 1 + tailWag, 1, 1, spCol);
+                    // Plump chubby pastel baby-fish head/body
+                    ellipse(p, cx - 1, cy + 1, 4, 3, ink);
+                    ellipse(p, cx - 1, cy + 1, 3, 2, spCol);
+                    // Soft creamy baby belly highlight
+                    blendEllipse(p, cx - 1, cy + 2, 2, 1, rgb(255, 246, 224), 10u);
+                    // TWO crisp cute glossy black kawaii eyes + rosy pink cheek!
+                    const int e1x = cx - 2 + glance, e2x = cx + glance, eyP = cy;
+                    if (eyP >= 0 && eyP < H) {
+                        if (e1x >= 0 && e1x < W) p[eyP * W + e1x] = ink;
+                        if (e2x >= 0 && e2x < W) p[eyP * W + e2x] = ink;
+                        if (eyP + 1 < H && e1x - 1 >= 0 && e1x - 1 < W) {
+                            p[(eyP + 1) * W + (e1x - 1)] = rgb(255, 168, 184); // tiny pink cheek!
                         }
                     }
-                    if (ox - 1 >= 0 && ox - 1 < W && oy - 2 >= 0 && oy - 2 < H) {
-                        p[(oy - 2) * W + (ox - 1)] = hiCol;
-                    }
+                }
+                // Crisp curved white glass specular arc on upper-left of the dewdrop!
+                const int spPts[4][2] = {{-4, -3}, {-3, -4}, {-2, -5}, {-4, -1}};
+                for (int k = 0; k < 4; ++k) {
+                    const int sx = cx + spPts[k][0], sy = cy + spPts[k][1];
+                    if (sx >= 0 && sx < W && sy >= 0 && sy < H) p[sy * W + sx] = hiCol;
+                }
+                // One dainty companion mini shimmer dewdot bobbing gently at upper-right!
+                const int dx2 = cx + 8;
+                const int dy2 = cy - 5 + int(fastSin(time * 3.6f + 1.2f) * 1.4f);
+                if (dx2 < W - 3 && dy2 >= 36) {
+                    blendEllipse(p, dx2, dy2, 3, 3, ink, 6u);
+                    blendEllipse(p, dx2, dy2, 2, 2, aquaGlass, 10u);
+                    p[(dy2 - 1) * W + (dx2 - 1)] = hiCol;
                 }
             }
         }
@@ -4967,15 +5046,16 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         if (mx < 3 || mx >= W - 3 || my < 24 || my >= H - 4) continue;
         const float fade = clampf((pm.ttl - pm.age) * 1.6f, 0.0f, 1.0f);
         if (pm.isLeaf) {
-            const uint16_t ink = rgb(39, 47, 78);
-            const uint16_t leaf = rgb(126, 224, 146);
+            const uint16_t ink = applyTint(rgb(39, 47, 78), pRed, pGreen, pBlue);
+            const uint16_t leaf = applyTint(rgb(122, 218, 142), pRed, pGreen, pBlue);
             ellipse(p, mx, my, 3, 2, ink);
             ellipse(p, mx, my, 2, 1, leaf);
         } else {
             const uint16_t pCol = pm.hue == 1 ? rgb(255, 206, 228)
                                 : pm.hue == 2 ? rgb(186, 242, 255)
-                                : pm.hue == 3 ? rgb(255, 222, 152) : rgb(255, 244, 178);
-            const unsigned ga = std::max(1u, static_cast<unsigned>(fade * 8.0f));
+                                : pm.hue == 3 ? rgb(255, 222, 152)
+                                : (tankTheme == TankTheme::Aurora ? rgb(176, 236, 255) : rgb(255, 244, 178));
+            const unsigned ga = std::max(1u, static_cast<unsigned>(fade * (night > 0.45f ? 9.0f : 7.0f)));
             blendEllipse(p, mx, my, 4, 4, pCol, ga);
             blendEllipse(p, mx, my, 2, 2, rgb(255, 255, 242), std::min(15u, ga + 5u));
         }
@@ -4992,8 +5072,12 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const float spinRoll = time < h.spinUntil
             ? -(h.facing >= 0.0f ? 1.0f : -1.0f) * clampf((0.95f - (h.spinUntil - time)) / 0.95f, 0.0f, 1.0f) * 6.2831853f
             : 0.0f;
-        // Soft pastel newborn aura halo
-        blendEllipse(p, hx, hy, 12, 9, rgb(255, 248, 212), h.graduating ? 6u : 3u);
+        // Theme-harmonized soft pastel newborn aura halo
+        const uint16_t fryAura = tankTheme == TankTheme::Aurora ? rgb(178, 236, 255)
+                               : tankTheme == TankTheme::Sakura ? rgb(255, 216, 232)
+                               : tankTheme == TankTheme::Amber  ? rgb(255, 234, 186)
+                               : rgb(255, 248, 212);
+        blendEllipse(p, hx, hy, 12, 9, fryAura, h.graduating ? 6u : 3u);
         drawFish(p, h.species, hx, hy, h.vx >= 0.0f ? 1 : -1, hScale, h.phase,
                  fmodf(time + h.phase * 0.15f, 4.8f) < 0.14f, 0.0f, 0.0f, 0.0f, h.vy, 0.0f,
                  fRed, fGreen, fBlue, hfc ? hfc->pixels : nullptr, hfc ? hfc->w : 0, hfc ? hfc->h : 0,
@@ -5153,6 +5237,12 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
         if (crabHop > 0.35f) {
             drawExclamation(p, cx, std::max(12, bottomY - 24));
+        } else if (crabSleeping && !shy && !lifted) {
+            const float cyc = fmodf(time * 0.46f, 1.0f);
+            const int zx = cx + 7 + int(fastSin(cyc * 6.283f) * 2.2f);
+            const int zy = std::max(28, bottomY - 20 - int(cyc * 12.0f));
+            const unsigned za = static_cast<unsigned>(clampf((1.0f - cyc) * 16.0f, 0.0f, 13.0f));
+            drawSleepZ(p, zx, zy, cyc > 0.5f, za, night);
         }
     }
     // Interactive Sand Treasure Hunt: subtly glinting buried starfish/conch/sea-glass waiting to be brushed out!
@@ -5241,6 +5331,12 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             drawQuestionMark(p, hcx, std::max(24, hcy - 19));
         } else if (time < hermit.danceUntil) {
             drawFishMood(p, hcx, std::max(24, hcy - 19), FishMood::Note, time, night);
+        } else if (hermitSleeping && time >= hermit.hideUntil) {
+            const float cyc = fmodf(time * 0.44f + 0.35f, 1.0f);
+            const int zx = hcx + 6 + int(fastSin(cyc * 6.283f) * 2.0f);
+            const int zy = std::max(28, hcy - 18 - int(cyc * 11.0f));
+            const unsigned za = static_cast<unsigned>(clampf((1.0f - cyc) * 16.0f, 0.0f, 13.0f));
+            drawSleepZ(p, zx, zy, cyc > 0.5f, za, night);
         }
     }
     // v10.0 Gravity-Rolling Iridescent Pearl Marble (tilts with board, bounces off props with chimes!)
@@ -6092,11 +6188,13 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             p[(dy - 1) * W + (dx - 1)] = rgb(255, 255, 255);
         }
     }
-    // v7.0 Hand-Painted Wall-Crawling Golden Mystery Snail (clings flush to glass walls & cleans mist!).
+    // v7.0/v17.0 Hand-Painted Wall-Crawling Golden Mystery Snail (clings flush to glass walls & visibly nibbles mist!).
     {
         const bool tucked = time < snail.tuckedUntil;
-        const int sx = int(snail.x + 0.5f);
-        const int sy = int(snail.y + 0.5f);
+        const bool nibbling = !tucked && !snail.falling && (time < snail.nibbleUntil);
+        const int nibBob = nibbling ? int(roundf(fastSin(snail.wavePhase * 1.4f) * 1.0f)) : 0;
+        const int sx = int(snail.x + 0.5f) + (snail.surface == 1 ? 0 : (snail.surface == 0 ? nibBob : -nibBob));
+        const int sy = int(snail.y + 0.5f) + (snail.surface == 1 ? nibBob : 0);
         const auto &sp = tucked ? v4_sprites::golden_snail_tucked : v4_sprites::golden_snail;
         if (snail.falling || snail.surface == 1) {
             if (!snail.falling) {
