@@ -3861,6 +3861,9 @@ static void testV70LivingMasterpiece() {
         assert(s.bigClockStyle() == BigClockStyle::MinimalAmber);
         drawAquarium(frame.data(), s);
         s.cycleBigClockStyle();
+        assert(s.bigClockStyle() == BigClockStyle::AnalogDial);
+        drawAquarium(frame.data(), s);
+        s.cycleBigClockStyle();
         assert(s.bigClockStyle() == BigClockStyle::Classic);
 
         // Backup JSON round-trip preserves BigClockStyle!
@@ -4524,4 +4527,127 @@ static void testV110CausticsQrAndCraft() {
     }
 }
 
-int main(){testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV120DialWeatherAndCraft() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+
+    // 1. 4th Desk Big Clock Face (AnalogDial) + 0.38s FlipClock Split-Flap Minute Roll Animation!
+    {
+        Scene s(2301u);
+        s.applyCalendarDate({2026, 12, 20});
+        s.applyClockMinutes(10 * 60 + 9, true);
+        assert(s.bigClockStyle() == BigClockStyle::Classic);
+        s.cycleBigClockStyle(); assert(s.bigClockStyle() == BigClockStyle::FlipClock);
+        s.cycleBigClockStyle(); assert(s.bigClockStyle() == BigClockStyle::MinimalAmber);
+        s.cycleBigClockStyle(); assert(s.bigClockStyle() == BigClockStyle::AnalogDial);
+        s.cycleBigClockStyle(); assert(s.bigClockStyle() == BigClockStyle::Classic);
+
+        s.setPureView(PureViewMode::BigClock);
+        s.setBigClockStyle(BigClockStyle::AnalogDial);
+        drawAquarium(frame.data(), s);
+        s.setQuiet(true, true);
+        drawAquarium(frame.data(), s);
+
+        // Minute transition triggers crisp 0.38s split-flap fold animation!
+        s.setQuiet(false, true);
+        s.setBigClockStyle(BigClockStyle::FlipClock);
+        assert(s.clockFlipProgress() < 0.0f);
+        s.applyClockMinutes(10 * 60 + 10, false);
+        assert(s.clockFlipProgress() >= 0.0f && s.clockFlipFromMinutes() == 10 * 60 + 9);
+        s.step(0.10f);
+        drawAquarium(frame.data(), s); // first half fold
+        s.step(0.10f);
+        s.step(0.10f);
+        drawAquarium(frame.data(), s); // second half unfold
+        s.step(0.10f);
+        assert(s.clockFlipProgress() < 0.0f);
+    }
+
+    // 2. Complete 5-Weather Atmosphere: Windy Gusts/Leaves + Rain Distant Sky-Flash & Soft Underwater Thunder!
+    {
+        Scene w(2302u);
+        w.setLiveWeather(18, WeatherKind::Windy);
+        w.spawnPaperBoat();
+        for (int k = 0; k < 60; ++k) w.step(0.05f);
+        drawAquarium(frame.data(), w);
+
+        Scene r(2303u);
+        r.setQuiet(true, true);
+        r.setLiveWeather(14, WeatherKind::Rain);
+        while (r.popSoundEvent() != SoundEvent::None) {}
+        r.triggerDistantThunder();
+        assert(r.distantFlashActive());
+        r.step(0.10f);
+        drawAquarium(frame.data(), r);
+        bool gotThunder = false;
+        for (int k = 0; k < 20; ++k) {
+            r.step(0.05f);
+            for (;;) {
+                const auto ev = r.popSoundEvent();
+                if (ev == SoundEvent::None) break;
+                if (ev == SoundEvent::DistantThunder) gotThunder = true;
+            }
+        }
+        assert(gotThunder && !r.distantFlashActive());
+
+        // Dual-layer stereo audio bed under MusicBox & CrystalBowl + DistantThunder synthesis
+        AudioSynth as;
+        as.setMuted(false); as.setVolume(75);
+        as.setAmbientMode(AmbientMode::MusicBox);
+        as.trigger(SoundEvent::DistantThunder, 0.0f);
+        int16_t pcm[512]{};
+        as.renderStereo(pcm, 256);
+        int64_t energy = 0;
+        for (int i = 0; i < 512; ++i) energy += std::abs(pcm[i]);
+        assert(energy > 2000);
+        as.setAmbientMode(AmbientMode::CrystalBowl);
+        as.renderStereo(pcm, 256);
+    }
+
+    // 3. Fish Guide 22-Fish One-Screen Quick-Jump Grid!
+    {
+        Scene s(2304u);
+        s.togglePinned(s.fish[0].species);
+        FishGuide g;
+        auto tapG = [&](int x, int y, uint32_t t) {
+            const TouchPoint pt{static_cast<uint16_t>(x), static_cast<uint16_t>(y)};
+            g.sample(&pt, t);
+            g.sample(nullptr, t + 40);
+            g.sample(nullptr, t + 60);
+            return g.sample(nullptr, t + 80);
+        };
+        // Open Guide (top-right book button)
+        tapG(300, 18, 100);
+        assert(g.opened() && !g.guideGridOpened());
+        // Tap bottom-center page pill -> opens 22-fish quick-jump grid!
+        tapG(160, 215, 300);
+        assert(g.guideGridOpened());
+        drawFishGuide(frame.data(), g.page(), 1.5f, -999, &s, 0.0f, -1, 4, true);
+        // Tap row 2, col 5 -> index 17 (#18 Baby Green Sea Turtle!)
+        tapG(12 + 5 * 49 + 20, 42 + 2 * 43 + 18, 500);
+        assert(!g.guideGridOpened() && g.page() == 17);
+        // Reopen grid and tap '<' back -> closes grid while keeping guide open!
+        tapG(160, 215, 700);
+        assert(g.guideGridOpened());
+        tapG(20, 18, 900);
+        assert(!g.guideGridOpened() && g.opened());
+    }
+
+    // 4. USB Plug-In Charging Sparkle Celebration + Unplug Estimated-Runtime Toast + Shutdown Daily Recap!
+    {
+        Scene s(2305u);
+        s.meals = 18;
+        s.companionDays = 5;
+        s.totalFocusMinutes = 45;
+        assert(!s.usbBannerActive());
+        s.onUsbPowerChanged(true, 0);
+        assert(s.usbBannerActive() && s.usbBannerIsCharging() && s.activeBigBubbles() >= 4);
+        drawAquarium(frame.data(), s);
+        s.onUsbPowerChanged(false, 252);
+        assert(s.usbBannerActive() && !s.usbBannerIsCharging() && s.usbBannerEstMinutes() == 252);
+        drawAquarium(frame.data(), s);
+        drawShutdownAnimation(frame.data(), 0.35f, 1.5f, &s);
+    }
+}
+
+int main(){testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

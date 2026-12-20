@@ -180,7 +180,7 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
         scene.setAlarm(alon != 0, uint8_t((alm / 60) % 24), uint8_t(alm % 60));
     }
     if (findUlong("\"adim\"", v)) scene.setAutoDim(v != 0);
-    if (findUlong("\"csty\"", v) && v < 3) scene.setBigClockStyle(static_cast<BigClockStyle>(v));
+    if (findUlong("\"csty\"", v) && v < 4) scene.setBigClockStyle(static_cast<BigClockStyle>(v));
     scene.collectionDirty = scene.wonderDirty = scene.statsDirty = scene.layoutDirty = true;
     scene.pinnedDirty = scene.dailyGoalsDirty = scene.hatsDirty = scene.badgesDirty = true;
     return true;

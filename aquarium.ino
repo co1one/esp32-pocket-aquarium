@@ -128,6 +128,7 @@ static uint8_t fpsHistHead = 0;
 static uint32_t lastFpsHistMs = 0;
 static uint32_t fpsHistFrames = 0;
 static uint32_t lastCritBatCueMs = 0;
+static int8_t lastUsbPowerState = -1;
 static uint32_t albumSlideLastMs = 0;
 static bool bootGreeted = false;
 static constexpr uint32_t FrameIntervalUs = 20000;    // Up to 50 FPS via 80MHz SPI GDMA ping-pong pipeline!
@@ -1955,7 +1956,7 @@ static void executeSafeShutdown(const char *reason) {
     constexpr int AnimFrames = 48; // ~1.6s smooth goodnight animation
     for (int f = 0; f < AnimFrames; ++f) {
       const float prog = float(f) / float(AnimFrames - 1);
-      aquarium::drawShutdownAnimation(frame, prog, scene.time + f * 0.033f);
+      aquarium::drawShutdownAnimation(frame, prog, scene.time + f * 0.033f, &scene);
       LCD_DrawLandscape(frame);
       const uint8_t bl = prog > 0.60f
           ? static_cast<uint8_t>(startBright * (1.0f - (prog - 0.60f) / 0.40f))
@@ -2133,7 +2134,7 @@ void loop() {
       if (!guide.overlayOpen()) scene.greetOwnerOnWake();
       const auto pwr = power.status();
       if (frame) {
-        if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot());
+        if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened());
         else if (guide.settingsOpened()) aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac());
         else aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup());
         LCD_DrawLandscape(frame);
@@ -2189,7 +2190,7 @@ void loop() {
           if (!guide.overlayOpen()) scene.greetOwnerOnWake();
           const auto pwr = power.status();
           if (frame) {
-            if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot());
+            if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened());
             else if (guide.settingsOpened()) aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac());
             else aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup());
             LCD_DrawLandscape(frame);
@@ -2416,10 +2417,22 @@ void loop() {
       uiFadeStep = 1;
     }
   }
-  // Silky 6-frame (~0.19s) SWAR cross-fade transition whenever opening/closing Album/Guide/Settings/Diagnostics or switching Theme!
+  // v12.0 USB plug-in charging sparkle celebration & unplug estimated-runtime toast!
+  const int8_t curUsb = pwr.usbPowered ? 1 : 0;
+  if (totalFrames >= 15) {
+    if (lastUsbPowerState >= 0 && curUsb != lastUsbPowerState) {
+      const uint16_t estMin = (!pwr.usbPowered && pwr.percent > 0)
+          ? aquarium::estimateBatteryMinutes(pwr.percent, float(scene.brightness()), lowBatEco) : 0;
+      scene.onUsbPowerChanged(pwr.usbPowered, estMin);
+      Serial.printf("aquarium usb_power_changed usb=%d est_min=%u\n", int(curUsb), unsigned(estMin));
+    }
+    lastUsbPowerState = curUsb;
+  }
+  // Silky 6-frame (~0.19s) SWAR cross-fade transition whenever opening/closing Album/Guide/Grid/Settings/Diagnostics or switching Theme!
   const uint8_t uiModeCode = guide.diagnosticsOpened() ? 4u
                            : guide.albumSlideshow() ? 5u
                            : guide.albumOpened() ? 3u
+                           : guide.guideGridOpened() ? 6u
                            : guide.opened() ? 1u
                            : guide.settingsOpened() ? 2u : 0u;
   const uint8_t curScreenKey = static_cast<uint8_t>(uiModeCode | (static_cast<uint8_t>(scene.theme()) << 3));
@@ -2488,7 +2501,7 @@ void loop() {
     av.clockMinutes = rtcMinutes;
     aquarium::drawPolaroidAlbum(frame, av, scene.time);
   } else if (guide.opened()) {
-    aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount);
+    aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened());
   } else if (guide.settingsOpened()) {
     aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac());
   } else {

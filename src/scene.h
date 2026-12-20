@@ -50,7 +50,7 @@ enum class SoundEvent : uint8_t {
     PomodoroDone, WonderManta, WonderSub, LuckyPearl, HydrateCue, SurfaceKiss, BlueTears,
     VortexSwirl, BubbleComboMax,
     GiggleBubbles, CuteBurp, FlipWhoosh, PetPurr, HuffPout, KeepyBoop, ShutterClick,
-    SunriseAlarm, ChimeConcert,
+    SunriseAlarm, ChimeConcert, DistantThunder,
     MusicNote0, MusicNote1, MusicNote2, MusicNote3, MusicNote4, MusicNote5, MusicNote6, MusicNote7
 };
 
@@ -118,6 +118,7 @@ enum class BigClockStyle : uint8_t {
     Classic = 0,      // Rounded translucent underwater bubble clock
     FlipClock = 1,    // Retro storybook split-flap desk flip cards
     MinimalAmber = 2, // Ultra-calm low-blue-light bedside dim amber clock
+    AnalogDial = 3,   // Translucent submerged Scandinavian analog clock with sweeping second hand!
 };
 
 enum class AmbientMode : uint8_t {
@@ -556,8 +557,17 @@ public:
     float paperBoatX() const { return boat.x; }
     bool paperBoatBannerActive() const { return time < boat.bannerUntil; }
     BigClockStyle bigClockStyle() const { return clockStyle; }
-    void setBigClockStyle(BigClockStyle s) { clockStyle = static_cast<uint8_t>(s) < 3 ? s : BigClockStyle::Classic; }
+    void setBigClockStyle(BigClockStyle s) { clockStyle = static_cast<uint8_t>(s) < 4 ? s : BigClockStyle::Classic; }
     void cycleBigClockStyle();
+    void triggerClockFlipAnim(int fromMinutes = -1);
+    float clockFlipProgress() const { return (flipAnimAge >= 0.0f && flipAnimAge < 0.38f) ? (flipAnimAge / 0.38f) : -1.0f; }
+    int clockFlipFromMinutes() const { return flipFromMin; }
+    void triggerDistantThunder();
+    bool distantFlashActive() const { return stormFlashAge >= 0.0f && stormFlashAge < 0.48f; }
+    void onUsbPowerChanged(bool nowUsb, uint16_t estBatteryMinutes);
+    bool usbBannerActive() const { return time < usbBannerUntil; }
+    bool usbBannerIsCharging() const { return usbBannerPlugged; }
+    uint16_t usbBannerEstMinutes() const { return usbBannerEstMin; }
     bool bestFriendsPair(int &idxA, int &idxB) const;
     bool bestFriendsBannerActive() const { return time < bestieBannerUntil; }
     uint8_t speciesMoodCode(unsigned sp) const;
@@ -1301,6 +1311,17 @@ private:
     uint32_t foodRaces = 0;
     float bubbleRingBreathCd = 18.0f;
     uint32_t v11Rng = 0x112026C3u;
+    // v12.0 Split-flap clock animation, Windy/Rain Thunder atmosphere & USB plug/unplug ceremony!
+    int flipFromMin = -1;
+    float flipAnimAge = -1.0f;
+    float stormFlashAge = -1.0f;
+    float stormThunderAt = -1.0f;
+    float nextStormFlashIn = 26.0f;
+    float nextWindLeafIn = 2.5f;
+    float usbBannerUntil = -1.0f;
+    bool usbBannerPlugged = true;
+    uint16_t usbBannerEstMin = 0;
+    uint32_t v12Rng = 0x122026E7u;
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;
     uint8_t savedVolume = DefaultVolume;

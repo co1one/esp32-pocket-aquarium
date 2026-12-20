@@ -28,6 +28,8 @@ public:
     };
 
     bool opened() const { return open; }
+    bool guideGridOpened() const { return open && guideGrid; }
+    void closeGuideGrid() { guideGrid = false; }
     bool albumOpened() const { return albumOpen; }
     void setAlbumOpened(bool v) { albumOpen = v; albumConfirmDel = false; if (!v) albumSlide = false; }
     bool albumSlideshow() const { return albumOpen && albumSlide; }
@@ -59,7 +61,7 @@ public:
     uint8_t chosenCharmSlot() const { return charmSlot; }
     int8_t selectedWonderSlot() const { return wonderSlot; }
     void clearSelectedWonder() { wonderSlot = -1; }
-    void close() { open = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); popup = Popup::None; popupTimer = 0; visual = selected; }
+    void close() { open = false; guideGrid = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); popup = Popup::None; popupTimer = 0; visual = selected; }
     void closePopup() { popup = Popup::None; popupTimer = 0; }
     void openPopup(Popup p) {
         if (open || settingsOpen) return;
@@ -261,7 +263,7 @@ public:
                 else if (popup == Popup::Volume) popupTimer = PopupDuration;
                 return Action::ToggleMute;
             }
-            if (startedInGuide && open) {
+            if (startedInGuide && open && !guideGrid) {
                 // Hold < or > nav pills >= 360ms for snappy continuous rapid page flipping across 25 pages!
                 if (!dragging && !moved && start.y >= H - 37 && (start.x < 58 || start.x >= W - 58)) {
                     const uint32_t heldMs = nowMs - startedMs;
@@ -423,7 +425,7 @@ private:
     float sliderVal = 0.5f;
     float visual = 0, dragFrom = 0, previewReact = 0;
     bool dragging = false, moved = false;
-    bool open = false, settingsOpen = false, albumOpen = false, albumSlide = false, albumConfirmDel = false, diagOpen = false;
+    bool open = false, guideGrid = false, settingsOpen = false, albumOpen = false, albumSlide = false, albumConfirmDel = false, diagOpen = false;
     bool held = false, startedInGuide = false, startedInSettings = false, startedInAlbum = false, startedInDiag = false;
 
     Action finishAlbum() {
@@ -468,6 +470,25 @@ private:
         if (!open) return Action::None;
         const int dx = end.x - start.x;
         const int dy = end.y - start.y;
+        // v12.0 22-Fish One-Screen Quick-Jump Grid (6 columns x 4 rows, x=12..308, y=42..214)
+        if (guideGrid) {
+            if (moved || std::abs(dx) >= 14 || std::abs(dy) >= 14) return Action::None;
+            if (start.x < 54 && start.y < 38) {
+                guideGrid = false;
+                return Action::None;
+            }
+            if (start.x >= 12 && start.x < 308 && start.y >= 42 && start.y < 214) {
+                const int col = std::min(5, std::max(0, (start.x - 12) / 49));
+                const int row = std::min(3, std::max(0, (start.y - 42) / 43));
+                const int idx = row * 6 + col;
+                if (idx >= 0 && idx < TotalSpeciesCount) {
+                    setPage(unsigned(idx));
+                    guideGrid = false;
+                    previewReact = 0.0f;
+                }
+            }
+            return Action::None;
+        }
         if (std::abs(dx) >= 23 && std::abs(dx) > std::abs(dy)) {
             next(dx < 0 ? 1 : -1);
             return Action::None;
@@ -495,6 +516,11 @@ private:
             }
             else if (start.y >= H - 37 && start.x < 58) next(-1);
             else if (start.y >= H - 37 && start.x >= W - 58) next(1);
+            else if (start.y >= H - 37 && start.x >= 96 && start.x <= W - 96 && selected < TotalSpeciesCount) {
+                // Tap bottom-center page indicator pill ("3/22") -> open 22-fish 1-tap quick-jump grid!
+                guideGrid = true;
+                return Action::None;
+            }
             else if (selected == WonderScrapbookPage) {
                 // Top-right [★ 重温奇遇] replay button when a collected wonder is selected!
                 if (start.x >= 210 && start.x <= 306 && start.y >= 42 && start.y <= 67) {
@@ -647,13 +673,13 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
                   float pinchCharge = 0.0f, int pinchX = 0, int pinchY = 0, bool pinchActive = false);
 void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -999,
                    const Scene *scene = nullptr, float previewReact = 0, int8_t selectedWonder = -1,
-                   uint8_t albumCount = 0);
+                   uint8_t albumCount = 0, bool gridOpen = false);
 void drawPolaroidAlbum(uint16_t *pixels, const PolaroidAlbumView &view, float time);
 void drawDiagnosticsCard(uint16_t *pixels, const HardwareDiagView &diag, float time);
 void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &power,
                       uint8_t tab = 0, int editClockMin = -1,
                       uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f);
-void drawShutdownAnimation(uint16_t *pixels, float progress, float time);
+void drawShutdownAnimation(uint16_t *pixels, float progress, float time, const Scene *scene = nullptr);
 void drawSyncingOverlay(uint16_t *pixels, float time);
 void drawWifiPortalOverlay(uint16_t *pixels, float time);
 void drawPhoneStudioOverlay(uint16_t *pixels, float time, const char *urlText, const char *apHint);

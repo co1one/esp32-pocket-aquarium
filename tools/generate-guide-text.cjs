@@ -373,6 +373,12 @@ label('bannerFavGreet', '头号爱鱼游来贴玻璃打招呼啦!', 12);
 label('qrScanHint', '手机扫码直达小屋', 11);
 label('qrWifiHint', '扫码直连配网热点', 11);
 label('critBatWarn', '电量极低(<=12%) 请尽快充电!', 12);
+// v12.0 Analog Dial, 22-Fish Quick-Jump Grid & USB Power Ceremony labels
+label('clockAnalog', '水底指针', 11);
+label('guideGridTitle', '22种小鱼速览 · 点选直达', 12);
+label('guideGridHint', '绿=在缸 · 金=常驻 · 轻点直达', 10);
+label('bannerUsbCharge', '已接通充电 · 星光充能中!', 12);
+label('bannerBatUnplug', '纯电池模式 · 预计', 12);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

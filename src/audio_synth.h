@@ -288,6 +288,11 @@ public:
                 addVoice(783.99f, 783.99f, 0.44f, 0.24f, Wave::Bell, 0.0f, 0.21f);
                 addVoice(1046.50f, 1046.50f, 0.62f, 0.26f, Wave::Bell, 0.0f, 0.28f);
                 break;
+            case SoundEvent::DistantThunder:
+                // Ultra-soft muffled underwater distant summer rain thunder (gentle & deeply soothing, never jarring!)
+                addVoice(76.0f, 44.0f, 1.65f, 0.14f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(64.0f, 42.0f, 1.80f, 0.13f, Wave::Sine, 2.2f, 0.12f);
+                break;
             case SoundEvent::MusicNote0: case SoundEvent::MusicNote1:
             case SoundEvent::MusicNote2: case SoundEvent::MusicNote3:
             case SoundEvent::MusicNote4: case SoundEvent::MusicNote5:
@@ -329,8 +334,8 @@ public:
         const bool soundOn = !muted && volumePercent > 0;
         const float targetAmbient = (soundOn && ambientMode != AmbientMode::Off)
             ? (ambientMode == AmbientMode::OceanFlow ? 1.0f
-               : ambientMode == AmbientMode::MusicBox ? 0.35f
-               : ambientMode == AmbientMode::CrystalBowl ? 0.28f : 0.45f)
+               : ambientMode == AmbientMode::MusicBox ? 0.40f
+               : ambientMode == AmbientMode::CrystalBowl ? 0.34f : 0.45f)
             : 0.0f;
         const float targetRain = (soundOn && (ambientMode == AmbientMode::RainNight || (ambientMode != AmbientMode::Off && rainTarget > 0.01f)))
             ? (ambientMode == AmbientMode::RainNight ? std::max(0.85f, rainTarget) : rainTarget)
@@ -413,7 +418,11 @@ public:
                     ambSample += fastSin(ambBubblePhase) * env * env * (nightAmbience ? 0.07f : 0.095f);
                     --ambBubbleSamplesLeft;
                 }
-                mix += ambSample * ambientGain * tidalEnv;
+                const float ambOut = ambSample * ambientGain * tidalEnv;
+                const float bedPan = 0.10f * fastSin(tidalPhase * 0.5f);
+                mixL += ambOut * (1.0f - bedPan);
+                mixR += ambOut * (1.0f + bedPan);
+                wetSend += ambOut * 0.18f;
             }
 
             // 2) Silky warm rainfall hush (2-pole filtered — zero harsh static!) + gentle sparse pond droplets.

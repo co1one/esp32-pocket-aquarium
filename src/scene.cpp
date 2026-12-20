@@ -3898,8 +3898,38 @@ bool Scene::tapPaperBoat(float x, float y) {
 }
 
 void Scene::cycleBigClockStyle() {
-    clockStyle = static_cast<BigClockStyle>((static_cast<uint8_t>(clockStyle) + 1u) % 3u);
+    clockStyle = static_cast<BigClockStyle>((static_cast<uint8_t>(clockStyle) + 1u) % 4u);
     emitSound(SoundEvent::TapWater);
+}
+
+void Scene::triggerClockFlipAnim(int fromMinutes) {
+    flipFromMin = (fromMinutes >= 0 && fromMinutes < 1440)
+        ? fromMinutes
+        : (clockMin > 0 ? (clockMin - 1) : 1439);
+    flipAnimAge = 0.0f;
+}
+
+void Scene::triggerDistantThunder() {
+    stormFlashAge = 0.0f;
+    stormThunderAt = time + 0.62f;
+}
+
+void Scene::onUsbPowerChanged(bool nowUsb, uint16_t estBatteryMinutes) {
+    usbBannerPlugged = nowUsb;
+    usbBannerEstMin = estBatteryMinutes;
+    usbBannerUntil = time + (nowUsb ? 3.8f : 4.4f);
+    if (nowUsb) {
+        emitSound(SoundEvent::MusicNote3);
+        spawnShockWave(160.0f, 196.0f, 72.0f, 0.85f, 2);
+        for (int k = 0; k < 4; ++k) {
+            spawnBigBubble(58.0f + float(k) * 68.0f, 212.0f - float(k % 2) * 14.0f, 5.4f, uint8_t(k % 3));
+        }
+        for (int k = 0; k < 10; ++k) {
+            spawnTrailDot(34.0f + float(k) * 28.0f, 224.0f, 0.0f, -26.0f - float(k % 3) * 8.0f, (k & 1) ? 3 : 2);
+        }
+    } else {
+        emitSound(SoundEvent::TapWater);
+    }
 }
 
 bool Scene::bestFriendsPair(int &idxA, int &idxB) const {
@@ -4682,11 +4712,15 @@ void Scene::setDaylight(float value) {
 }
 
 void Scene::applyClockMinutes(int minutes, bool initialSync) {
+    const int prevClock = clockMin;
     clockMin = (minutes >= 0 && minutes < 1440) ? minutes : -1;
     if (clockMin < 0) {
         warmGlowTarget = 0.0f;
         daylightTarget = 1.0f;
         return;
+    }
+    if (!initialSync && prevClock >= 0 && prevClock != clockMin) {
+        triggerClockFlipAnim(prevClock);
     }
     syncOfflineDigestion();
     // Gentle daytime hourly chime easter egg: soft underwater bell + cheerful fish bubbles!
@@ -5856,16 +5890,18 @@ void Scene::step(float dt) {
         // 2.8. Floating Origami Paper Boat riding real gravity waterline!
         if (!boat.active) {
             if (!quiet) {
-                const float rate = (liveWeather == WeatherKind::Rain || wonder.type == WonderType::RainRainbow) ? 4.5f : 1.0f;
+                const float rate = (liveWeather == WeatherKind::Rain || liveWeather == WeatherKind::Windy ||
+                                    wonder.type == WonderType::RainRainbow) ? 4.5f : 1.0f;
                 boat.nextBoatIn -= dt * rate;
                 if (boat.nextBoatIn <= 0.0f) spawnPaperBoat();
             }
         } else {
             boat.elapsed += dt;
-            boat.phase += dt * 3.1f;
+            boat.phase += dt * (liveWeather == WeatherKind::Windy ? 4.4f : 3.1f);
             boat.rock = std::max(0.0f, boat.rock - dt * 1.4f);
-            // Surf smoothly along the tilted gravity waterline!
-            boat.vx = clampf(boat.vx + tiltX * 42.0f * dt, -30.0f, 30.0f);
+            // Surf smoothly along the tilted gravity waterline (brisker breeze on Windy days!)
+            const float windPush = (liveWeather == WeatherKind::Windy) ? (8.5f + 5.5f * fastSin(time * 1.1f)) : 0.0f;
+            boat.vx = clampf(boat.vx + (tiltX * 42.0f + windPush) * dt, -34.0f, 34.0f);
             boat.vx *= (1.0f - std::min(0.4f, dt * 0.35f));
             if (fabsf(boat.vx) < 3.5f && fabsf(tiltX) < 0.08f) {
                 boat.vx += (boat.vx >= 0.0f ? 2.5f : -2.5f) * dt;
@@ -6237,7 +6273,37 @@ void Scene::step(float dt) {
             }
         }
         // 2.13. v11.0 Front-Glass Gravity Sliding Dewdrops & Cozy 3★ Bubble-Ring + Octopus/Seahorse Theater 2.0!
+        // + v12.0 Split-Flap Roll Timer, Windy Gust Leaves & Rain Distant Sky-Flash / Soft Underwater Thunder!
+        if (flipAnimAge >= 0.0f) {
+            flipAnimAge += dt;
+            if (flipAnimAge >= 0.38f) flipAnimAge = -1.0f;
+        }
+        if (stormFlashAge >= 0.0f) {
+            stormFlashAge += dt;
+            if (stormFlashAge >= 0.48f) stormFlashAge = -1.0f;
+        }
+        if (stormThunderAt > 0.0f && time >= stormThunderAt) {
+            stormThunderAt = -1.0f;
+            emitSound(SoundEvent::DistantThunder);
+        }
         const bool rainyNow = (liveWeather == WeatherKind::Rain || wonder.type == WonderType::RainRainbow);
+        if (rainyNow) {
+            nextStormFlashIn -= dt;
+            if (nextStormFlashIn <= 0.0f) {
+                v12Rng = v12Rng * 1664525u + 1013904223u;
+                nextStormFlashIn = 28.0f + float((v12Rng >> 16) % 20u);
+                triggerDistantThunder();
+            }
+        }
+        if (liveWeather == WeatherKind::Windy) {
+            nextWindLeafIn -= dt;
+            if (nextWindLeafIn <= 0.0f) {
+                v12Rng = v12Rng * 1664525u + 1013904223u;
+                nextWindLeafIn = 1.6f + float((v12Rng >> 16) % 24u) * 0.1f;
+                const float ly = 28.0f + float((v12Rng >> 10) % 44u);
+                spawnPetal(8.0f, ly, 26.0f + float((v12Rng >> 6) % 14u), 5.0f + float((v12Rng >> 2) % 5u), 0);
+            }
+        }
         if (rainyNow && activeGlassDewdrops() < 2u) {
             nextDewdropIn -= dt;
             if (nextDewdropIn <= 0.0f) {
@@ -11599,15 +11665,68 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
     const int baseY = sty == BigClockStyle::FlipClock ? 49 : 48;
     const int x0 = 100; // Total width = 22+7+22+18+22+7+22 = 120 -> dead-center x=100..220!
 
-    if (sty == BigClockStyle::FlipClock) {
-        // Retro Storybook Split-Flap Desk Flip-Clock Cards ([H0 H1] : [M0 M1])!
+    if (sty == BigClockStyle::AnalogDial) {
+        // v12.0 Translucent Submerged Scandinavian Analog Dial (fish swim gracefully in front & behind!)
+        const int cx = W / 2, cy = 104, rad = 50;
+        const uint16_t dialTint = warmAmberNight ? rgb(32, 42, 66) : rgb(228, 250, 252);
+        const uint16_t rimCol = warmAmberNight ? rgb(255, 206, 134) : rgb(255, 253, 242);
+        const uint16_t secCol = rgb(252, 138, 122);
+        blendEllipse(p, cx, cy, rad, rad, dialTint, warmAmberNight ? 4u : 3u);
+        // Continuous silky-smooth luminous circular glass ring
+        for (int a = 0; a < 180; ++a) {
+            const float ang = float(a) * (6.2831853f / 180.0f);
+            const int rx = cx + int(fastCos(ang) * float(rad) + 0.5f);
+            const int ry = cy + int(fastSin(ang) * float(rad) + 0.5f);
+            if (rx >= 1 && rx < W - 1 && ry >= 1 && ry < H - 1) {
+                blendPixel(p[ry * W + rx], rimCol, 10u);
+            }
+        }
+        // 12 pearlescent hour markers (cardinal 12/3/6/9 slightly larger!)
+        for (int h = 0; h < 12; ++h) {
+            const float ang = float(h) * (6.2831853f / 12.0f) - 1.5707963f;
+            const bool card = (h % 3) == 0;
+            const int mx = cx + int(fastCos(ang) * float(rad - 7) + 0.5f);
+            const int my = cy + int(fastSin(ang) * float(rad - 7) + 0.5f);
+            blendEllipse(p, mx, my, card ? 2 : 1, card ? 2 : 1, rimCol, card ? 14u : 9u);
+        }
+        const float curM = mins >= 0 ? float(mins % 60) : 0.0f;
+        const float curH = mins >= 0 ? float((mins / 60) % 12) + curM / 60.0f : 10.15f;
+        const float curS = fmodf(scene.time, 60.0f);
+        auto drawHand = [&](float ang, float len, float tail, uint16_t col, bool thick) {
+            const float ca = fastCos(ang), sa = fastSin(ang);
+            const int x1 = cx - int(ca * tail + 0.5f), y1 = cy - int(sa * tail + 0.5f);
+            const int x2 = cx + int(ca * len + 0.5f), y2 = cy + int(sa * len + 0.5f);
+            line(p, x1 + 1, y1 + 1, x2 + 1, y2 + 1, sh);
+            line(p, x1, y1, x2, y2, col);
+            if (thick) {
+                line(p, x1 + (fabsf(sa) > 0.5f ? 1 : 0), y1 + (fabsf(ca) > 0.5f ? 1 : 0),
+                     x2 + (fabsf(sa) > 0.5f ? 1 : 0), y2 + (fabsf(ca) > 0.5f ? 1 : 0), col);
+            }
+        };
+        const float hAng = curH * (6.2831853f / 12.0f) - 1.5707963f;
+        const float mAng = (curM + curS / 60.0f) * (6.2831853f / 60.0f) - 1.5707963f;
+        const float sAng = curS * (6.2831853f / 60.0f) - 1.5707963f;
+        drawHand(hAng, 25.0f, 4.0f, rimCol, true);
+        drawHand(mAng, 37.0f, 5.0f, rimCol, true);
+        drawHand(sAng, 41.0f, 9.0f, secCol, false);
+        ellipse(p, cx, cy, 3, 3, sh);
+        ellipse(p, cx, cy, 2, 2, secCol);
+        ellipse(p, cx, cy, 1, 1, rimCol);
+    } else if (sty == BigClockStyle::FlipClock) {
+        // Retro Storybook Split-Flap Desk Flip-Clock Cards ([H0 H1] : [M0 M1]) with 0.38s real split-flap fold!
         const uint16_t ink = night > 0.35f ? rgb(24, 34, 58) : rgb(39, 47, 78);
         const uint16_t cardBg = night > 0.35f ? rgb(40, 56, 86) : rgb(255, 249, 232);
         const uint16_t cardTop = night > 0.35f ? rgb(50, 68, 102) : rgb(255, 253, 242);
+        const uint16_t flapShade = night > 0.35f ? rgb(28, 40, 64) : rgb(232, 222, 198);
         const uint16_t digitCol = night > 0.35f ? rgb(255, 206, 134) : rgb(39, 47, 78);
         const uint16_t digitSh = night > 0.35f ? rgb(18, 24, 42) : rgb(216, 208, 188);
-        const auto drawFlipTile = [&](int tx, int digL, int digR) {
-            // Soft translucent drop shadow + crisp storybook split-flap desk card!
+        const float flipP = scene.clockFlipProgress();
+        const int fromM = scene.clockFlipFromMinutes();
+        const int o0 = fromM >= 0 ? (fromM / 60) / 10 : d0;
+        const int o1 = fromM >= 0 ? (fromM / 60) % 10 : d1;
+        const int o2 = fromM >= 0 ? (fromM % 60) / 10 : d2;
+        const int o3 = fromM >= 0 ? (fromM % 60) % 10 : d3;
+        const auto drawFlipTile = [&](int tx, int digL, int digR, bool rolling) {
             const uint32_t shPack = packRgb565(ink) * 4u + 0x01004008u;
             for (int yy = baseY - 3; yy < baseY + 51; ++yy) {
                 blendSpanFast(p + yy * W, tx + 3, tx + 67, shPack, 12u);
@@ -11621,13 +11740,30 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
             drawBigRoundedDigit(p, tx + 7, baseY, digL, digitCol, digitSh, 15u, 4u);
             drawBigRoundedDigit(p, tx + 36, baseY, digR, digitCol, digitSh, 15u, 4u);
             const int midY = baseY + 21;
+            // True 0.38s split-flap folding leaf sweep across the hinge when digit changes!
+            if (rolling && flipP >= 0.0f && flipP < 1.0f) {
+                if (flipP < 0.5f) {
+                    const float c = cosf(flipP * 3.1415926f);
+                    const int fh = std::max(2, int(23.0f * c + 0.5f));
+                    roundedCard(p, tx + 3, midY - fh, 60, fh, 3, flapShade);
+                    span(p, midY - fh, tx + 3, tx + 63, ink);
+                } else {
+                    const float s = sinf((flipP - 0.5f) * 3.1415926f);
+                    const int fh = std::max(2, int(23.0f * s + 0.5f));
+                    const uint32_t foldSh = packRgb565(ink) * 5u + 0x01004008u;
+                    for (int yy = midY + 1; yy <= midY + fh && yy < H; ++yy) {
+                        blendSpanFast(p + yy * W, tx + 3, tx + 62, foldSh, 11u);
+                    }
+                    span(p, midY + fh, tx + 3, tx + 63, ink);
+                }
+            }
             const uint32_t hPack = packRgb565(ink) * 9u + 0x01004008u;
             blendSpanFast(p + midY * W, tx + 2, tx + 63, hPack, 7u);
             rect(p, tx + 1, midY - 2, 3, 5, ink);
             rect(p, tx + 62, midY - 2, 3, 5, ink);
         };
-        drawFlipTile(85, d0, d1);
-        drawFlipTile(169, d2, d3);
+        drawFlipTile(85, d0, d1, flipP >= 0.0f && (d0 != o0 || d1 != o1));
+        drawFlipTile(169, d2, d3, flipP >= 0.0f && (d2 != o2 || d3 != o3));
         const float pulse = 0.55f + 0.45f * sinf(scene.time * 3.14159f);
         const unsigned cA = static_cast<unsigned>(clampf(pulse * 13.0f, 3.0f, 13.0f));
         blendEllipse(p, 160, baseY + 13, 2, 2, fg, cA);
@@ -11659,7 +11795,8 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         const int gap = (dw && (icW || tw)) ? 10 : 0;
         const int totalW = dw + gap + icW + tw;
         int sx = (W - totalW) / 2;
-        const int sy = baseY + (sty == BigClockStyle::FlipClock ? 53 : 49);
+        const int sy = sty == BigClockStyle::AnalogDial ? 162
+                     : (baseY + (sty == BigClockStyle::FlipClock ? 53 : 49));
         blendEllipse(p, W / 2, sy + 3, totalW / 2 + 12, 7, sh, 4);
         if (dw) {
             drawAsciiText(p, sx + 1, sy + 1, dateBuf, sh, 1);
@@ -11677,7 +11814,7 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
     }
     // Compact translucent Pomodoro focus bar directly under date row when focusing in BigClock mode!
     if (scene.pomodoroActive()) {
-        const int barX = 104, barY = baseY + 62, barW = 112;
+        const int barX = 104, barY = (sty == BigClockStyle::AnalogDial ? 173 : (baseY + 62)), barW = 112;
         const float rem = clampf(1.0f - scene.pomodoroProgress(), 0.0f, 1.0f);
         for (int dy = 0; dy < 4; ++dy) {
             for (int dx = 0; dx < barW; ++dx) {
@@ -11698,7 +11835,9 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         snprintf(bTxt, sizeof(bTxt), "%d%%", pct);
         const int bw = 16 + 4 + asciiTextWidth(bTxt, 1);
         const int bx = (W - bw) / 2;
-        const int by = scene.pomodoroActive() ? (baseY + 71) : (baseY + 63);
+        const int by = sty == BigClockStyle::AnalogDial
+                     ? (scene.pomodoroActive() ? 181 : 173)
+                     : (scene.pomodoroActive() ? (baseY + 71) : (baseY + 63));
         const uint16_t bCol = pct <= 18 ? rgb(246, 128, 118)
                             : warmAmberNight ? rgb(255, 206, 134) : rgb(186, 244, 214);
         blendEllipse(p, W / 2, by + 3, bw / 2 + 8, 6, sh, 4);
@@ -14363,8 +14502,34 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const uint32_t crestPack = packRgb565(crest) * crestA + 0x01004008u;
         const unsigned crestInv = 16u - crestA;
         const uint32_t refractPack = packRgb565(crest) * 2u + 0x01004008u;
-        const float waveAmp = 1.15f + (windySurf ? 1.55f : 0.0f) + (rainSurf ? 1.10f : 0.0f)
+        const float waveAmp = 1.15f + (windySurf ? 2.35f : 0.0f) + (rainSurf ? 1.10f : 0.0f)
                             + disturbance * 3.4f + std::min(1.8f, fabsf(sloshVelocity) * 0.045f);
+        // v12.0 Rainy Distant Sky-Flash gentle upper-water shimmer (soft double-pulse, never jarring!)
+        if (stormFlashAge >= 0.0f && stormFlashAge < 0.48f) {
+            const float p0 = stormFlashAge < 0.14f ? fastSin((stormFlashAge / 0.14f) * 3.14159f) : 0.0f;
+            const float p1 = (stormFlashAge >= 0.20f && stormFlashAge < 0.44f)
+                ? 0.65f * fastSin(((stormFlashAge - 0.20f) / 0.24f) * 3.14159f) : 0.0f;
+            const float flash = std::max(p0, p1);
+            if (flash > 0.08f) {
+                for (int fy = 0; fy < 46; ++fy) {
+                    const float falloff = 1.0f - float(fy) / 46.0f;
+                    const unsigned fa = static_cast<unsigned>(flash * falloff * 5.0f);
+                    if (fa > 0u) {
+                        blendSpanFast(p + fy * W, 0, W - 1, packRgb565(rgb(218, 240, 255)) * fa + 0x01004008u, 16u - fa);
+                    }
+                }
+            }
+        }
+        // v12.0 Windy Weather breezy surface wind-streak ribbons skimming the top air/waterline!
+        if (windySurf) {
+            const uint32_t gustPack = packRgb565(rgb(232, 252, 255)) * 5u + 0x01004008u;
+            for (int g = 0; g < 3; ++g) {
+                const int gx = int(fmodf(ambientTime * (74.0f + float(g) * 18.0f) + float(g) * 112.0f, float(W + 64))) - 48;
+                const int gy = 10 + g * 8 + int(fastSin(ambientTime * 3.0f + float(g)) * 2.0f);
+                const int x0 = std::max(4, gx), x1 = std::min(W - 5, gx + 34 + g * 8);
+                if (x0 <= x1 && gy >= 2 && gy < 42) blendSpanFast(p + gy * W, x0, x1, gustPack, 11u);
+            }
+        }
         // Row-major Waterline + Snell's Window ceiling renderer (contiguous cache-friendly spans -> 3x faster!).
         uint8_t syArr[160], syBackArr[160];
         int maxSy = 2;
@@ -15725,6 +15890,30 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         drawStarBadge(pixels, bx + 10, by + 11, true);
         drawLabel(pixels, bx + 19, by + (bh - int(guide_text::lblHideSeek.h)) / 2, guide_text::lblHideSeek, rgb(39, 47, 78));
         drawAsciiText(pixels, bx + 24 + int(guide_text::lblHideSeek.w), by + 7, hsTxt, rgb(44, 112, 128), 1);
+    } else if (scene.usbBannerActive()) {
+        if (scene.usbBannerIsCharging()) {
+            const auto &uLbl = guide_text::bannerUsbCharge;
+            const int bw = uLbl.w + 26, bh = 24;
+            const int bx = bannerX(bw), by = bannerY;
+            roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+            roundedCard(pixels, bx, by, bw, bh, 8, rgb(206, 248, 224));
+            drawStarBadge(pixels, bx + 11, by + 12, true);
+            drawLabel(pixels, bx + 20, by + (bh - uLbl.h) / 2, uLbl, rgb(39, 47, 78));
+        } else {
+            char estTxt[12];
+            const uint16_t em = scene.usbBannerEstMinutes();
+            if (em >= 60) snprintf(estTxt, sizeof(estTxt), "~%u.%uh", unsigned(em / 60), unsigned((em % 60) / 6));
+            else if (em > 0) snprintf(estTxt, sizeof(estTxt), "~%um", unsigned(em));
+            else snprintf(estTxt, sizeof(estTxt), "...");
+            const int tw = asciiTextWidth(estTxt, 1);
+            const auto &bLbl = guide_text::bannerBatUnplug;
+            const int bw = bLbl.w + tw + 24, bh = 24;
+            const int bx = bannerX(bw), by = bannerY;
+            roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+            roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 206));
+            drawLabel(pixels, bx + 9, by + (bh - bLbl.h) / 2, bLbl, rgb(39, 47, 78));
+            drawAsciiText(pixels, bx + 13 + int(bLbl.w), by + 8, estTxt, rgb(44, 112, 128), 1);
+        }
     } else if (scene.snapSavedBannerActive()) {
         const auto &sLbl = guide_text::bannerSnapSaved;
         const int bw = sLbl.w + 26, bh = 24;
@@ -16110,9 +16299,11 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
                              : pv == PureViewMode::BigClock ? rgb(174, 228, 244) : peach;
         const auto cs = scene.bigClockStyle();
         const auto &csLbl = cs == BigClockStyle::FlipClock ? guide_text::clockFlip
-                          : cs == BigClockStyle::MinimalAmber ? guide_text::clockMinimal : guide_text::clockClassic;
+                          : cs == BigClockStyle::MinimalAmber ? guide_text::clockMinimal
+                          : cs == BigClockStyle::AnalogDial ? guide_text::clockAnalog : guide_text::clockClassic;
         const uint16_t csCol = cs == BigClockStyle::FlipClock ? rgb(255, 238, 192)
-                             : cs == BigClockStyle::MinimalAmber ? rgb(252, 212, 168) : rgb(198, 238, 246);
+                             : cs == BigClockStyle::MinimalAmber ? rgb(252, 212, 168)
+                             : cs == BigClockStyle::AnalogDial ? rgb(206, 246, 228) : rgb(198, 238, 246);
         drawLabel(p, 22, 174, guide_text::lblClockStyle, ink);
         roundedCard(p, 54, 173, 96, 19, 7, ink);
         roundedCard(p, 56, 175, 92, 15, 5, csCol);
@@ -16286,7 +16477,7 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
     drawLabel(p, (W - guide_text::settingsHint.w) / 2, 222, guide_text::settingsHint, tealSub);
 }
 
-void drawShutdownAnimation(uint16_t *p, float progress, float time) {
+void drawShutdownAnimation(uint16_t *p, float progress, float time, const Scene *scene) {
     if (!p) return;
     progress = clampf(progress, 0.0f, 1.0f);
     // Gentle fade-to-sleep darkness over the final 35% of the animation.
@@ -16338,8 +16529,19 @@ void drawShutdownAnimation(uint16_t *p, float progress, float time) {
         drawSleepZ(p, zx, zy, z == 1, a, 0.3f);
     }
 
-    drawLabel(p, (W - guide_text::goodnightTitle.w) / 2, 132, guide_text::goodnightTitle, cream);
-    drawLabel(p, (W - guide_text::goodnightSub.w) / 2, 166, guide_text::goodnightSub, mint);
+    drawLabel(p, (W - guide_text::goodnightTitle.w) / 2, scene ? 124 : 132, guide_text::goodnightTitle, cream);
+    drawLabel(p, (W - guide_text::goodnightSub.w) / 2, scene ? 154 : 166, guide_text::goodnightSub, mint);
+    // v12.0 Warm Goodnight Daily Companion Recap pill!
+    if (scene) {
+        char recap[56];
+        snprintf(recap, sizeof(recap), "DAY %u  %lu MEALS  %luM FOCUS",
+                 unsigned(scene->companionDays), (unsigned long)scene->meals,
+                 (unsigned long)scene->totalFocusMinutes);
+        const int rw = asciiTextWidth(recap, 1);
+        const int rx = (W - rw) / 2;
+        roundedCard(p, rx - 8, 180, rw + 16, 15, 6, tint(34, 56, 94));
+        drawAsciiText(p, rx, 184, recap, tint(255, 234, 168), 1);
+    }
 }
 
 static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
@@ -17025,7 +17227,7 @@ static unsigned wrapGuidePage(int page) {
 
 void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
                    const Scene *scene, float previewReact, int8_t selectedWonder,
-                   uint8_t albumCount) {
+                   uint8_t albumCount, bool gridOpen) {
     static_assert(sizeof(guide_text::cards) / sizeof(guide_text::cards[0]) == TotalSpeciesCount);
     if (page >= GuidePageCount) return;
     const uint16_t ink = rgb(39, 47, 78);
@@ -17043,6 +17245,46 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
     roundedCard(p, 8, 7, 30, 21, 6, cream);
     chevron(p, 20, 17, -1, ink);
     line(p, 16, 17, 31, 17, ink);
+
+    // v12.0 22-Fish One-Screen Quick-Jump Grid (6 cols x 4 rows -> 1 tap jumps directly to any species!)
+    if (gridOpen) {
+        drawLabel(p, 44 + (W - 48 - int(guide_text::guideGridTitle.w)) / 2,
+                  7 + (21 - int(guide_text::guideGridTitle.h)) / 2, guide_text::guideGridTitle, cream);
+        uint8_t idR[32], idG[64], idB[32];
+        for (int i = 0; i < 32; ++i) { idR[i] = uint8_t(i); idB[i] = uint8_t(i); }
+        for (int i = 0; i < 64; ++i) idG[i] = uint8_t(i);
+        for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+            const int col = int(sp % 6u), row = int(sp / 6u);
+            const int tx = 12 + col * 49;
+            const int ty = 42 + row * 43;
+            const int hSlot = hiddenSlotForSpecies(sp);
+            const bool unlocked = hSlot < 0 || !scene || scene->isUnlocked(sp);
+            const bool inTank = scene && scene->isInTank(sp);
+            const bool pinned = scene && scene->isPinned(sp);
+            const bool cur = (sp == page);
+            const uint16_t tileFill = !unlocked ? rgb(206, 224, 232)
+                                    : pinned ? rgb(255, 240, 186)
+                                    : inTank ? rgb(202, 246, 224) : cream;
+            roundedCard(p, tx, ty, 46, 39, 7, cur ? coral : ink);
+            roundedCard(p, tx + 2, ty + 2, 42, 35, 5, tileFill);
+            if (unlocked) {
+                drawFish(p, sp, tx + 23, ty + 16, 1, 0.42f, time * 2.2f + float(sp) * 0.45f,
+                         false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, idR, idG, idB);
+            } else {
+                drawAsciiText(p, tx + 18, ty + 8, "?", rgb(96, 128, 146), 2);
+            }
+            char numBuf[6];
+            snprintf(numBuf, sizeof(numBuf), "#%u", sp + 1);
+            drawAsciiText(p, tx + 4, ty + 28, numBuf, ink, 1);
+            if (pinned) {
+                ellipse(p, tx + 38, ty + 8, 3, 3, amber);
+            } else if (inTank) {
+                ellipse(p, tx + 38, ty + 8, 2, 2, rgb(42, 168, 126));
+            }
+        }
+        drawLabel(p, (W - int(guide_text::guideGridHint.w)) / 2, 219, guide_text::guideGridHint, rgb(44, 112, 128));
+        return;
+    }
 
     const guide_text::Label *tabLbls[4] = {
         &guide_text::tabFish, &guide_text::tabWonder, &guide_text::tabCharm, &guide_text::tabArch
@@ -17106,10 +17348,18 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
     char pgText[10];
     const int pgLen = snprintf(pgText, sizeof(pgText), "%u/%d", page + 1, GuidePageCount);
     const int pgW = std::max(0, pgLen * 6 - 1);
-    const int totalRowW = int(guide_text::hint.w) + 8 + pgW;
+    const int totalRowW = int(guide_text::hint.w) + 12 + pgW + (page < TotalSpeciesCount ? 10 : 0);
     const int rowStart = (W - totalRowW) / 2;
     drawLabel(p, rowStart, 206, guide_text::hint, ink);
-    drawAsciiText(p, rowStart + int(guide_text::hint.w) + 8, 212, pgText, rgb(44, 112, 128), 1);
+    const int pgX = rowStart + int(guide_text::hint.w) + 8;
+    if (page < TotalSpeciesCount) {
+        // Subtle tactile pill around page number ("3/25") hinting 1-tap opens the 22-fish quick-jump grid!
+        roundedCard(p, pgX - 4, 207, pgW + 14, 16, 6, ink);
+        roundedCard(p, pgX - 3, 208, pgW + 12, 14, 5, cream);
+        drawAsciiText(p, pgX + 3, 212, pgText, rgb(44, 112, 128), 1);
+    } else {
+        drawAsciiText(p, pgX, 212, pgText, rgb(44, 112, 128), 1);
+    }
     for (unsigned i = 0; i < GuidePageCount; ++i) {
         const int dotX = W / 2 - 84 + int(i) * 7;
         const bool active = i == page;
@@ -17371,7 +17621,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V11.0 %s", diag.ffatReady ? "FS:OK" : "FS:--");
+    snprintf(buf, sizeof(buf), "FW:V12.0 %s", diag.ffatReady ? "FS:OK" : "FS:--");
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);
