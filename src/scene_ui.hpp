@@ -787,16 +787,18 @@ static void drawVolumePopup(uint16_t *p, const Scene &scene) {
     ellipse(p, mx, my, 11, 11, ink);
     ellipse(p, mx, my, 9, 9, mFill);
     drawSpeakerGlyph(p, mx, my, muted, scene.volume(), ink, mAccent);
-    // Quick 1-tap Soundscape Switcher Pill right below Mute (暖流 / 雨夜 / 音盒 / 晶钵 / 无声)!
+    // Quick 1-tap Soundscape Switcher Pill right below Mute (暖流 / 雨夜 / 音盒 / 晶钵 / 留声 / 无声)!
     const auto am = scene.ambientMode();
     const auto &amLbl = am == AmbientMode::OceanFlow ? guide_text::ambShortFlow
                       : am == AmbientMode::RainNight ? guide_text::ambShortRain
                       : am == AmbientMode::MusicBox ? guide_text::ambShortBox
-                      : am == AmbientMode::CrystalBowl ? guide_text::ambShortBowl : guide_text::ambShortOff;
+                      : am == AmbientMode::CrystalBowl ? guide_text::ambShortBowl
+                      : am == AmbientMode::Jukebox ? guide_text::ambShortJuke : guide_text::ambShortOff;
     const uint16_t amFill = am == AmbientMode::Off ? rgb(228, 236, 236)
                           : am == AmbientMode::OceanFlow ? rgb(174, 228, 238)
                           : am == AmbientMode::RainNight ? rgb(186, 210, 246)
-                          : am == AmbientMode::CrystalBowl ? rgb(214, 222, 255) : rgb(255, 224, 178);
+                          : am == AmbientMode::CrystalBowl ? rgb(214, 222, 255)
+                          : am == AmbientMode::Jukebox ? rgb(255, 234, 172) : rgb(255, 224, 178);
     roundedCard(p, 221, 192, 36, 24, 7, ink);
     roundedCard(p, 223, 194, 32, 20, 5, amFill);
     drawLabel(p, 223 + (32 - int(amLbl.w)) / 2, 194 + (20 - int(amLbl.h)) / 2, amLbl, ink);
@@ -1010,6 +1012,23 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
             drawLabel(pixels, bx + 9, by + (bh - bLbl.h) / 2, bLbl, rgb(39, 47, 78));
             drawAsciiText(pixels, bx + 13 + int(bLbl.w), by + 8, estTxt, rgb(44, 112, 128), 1);
         }
+    } else if (scene.ecoBannerActive()) {
+        const uint8_t ek = scene.ecoBannerType();
+        const auto &eLbl = ek == 1 ? guide_text::bannerEcoBloom
+                         : ek == 2 ? guide_text::bannerEcoTrim
+                         : ek == 3 ? guide_text::bannerEcoEggLay
+                         : ek == 4 ? guide_text::bannerEcoEggHatch
+                         : ek == 5 ? guide_text::bannerEcoFryGrad : guide_text::bannerEcoEggCare;
+        const uint16_t eBg = ek == 1 ? rgb(255, 238, 242)
+                           : ek == 2 ? rgb(212, 248, 220)
+                           : ek == 4 ? rgb(255, 244, 198)
+                           : ek == 5 ? rgb(255, 234, 194) : rgb(222, 248, 246);
+        const int bw = eLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, eBg);
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - eLbl.h) / 2, eLbl, rgb(39, 47, 78));
     } else if (scene.snapSavedBannerActive()) {
         const auto &sLbl = guide_text::bannerSnapSaved;
         const int bw = sLbl.w + 26, bh = 24;
@@ -1388,11 +1407,13 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         const auto &ambLbl = am == AmbientMode::OceanFlow ? guide_text::ambFlow
                            : am == AmbientMode::RainNight ? guide_text::ambRain
                            : am == AmbientMode::MusicBox ? guide_text::ambBox
-                           : am == AmbientMode::CrystalBowl ? guide_text::ambBowl : guide_text::optOff;
+                           : am == AmbientMode::CrystalBowl ? guide_text::ambBowl
+                           : am == AmbientMode::Jukebox ? guide_text::ambJuke : guide_text::optOff;
         const uint16_t ambCol = am == AmbientMode::Off ? rgb(228, 236, 236)
                               : am == AmbientMode::OceanFlow ? rgb(174, 228, 238)
                               : am == AmbientMode::RainNight ? rgb(186, 210, 246)
-                              : am == AmbientMode::CrystalBowl ? rgb(214, 222, 255) : rgb(255, 224, 178);
+                              : am == AmbientMode::CrystalBowl ? rgb(214, 222, 255)
+                              : am == AmbientMode::Jukebox ? rgb(255, 234, 172) : rgb(255, 224, 178);
         drawRow(152, guide_text::lblAmbient, ambLbl, ambCol);
         const auto pv = scene.pureView();
         const auto &pvLbl = pv == PureViewMode::ClockOnly ? guide_text::pvClock
@@ -2062,7 +2083,13 @@ static void drawArchiveCard(uint16_t *p, float time, int x, const Scene *scene) 
     drawTile(0, 0, guide_text::archDays, bDays, &guide_text::archDaysUnit, rgb(255, 242, 202));
     drawTile(1, 0, guide_text::archMeals, bMeals, &guide_text::archTimesUnit, rgb(214, 244, 246));
     drawTile(0, 1, guide_text::archFocus, bFocus, hasFocusMins ? nullptr : &guide_text::archTimesUnit, rgb(255, 228, 220));
-    drawTile(1, 1, guide_text::archClean, bClean, &guide_text::archTimesUnit, rgb(206, 244, 224));
+    if (scene && (scene->hatchedFryCount() > 0 || scene->totalBloomsCount() > 0)) {
+        char bEco[16];
+        snprintf(bEco, sizeof(bEco), "%u/%u", unsigned(scene->hatchedFryCount()), unsigned(scene->totalBloomsCount()));
+        drawTile(1, 1, guide_text::archEco, bEco, nullptr, rgb(206, 244, 224));
+    } else {
+        drawTile(1, 1, guide_text::archClean, bClean, &guide_text::archTimesUnit, rgb(206, 244, 224));
+    }
     drawTile(0, 2, guide_text::archFish, bFish, nullptr, rgb(230, 232, 252));
     drawTile(1, 2, guide_text::archWonder, bWond, nullptr, rgb(255, 238, 212));
 
@@ -2731,21 +2758,27 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     }
     drawAsciiText(p, 174, 102, buf, ink, 1);
 
-    // Tile 3 (Bottom-Left): Sensors & FFat Album
+    // Tile 3 (Bottom-Left): Sensors & FFat Album/Audio Storage
     drawTile(12, 126, 144, 74, sky, "SENSOR / FFAT");
-    snprintf(buf, sizeof(buf), "IMU X:%+.2f", double(diag.tiltX));
+    snprintf(buf, sizeof(buf), "IMU:%+.1f %+.1f", double(diag.tiltX), double(diag.tiltY));
     drawAsciiText(p, 20, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "IMU Y:%+.2f", double(diag.tiltY));
-    drawAsciiText(p, 20, 165, buf, ink, 1);
     snprintf(buf, sizeof(buf), "TP:%s ALB:%u/%d",
              diag.touchOk ? "OK" : "ERR", unsigned(diag.albumCount), PolaroidGalleryCap);
+    drawAsciiText(p, 20, 166, buf, ink, 1);
+    if (diag.ffatTotalKb > 0) {
+        snprintf(buf, sizeof(buf), "FS:%.1f/%.1fM A:%s",
+                 double(diag.ffatUsedKb) / 1024.0, double(diag.ffatTotalKb) / 1024.0,
+                 diag.audioPackReady ? "OK" : "..");
+    } else {
+        snprintf(buf, sizeof(buf), "FS:N/A AUD:--");
+    }
     drawAsciiText(p, 20, 181, buf, teal, 1);
 
     // Tile 4 (Bottom-Right): MCU & Wireless
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V14.0 %s", diag.ffatReady ? "FS:OK" : "FS:--");
+    snprintf(buf, sizeof(buf), "FW:V15.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

@@ -31,9 +31,9 @@ public:
     TankTheme theme() const { return audioTheme; }
     void setAirStoneLevel(uint8_t level) { airStoneTarget = level == 0 ? 0.0f : (level == 1 ? 0.55f : 1.0f); }
     float airStoneLevel() const { return airStoneTarget; }
-    bool shouldStream() const {
-        if (!muted && volumePercent > 0 && (ambientMode != AmbientMode::Off || rainTarget > 0.01f || airStoneTarget > 0.01f || active())) return true;
-        return masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || musicBoxGain > 0.002f || bowlGain > 0.002f || airStoneGain > 0.002f || revEnergy > 0.0015f || active());
+    bool shouldStream(bool extClipActive = false) const {
+        if (!muted && volumePercent > 0 && (ambientMode != AmbientMode::Off || rainTarget > 0.01f || airStoneTarget > 0.01f || active() || extClipActive)) return true;
+        return masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || musicBoxGain > 0.002f || bowlGain > 0.002f || jukeGain > 0.002f || airStoneGain > 0.002f || revEnergy > 0.0015f || active() || extClipActive);
     }
 
     void trigger(SoundEvent ev, float pan = 0.0f) {
@@ -293,6 +293,33 @@ public:
                 addVoice(76.0f, 44.0f, 1.65f, 0.14f, Wave::NoiseWater, 0.0f, 0.00f);
                 addVoice(64.0f, 42.0f, 1.80f, 0.13f, Wave::Sine, 2.2f, 0.12f);
                 break;
+            case SoundEvent::BloomChime:
+                // Ethereal botanical blossom sparkle G5 -> B5 -> D6 -> G6
+                addVoice(783.99f, 783.99f, 0.16f, 0.22f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(987.77f, 987.77f, 0.18f, 0.22f, Wave::Bell, 0.0f, 0.055f);
+                addVoice(1174.66f, 1174.66f, 0.22f, 0.24f, Wave::Bell, 0.0f, 0.110f);
+                addVoice(1567.98f, 1567.98f, 0.28f, 0.20f, Wave::Sine, 5.0f, 0.165f);
+                break;
+            case SoundEvent::LeafTrim:
+                // Crisp gentle aquatic snip + buoyant leaf-drop bubbles
+                addVoice(620.0f, 340.0f, 0.055f, 0.18f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(480.0f, 880.0f, 0.050f, 0.20f, Wave::Sine, 0.0f, 0.035f);
+                addVoice(590.0f, 1020.0f, 0.055f, 0.18f, Wave::Sine, 0.0f, 0.080f);
+                break;
+            case SoundEvent::EggLay:
+                // Tender lullaby triplet C5 -> E5 -> G5 (soft maternal shimmer)
+                addVoice(523.25f, 523.25f, 0.22f, 0.22f, Wave::Sine, 3.0f, 0.00f);
+                addVoice(659.25f, 659.25f, 0.24f, 0.22f, Wave::Bell, 0.0f, 0.09f);
+                addVoice(783.99f, 783.99f, 0.34f, 0.24f, Wave::Bell, 0.0f, 0.18f);
+                break;
+            case SoundEvent::EggHatch:
+                // Joyful crystal shell-pop + rising baby harp celebration!
+                addVoice(380.0f, 1180.0f, 0.052f, 0.30f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(587.33f, 587.33f, 0.24f, 0.22f, Wave::Bell, 0.0f, 0.05f);
+                addVoice(783.99f, 783.99f, 0.28f, 0.24f, Wave::Bell, 0.0f, 0.12f);
+                addVoice(1046.50f, 1046.50f, 0.34f, 0.26f, Wave::Bell, 0.0f, 0.19f);
+                addVoice(1318.51f, 1318.51f, 0.44f, 0.24f, Wave::Sine, 5.5f, 0.26f);
+                break;
             case SoundEvent::MusicNote0: case SoundEvent::MusicNote1:
             case SoundEvent::MusicNote2: case SoundEvent::MusicNote3:
             case SoundEvent::MusicNote4: case SoundEvent::MusicNote5:
@@ -326,7 +353,11 @@ public:
     }
 
     // Renders `frames` interleaved stereo int16 samples (L, R, L, R...).
-    void renderStereo(int16_t *out, size_t frames) {
+    // Optional `extJukeMono` (FFat Hi-Fi Jukebox/Alarm track) and `extSfxMono` (FFat fun soundboard/greet clip)
+    // mix seamlessly BEFORE the underwater glass-tank reverb & soft-clip limiter!
+    void renderStereo(int16_t *out, size_t frames,
+                      const int16_t *extJukeMono = nullptr, float extJukeTarget = 0.0f,
+                      const int16_t *extSfxMono = nullptr, float extSfxTarget = 0.0f) {
         if (!out || !frames) return;
         const float normVol = volumePercent * 0.01f;
         const float curvedVol = normVol * (0.20f + 0.80f * normVol);
@@ -335,13 +366,15 @@ public:
         const float targetAmbient = (soundOn && ambientMode != AmbientMode::Off)
             ? (ambientMode == AmbientMode::OceanFlow ? 1.0f
                : ambientMode == AmbientMode::MusicBox ? 0.40f
-               : ambientMode == AmbientMode::CrystalBowl ? 0.34f : 0.45f)
+               : ambientMode == AmbientMode::CrystalBowl ? 0.34f
+               : ambientMode == AmbientMode::Jukebox ? 0.24f : 0.45f)
             : 0.0f;
         const float targetRain = (soundOn && (ambientMode == AmbientMode::RainNight || (ambientMode != AmbientMode::Off && rainTarget > 0.01f)))
             ? (ambientMode == AmbientMode::RainNight ? std::max(0.85f, rainTarget) : rainTarget)
             : 0.0f;
         const float targetMusicBox = (soundOn && ambientMode == AmbientMode::MusicBox) ? 1.0f : 0.0f;
         const float targetBowl = (soundOn && ambientMode == AmbientMode::CrystalBowl) ? 1.0f : 0.0f;
+        const float targetJuke = (soundOn && extJukeMono && extJukeTarget > 0.005f) ? extJukeTarget : 0.0f;
         const float targetAirStone = (soundOn && airStoneTarget > 0.01f) ? airStoneTarget : 0.0f;
         const bool anyVoice = active();
         // Update ultra-slow breathing wave LFOs once per chunk (~23ms) instead of every sample.
@@ -363,10 +396,21 @@ public:
             rainGain += (targetRain - rainGain) * 0.0018f;
             musicBoxGain += (targetMusicBox - musicBoxGain) * 0.0020f;
             bowlGain += (targetBowl - bowlGain) * 0.0018f;
+            jukeGain += (targetJuke - jukeGain) * 0.0025f;
             airStoneGain += (targetAirStone - airStoneGain) * 0.0025f;
             float mix = 0.0f;
             float mixL = 0.0f, mixR = 0.0f;
             float wetSend = 0.0f;
+            if (extJukeMono && jukeGain > 0.001f) {
+                const float js = (float(extJukeMono[i]) * (1.0f / 32768.0f)) * jukeGain * (nightAmbience ? 0.72f : 1.0f);
+                mix += js * 0.84f;
+                wetSend += js * 0.22f;
+            }
+            if (extSfxMono && extSfxTarget > 0.005f && soundOn) {
+                const float ss = (float(extSfxMono[i]) * (1.0f / 32768.0f)) * extSfxTarget * (nightAmbience ? 0.78f : 1.0f);
+                mix += ss * 0.90f;
+                wetSend += ss * 0.28f;
+            }
             // 14-second ultra-gentle natural tidal breathing envelope (+-14% organic ebb & flow for long listening!).
             tidalPhase += (6.2831853f / (14.0f * float(SampleRate)));
             if (tidalPhase >= 6.2831853f) tidalPhase -= 6.2831853f;
@@ -749,6 +793,7 @@ private:
     struct BowlVoice { float freq = 261.63f, phase1 = 0.0f, phase2 = 0.0f, phaseRim = 0.0f; uint32_t total = 1, left = 0; };
     BowlVoice bowlVoices[2]{};
     float bowlGain = 0.0f;
+    float jukeGain = 0.0f;
     uint32_t bowlNextStrike = SampleRate / 8;
     uint8_t bowlStep = 0, bowlIdx = 0;
     static constexpr uint32_t RevSize = 2048u;

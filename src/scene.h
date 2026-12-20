@@ -51,6 +51,7 @@ enum class SoundEvent : uint8_t {
     VortexSwirl, BubbleComboMax,
     GiggleBubbles, CuteBurp, FlipWhoosh, PetPurr, HuffPout, KeepyBoop, ShutterClick,
     SunriseAlarm, ChimeConcert, DistantThunder,
+    BloomChime, LeafTrim, EggLay, EggHatch,
     MusicNote0, MusicNote1, MusicNote2, MusicNote3, MusicNote4, MusicNote5, MusicNote6, MusicNote7
 };
 
@@ -127,6 +128,7 @@ enum class AmbientMode : uint8_t {
     RainNight = 2,   // Continuous gentle raindrop patter on water surface
     MusicBox = 3,    // Slow pentatonic underwater music-box lullaby
     CrystalBowl = 4, // Ethereal underwater singing crystal bowl + deep slow tide
+    Jukebox = 5,     // Hi-Fi FFat onboard audio jukebox (Ukulele/Rhodes/Marimba or user custom upload!)
 };
 
 enum class PureViewMode : uint8_t {
@@ -440,6 +442,37 @@ public:
     bool dropFairyTreat(float x, float y);
     uint8_t activeCharmAnimKind() const { return charmAnimAge >= 0.0f ? charmAnimKind : 0; }
     unsigned activeBabies() const;
+    // v15.0 Self-balancing closed-loop plant growth/bloom ecosystem & Egg->Hatchling Fry lifecycle
+    static constexpr int MaxHatchlings = 2;
+    static constexpr int PollenPoolCap = 8;
+    float plantGrowth(unsigned patch) const { return patch < GrassPatchCount ? plantEco[patch].growth : 0.0f; }
+    uint8_t plantBloomState(unsigned patch) const { return patch < GrassPatchCount ? plantEco[patch].bloomState : 0; }
+    void setPlantEco(unsigned patch, float growth, uint8_t bloomState);
+    bool bloomPlantNow(unsigned patch);
+    bool tapPlantBloom(float x, float y);
+    bool trimLushPlantAt(float x, float y, float vx);
+    unsigned activePollenCount() const;
+    bool eggClutchActive() const { return eggs.active; }
+    uint8_t eggClutchPatch() const { return eggs.patch; }
+    uint8_t eggClutchSpecies() const { return eggs.species; }
+    uint8_t eggClutchCount() const { return eggs.count; }
+    float eggIncubationProgress() const { return eggs.active ? eggs.progress : 0.0f; }
+    bool spawnEggClutch(int forcedPatch = -1, int forcedParentIdx = -1);
+    void restoreEggClutch(bool active, uint8_t patch, uint8_t species, uint8_t count, float progress);
+    bool tapEggs(float x, float y);
+    bool bloomOrEggAtTouch(float x, float y) const;
+    unsigned activeHatchlings() const;
+    float hatchlingGrowth(unsigned idx) const { return (idx < MaxHatchlings && fry[idx].active) ? fry[idx].growth : 0.0f; }
+    bool tapHatchling(float x, float y);
+    void applyOfflineEcoElapsed(int elapsedMinutes);
+    uint16_t hatchedFryCount() const { return hatchedCount; }
+    uint16_t totalBloomsCount() const { return bloomsCount; }
+    void restoreEcoTotals(uint16_t hatched, uint16_t blooms) { hatchedCount = hatched; bloomsCount = blooms; }
+    bool ecoBannerActive() const { return time < ecoBannerUntil && ecoBannerKind > 0; }
+    uint8_t ecoBannerType() const { return ecoBannerKind; }
+    bool ecoDirty = false;
+    int8_t popPendingFfatSfx() { const int8_t v = pendingFfatSfx; pendingFfatSfx = -1; return v; }
+    void queueFfatSfx(uint8_t idx) { pendingFfatSfx = int8_t(idx); }
     bool replayWonder(uint8_t wonderSlot);
     void setAmbientMode(AmbientMode m);
     AmbientMode ambientMode() const { return ambMode; }
@@ -1348,6 +1381,61 @@ private:
     };
     SandPuff sandPuffs[14]{};
     uint32_t v13Rng = 0x132026D1u;
+    // v15.0 Self-balancing closed-loop plant growth/bloom + Egg->Hatchling Fry lifecycle (isolated v15Rng!)
+    struct PlantEco {
+        float growth = 0.46f;   // Strictly bounded [0.0..1.0]; visual sprouts scale smoothly & reset after bloom/trim!
+        uint8_t bloomState = 0; // 0=None, 1=Bud, 2=Bloom
+        float bloomAge = 0.0f;  // Elapsed seconds inside Bud (16s) or Bloom (75s)
+        float grazeCd = 10.0f;  // Cooldown before next herbivore nibble (turtle/crab/snail)
+        float trimCd = 0.0f;    // Cooldown after user swipe-trim
+        float bloomCd = 12.0f;  // Rest period after a bloom cycle disperses pollen
+    };
+    struct PollenMote {
+        bool active = false;
+        bool isLeaf = false;    // false=glowing blossom pollen (drifts up), true=tender green trimmed leaf (drifts down)
+        float x = 0.0f, y = 0.0f, vx = 0.0f, vy = 0.0f, age = 0.0f, ttl = 5.8f;
+        uint8_t hue = 0;
+    };
+    struct EggClutch {
+        bool active = false;
+        uint8_t patch = 0;
+        uint8_t species = 0;
+        int8_t parentFishIdx = -1;
+        uint8_t count = 4;
+        float progress = 0.0f;      // [0.0..1.0]; offline cap <= 0.94 so user always sees the hatch moment!
+        float jiggleUntil = -1.0f;
+        float careCd = 0.0f;
+        float nextBubbleIn = 2.4f;
+        float offsetX = 0.0f;
+    };
+    struct HatchlingFry {
+        bool active = false;
+        bool graduating = false;
+        uint8_t species = 0;
+        int8_t parentIdx = -1;
+        float x = 0.0f, y = 0.0f, vx = 0.0f, vy = 0.0f, z = 0.68f;
+        float facing = 1.0f, phase = 0.0f;
+        float growth = 0.0f;        // [0.0..1.0] -> graduates gracefully to open sea + drops Fairy Treat gift!
+        float spinUntil = -1.0f;
+        float gradTimer = 0.0f;
+    };
+    PlantEco plantEco[GrassPatchCount]{};
+    PollenMote pollen[PollenPoolCap]{};
+    EggClutch eggs{};
+    HatchlingFry fry[MaxHatchlings]{};
+    float nextEggCheckIn = 75.0f;
+    uint16_t hatchedCount = 0;
+    uint16_t bloomsCount = 0;
+    float ecoBannerUntil = -1.0f;
+    uint8_t ecoBannerKind = 0; // 0=none, 1=bloom, 2=trim, 3=eggLay, 4=eggHatch, 5=fryGraduate, 6=eggCare
+    int8_t pendingFfatSfx = -1;
+    uint32_t v15Rng = 0x152026F3u;
+    void spawnPollenMote(float x, float y, float vx, float vy, bool isLeaf, uint8_t hue);
+    void dispersePlantBloom(unsigned patch, bool byTap);
+    void hatchEggClutch();
+    void stepLivingEcosystem(float dt);
+    void plantTipPos(unsigned patch, float &outX, float &outY) const;
+    void eggClusterPos(float &outX, float &outY) const;
     uint32_t clockRebases = 0;
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;

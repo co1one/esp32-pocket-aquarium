@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <driver/i2s_std.h>
 #include "audio_synth.h"
+#include "audio_store.h"
 
 namespace aquarium {
 
@@ -13,6 +14,8 @@ public:
     static constexpr gpio_num_t PinDout = GPIO_NUM_47;
 
     bool begin() {
+        clipMutex = xSemaphoreCreateMutex();
+        if (!clipMutex) return false;
         i2s_chan_config_t chanCfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
         chanCfg.dma_desc_num = 4;
         chanCfg.dma_frame_num = ChunkFrames;
@@ -38,8 +41,8 @@ public:
             return false;
         }
         ready = true;
-        // Pin lightweight audio synth task to Core 0 at priority 2 (above LCD SPI priority 1) for glitch-free audio.
-        xTaskCreatePinnedToCore(&taskEntry, "aq_audio", 3072, this, 2, &taskHandle, 0);
+        // Pin lightweight audio synth + PSRAM ADPCM decoder task to Core 0 at priority 2 (above LCD SPI priority 1).
+        xTaskCreatePinnedToCore(&taskEntry, "aq_audio", 4096, this, 2, &taskHandle, 0);
         return true;
     }
 
@@ -52,7 +55,50 @@ public:
     void setWhalePresence(float level) { desiredWhale = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
     void setAirStoneLevel(uint8_t level) { desiredAirStone = level > 2 ? 2 : level; }
     void setTheme(TankTheme t) { desiredTheme = t; }
+    void setJukeboxForced(bool forced) { jukeForced = forced; }
     bool isReady() const { return ready; }
+
+    // Swaps active PSRAM-backed IMA-ADPCM jukebox/alarm buffer atomically (~2 us lock!).
+    void setJukeboxClip(const uint8_t *adpBytes, size_t lenBytes, bool loopPlayback, float gain = 0.85f) {
+        if (!ready || !clipMutex) return;
+        if (xSemaphoreTake(clipMutex, pdMS_TO_TICKS(40)) == pdTRUE) {
+            jukePlayer.setClip(adpBytes, lenBytes, loopPlayback, gain);
+            jukeCycleEnded = false;
+            xSemaphoreGive(clipMutex);
+        }
+    }
+
+    void stopJukeboxClip() {
+        if (!ready || !clipMutex) return;
+        if (xSemaphoreTake(clipMutex, pdMS_TO_TICKS(40)) == pdTRUE) {
+            jukePlayer.stop();
+            jukeCycleEnded = false;
+            xSemaphoreGive(clipMutex);
+        }
+    }
+
+    void stopSfxClip() {
+        if (!ready || !clipMutex) return;
+        if (xSemaphoreTake(clipMutex, pdMS_TO_TICKS(40)) == pdTRUE) {
+            sfxPlayer.stop();
+            xSemaphoreGive(clipMutex);
+        }
+    }
+
+    // Plays a one-shot PSRAM-backed IMA-ADPCM fun soundboard / voice greeting clip mixed cleanly over BGM!
+    void triggerSfxClip(const uint8_t *adpBytes, size_t lenBytes, float gain = 0.92f) {
+        if (!ready || stopped || desiredMuted || desiredVolume == 0 || !clipMutex) return;
+        if (xSemaphoreTake(clipMutex, pdMS_TO_TICKS(40)) == pdTRUE) {
+            sfxPlayer.setClip(adpBytes, lenBytes, false, gain);
+            xSemaphoreGive(clipMutex);
+        }
+    }
+
+    bool consumeJukeboxCycleEnded() {
+        if (!jukeCycleEnded) return false;
+        jukeCycleEnded = false;
+        return true;
+    }
 
     void stop() {
         if (!ready || stopped) return;
@@ -82,10 +128,14 @@ public:
 
 private:
     static constexpr size_t ChunkFrames = 512;
+    static constexpr size_t SubFrames = 256;
     static constexpr uint8_t QueueCap = 16;
     i2s_chan_handle_t txChan = nullptr;
     TaskHandle_t taskHandle = nullptr;
+    SemaphoreHandle_t clipMutex = nullptr;
     AudioSynth synth;
+    AdpStreamPlayer jukePlayer;
+    AdpStreamPlayer sfxPlayer;
     volatile bool desiredMuted = false;
     volatile uint8_t desiredVolume = 70;
     volatile AmbientMode desiredAmbientMode = AmbientMode::OceanFlow;
@@ -94,6 +144,8 @@ private:
     volatile float desiredRain = 0.0f;
     volatile float desiredWhale = 0.0f;
     volatile uint8_t desiredAirStone = 0;
+    volatile bool jukeForced = false;
+    volatile bool jukeCycleEnded = false;
     volatile bool stopped = false;
     volatile uint8_t head = 0, tail = 0;
     SoundEvent queue[QueueCap]{};
@@ -106,6 +158,8 @@ private:
     }
 
     void run() {
+        int16_t jukeMono[SubFrames]{};
+        int16_t sfxMono[SubFrames]{};
         for (;;) {
             if (stopped) {
                 vTaskDelay(pdMS_TO_TICKS(25));
@@ -125,8 +179,38 @@ private:
                 tail = (tail + 1) % QueueCap;
                 synth.trigger(ev, pan);
             }
-            if (synth.shouldStream()) {
-                synth.renderStereo(pcm, ChunkFrames);
+            const bool wantJuke = (desiredAmbientMode == AmbientMode::Jukebox || jukeForced);
+            bool hasJuke = false, hasSfx = false;
+            if (clipMutex && xSemaphoreTake(clipMutex, pdMS_TO_TICKS(8)) == pdTRUE) {
+                hasJuke = wantJuke && jukePlayer.isActive();
+                hasSfx = sfxPlayer.isActive();
+                xSemaphoreGive(clipMutex);
+            }
+            if (synth.shouldStream(hasJuke || hasSfx)) {
+                // Render in 2x256-frame sub-blocks to keep Core 0 stack decode scratch tiny (1 KB total)!
+                for (size_t off = 0; off < ChunkFrames; off += SubFrames) {
+                    const int16_t *jPtr = nullptr;
+                    const int16_t *sPtr = nullptr;
+                    float jGain = 0.0f, sGain = 0.0f;
+                    if (clipMutex && xSemaphoreTake(clipMutex, pdMS_TO_TICKS(8)) == pdTRUE) {
+                        if (wantJuke && jukePlayer.isActive()) {
+                            if (jukePlayer.decodeBlock(jukeMono, SubFrames) > 0) {
+                                jPtr = jukeMono;
+                                jGain = jukePlayer.clipGain();
+                            }
+                            if (jukePlayer.consumeFinished()) jukeCycleEnded = true;
+                        }
+                        if (sfxPlayer.isActive()) {
+                            if (sfxPlayer.decodeBlock(sfxMono, SubFrames) > 0) {
+                                sPtr = sfxMono;
+                                sGain = sfxPlayer.clipGain();
+                            }
+                            sfxPlayer.consumeFinished();
+                        }
+                        xSemaphoreGive(clipMutex);
+                    }
+                    synth.renderStereo(pcm + off * 2, SubFrames, jPtr, jGain, sPtr, sGain);
+                }
                 size_t written = 0;
                 i2s_channel_write(txChan, pcm, sizeof(pcm), &written, pdMS_TO_TICKS(50));
             } else {

@@ -39,6 +39,73 @@ static uint8_t uiFadeStep = 0; // 0=idle, 1..6 = silky 0.19s cross-fade between 
 static uint8_t lastUiScreenKey = 0;
 static constexpr int PolaroidGalleryCap = aquarium::PolaroidGalleryCap;
 static aquarium::PolaroidFlashStore polaroidStore;
+static aquarium::AudioFlashStore audioStore;
+static uint8_t *jukePsramBuf = nullptr;
+static uint8_t *sfxPsramBuf = nullptr;
+static uint8_t jukeTrackIdx = 0;
+static bool jukeLoaded = false;
+static bool jukeIsCustom = false;
+static bool jukeAlarmLoaded = false;
+static volatile bool audioBakerRunning = false;
+static volatile bool audioPackReadyFlag = false;
+
+static void loadJukeboxTrackNow(uint8_t idx) {
+  if (!jukePsramBuf || !audioStore.isReady() || audioBakerRunning) return;
+  audio.stopJukeboxClip();
+  jukeLoaded = false;
+  jukeAlarmLoaded = false;
+  bool isCust = false;
+  const size_t n = audioStore.loadJukeboxTrack(idx % 3u, jukePsramBuf, aquarium::AudioFlashStore::MaxTrackBytes, isCust);
+  if (n > 0) {
+    jukeIsCustom = isCust;
+    jukeLoaded = true;
+    audio.setJukeboxClip(jukePsramBuf, n, true, 0.88f);
+    Serial.printf("aquarium jukebox loaded track=%u custom=%d bytes=%u\n", unsigned(idx % 3u), isCust ? 1 : 0, unsigned(n));
+  }
+}
+
+static void loadAlarmTrackNow() {
+  if (!jukePsramBuf || !audioStore.isReady() || audioBakerRunning) return;
+  audio.stopJukeboxClip();
+  jukeLoaded = false;
+  bool isCust = false;
+  const size_t n = audioStore.loadAlarmTrack(jukePsramBuf, aquarium::AudioFlashStore::MaxTrackBytes, isCust);
+  if (n > 0) {
+    jukeAlarmLoaded = true;
+    audio.setJukeboxForced(true);
+    audio.setJukeboxClip(jukePsramBuf, n, true, 0.94f);
+    Serial.printf("aquarium sunrise alarm audio loaded custom=%d bytes=%u\n", isCust ? 1 : 0, unsigned(n));
+  }
+}
+
+static void playFfatSfxNow(uint8_t sfxIdx) {
+  if (!sfxPsramBuf || !audioStore.isReady() || audioBakerRunning) return;
+  if (sfxIdx == 3u && !audioStore.hasCustomGreet()) return; // Silent unless user uploaded custom voice greeting!
+  audio.stopSfxClip();
+  const size_t n = audioStore.loadGreetOrSfx(sfxIdx, sfxPsramBuf, aquarium::AudioFlashStore::MaxSfxBytes);
+  if (n > 0) {
+    audio.triggerSfxClip(sfxPsramBuf, n, 0.92f);
+  }
+}
+
+static void audioBakerYield() {
+  vTaskDelay(1);
+}
+
+static void audioBakerTask(void *) {
+  uint8_t *scratch = static_cast<uint8_t *>(heap_caps_malloc(240000u, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (scratch) {
+    const uint32_t t0 = millis();
+    const bool ok = audioStore.ensureBuiltinPack(scratch, 240000u, &audioBakerYield);
+    heap_caps_free(scratch);
+    audioPackReadyFlag = ok;
+    Serial.printf("aquarium FFat Hi-Fi audio pack baked ok=%d ms=%lu used=%uKB/%uKB\n",
+                  ok ? 1 : 0, (unsigned long)(millis() - t0),
+                  unsigned(audioStore.usedKb()), unsigned(audioStore.totalKb()));
+  }
+  audioBakerRunning = false;
+  vTaskDelete(nullptr);
+}
 static uint16_t *polaroidGallery[PolaroidGalleryCap]{};
 static aquarium::PolaroidMeta polaroidMetas[PolaroidGalleryCap]{};
 static uint8_t polaroidGalleryCount = 0;
@@ -153,6 +220,7 @@ static void savePolaroidSnapshot(const uint16_t *src, bool persistFlash = true) 
   polaroidGalleryHead = uint8_t((polaroidGalleryHead + 1) % PolaroidGalleryCap);
   if (polaroidGalleryCount < PolaroidGalleryCap) ++polaroidGalleryCount;
   if (persistFlash && polaroidStore.isReady()) {
+    while (audioBakerRunning) delay(10);
     waitLcdIdle();
     const bool ok = polaroidStore.saveSlot(physIdx, dst, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
     Serial.printf("aquarium polaroid saved slot=%u count=%u shot=#%u ffat=%d\n",
@@ -926,6 +994,11 @@ static bool loadProgress() {
     scene.setAirStonePositionX(float(savedAirX));
   }
   scene.setAirStoneMode(progressStore.getUChar("air_m", 1));
+  aquarium::EcoRecord ecoRec{};
+  if (progressStore.getBytesLength("eco_v1") == sizeof(ecoRec) &&
+      progressStore.getBytes("eco_v1", ecoRec, sizeof(ecoRec)) == sizeof(ecoRec)) {
+    aquarium::restoreEco(scene, ecoRec);
+  }
   const size_t size = progressStore.getBytesLength("progress");
   aquarium::ProgressRecord record{};
   if (size == sizeof(record)) {
@@ -1043,6 +1116,13 @@ static void saveProgressIfDue(uint32_t now) {
     progressStore.putUChar("badges_m", scene.milestoneBadgesMask());
     progressStore.putUShort("wishes_c", scene.starWishCount());
     scene.badgesDirty = false;
+  }
+  if (scene.ecoDirty) {
+    aquarium::EcoRecord erec{};
+    aquarium::encodeEco(scene, erec);
+    if (progressStore.putBytes("eco_v1", erec, sizeof(erec)) == sizeof(erec)) {
+      scene.ecoDirty = false;
+    }
   }
 }
 
@@ -1296,7 +1376,8 @@ static void flushAllStateNow();
 
 static void performPhoneStudio() {
   pendingPhoneStudio = false;
-  Serial.println("aquarium starting on-demand Phone Wireless Studio 3.0");
+  Serial.println("aquarium starting on-demand Phone Wireless Studio 5.0");
+  while (audioBakerRunning) delay(10);
   waitLcdIdle();
   audio.stop();
   releaseHotSramCaches();
@@ -1370,16 +1451,19 @@ static void performPhoneStudio() {
   });
   server.on("/status", HTTP_GET, [&]() {
     const auto pwr = power.status();
-    char js[640];
+    char js[768];
     int pos = snprintf(js, sizeof(js),
              "{\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
-             "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,\"roster\":[",
+             "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
+             "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"roster\":[",
              scene.customBottleNoteCount(), scene.customFishNameCount(),
              unsigned(polaroidGalleryCount), unsigned(scene.alarmHourValue()),
              unsigned(scene.alarmMinuteValue()), scene.isAlarmEnabled() ? 1 : 0,
              double(pwr.voltage), int(pwr.percent), pwr.usbPowered ? 1 : 0,
              int(scene.realTemperatureC()), double(diagFps),
-             unsigned(scene.companionDays), (unsigned long)scene.meals);
+             unsigned(scene.companionDays), (unsigned long)scene.meals,
+             (unsigned long)audioStore.usedKb(), (unsigned long)audioStore.totalKb(),
+             unsigned(scene.hatchedFryCount()), unsigned(scene.totalBloomsCount()));
     if (pos < 0) pos = 0;
     for (unsigned i = 0; i < scene.fishCount() && pos < int(sizeof(js)) - 56; ++i) {
       const uint8_t sp = scene.fish[i].species;
@@ -1394,6 +1478,75 @@ static void performPhoneStudio() {
       js[pos++] = ']'; js[pos++] = '}'; js[pos] = '\0';
     }
     server.send(200, "application/json", js);
+  });
+  // v15.0 Phone Studio 5.0 Streaming FFat Audio Upload (zero big RAM buffer: streams straight into FFat /audio/*.adp!)
+  File auUploadFile;
+  bool auUploadOk = false;
+  size_t auUploadBytes = 0;
+  size_t auUploadLimit = aquarium::AudioFlashStore::MaxTrackBytes;
+  String auUploadPath;
+  server.on("/audio_upload", HTTP_POST,
+    [&]() {
+      if (auUploadFile) auUploadFile.close();
+      if (auUploadOk && auUploadBytes >= sizeof(aquarium::AdpHeader) + 64u) {
+        audioStore.refreshFlags();
+        jukeLoaded = false; // Reload fresh track when returning to tank!
+        jukeAlarmLoaded = false;
+        server.send(200, "text/plain", "OK");
+        Serial.printf("aquarium phone uploaded custom audio %s (%u B)\n", auUploadPath.c_str(), unsigned(auUploadBytes));
+      } else {
+        if (auUploadPath.length() > 0 && FFat.exists(auUploadPath)) FFat.remove(auUploadPath);
+        server.send(400, "text/plain", "bad audio");
+      }
+    },
+    [&]() {
+      HTTPUpload &up = server.upload();
+      if (up.status == UPLOAD_FILE_START) {
+        const String slot = server.arg("slot");
+        auUploadOk = false;
+        auUploadBytes = 0;
+        if (slot == "alarm") {
+          auUploadPath = aquarium::AudioFlashStore::CustomAlarmPath;
+          auUploadLimit = aquarium::AudioFlashStore::MaxTrackBytes;
+        } else if (slot == "greet") {
+          auUploadPath = aquarium::AudioFlashStore::CustomGreetPath;
+          auUploadLimit = aquarium::AudioFlashStore::MaxSfxBytes;
+        } else {
+          auUploadPath = aquarium::AudioFlashStore::CustomBgmPath;
+          auUploadLimit = aquarium::AudioFlashStore::MaxTrackBytes;
+        }
+        if (audioStore.isReady() && !audioBakerRunning) {
+          auUploadFile = FFat.open(auUploadPath, FILE_WRITE);
+          auUploadOk = bool(auUploadFile);
+        }
+      } else if (up.status == UPLOAD_FILE_WRITE) {
+        if (auUploadOk && auUploadFile) {
+          if (auUploadBytes == 0 && up.currentSize >= 4) {
+            uint32_t magic = 0;
+            memcpy(&magic, up.buf, 4);
+            if (magic != aquarium::AdpMagic) auUploadOk = false;
+          }
+          if (auUploadOk && auUploadBytes + up.currentSize <= auUploadLimit) {
+            if (auUploadFile.write(up.buf, up.currentSize) != up.currentSize) auUploadOk = false;
+            else auUploadBytes += up.currentSize;
+          } else {
+            auUploadOk = false;
+          }
+        }
+      } else if (up.status == UPLOAD_FILE_END || up.status == UPLOAD_FILE_ABORTED) {
+        if (auUploadFile) auUploadFile.close();
+        if (up.status == UPLOAD_FILE_ABORTED) auUploadOk = false;
+      }
+    });
+  server.on("/audio_clear", HTTP_POST, [&]() {
+    const String slot = server.arg("slot");
+    const char *p = slot == "alarm" ? aquarium::AudioFlashStore::CustomAlarmPath
+                  : slot == "greet" ? aquarium::AudioFlashStore::CustomGreetPath
+                  : aquarium::AudioFlashStore::CustomBgmPath;
+    audioStore.removeCustom(p);
+    jukeLoaded = false;
+    jukeAlarmLoaded = false;
+    server.send(200, "text/plain", "CLEARED");
   });
   server.on("/sync_time", HTTP_POST, [&]() {
     const int yy = server.arg("y").toInt();
@@ -1596,12 +1749,26 @@ static void performPhoneStudio() {
     scene.spawnPaperBoat();
   } else if (remoteCmd == "snail") {
     scene.summonSnailToWall(0);
+  } else if (remoteCmd == "bloom") {
+    scene.bloomPlantNow(0);
+  } else if (remoteCmd == "eggs") {
+    scene.spawnEggClutch(1);
+  } else if (remoteCmd == "juke") {
+    jukeTrackIdx = uint8_t(remoteId % 3);
+    scene.setAmbientMode(aquarium::AmbientMode::Jukebox);
+    if (progressReady) progressStore.putUChar("amb_mode", static_cast<uint8_t>(scene.ambientMode()));
+    jukeLoaded = false;
   }
   audio.resume(scene.isMuted());
   audio.setVolume(scene.volume());
   audio.setAmbientMode(scene.ambientMode());
   audio.setTheme(scene.theme());
   audio.setAirStoneLevel(scene.airStoneLevel());
+  if (remoteCmd == "juke" && audioPackReadyFlag) {
+    loadJukeboxTrackNow(jukeTrackIdx);
+  } else if (remoteCmd == "sfx" && audioPackReadyFlag) {
+    playFfatSfxNow(uint8_t(remoteId % 4));
+  }
   if (wroteNewNote && remoteCmd.length() == 0) {
     // Reward the user right away with a floating Drift Bottle containing their fresh whisper note!
     scene.spawnWonder(aquarium::WonderType::Bottle);
@@ -1665,6 +1832,7 @@ static void performSoftCacheReset() {
     }
     progressStore.remove("badges_m");
     progressStore.remove("wishes_c");
+    progressStore.remove("eco_v1");
   }
   // Construct directly in global BSS storage via placement-new to avoid pinning a ~5.5 KB temporary Scene on stack!
   new (&scene) aquarium::Scene(esp_random());
@@ -1906,6 +2074,10 @@ static void flushAllStateNow() {
   progressStore.putUChar("badges_m", scene.milestoneBadgesMask());
   progressStore.putUShort("wishes_c", scene.starWishCount());
   scene.badgesDirty = false;
+  aquarium::EcoRecord erec{};
+  aquarium::encodeEco(scene, erec);
+  progressStore.putBytes("eco_v1", erec, sizeof(erec));
+  scene.ecoDirty = false;
   saveBottleNotesNow();
   saveFishNicknamesNow();
   progressStore.putBool("quiet", scene.isQuiet());
@@ -2020,6 +2192,16 @@ void setup() {
   const bool ffatOk = polaroidStore.begin();
   if (ffatOk) {
     polaroidStore.loadAll(polaroidGallery, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
+    jukePsramBuf = static_cast<uint8_t *>(heap_caps_malloc(aquarium::AudioFlashStore::MaxTrackBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    sfxPsramBuf = static_cast<uint8_t *>(heap_caps_malloc(aquarium::AudioFlashStore::MaxSfxBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (audioStore.begin()) {
+      if (audioStore.isPackBaked()) {
+        audioPackReadyFlag = true;
+      } else {
+        audioBakerRunning = true;
+        xTaskCreatePinnedToCore(audioBakerTask, "aq_abake", 4096, nullptr, 1, nullptr, 0);
+      }
+    }
   }
   fadeFrame = static_cast<uint16_t *>(heap_caps_malloc(
       aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -2360,10 +2542,25 @@ void loop() {
     const uint8_t alarmVol = std::max<uint8_t>(scene.storedVolume(), 48);
     audio.setMuted(alarmMute);
     audio.setVolume(alarmMute ? 0 : alarmVol);
+    if (audioPackReadyFlag && !jukeAlarmLoaded) loadAlarmTrackNow();
   } else {
+    if (jukeAlarmLoaded) {
+      jukeAlarmLoaded = false;
+      audio.setJukeboxForced(false);
+      audio.stopJukeboxClip();
+      jukeLoaded = false;
+    }
     const uint8_t effectiveVol = static_cast<uint8_t>(float(scene.volume()) * bedtimeFade + 0.5f);
     audio.setMuted(scene.isMuted() || bedtimeFade <= 0.005f);
     audio.setVolume(effectiveVol);
+    if (scene.ambientMode() == aquarium::AmbientMode::Jukebox && audioPackReadyFlag) {
+      if (!jukeLoaded) {
+        loadJukeboxTrackNow(jukeTrackIdx);
+      } else if (audio.consumeJukeboxCycleEnded() && !jukeIsCustom) {
+        jukeTrackIdx = uint8_t((jukeTrackIdx + 1u) % 3u);
+        loadJukeboxTrackNow(jukeTrackIdx);
+      }
+    }
   }
   audio.setAmbientMode(scene.ambientMode());
   audio.setTheme(scene.theme());
@@ -2376,6 +2573,12 @@ void loop() {
     float pan = 0.0f;
     if (!scene.popSoundEventEx(ev, pan)) break;
     audio.play(ev, pan);
+  }
+  {
+    const int8_t ffx = scene.popPendingFfatSfx();
+    if (ffx >= 0 && audioPackReadyFlag && !scene.isMuted() && scene.volume() > 0) {
+      playFfatSfxNow(uint8_t(ffx));
+    }
   }
   uint8_t baseBrightness = scene.brightness();
   if (scene.isAutoDimEnabled() && !scene.isCurtainActive() && rtcMinutes >= 0 && !scene.sunriseWakeNeeded() &&
@@ -2480,6 +2683,12 @@ void loop() {
     dv.freePsramKb = ESP.getFreePsram() / 1024u;
     dv.albumCount = polaroidGalleryCount;
     dv.ffatReady = polaroidStore.isReady();
+    dv.ffatUsedKb = static_cast<uint16_t>(std::min<uint32_t>(65535u, audioStore.usedKb()));
+    dv.ffatTotalKb = static_cast<uint16_t>(std::min<uint32_t>(65535u, audioStore.totalKb()));
+    dv.audioPackReady = audioPackReadyFlag;
+    dv.customAudioCount = uint8_t((audioStore.hasCustomBgm() ? 1 : 0) +
+                                  (audioStore.hasCustomAlarm() ? 1 : 0) +
+                                  (audioStore.hasCustomGreet() ? 1 : 0));
     dv.vbat = pwr.voltage;
     dv.batPct = pwr.percent;
     dv.usbPowered = pwr.usbPowered;

@@ -151,6 +151,12 @@ void Scene::rebaseTimeClock(float shift) {
     shiftOptionalFuture(stormThunderAt, -1.0f);
     shiftUntil(usbBannerUntil, -1.0f);
     shiftUntil(brightnessOsdUntil, -1.0f);
+    shiftUntil(eggs.jiggleUntil, -1.0f);
+    shiftUntil(ecoBannerUntil, -1.0f);
+    for (auto &h : fry) {
+        shiftUntil(h.spinUntil, -1.0f);
+        wrapPhase(h.phase);
+    }
     wrapPhase(waterWavePhase);
     wrapPhase(school.phase);
     if (ambientTime >= 6283.1853f) ambientTime = fmodf(ambientTime, 6283.1853f);
@@ -1320,8 +1326,8 @@ void Scene::step(float dt) {
         }
     }
 
-    // 7. MusicBox Rhythm Micro-Theater: lively fish gently bounce & hum musical notes on the music-box beat!
-    if (ambMode == AmbientMode::MusicBox && !muted && !quiet) {
+    // 7. MusicBox & FFat Jukebox Rhythm Micro-Theater: lively fish gently bounce & hum musical notes on the beat!
+    if ((ambMode == AmbientMode::MusicBox || ambMode == AmbientMode::Jukebox) && !muted && !quiet) {
         const float prevBeat = floorf(musicBeatClock);
         musicBeatClock += dt * 1.65f;
         if (floorf(musicBeatClock) > prevBeat && activeFishCount > 0) {
@@ -1756,6 +1762,7 @@ void Scene::step(float dt) {
     stepWonder(dt);
     stepSocialTheater(dt);
     stepBabies(dt);
+    stepLivingEcosystem(dt);
     for (auto &heart : hearts) {
         if (!heart.active) continue;
         heart.age += dt;
@@ -1773,6 +1780,12 @@ void Scene::step(float dt) {
             int nearestWp = 0;
             if (fabsf(pellet.x - float(waterPlantX[1])) < fabsf(pellet.x - float(waterPlantX[0]))) nearestWp = 1;
             plantNourish[nearestWp] = 1.0f;
+            // Closed-loop nutrient return: dissolved leftover pellet genuinely nourishes nearest seagrass bed!
+            int nearestGrass = 0;
+            if (fabsf(pellet.x - float(grassX[1])) < fabsf(pellet.x - float(grassX[0]))) nearestGrass = 1;
+            auto &pe = plantEco[nearestGrass];
+            pe.growth = std::min(1.0f, pe.growth + 0.13f * (1.0f - pe.growth * 0.45f));
+            ecoDirty = true;
             spawnBigBubble(clampf(float(waterPlantX[nearestWp]) + float(int(random() % 11) - 5), 20.0f, float(W - 20)),
                            clampf(waterPlantY[nearestWp] - 28.0f, 60.0f, 186.0f), 4.6f, 1);
             pellet.active = false;
@@ -3659,4 +3672,270 @@ void Scene::stepSocialTheater(float dt) {
         }
     }
 }
+
+void Scene::stepLivingEcosystem(float dt) {
+    // 1. Self-Balancing Seagrass Growth, Cyclic Blooming & Herbivore Grazing Food-Chain!
+    const bool sunlit = !quiet && daylight >= 0.40f;
+    const float sunMult = liveWeather == WeatherKind::Clear ? 1.35f
+                        : (liveWeather == WeatherKind::Cloudy || liveWeather == WeatherKind::Rain) ? 0.65f : 1.0f;
+    for (unsigned p = 0; p < GrassPatchCount; ++p) {
+        auto &pe = plantEco[p];
+        if (pe.grazeCd > 0.0f) pe.grazeCd = std::max(0.0f, pe.grazeCd - dt);
+        if (pe.trimCd > 0.0f) pe.trimCd = std::max(0.0f, pe.trimCd - dt);
+        if (pe.bloomCd > 0.0f) pe.bloomCd = std::max(0.0f, pe.bloomCd - dt);
+
+        if (sunlit) {
+            // Logistic-damped daytime photosynthesis: grows ~0.34 in ~12 min sunlit desk time, tapering cleanly near 1.0!
+            const float photo = 0.00075f * sunMult * (1.0f - pe.growth * 0.65f);
+            const float circ = (airStoneMode > 0 ? 0.00018f : 0.0f) * (1.0f - pe.growth * 0.70f);
+            pe.growth = clampf(pe.growth + (photo + circ) * dt, 0.0f, 1.0f);
+        } else if (pe.growth > 0.34f) {
+            // Gentle nighttime respiration keeps overnight equilibrium calm around ~0.34..0.55
+            pe.growth = std::max(0.34f, pe.growth - 0.00012f * (pe.growth - 0.34f) * dt);
+        }
+
+        // Cyclic Bloom State Machine: Lush (>=0.82) -> Bud (14s) -> Blossom (65s) -> Auto Pollen Dispersal (-0.34 growth)!
+        if (pe.bloomState == 0) {
+            if (pe.growth >= 0.82f && pe.bloomCd <= 0.0f) {
+                pe.bloomState = 1;
+                pe.bloomAge = 0.0f;
+                ecoDirty = true;
+            }
+        } else if (pe.bloomState == 1) {
+            pe.bloomAge += dt * (sunlit ? 1.0f : 0.45f);
+            if (pe.bloomAge >= 14.0f) {
+                pe.bloomState = 2;
+                pe.bloomAge = 0.0f;
+                float tx = 0, ty = 0;
+                plantTipPos(p, tx, ty);
+                spawnTrailDot(tx, ty - 3.0f, 0.0f, -13.0f, 2);
+                if (!quiet) emitSoundAt(SoundEvent::BloomChime, tx);
+                ecoBannerKind = 1;
+                ecoBannerUntil = time + 2.8f;
+                ecoDirty = true;
+            }
+        } else {
+            pe.bloomAge += dt;
+            if (pe.bloomAge >= 65.0f) {
+                dispersePlantBloom(p, false);
+            }
+        }
+
+        // Natural Herbivore Grazing Food-Chain (balanced 95s cooldown so plants still reach full bloom naturally!)
+        if (pe.growth >= 0.64f && pe.bloomState == 0 && pe.grazeCd <= 0.0f && !quiet) {
+            float tx = 0, ty = 0;
+            plantTipPos(p, tx, ty);
+            bool grazed = false;
+            // Priority 1: Green Sea Turtle (species 17) swimming near seagrass canopy
+            for (int i = 0; i < activeFishCount; ++i) {
+                auto &f = fish[i];
+                if (f.species != 17 || f.activity != FishActivity::Swim) continue;
+                const float dx = f.x - tx, dy = f.y - (ty + 12.0f);
+                if (dx * dx + dy * dy <= 34.0f * 34.0f) {
+                    f.hunger = std::max(0.0f, f.hunger - 0.08f);
+                    f.chewUntil = time + 0.8f;
+                    addAffection(f.species, 2);
+                    setFishMood(f, FishMood::Note, 1.5f);
+                    grazed = true;
+                    break;
+                }
+            }
+            // Priority 2: Shy Crab patrolling next to lush grass base
+            if (!grazed && !crabDragged && fabsf(crabX - float(grassX[p])) <= 28.0f && time >= crabShyUntil) {
+                crabHop = 0.85f;
+                crabWaveUntil = time + 1.2f;
+                grazed = true;
+            }
+            // Priority 3: Golden Snail crawling along sand floor near grass base
+            if (!grazed && snail.surface == 1 && !snail.falling && fabsf(snail.x - float(grassX[p])) <= 24.0f) {
+                grazed = true;
+            }
+            if (grazed) {
+                pe.growth = std::max(0.28f, pe.growth - 0.055f);
+                pe.grazeCd = 95.0f;
+                grassFishBrush[p] = clampf(grassFishBrush[p] + (p ? -4.5f : 4.5f), -9.0f, 9.0f);
+                spawnPollenMote(tx, ty + 6.0f, p ? -8.0f : 8.0f, -6.0f, true, 0);
+                ecoDirty = true;
+            }
+        }
+    }
+
+    // 2. Drifting Luminous Pollen Motes & Trimmed Tender Leaves (edible by Fish & Hatchling Fry!)
+    for (auto &pm : pollen) {
+        if (!pm.active) continue;
+        pm.age += dt;
+        if (pm.age >= pm.ttl) { pm.active = false; continue; }
+        if (pm.isLeaf) {
+            pm.vx += (tiltX * 14.0f + slosh * 0.16f - pm.vx * 1.4f) * dt;
+            pm.vy += (9.5f - pm.vy * 1.8f) * dt; // Tender leaf drifts gently downward/sideways
+            pm.x = clampf(pm.x + (pm.vx + fastSin(pm.age * 3.8f) * 5.0f) * dt, 10.0f, float(W - 10));
+            pm.y = clampf(pm.y + pm.vy * dt, 30.0f, 226.0f);
+        } else {
+            pm.vx += (tiltX * 12.0f + slosh * 0.14f - pm.vx * 1.2f) * dt;
+            pm.vy += (-9.0f - pm.vy * 1.6f) * dt; // Luminous pollen floats softly upward
+            pm.x = clampf(pm.x + (pm.vx + fastSin(pm.age * 4.2f) * 6.0f) * dt, 10.0f, float(W - 10));
+            pm.y = clampf(pm.y + pm.vy * dt, 28.0f, 224.0f);
+        }
+        bool eaten = false;
+        // Hatchling fry LOVE eating pollen/leaves -> boosts maturation!
+        for (auto &h : fry) {
+            if (!h.active || h.graduating) continue;
+            const float dx = h.x - pm.x, dy = h.y - pm.y;
+            if (dx * dx + dy * dy <= 18.0f * 18.0f) {
+                h.growth = std::min(1.0f, h.growth + 0.10f);
+                spawnHeart(h.x, h.y - 8.0f);
+                emitSoundAt(SoundEvent::FeedEat, h.x);
+                pm.active = false;
+                eaten = true;
+                break;
+            }
+        }
+        if (eaten) continue;
+        for (int i = 0; i < activeFishCount; ++i) {
+            auto &f = fish[i];
+            if (f.activity != FishActivity::Swim) continue;
+            const float dx = f.x - pm.x, dy = f.y - pm.y;
+            if (dx * dx + dy * dy <= 18.0f * 18.0f) {
+                f.hunger = std::max(0.0f, f.hunger - 0.07f);
+                f.chewUntil = time + 0.65f;
+                f.chompPulse = 0.22f;
+                addAffection(f.species, 3);
+                spawnHeart(f.x, f.y - 10.0f);
+                emitSoundAt(SoundEvent::FeedEat, f.x);
+                pm.active = false;
+                break;
+            }
+        }
+    }
+
+    // 3. Egg Clutch Natural Laying, Guardian Behavior, Incubation & Hatching!
+    if (!eggs.active) {
+        if (activeHatchlings() < MaxHatchlings && !hideSeek.active && !quiet) {
+            nextEggCheckIn -= dt;
+            if (nextEggCheckIn <= 0.0f) {
+                if (!spawnEggClutch()) {
+                    nextEggCheckIn = 45.0f; // Gently re-check once a fish reaches >=2 stars & grass is healthy
+                }
+            }
+        }
+    } else {
+        if (eggs.careCd > 0.0f) eggs.careCd = std::max(0.0f, eggs.careCd - dt);
+        // Keep parent index synced if roster changed
+        if (eggs.parentFishIdx < 0 || eggs.parentFishIdx >= activeFishCount ||
+            fish[eggs.parentFishIdx].species != eggs.species) {
+            eggs.parentFishIdx = -1;
+            for (int i = 0; i < activeFishCount; ++i) {
+                if (fish[i].species == eggs.species) { eggs.parentFishIdx = int8_t(i); break; }
+            }
+        }
+        float ex = 0, ey = 0;
+        eggClusterPos(ex, ey);
+        bool guardianNear = false;
+        if (eggs.parentFishIdx >= 0 && eggs.parentFishIdx < activeFishCount) {
+            auto &pf = fish[eggs.parentFishIdx];
+            if (pf.activity == FishActivity::Swim) {
+                const float d = hypotf(pf.x - ex, pf.y - ey);
+                if (d < 56.0f) {
+                    guardianNear = true;
+                } else if (!quiet && eggs.progress >= 0.45f && pf.quirk == FishQuirk::None) {
+                    bool anyFoodNow = false;
+                    for (const auto &pel : food) if (pel.active) { anyFoodNow = true; break; }
+                    if (!anyFoodNow) {
+                        // Affectionate parent gently steers back near the grass nest to guard its eggs!
+                        pf.vx += clampf((ex - pf.x) * 0.45f, -14.0f, 14.0f) * dt;
+                        pf.vy += clampf(((ey - 16.0f) - pf.y) * 0.45f, -10.0f, 10.0f) * dt;
+                    }
+                }
+            }
+        }
+        // ~3.75 min natural incubation (slightly faster in sunlight & when guardian parent watches over!)
+        const float rate = 0.0044f * (sunlit ? 1.15f : 0.72f) * (guardianNear ? 1.18f : 1.0f);
+        const float prevProg = eggs.progress;
+        eggs.progress = std::min(1.0f, eggs.progress + rate * dt);
+        if (int(eggs.progress * 10.0f) != int(prevProg * 10.0f)) ecoDirty = true;
+
+        // Pre-hatch micro oxygen bubbles once tiny embryo eyes appear!
+        if (eggs.progress >= 0.76f) {
+            eggs.nextBubbleIn -= dt;
+            if (eggs.nextBubbleIn <= 0.0f) {
+                eggs.nextBubbleIn = 1.9f;
+                spawnTrailDot(ex, ey - 4.0f, 0.0f, -14.0f, 1);
+            }
+        }
+        if (eggs.progress >= 1.0f) {
+            hatchEggClutch();
+        }
+    }
+
+    // 4. Independent Hatchling Fry Growth & Graduation-to-Sea Closed Loop!
+    for (auto &h : fry) {
+        if (!h.active) continue;
+        h.phase += dt * (8.2f + fabsf(h.vx) * 0.16f);
+        if (h.phase >= 628.31853f) h.phase -= 628.31853f;
+
+        if (!h.graduating) {
+            // Natural growth over ~6 minutes (faster when fed pollen/leaves or tapped!)
+            h.growth = std::min(1.0f, h.growth + dt * (1.0f / 360.0f));
+            if (h.growth >= 1.0f) {
+                h.graduating = true;
+                h.gradTimer = 0.0f;
+                spawnHeart(h.x, h.y - 10.0f);
+            }
+            // Choose gentle playful target: nearest pollen mote -> parent/grass when young -> joyful tank cruise!
+            float tx = clampf(float(grassX[eggs.patch < GrassPatchCount ? eggs.patch : 0]) + fastSin(time * 0.45f + h.phase * 0.04f) * 42.0f, 28.0f, float(W - 28));
+            float ty = clampf(142.0f + fastSin(time * 0.72f + h.phase * 0.03f) * 34.0f, 48.0f, 184.0f);
+            float bestPollenD2 = 90.0f * 90.0f;
+            for (const auto &pm : pollen) {
+                if (!pm.active) continue;
+                const float d2 = (pm.x - h.x) * (pm.x - h.x) + (pm.y - h.y) * (pm.y - h.y);
+                if (d2 < bestPollenD2) { bestPollenD2 = d2; tx = pm.x; ty = pm.y; }
+            }
+            if (bestPollenD2 >= 89.9f * 89.9f) {
+                if (h.growth < 0.40f && h.parentIdx >= 0 && h.parentIdx < activeFishCount &&
+                    fish[h.parentIdx].activity == FishActivity::Swim) {
+                    tx = clampf(fish[h.parentIdx].x + (h.x >= fish[h.parentIdx].x ? 22.0f : -22.0f), 26.0f, float(W - 26));
+                    ty = clampf(fish[h.parentIdx].y + 8.0f, 44.0f, 186.0f);
+                } else {
+                    tx = clampf(160.0f + fastSin(time * 0.34f + float(h.species) * 0.9f) * 112.0f, 26.0f, float(W - 26));
+                    ty = clampf(114.0f + fastCos(time * 0.52f + float(h.species) * 1.1f) * 52.0f, 46.0f, 184.0f);
+                }
+            }
+            const float desiredVx = clampf((tx - h.x) * 1.8f, -34.0f, 34.0f);
+            const float desiredVy = clampf((ty - h.y) * 1.8f, -22.0f, 22.0f);
+            h.vx += (desiredVx - h.vx) * std::min(1.0f, dt * 3.8f);
+            h.vy += (desiredVy - h.vy) * std::min(1.0f, dt * 3.4f);
+            h.x = clampf(h.x + h.vx * dt, 18.0f, float(W - 18));
+            h.y = clampf(h.y + h.vy * dt, 38.0f, 190.0f);
+            h.z += (0.72f - h.z) * std::min(1.0f, dt * 1.5f);
+            const float td = h.vx >= 0.0f ? 1.0f : -1.0f;
+            if (h.facing < td) h.facing = std::min(td, h.facing + dt * 11.0f);
+            else if (h.facing > td) h.facing = std::max(td, h.facing - dt * 11.0f);
+        } else {
+            // Graduation Ceremony: glides joyfully to center front glass waving heart, then swims off to the open sea!
+            h.gradTimer += dt;
+            h.x += (160.0f - h.x) * std::min(1.0f, dt * 3.0f);
+            h.y += (110.0f - h.y) * std::min(1.0f, dt * 3.0f);
+            h.z += (0.96f - h.z) * std::min(1.0f, dt * 3.0f);
+            h.vx = (160.0f - h.x) * 1.4f;
+            if (h.gradTimer >= 2.4f) {
+                Fish farewell{};
+                farewell.species = h.species;
+                farewell.x = h.x;
+                farewell.y = h.y;
+                farewell.vx = 28.0f;
+                farewell.phase = h.phase;
+                spawnLeavingFish(farewell, FishMood::Heart);
+                dropFairyTreat(clampf(h.x, 44.0f, float(W - 44)), 54.0f);
+                emitSound(SoundEvent::Discovery);
+                queueFfatSfx(2); // Lush FFat Coral Celebration Fanfare!
+                ecoBannerKind = 5;
+                ecoBannerUntil = time + 3.8f;
+                h.active = false;
+                h.graduating = false;
+                nextEggCheckIn = std::max(nextEggCheckIn, 360.0f);
+            }
+        }
+    }
+}
+
 

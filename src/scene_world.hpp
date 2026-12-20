@@ -4766,9 +4766,112 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const float swayTip = tiltX * (i ? 9.0f : 7.0f) + slosh * 0.14f + localStir + grassFishBrush[i] + windyGust * 0.55f;
         const float phase = ambientTime * (i ? .82f : 1.02f) + i * 1.9f;
         blendEllipse(p, patchX, root + 3, i ? 24 : 29, 4, sceneColor(84, 92, 84), 5);
+        const int trimSink = plantEco[i].growth < 0.28f ? 3 : 0;
         drawHotOrProp(i ? 2 : 1, i ? prop_sprites::grass_right : prop_sprites::grass_left,
-                      patchX, root + (i ? 6 : 5), pRed, pGreen, pBlue, false,
+                      patchX, root + (i ? 6 : 5) + trimSink, pRed, pGreen, pBlue, false,
                       swayTip, 2.0f, 2.4f, phase);
+        // v15.0 Self-balancing seagrass sprouts & luminous underwater flower bud/blossom!
+        {
+            const auto &pe = plantEco[i];
+            const float sproutF = clampf((pe.growth - 0.30f) / 0.70f, 0.0f, 1.0f);
+            const uint16_t ink = applyTint(rgb(39, 47, 78), pRed, pGreen, pBlue);
+            const uint16_t leafCol = applyTint(rgb(96, 198, 134), pRed, pGreen, pBlue);
+            const uint16_t tipCol = applyTint(rgb(164, 236, 162), pRed, pGreen, pBlue);
+            if (sproutF > 0.08f) {
+                const int spH = std::max(3, int(sproutF * 12.0f + 0.5f));
+                const int baseTopY = root - (i ? 42 : 33);
+                const int offs[3] = {i ? -9 : -11, i ? 2 : -2, i ? 10 : 10};
+                for (int s = 0; s < 3; ++s) {
+                    const int hSub = s == 1 ? spH : std::max(2, (spH * 3) / 4);
+                    const int bx = patchX + offs[s] + int(swayTip * 0.52f);
+                    const int tx = bx + int(swayTip * 0.24f + fastSin(phase + float(s) * 1.1f) * 2.2f);
+                    const int ty = std::max(40, baseTopY - hSub);
+                    // Thick crayon sprout blade with bright dew tip
+                    line(p, bx - 1, baseTopY + 1, tx - 1, ty, ink);
+                    line(p, bx + 1, baseTopY + 1, tx + 1, ty, ink);
+                    line(p, bx, baseTopY + 1, tx, ty + 1, leafCol);
+                    ellipse(p, tx, ty, 2, 2, ink);
+                    ellipse(p, tx, ty, 1, 1, tipCol);
+                }
+            }
+            if (pe.bloomState > 0) {
+                float fx = 0, fy = 0;
+                plantTipPos(i, fx, fy);
+                const int cx = std::max(10, std::min(W - 10, int(fx + 0.5f) + fgGrassPx));
+                const int cy = std::max(38, std::min(H - 18, int(fy + 0.5f)));
+                const float pulse = 0.72f + 0.28f * fastSin(time * 3.8f + float(i) * 1.6f);
+                const uint16_t petalCol = tankTheme == TankTheme::Sakura ? rgb(255, 188, 214)
+                                        : tankTheme == TankTheme::Aurora ? rgb(174, 224, 255)
+                                        : tankTheme == TankTheme::Amber  ? rgb(255, 212, 146)
+                                        : rgb(255, 196, 174);
+                const uint16_t petalHi  = tankTheme == TankTheme::Aurora ? rgb(224, 248, 255) : rgb(255, 242, 232);
+                const uint16_t coreCol  = rgb(255, 232, 118);
+                const unsigned haloA = static_cast<unsigned>(clampf((4.5f + night * 5.0f) * pulse, 2.0f, 11.0f));
+                if (pe.bloomState == 1) {
+                    // Crayon teardrop bud gently glowing before opening
+                    blendEllipse(p, cx, cy, 8, 8, petalCol, haloA);
+                    ellipse(p, cx, cy, 4, 5, ink);
+                    ellipse(p, cx, cy, 3, 4, petalCol);
+                    if (cx - 1 >= 0 && cy - 1 >= 0) p[(cy - 1) * W + (cx - 1)] = petalHi;
+                } else {
+                    // Luminous 5-petal swaying underwater blossom!
+                    blendEllipse(p, cx, cy, 13, 12, petalCol, haloA);
+                    const float rot = fastSin(phase * 0.8f) * 0.22f;
+                    for (int k = 0; k < 5; ++k) {
+                        const float a = rot + float(k) * 1.256637f;
+                        const int px = cx + int(fastCos(a) * 4.4f);
+                        const int py = cy + int(fastSin(a) * 4.2f);
+                        ellipse(p, px, py, 3, 3, ink);
+                    }
+                    for (int k = 0; k < 5; ++k) {
+                        const float a = rot + float(k) * 1.256637f;
+                        const int px = cx + int(fastCos(a) * 4.4f);
+                        const int py = cy + int(fastSin(a) * 4.2f);
+                        ellipse(p, px, py, 2, 2, (k & 1) ? petalHi : petalCol);
+                    }
+                    ellipse(p, cx, cy, 3, 3, ink);
+                    ellipse(p, cx, cy, 2, 2, coreCol);
+                    if (cx - 1 >= 0 && cy - 1 >= 0) p[(cy - 1) * W + (cx - 1)] = rgb(255, 255, 244);
+                }
+            }
+            // v15.0 Pearlescent Fish Egg Clutch nestled gently on the seagrass fronds!
+            if (eggs.active && eggs.patch == uint8_t(i)) {
+                float ex = 0, ey = 0;
+                eggClusterPos(ex, ey);
+                const bool jiggling = (time < eggs.jiggleUntil) || (eggs.progress >= 0.78f);
+                const float jigAmp = time < eggs.jiggleUntil ? 2.2f : (eggs.progress >= 0.78f ? 1.2f : 0.0f);
+                const int jigX = jiggling ? int(fastSin(time * 22.0f) * jigAmp) : 0;
+                const int cx = std::max(14, std::min(W - 14, int(ex + 0.5f) + fgGrassPx + jigX));
+                const int cy = std::max(44, std::min(H - 14, int(ey + 0.5f)));
+                const uint16_t yolkCol = applyTint(species[eggs.species].body, fRed, fGreen, fBlue);
+                const uint16_t shellCol = rgb(224, 248, 252);
+                const uint16_t hiCol = rgb(255, 255, 255);
+                const float pulse = 0.72f + 0.28f * fastSin(time * 4.4f);
+                blendEllipse(p, cx, cy, 13, 10, rgb(255, 244, 212),
+                             static_cast<unsigned>(clampf((4.0f + night * 4.5f) * pulse, 2.0f, 10.0f)));
+                const int offs[4][2] = {{-5, 2}, {0, -3}, {5, 2}, {1, 4}};
+                const int ec = std::min<int>(4, std::max<int>(3, eggs.count));
+                const int glance = int(roundf(fastSin(time * 2.1f) * 0.7f));
+                for (int e = 0; e < ec; ++e) {
+                    const int ox = cx + offs[e][0];
+                    const int oy = cy + offs[e][1] + ((e & 1) ? 0 : (jigX / 2));
+                    ellipse(p, ox, oy, 4, 4, ink);
+                    blendEllipse(p, ox, oy, 3, 3, shellCol, 13u);
+                    ellipse(p, ox, oy + 1, 2, 2, yolkCol);
+                    if (eggs.progress >= 0.40f) {
+                        // Adorable tiny embryo eyes appear inside each translucent egg!
+                        const int e1x = ox - 1 + glance, e2x = ox + 1 + glance, eyP = oy;
+                        if (eyP >= 0 && eyP < H) {
+                            if (e1x >= 0 && e1x < W) p[eyP * W + e1x] = ink;
+                            if (e2x >= 0 && e2x < W) p[eyP * W + e2x] = ink;
+                        }
+                    }
+                    if (ox - 1 >= 0 && ox - 1 < W && oy - 2 >= 0 && oy - 2 < H) {
+                        p[(oy - 2) * W + (ox - 1)] = hiCol;
+                    }
+                }
+            }
+        }
         // Soft bioluminescent bud glow in twilight / quiet mode.
         if (night > 0.15f) {
             const float pulse = 0.65f + 0.35f * sinf(ambientTime * 1.5f + i * 2.1f);
@@ -4850,6 +4953,50 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     }
     // PASS 2 (3D Front-Glass Layer): Close foreground fish (z >= 0.72) swim RIGHT IN FRONT of seagrass clumps!
     drawFishPass(2);
+    // v15.0 Luminous Floating Blossom Pollen Motes & Trimmed Tender Green Leaves!
+    for (const auto &pm : pollen) {
+        if (!pm.active) continue;
+        const int mx = int(pm.x + 0.5f), my = int(pm.y + 0.5f);
+        if (mx < 3 || mx >= W - 3 || my < 24 || my >= H - 4) continue;
+        const float fade = clampf((pm.ttl - pm.age) * 1.6f, 0.0f, 1.0f);
+        if (pm.isLeaf) {
+            const uint16_t ink = rgb(39, 47, 78);
+            const uint16_t leaf = rgb(126, 224, 146);
+            ellipse(p, mx, my, 3, 2, ink);
+            ellipse(p, mx, my, 2, 1, leaf);
+        } else {
+            const uint16_t pCol = pm.hue == 1 ? rgb(255, 206, 228)
+                                : pm.hue == 2 ? rgb(186, 242, 255)
+                                : pm.hue == 3 ? rgb(255, 222, 152) : rgb(255, 244, 178);
+            const unsigned ga = std::max(1u, static_cast<unsigned>(fade * 8.0f));
+            blendEllipse(p, mx, my, 4, 4, pCol, ga);
+            blendEllipse(p, mx, my, 2, 2, rgb(255, 255, 242), std::min(15u, ga + 5u));
+        }
+    }
+    // v15.0 Independent Growing Hatchling Fry (0.40x newborn -> 0.58x graduating juvenile)!
+    for (const auto &h : fry) {
+        if (!h.active) continue;
+        const auto *hfc = getFastFish(h.species);
+        const int hPx = int((0.5f - h.z) * parallaxX * 15.0f);
+        const int hPy = int((0.5f - h.z) * parallaxY * 5.0f);
+        const int hx = int(h.x + 0.5f) + hPx;
+        const int hy = int(h.y + 0.5f) + hPy;
+        const float hScale = 0.40f + h.growth * 0.18f;
+        const float spinRoll = time < h.spinUntil
+            ? -(h.facing >= 0.0f ? 1.0f : -1.0f) * clampf((0.95f - (h.spinUntil - time)) / 0.95f, 0.0f, 1.0f) * 6.2831853f
+            : 0.0f;
+        // Soft pastel newborn aura halo
+        blendEllipse(p, hx, hy, 12, 9, rgb(255, 248, 212), h.graduating ? 6u : 3u);
+        drawFish(p, h.species, hx, hy, h.vx >= 0.0f ? 1 : -1, hScale, h.phase,
+                 fmodf(time + h.phase * 0.15f, 4.8f) < 0.14f, 0.0f, 0.0f, 0.0f, h.vy, 0.0f,
+                 fRed, fGreen, fBlue, hfc ? hfc->pixels : nullptr, hfc ? hfc->w : 0, hfc ? hfc->h : 0,
+                 FishQuirk::None, false, h.facing, h.graduating ? EyeExpr::Starry : EyeExpr::Happy,
+                 0, 0, 0.0f, false, 0.45f, 99.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                 h.graduating, spinRoll, 0.0f, 0.0f, true, 0.0f, nullptr);
+        if (h.graduating) {
+            drawFishMood(p, hx + (h.vx >= 0.0f ? 8 : -8), std::max(14, hy - 14), FishMood::Heart, time, night);
+        }
+    }
     // Night-Exclusive Cute Glowing Lanternfish Visitor (casts dynamic colored underwater halo!)
     if (lantern.active) {
         const float pulseAmt = time < lantern.pulseUntil ? clampf((lantern.pulseUntil - time) / 1.4f, 0.0f, 1.0f) : 0.0f;

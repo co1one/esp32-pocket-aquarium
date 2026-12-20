@@ -521,12 +521,12 @@ bool Scene::replayWonder(uint8_t wonderSlot) {
 
 void Scene::setAmbientMode(AmbientMode m) {
     const uint8_t raw = static_cast<uint8_t>(m);
-    ambMode = raw <= 4 ? m : AmbientMode::OceanFlow;
+    ambMode = raw <= 5 ? m : AmbientMode::OceanFlow;
     ecoPreset = EcoPreset::Custom;
 }
 
 void Scene::cycleAmbientMode() {
-    ambMode = static_cast<AmbientMode>((static_cast<uint8_t>(ambMode) + 1) % 5);
+    ambMode = static_cast<AmbientMode>((static_cast<uint8_t>(ambMode) + 1) % 6);
     emitSound(SoundEvent::TapWater);
 }
 
@@ -1353,6 +1353,7 @@ void Scene::syncOfflineDigestion() {
             const float add = baseOffline * species[fish[i].species].digestRate;
             fish[i].hunger = std::max(fish[i].hunger, std::min(0.86f, fish[i].hunger + add));
         }
+        applyOfflineEcoElapsed(deltaMin);
     }
     if (deltaMin != 0) {
         lastDigestDateCode = code;
@@ -3143,6 +3144,7 @@ bool Scene::spawnWonder(WonderType type) {
             wonder.y = wonder.baseY;
             wonder.vx = wonder.dir * 13.0f;
             wonder.duration = 58.0f;
+            queueFfatSfx(0); // Lush FFat deep-sea whale choir!
             break;
         case WonderType::Manta:
             // Giant Manta Squadron (151x84 lead manta + 2 trailing deep-sea escort mantas in graceful V-formation!)
@@ -3701,6 +3703,7 @@ bool Scene::greetOwnerOnWake() {
     spawnHeart(g.x, g.y - 12.0f);
     favGreetBannerUntil = time + 3.6f;
     emitSoundAt(SoundEvent::FishHappy, g.x);
+    queueFfatSfx(3); // Play user's custom FFat greeting clip if uploaded!
     return true;
 }
 
@@ -4398,6 +4401,9 @@ bool Scene::interact(float x, float y) {
     if (tapMermaid(x, y)) return true;
     if (tapBottle(x, y)) return true;
     if (tapSubmarine(x, y)) return true;
+    if (tapHatchling(x, y)) return true;
+    if (tapEggs(x, y)) return true;
+    if (tapPlantBloom(x, y)) return true;
     if (brushSandTreasure(x, y)) return true;
     if (tapVisitor(x, y)) return true;
     if (tapDropInGuest(x, y)) return true;
@@ -4568,6 +4574,7 @@ void Scene::stirWater(float x, float y) {
     }
     wipeMist(x, y);
     tapGlassDewdrop(x, y);
+    trimLushPlantAt(x, y, stirVx);
     popBubbleRing(x, y);
     brushSandTreasure(x, y);
     if (y >= 188.0f && (quiet || daylight < 0.38f)) {
@@ -5285,4 +5292,333 @@ void Scene::shake() {
         nearest->hiding = true;
     }
 }
+
+// ============================================================================
+// v15.0 Self-Balancing Closed-Loop Plant Growth/Bloom + Egg->Hatchling Fry API
+// ============================================================================
+
+void Scene::plantTipPos(unsigned patch, float &outX, float &outY) const {
+    if (patch >= GrassPatchCount) { outX = 80.0f; outY = 160.0f; return; }
+    const int root = Grass[patch].root + int(grassY[patch] - Grass[patch].restY);
+    const float sproutH = clampf((plantEco[patch].growth - 0.30f) / 0.70f, 0.0f, 1.0f) * 12.0f;
+    const float sway = tiltX * (patch ? 9.0f : 7.0f) + slosh * 0.14f + grassFishBrush[patch];
+    outX = float(grassX[patch]) + (patch ? 2.0f : -2.0f) + sway * 0.72f;
+    outY = float(root) - (patch ? 46.0f : 36.0f) - sproutH;
+}
+
+void Scene::eggClusterPos(float &outX, float &outY) const {
+    const unsigned pIdx = eggs.patch < GrassPatchCount ? eggs.patch : 0u;
+    const int root = Grass[pIdx].root + int(grassY[pIdx] - Grass[pIdx].restY);
+    const float sway = tiltX * (pIdx ? 9.0f : 7.0f) + slosh * 0.14f + grassFishBrush[pIdx];
+    outX = float(grassX[pIdx]) + eggs.offsetX + sway * 0.42f;
+    outY = float(root) - (pIdx ? 25.0f : 20.0f);
+}
+
+void Scene::setPlantEco(unsigned patch, float growth, uint8_t bloomState) {
+    if (patch >= GrassPatchCount) return;
+    plantEco[patch].growth = clampf(growth, 0.0f, 1.0f);
+    plantEco[patch].bloomState = bloomState <= 2 ? bloomState : 0;
+    plantEco[patch].bloomAge = 0.0f;
+}
+
+unsigned Scene::activePollenCount() const {
+    unsigned n = 0;
+    for (const auto &pm : pollen) n += pm.active;
+    return n;
+}
+
+void Scene::spawnPollenMote(float x, float y, float vx, float vy, bool isLeaf, uint8_t hue) {
+    PollenMote *slot = nullptr;
+    for (auto &pm : pollen) {
+        if (!pm.active) { slot = &pm; break; }
+    }
+    if (!slot) slot = &pollen[0];
+    *slot = {true, isLeaf, clampf(x, 12.0f, float(W - 12)), clampf(y, 32.0f, 224.0f),
+             vx, vy, 0.0f, isLeaf ? 6.5f : 5.8f, hue};
+}
+
+bool Scene::bloomPlantNow(unsigned patch) {
+    if (patch >= GrassPatchCount) return false;
+    auto &pe = plantEco[patch];
+    pe.growth = std::max(pe.growth, 0.88f);
+    pe.bloomState = 2; // Instant glowing open blossom!
+    pe.bloomAge = 0.0f;
+    pe.bloomCd = 0.0f;
+    float tx = 0, ty = 0;
+    plantTipPos(patch, tx, ty);
+    spawnTrailDot(tx, ty - 4.0f, 0.0f, -14.0f, 2);
+    emitSoundAt(SoundEvent::BloomChime, tx);
+    ecoBannerKind = 1;
+    ecoBannerUntil = time + 3.0f;
+    ecoDirty = true;
+    return true;
+}
+
+void Scene::dispersePlantBloom(unsigned patch, bool byTap) {
+    if (patch >= GrassPatchCount) return;
+    auto &pe = plantEco[patch];
+    if (pe.bloomState == 0) return;
+    float tx = 0, ty = 0;
+    plantTipPos(patch, tx, ty);
+    const uint8_t hue = tankTheme == TankTheme::Sakura ? 1u
+                      : tankTheme == TankTheme::Aurora ? 2u
+                      : tankTheme == TankTheme::Amber ? 3u : 0u;
+    for (int k = 0; k < 4; ++k) {
+        v15Rng = v15Rng * 1664525u + 1013904223u;
+        const float vx = (float(int((v15Rng >> 16) % 25) - 12)) * 1.15f;
+        const float vy = -11.0f - float((v15Rng >> 8) % 9);
+        spawnPollenMote(tx + float(k - 1) * 4.0f, ty - 2.0f, vx, vy, false, hue);
+    }
+    spawnTrailDot(tx, ty - 4.0f, -7.0f, -16.0f, 2);
+    spawnTrailDot(tx, ty - 4.0f, 7.0f, -18.0f, 2);
+    if (byTap) {
+        rippleX = tx; rippleY = ty; rippleTime = 0.45f;
+        emitSoundAt(SoundEvent::BloomChime, tx);
+        completeDailyGoal(DailyPlay);
+        ecoBannerKind = 1;
+        ecoBannerUntil = time + 2.8f;
+    }
+    // Self-balancing closed loop: blooming consumes stored nutrient energy so grass naturally resets & regrows!
+    pe.bloomState = 0;
+    pe.bloomAge = 0.0f;
+    pe.bloomCd = 50.0f;
+    pe.growth = std::max(0.32f, pe.growth - 0.34f);
+    if (bloomsCount < 9999) ++bloomsCount;
+    ecoDirty = true;
+}
+
+bool Scene::tapPlantBloom(float x, float y) {
+    for (unsigned p = 0; p < GrassPatchCount; ++p) {
+        if (plantEco[p].bloomState == 0) continue;
+        float tx = 0, ty = 0;
+        plantTipPos(p, tx, ty);
+        const float dx = x - tx, dy = y - ty;
+        if (dx * dx + dy * dy <= 16.0f * 16.0f) {
+            dispersePlantBloom(p, true);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Scene::trimLushPlantAt(float x, float y, float vx) {
+    if (fabsf(vx) < 34.0f) return false;
+    for (unsigned p = 0; p < GrassPatchCount; ++p) {
+        auto &pe = plantEco[p];
+        if (pe.growth < 0.70f || pe.trimCd > 0.0f) continue;
+        float tx = 0, ty = 0;
+        plantTipPos(p, tx, ty);
+        if (fabsf(x - tx) <= 28.0f && fabsf(y - (ty + 10.0f)) <= 22.0f) {
+            if (pe.bloomState > 0) dispersePlantBloom(p, false);
+            pe.growth = 0.36f;
+            pe.trimCd = 8.0f;
+            pe.bloomCd = std::max(pe.bloomCd, 25.0f);
+            for (int k = 0; k < 3; ++k) {
+                const float lvx = clampf(vx * 0.25f, -24.0f, 24.0f) + float((k - 1) * 9);
+                spawnPollenMote(tx + float((k - 1) * 7), ty + 4.0f, lvx, -7.0f - float(k * 2), true, 0);
+            }
+            grassFishBrush[p] = clampf(vx * 0.14f, -10.0f, 10.0f);
+            emitSoundAt(SoundEvent::LeafTrim, tx);
+            ecoBannerKind = 2;
+            ecoBannerUntil = time + 2.8f;
+            ecoDirty = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Scene::bloomOrEggAtTouch(float x, float y) const {
+    if (eggs.active) {
+        float ex = 0, ey = 0;
+        eggClusterPos(ex, ey);
+        const float dx = x - ex, dy = y - ey;
+        if (dx * dx + dy * dy <= 17.0f * 17.0f) return true;
+    }
+    for (unsigned p = 0; p < GrassPatchCount; ++p) {
+        if (plantEco[p].bloomState == 0) continue;
+        float tx = 0, ty = 0;
+        plantTipPos(p, tx, ty);
+        const float dx = x - tx, dy = y - ty;
+        if (dx * dx + dy * dy <= 16.0f * 16.0f) return true;
+    }
+    return false;
+}
+
+unsigned Scene::activeHatchlings() const {
+    unsigned n = 0;
+    for (const auto &h : fry) n += h.active;
+    return n;
+}
+
+bool Scene::spawnEggClutch(int forcedPatch, int forcedParentIdx) {
+    if (eggs.active || activeHatchlings() >= MaxHatchlings) return false;
+    int parentIdx = forcedParentIdx;
+    if (parentIdx < 0 || parentIdx >= activeFishCount) {
+        int bestScore = -1;
+        for (int i = 0; i < activeFishCount; ++i) {
+            const auto &f = fish[i];
+            if (f.activity != FishActivity::Swim) continue;
+            const uint8_t st = affectionStars(f.species);
+            if (forcedPatch < 0 && (st < 2 || f.hunger > 0.68f)) continue;
+            int sc = int(st) * 30 + int(affection[f.species]);
+            if (f.quirk == FishQuirk::BestieSwim) sc += 40;
+            if (sc > bestScore) { bestScore = sc; parentIdx = i; }
+        }
+        if (parentIdx < 0 && forcedPatch >= 0 && activeFishCount > 0) parentIdx = 0;
+    }
+    if (parentIdx < 0 || parentIdx >= activeFishCount) return false;
+
+    int patch = forcedPatch;
+    if (patch < 0 || patch >= GrassPatchCount) {
+        patch = (plantEco[1].growth > plantEco[0].growth) ? 1 : 0;
+        if (plantEco[patch].growth < 0.32f) {
+            const int alt = 1 - patch;
+            if (plantEco[alt].growth >= 0.32f) patch = alt;
+            else return false;
+        }
+    }
+    v15Rng = v15Rng * 1664525u + 1013904223u;
+    eggs.active = true;
+    eggs.patch = uint8_t(patch);
+    eggs.species = fish[parentIdx].species;
+    eggs.parentFishIdx = int8_t(parentIdx);
+    eggs.count = uint8_t(3u + ((v15Rng >> 16) & 1u));
+    eggs.progress = 0.04f;
+    eggs.jiggleUntil = time + 1.2f;
+    eggs.careCd = 0.0f;
+    eggs.nextBubbleIn = 2.6f;
+    eggs.offsetX = patch == 0 ? 7.0f : -7.0f;
+
+    float ex = 0, ey = 0;
+    eggClusterPos(ex, ey);
+    auto &pf = fish[parentIdx];
+    pf.vx = clampf((ex - pf.x) * 0.8f, -26.0f, 26.0f);
+    setFishMood(pf, FishMood::Heart, 2.8f);
+    spawnHeart(ex, ey - 10.0f);
+    emitSoundAt(SoundEvent::EggLay, ex);
+    ecoBannerKind = 3;
+    ecoBannerUntil = time + 3.4f;
+    ecoDirty = true;
+    return true;
+}
+
+void Scene::restoreEggClutch(bool active, uint8_t patch, uint8_t sp, uint8_t count, float progress) {
+    eggs.active = active;
+    if (!active) return;
+    eggs.patch = patch < GrassPatchCount ? patch : 0;
+    eggs.species = sp < TotalSpeciesCount ? sp : 0;
+    eggs.count = (count >= 3 && count <= 4) ? count : 4;
+    eggs.progress = clampf(progress, 0.0f, 0.94f);
+    eggs.offsetX = eggs.patch == 0 ? 7.0f : -7.0f;
+    eggs.parentFishIdx = -1;
+    for (int i = 0; i < activeFishCount; ++i) {
+        if (fish[i].species == eggs.species) { eggs.parentFishIdx = int8_t(i); break; }
+    }
+    eggs.jiggleUntil = -1.0f;
+    eggs.careCd = 0.0f;
+}
+
+void Scene::hatchEggClutch() {
+    if (!eggs.active) return;
+    float ex = 0, ey = 0;
+    eggClusterPos(ex, ey);
+    const uint8_t sp = eggs.species;
+    const int8_t pIdx = eggs.parentFishIdx;
+    eggs.active = false;
+    eggs.progress = 0.0f;
+    nextEggCheckIn = 420.0f; // 7-minute calm rest before any new clutch!
+    if (hatchedCount < 9999) ++hatchedCount;
+    ecoDirty = true;
+
+    // Sparkling shell-burst celebration bubbles + harp fanfare!
+    for (int k = 0; k < 6; ++k) {
+        const float ang = float(k) * 1.0472f;
+        spawnTrailDot(ex + cosf(ang) * 7.0f, ey + sinf(ang) * 5.0f, cosf(ang) * 14.0f, -14.0f - float(k * 2), 2);
+    }
+    spawnBigBubble(ex, ey - 8.0f, 5.8f, 1);
+    spawnHeart(ex, ey - 14.0f);
+    emitSoundAt(SoundEvent::EggHatch, ex);
+
+    // Spawn 1 adorable independent Hatchling Fry (strict cap MaxHatchlings=2!)
+    HatchlingFry *slot = nullptr;
+    for (auto &h : fry) {
+        if (!h.active) { slot = &h; break; }
+    }
+    if (slot) {
+        v15Rng = v15Rng * 1664525u + 1013904223u;
+        const float dir = ((v15Rng >> 16) & 1u) ? 1.0f : -1.0f;
+        *slot = {true, false, sp, pIdx, clampf(ex, 24.0f, float(W - 24)), clampf(ey - 6.0f, 44.0f, 188.0f),
+                 dir * 16.0f, -6.0f, 0.70f, dir, 0.0f, 0.0f, time + 0.9f, 0.0f};
+    }
+    // Parent joyfully greets the newborn & whole tank gets warm affection!
+    if (pIdx >= 0 && pIdx < activeFishCount && fish[pIdx].activity == FishActivity::Swim) {
+        auto &pf = fish[pIdx];
+        pf.vx = clampf((ex - pf.x) * 1.1f, -34.0f, 34.0f);
+        setFishMood(pf, FishMood::Heart, 3.2f);
+        spawnHeart(pf.x, pf.y - 12.0f);
+    }
+    for (int i = 0; i < activeFishCount; ++i) addAffection(fish[i].species, 4);
+    ecoBannerKind = 4;
+    ecoBannerUntil = time + 3.6f;
+}
+
+bool Scene::tapEggs(float x, float y) {
+    if (!eggs.active) return false;
+    float ex = 0, ey = 0;
+    eggClusterPos(ex, ey);
+    const float dx = x - ex, dy = y - ey;
+    if (dx * dx + dy * dy > 17.0f * 17.0f) return false;
+    eggs.jiggleUntil = time + 1.15f;
+    rippleX = ex; rippleY = ey; rippleTime = 0.42f;
+    spawnHeart(ex, ey - 10.0f);
+    spawnTrailDot(ex, ey - 4.0f, 0.0f, -15.0f, 2);
+    if (eggs.careCd <= 0.0f) {
+        eggs.progress = std::min(1.0f, eggs.progress + 0.16f);
+        eggs.careCd = 3.5f;
+        ecoDirty = true;
+    }
+    if (eggs.progress >= 0.99f) {
+        hatchEggClutch();
+    } else {
+        emitSoundAt(SoundEvent::TapWater, ex);
+        ecoBannerKind = 6;
+        ecoBannerUntil = time + 2.2f;
+    }
+    return true;
+}
+
+bool Scene::tapHatchling(float x, float y) {
+    for (auto &h : fry) {
+        if (!h.active) continue;
+        const float dx = x - h.x, dy = y - h.y;
+        if (dx * dx + dy * dy <= 16.0f * 16.0f) {
+            h.spinUntil = time + 0.95f;
+            h.growth = std::min(1.0f, h.growth + 0.08f);
+            spawnHeart(h.x, h.y - 10.0f);
+            spawnTrailDot(h.x, h.y - 4.0f, 0.0f, -16.0f, 2);
+            emitSoundAt(SoundEvent::GiggleBubbles, h.x);
+            completeDailyGoal(DailyPlay);
+            return true;
+        }
+    }
+    return false;
+}
+
+void Scene::applyOfflineEcoElapsed(int elapsedMinutes) {
+    if (elapsedMinutes <= 0) return;
+    const float mins = float(std::min(elapsedMinutes, 1440));
+    // Gentle bounded offline plant photosynthesis (never exceeds 0.80 while off so blooming waits for owner!)
+    for (unsigned p = 0; p < GrassPatchCount; ++p) {
+        if (plantEco[p].growth < 0.80f) {
+            plantEco[p].growth = std::min(0.80f, plantEco[p].growth + mins * 0.0012f);
+        }
+    }
+    // Gentle offline egg incubation strictly capped at 0.94 so user ALWAYS gets to witness hatching!
+    if (eggs.active && eggs.progress < 0.94f) {
+        eggs.progress = std::min(0.94f, eggs.progress + mins * 0.015f);
+        ecoDirty = true;
+    }
+}
+
 

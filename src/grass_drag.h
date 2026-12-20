@@ -159,6 +159,8 @@ public:
         if (scene.anemoneAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Anemone);
         // Garden eels sit in front of shelter grass/cave and are NEVER draggable — let taps poke them to burrow!
         if (scene.gardenEelAtTouch(point->x, point->y)) return false;
+        // Blooming flowers & pearlescent egg clutches on grass yield cleanly to interactive taps!
+        if (scene.bloomOrEggAtTouch(point->x, point->y)) return false;
         const int patch = scene.grassAtTouch(point->x, point->y);
         if (patch >= 0) {
             target = Target::Grass;

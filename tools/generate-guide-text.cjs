@@ -384,6 +384,16 @@ label('bannerBreakDone', '海底休息结束 · 元气继续出发!', 12);
 label('moodHiding', '躲草丛玩', 10);
 label('moodGlassPeek', '贴玻璃看你', 10);
 label('moodParade', '开心巡游中', 10);
+// v15.0 FFat Jukebox Audio + Self-Balancing Plant Ecosystem + Egg->Hatchling Lifecycle
+label('ambJuke', '留声机', 12);
+label('ambShortJuke', '留声', 10);
+label('bannerEcoBloom', '水草开出小花啦! 轻点散发光花粉', 12);
+label('bannerEcoTrim', '水草修剪清爽啦! 小鱼抢吃嫩叶', 12);
+label('bannerEcoEggLay', '水草上发现小鱼卵! 轻点照看', 12);
+label('bannerEcoEggHatch', '小鱼苗破壳而出啦! 快陪它长大', 12);
+label('bannerEcoFryGrad', '小鱼苗长大游向大海 · 送仙女饵!', 12);
+label('bannerEcoEggCare', '温柔照看小鱼卵 · 孵化加速中~', 12);
+label('archEco', '生态孵育', 11);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

@@ -87,21 +87,23 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
     WonderRecord won{}; encodeWonders(scene, won);
     StatsRecord stat{}; encodeStats(scene, stat);
     LayoutRecord lay{}; encodeLayout(scene, lay);
+    EcoRecord eco{}; encodeEco(scene, eco);
     char hProg[sizeof(prog) * 2 + 1], hCol[sizeof(col) * 2 + 1], hWon[sizeof(won) * 2 + 1];
-    char hStat[sizeof(stat) * 2 + 1], hLay[sizeof(lay) * 2 + 1], hHats[TotalSpeciesCount * 2 + 1];
+    char hStat[sizeof(stat) * 2 + 1], hLay[sizeof(lay) * 2 + 1], hEco[sizeof(eco) * 2 + 1], hHats[TotalSpeciesCount * 2 + 1];
     encodeBytesToHex(prog, sizeof(prog), hProg);
     encodeBytesToHex(col, sizeof(col), hCol);
     encodeBytesToHex(won, sizeof(won), hWon);
     encodeBytesToHex(stat, sizeof(stat), hStat);
     encodeBytesToHex(lay, sizeof(lay), hLay);
+    encodeBytesToHex(eco, sizeof(eco), hEco);
     encodeBytesToHex(scene.allSpeciesHats(), TotalSpeciesCount, hHats);
     const int n = std::snprintf(
         out, outCap,
         "{\"v\":4,\"prog\":\"%s\",\"col\":\"%s\",\"won\":\"%s\",\"stat\":\"%s\","
-        "\"lay\":\"%s\",\"hats\":\"%s\",\"pin\":%lu,\"chest\":%d,\"theme\":%u,"
+        "\"lay\":\"%s\",\"eco\":\"%s\",\"hats\":\"%s\",\"pin\":%lu,\"chest\":%d,\"theme\":%u,"
         "\"amb\":%u,\"dgd\":%lu,\"dgm\":%u,\"bdg\":%u,\"wish\":%u,\"fm\":%lu,"
         "\"airx\":%d,\"airm\":%u,\"alon\":%u,\"alm\":%d,\"adim\":%u,\"csty\":%u}",
-        hProg, hCol, hWon, hStat, hLay, hHats,
+        hProg, hCol, hWon, hStat, hLay, hEco, hHats,
         static_cast<unsigned long>(scene.pinnedMask()),
         int(scene.chestPositionX() + 0.5f),
         unsigned(scene.theme()),
@@ -163,7 +165,9 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
     if (findUlong("\"pin\"", v)) scene.setPinnedMask(uint32_t(v));
     if (findUlong("\"chest\"", v) && v >= 24 && v <= unsigned(W - 24)) scene.setChestPositionX(float(v));
     if (findUlong("\"theme\"", v) && v < TankThemeCount) scene.setTheme(static_cast<TankTheme>(v));
-    if (findUlong("\"amb\"", v) && v <= 4) scene.setAmbientMode(static_cast<AmbientMode>(v));
+    if (findUlong("\"amb\"", v) && v <= 5) scene.setAmbientMode(static_cast<AmbientMode>(v));
+    EcoRecord eco{};
+    if (findHex("\"eco\"", eco, sizeof(eco))) restoreEco(scene, eco);
     unsigned long dgd = 0, dgm = 0;
     if (findUlong("\"dgd\"", dgd) && findUlong("\"dgm\"", dgm)) scene.restoreDailyGoals(uint32_t(dgd), uint8_t(dgm));
     unsigned long bdg = 0, wish = 0;
@@ -193,7 +197,7 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
 // Phone Wireless Studio 3.0 (100% offline-capable in SoftAP or LAN, 0 Wi-Fi power when closed!).
 static const char kPhoneStudioHtml[] PROGMEM = R"HTML(<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>口袋蜡笔鱼缸 · 手机小屋 4.0</title>
+<title>口袋蜡笔鱼缸 · 手机小屋 5.0</title>
 <style>
 body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
 .card{max-width:420px;margin:0 auto 12px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:13px;box-shadow:0 3px 0 #c6e2e4}
@@ -218,8 +222,8 @@ input[type=text],input[type=time],select{width:100%;box-sizing:border-box;paddin
 label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:#2c7080;font-weight:700}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 4.0</h1>
-<p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8</p>
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 5.0</h1>
+<p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8 · 存储：<b id="fs">-</b></p>
 <div class="pills" id="live"></div>
 <div class="pills" id="roster"></div>
 </div>
@@ -251,6 +255,8 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="chip sky" onclick="rem('alarmtest',0)">🌅 试听日出闹钟</button>
 <button class="chip peach" onclick="rem('boat',0)">⛵ 放折纸小船</button>
 <button class="chip mint" onclick="rem('snail',0)">🐌 召小螺上壁</button>
+<button class="chip peach" onclick="rem('bloom',0)">🌸 体验水草开花</button>
+<button class="chip gold" onclick="rem('eggs',0)">🥚 体验产卵孵化</button>
 </div>
 <div class="grid2">
 <button class="chip" onclick="rem('theme',0)">☀ 阳光浅海</button>
@@ -259,6 +265,27 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="chip gold" onclick="rem('theme',3)">☕ 琥珀夕海</button>
 </div>
 <div class="msg" id="rmsg"></div>
+</div>
+<div class="card">
+<h2>🎵 鱼缸留声机 &amp; 趣味音效台（板载 FFat）</h2>
+<p>把喜欢的歌 (.mp3/.wav/.m4a) 转成水底无损压缩音轨存入板载 9.9MB 存储，或一键试听内置物理建模高音质乐曲：</p>
+<div class="grid">
+<button class="chip gold" onclick="rem('juke',0)">🎸 浅海尤克</button>
+<button class="chip sky" onclick="rem('juke',1)">🎹 雨夜电钢</button>
+<button class="chip mint" onclick="rem('juke',2)">🪘 珊瑚马林</button>
+<button class="chip sky" onclick="rem('sfx',0)">🐳 鲸歌合唱</button>
+<button class="chip peach" onclick="rem('sfx',1)">🌊 海鸥浪花</button>
+<button class="chip gold" onclick="rem('sfx',2)">🎺 欢庆小号</button>
+</div>
+<select id="auslot" style="margin-top:8px">
+<option value="bgm">留声机专属 BGM（最长 42 秒循环）</option>
+<option value="alarm">自定义日出闹钟铃声（最长 42 秒）</option>
+<option value="greet">迎主 / 彩蛋趣味短语音（最长 5 秒）</option>
+</select>
+<input id="aufile" type="file" accept="audio/*" style="margin-top:6px;font-size:12px">
+<button class="btn peach" onclick="uploadAudio()">转码并写入鱼缸存储</button>
+<button class="btn sub" onclick="clearAudio()">恢复当前槽位内置高音质默认音轨</button>
+<div class="msg" id="amsg"></div>
 </div>
 <div class="card">
 <h2>🕒 手机一键校时 &amp; 自定义日出闹钟</h2>
@@ -319,12 +346,14 @@ async function refreshStatus(){
     document.getElementById('nc').textContent=j.notes;
     document.getElementById('nmc').textContent=j.names;
     document.getElementById('gc').textContent=j.gallery||0;
+    if(j.fsTot>0)document.getElementById('fs').textContent=(j.fsUsed/1024).toFixed(1)+'/'+(j.fsTot/1024).toFixed(1)+'MB';
     const lv=document.getElementById('live');lv.innerHTML='';
     const addP=(t,cls='')=>{const s=document.createElement('span');s.className='pill '+cls;s.textContent=t;lv.appendChild(s);};
     if(j.usb!==undefined)addP(j.usb?`⚡ USB供电 ${j.batPct>=0?j.batPct+'%':''}`:`🔋 电量 ${j.batPct}% (${(j.vbat||0).toFixed(2)}V)`);
     if(j.temp!==undefined&&j.temp>-90)addP(`🌡️ ${j.temp}°C`);
     if(j.fps!==undefined)addP(`✨ ${Number(j.fps).toFixed(1)} FPS`);
     if(j.days!==undefined)addP(`📅 陪伴 ${j.days} 天 · 投喂 ${j.meals||0} 次`);
+    if(j.hatched!==undefined||j.blooms!==undefined)addP(`🌱 孵育 ${j.hatched||0} 苗 · 开花 ${j.blooms||0} 朵`);
     const ro=document.getElementById('roster');ro.innerHTML='';
     if(Array.isArray(j.roster)){
       j.roster.forEach(f=>{
@@ -390,6 +419,52 @@ async function restoreBk(){
   if(!inp.files||!inp.files[0]){m.textContent='请先选择之前导出的 .json 备份文件';return;}
   const text=await inp.files[0].text();
   try{const r=await fetch('/restore',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'json='+encodeURIComponent(text)});m.textContent=r.ok?'🎉 备份恢复成功！退出小屋即可看到':'备份文件无效';}catch(e){m.textContent='连接已断开';}
+}
+const IMA_IDX=[-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8];
+const IMA_STP=[7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
+function encodeAdp1(f32,loop){
+  const n=f32.length,dataLen=(n+1)>>1,out=new Uint8Array(16+dataLen),dv=new DataView(out.buffer);
+  dv.setUint32(0,0x41445031,true);dv.setUint32(4,22050,true);dv.setUint32(8,n,true);dv.setUint16(12,(loop?1:0)|2,true);dv.setUint16(14,0,true);
+  let peak=0.01;for(let i=0;i<n;i++){const a=Math.abs(f32[i]);if(a>peak)peak=a;}
+  const gain=26500/peak,fade=Math.min(4400,n>>3);
+  let pred=0,idx=0,lo=0;
+  for(let i=0;i<n;i++){
+    let env=1;if(i<fade)env=i/fade;else if(i>n-fade)env=(n-i)/fade;
+    const s=Math.max(-32768,Math.min(32767,Math.round(f32[i]*gain*env)));
+    let diff=s-pred,nib=0;if(diff<0){nib=8;diff=-diff;}
+    const st=IMA_STP[idx];let vp=st>>3;
+    if(diff>=st){nib|=4;diff-=st;vp+=st;}if(diff>=(st>>1)){nib|=2;diff-=(st>>1);vp+=(st>>1);}if(diff>=(st>>2)){nib|=1;vp+=(st>>2);}
+    pred+=(nib&8)?-vp:vp;if(pred>32767)pred=32767;else if(pred<-32768)pred=-32768;
+    idx=Math.max(0,Math.min(88,idx+IMA_IDX[nib]));
+    if((i&1)===0){lo=nib;if(i+1===n)out[16+(i>>1)]=lo;}else out[16+(i>>1)]=lo|(nib<<4);
+  }
+  return out;
+}
+async function uploadAudio(){
+  const inp=document.getElementById('aufile'),slot=document.getElementById('auslot').value,m=document.getElementById('amsg');
+  if(!inp.files||!inp.files[0]){m.textContent='请先在手机里挑一首音频文件哦~';return;}
+  m.textContent='⏳ 正在手机端无损重采样并压缩...';
+  try{
+    const arr=await inp.files[0].arrayBuffer();
+    const AC=window.AudioContext||window.webkitAudioContext;
+    const ctx=new AC();const decoded=await ctx.decodeAudioData(arr);ctx.close();
+    const maxSec=(slot==='greet')?5:42;
+    const dur=Math.min(decoded.duration,maxSec);
+    const len=Math.max(11025,Math.floor(dur*22050));
+    const off=new OfflineAudioContext(1,len,22050);
+    const src=off.createBufferSource();src.buffer=decoded;src.connect(off.destination);src.start(0);
+    const rendered=await off.startRendering();
+    const adp=encodeAdp1(rendered.getChannelData(0),slot!=='greet');
+    m.textContent=`⏳ 正在写入鱼缸存储 (${(adp.length/1024).toFixed(0)} KB)...`;
+    const fd=new FormData();fd.append('file',new Blob([adp],{type:'application/octet-stream'}),slot+'.adp');
+    const r=await fetch('/audio_upload?slot='+slot,{method:'POST',body:fd});
+    m.textContent=r.ok?`🎉 已存入鱼缸存储 (${(adp.length/1024).toFixed(0)} KB)！退出小屋即可试听`:'写入失败(可能超出大小限制)';
+    refreshStatus();
+  }catch(e){m.textContent='解码或上传失败：'+e;}
+}
+async function clearAudio(){
+  const slot=document.getElementById('auslot').value,m=document.getElementById('amsg');
+  try{const r=await fetch('/audio_clear?slot='+slot,{method:'POST'});m.textContent=r.ok?'✨ 已恢复内置高音质默认音轨！':'操作失败';refreshStatus();}catch(e){m.textContent='连接已断开';}
 }
 </script></body></html>)HTML";
 

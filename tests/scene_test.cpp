@@ -10,6 +10,7 @@
 #include "../src/grass_drag.h"
 #include "../src/phone_studio.h"
 #include "../src/mini_qr.h"
+#include "../src/audio_store.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -3935,6 +3936,7 @@ static void testV80CraftAndAcoustic() {
         s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::RainNight);
         s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::MusicBox);
         s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::CrystalBowl);
+        s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::Jukebox);
         s.cycleAmbientMode(); assert(s.ambientMode() == AmbientMode::Off);
         s.setAmbientMode(AmbientMode::CrystalBowl);
 
@@ -4806,4 +4808,198 @@ static void testV140ModularAndLongRunHardening() {
     }
 }
 
-int main(){testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV150LivingCycleAndFfatAudio() {
+    using namespace aquarium;
+    // 1. IMA-ADPCM 4-bit codec round-trip accuracy + Physical-Modeling Hi-Fi Offline Audio Baker!
+    {
+        constexpr uint32_t N = 4096;
+        std::vector<int16_t> src(N);
+        for (uint32_t i = 0; i < N; ++i) {
+            src[i] = static_cast<int16_t>(18000.0f * sinf(6.2831853f * 440.0f * float(i) / float(AdpSampleRate)));
+        }
+        std::vector<uint8_t> adp(sizeof(AdpHeader) + N / 2 + 16);
+        const size_t encLen = encodeImaAdpcmBuffer(src.data(), N, adp.data(), adp.size(), AdpFlagLoop);
+        assert(encLen == sizeof(AdpHeader) + N / 2);
+
+        AdpStreamPlayer player;
+        player.setClip(adp.data(), encLen, true, 0.9f);
+        assert(player.isActive());
+        std::vector<int16_t> dec(N);
+        size_t pos = 0;
+        while (pos < N) {
+            const size_t got = player.decodeBlock(dec.data() + pos, std::min<size_t>(256, N - pos));
+            assert(got > 0);
+            pos += got;
+        }
+        assert(player.consumeFinished());
+        double err2 = 0.0, sig2 = 0.0;
+        for (uint32_t i = 64; i < N; ++i) {
+            const double d = double(src[i]) - double(dec[i]);
+            err2 += d * d;
+            sig2 += double(src[i]) * double(src[i]);
+        }
+        const double snrDb = 10.0 * log10(sig2 / std::max(1.0, err2));
+        assert(snrDb > 22.0); // Crisp, high-SNR IMA-ADPCM round-trip!
+
+        // Bake a representative music track (Karplus-Strong Ukulele) + Dawn Harp + Whale Choir + Fanfare!
+        std::vector<uint8_t> buf(240000);
+        for (BuiltinAudioTrack tr : {BuiltinAudioTrack::JukeUkulele, BuiltinAudioTrack::JukeRhodes,
+                                     BuiltinAudioTrack::JukeMarimba, BuiltinAudioTrack::DawnHarp,
+                                     BuiltinAudioTrack::SfxWhale, BuiltinAudioTrack::SfxIsland,
+                                     BuiltinAudioTrack::SfxFanfare}) {
+            const size_t sz = bakeBuiltinAdpTrack(tr, buf.data(), buf.size());
+            assert(sz > 20000 && sz < 220000);
+            AdpStreamPlayer pl;
+            pl.setClip(buf.data(), sz, true, 0.88f);
+            assert(pl.isActive());
+            int16_t mono[256]{};
+            int64_t energy = 0;
+            for (int c = 0; c < 12; ++c) {
+                pl.decodeBlock(mono, 256);
+                for (int16_t v : mono) energy += std::abs(int(v));
+            }
+            assert(energy > 40000); // Non-silent musical audio!
+            if (tr == BuiltinAudioTrack::JukeUkulele) {
+                // Verify AudioSynth Jukebox mode cleanly mixes external mono PCM with glass-tank reverb!
+                AudioSynth syn;
+                syn.setMuted(false);
+                syn.setVolume(70);
+                syn.setAmbientMode(AmbientMode::Jukebox);
+                assert(syn.shouldStream(true));
+                int16_t stOut[512]{};
+                syn.renderStereo(stOut, 256, mono, 0.88f, mono, 0.5f);
+                int64_t outE = 0;
+                for (int16_t v : stOut) { assert(v >= -27000 && v <= 27000); outE += std::abs(int(v)); }
+                assert(outE > 2000);
+            }
+        }
+    }
+
+    // 2. Closed-Loop Self-Balancing Plant Growth/Bloom/Pollen/Trim Ecosystem (30-Hour Stability Soak!)
+    {
+        Scene s(1501u);
+        s.setQuiet(false, true);
+        s.applyClockMinutes(660, true); // 11:00 sunny daytime
+        s.setLiveWeather(22, WeatherKind::Clear);
+        const float g0Init = s.plantGrowth(0);
+        assert(g0Init >= 0.30f && g0Init <= 0.60f);
+
+        // Simulate dissolved leftover pellets nourishing nearest seagrass bed
+        s.setPlantEco(0, 0.78f, 0);
+        s.setPlantEco(1, 0.45f, 0);
+        // Step 1500 seconds (25 minutes) — plant 0 grows >= 0.82 -> Bud -> Blossom -> Auto-Disperse -> Reset -> Regrow!
+        bool sawBud = false, sawBloom = false, sawResetAfterBloom = false;
+        uint16_t prevBlooms = s.totalBloomsCount();
+        for (int k = 0; k < 15000; ++k) {
+            s.step(0.1f);
+            assert(s.plantGrowth(0) >= 0.0f && s.plantGrowth(0) <= 1.0f);
+            assert(s.plantGrowth(1) >= 0.0f && s.plantGrowth(1) <= 1.0f);
+            if (s.plantBloomState(0) == 1) sawBud = true;
+            if (s.plantBloomState(0) == 2) sawBloom = true;
+            if (s.totalBloomsCount() > prevBlooms) {
+                prevBlooms = s.totalBloomsCount();
+                if (s.plantGrowth(0) <= 0.62f || s.plantGrowth(1) <= 0.62f) sawResetAfterBloom = true;
+            }
+        }
+        assert(sawBud && sawBloom && sawResetAfterBloom);
+        assert(s.totalBloomsCount() >= 2); // Multiple natural self-balancing cycles completed without runaway!
+
+        // Test interactive tap-to-bloom-pollen burst!
+        assert(s.bloomPlantNow(0));
+        assert(s.plantBloomState(0) == 2);
+        const float preTapG = s.plantGrowth(0);
+        // Locate flower crown via bloomOrEggAtTouch & tap it!
+        bool tappedBloom = false;
+        for (int ty = 110; ty <= 185 && !tappedBloom; ty += 4) {
+            for (int tx = 20; tx <= 80 && !tappedBloom; tx += 4) {
+                if (s.bloomOrEggAtTouch(float(tx), float(ty)) && s.tapPlantBloom(float(tx), float(ty))) {
+                    tappedBloom = true;
+                }
+            }
+        }
+        assert(tappedBloom);
+        assert(s.plantBloomState(0) == 0);
+        assert(s.activePollenCount() >= 3);
+        assert(s.plantGrowth(0) < preTapG - 0.25f);
+
+        // Test swipe-trim on lush grass -> resets growth cleanly to 0.36 & scatters tender leaves!
+        s.setPlantEco(1, 0.86f, 0);
+        bool trimmed = false;
+        for (int ty = 110; ty <= 180 && !trimmed; ty += 5) {
+            if (s.trimLushPlantAt(float(s.grassPositionX(1)), float(ty), 60.0f)) trimmed = true;
+        }
+        assert(trimmed);
+        assert(s.plantGrowth(1) < 0.42f);
+        assert(s.activePollenCount() >= 3);
+    }
+
+    // 3. Complete Egg Clutch -> Offline RTC Cap (<=94%) -> Tap Care -> Hatch -> Fry Growth -> Graduation Loop!
+    {
+        Scene s(1502u);
+        s.setQuiet(false, true);
+        s.applyClockMinutes(600, true);
+        s.addAffection(s.fish[0].species, 80); // 3-star parent!
+        assert(!s.eggClutchActive());
+        assert(s.spawnEggClutch(0, 0));
+        assert(s.eggClutchActive() && s.eggClutchPatch() == 0 && s.eggClutchSpecies() == s.fish[0].species);
+
+        // Simulate 5 hours offline -> incubation advances gently, STRICTLY capped at <= 0.94 so user never misses hatch!
+        s.applyOfflineEcoElapsed(300);
+        assert(s.eggClutchActive());
+        assert(s.eggIncubationProgress() >= 0.90f && s.eggIncubationProgress() <= 0.941f);
+
+        // EcoRecord + Phone Studio JSON backup round-trip (preserving AmbientMode::Jukebox + eggs + blooms!)
+        s.setAmbientMode(AmbientMode::Jukebox);
+        EcoRecord erec{};
+        encodeEco(s, erec);
+        Scene restored(1503u);
+        assert(restoreEco(restored, erec));
+        assert(restored.eggClutchActive() && restored.eggClutchPatch() == 0);
+        assert(restored.eggIncubationProgress() <= 0.941f);
+        char bk[900]{};
+        assert(encodeBackupJson(s, bk, sizeof(bk)) > 200);
+        Scene bkDst(1504u);
+        assert(restoreBackupJson(bkDst, bk));
+        assert(bkDst.ambientMode() == AmbientMode::Jukebox && bkDst.eggClutchActive());
+
+        // Find and tap the egg clutch at 94% -> hatches right before our eyes!
+        bool tappedEgg = false;
+        for (int ty = 140; ty <= 210 && !tappedEgg; ty += 4) {
+            for (int tx = 20; tx <= 85 && !tappedEgg; tx += 4) {
+                if (s.bloomOrEggAtTouch(float(tx), float(ty)) && s.tapEggs(float(tx), float(ty))) {
+                    tappedEgg = true;
+                }
+            }
+        }
+        assert(tappedEgg);
+        assert(!s.eggClutchActive());
+        assert(s.hatchedFryCount() == 1);
+        assert(s.activeHatchlings() == 1);
+
+        // Step across 24h clock rebase while fry is active + step until graduation farewell!
+        s.rebaseTimeClock(0.0f);
+        bool graduated = false;
+        for (int k = 0; k < 4200; ++k) {
+            s.step(0.1f);
+            if (s.activeHatchlings() == 0) { graduated = true; break; }
+        }
+        assert(graduated); // Guaranteed closed loop: fry matures and swims off to open sea!
+        assert(s.popPendingFfatSfx() == 2); // Queued Coral Celebration Fanfare!
+        unsigned fairyFound = 0;
+        for (const auto &pel : s.food) fairyFound += (pel.active && pel.fairy);
+        assert(fairyFound >= 1);            // Dropped celebratory Rainbow Fairy Treat gift!
+
+        // Render full scene with bloom + eggs + fry + Jukebox popup + Diagnostics FW:V15.0 + Archive cleanly under ASan!
+        s.bloomPlantNow(0);
+        s.spawnEggClutch(1, 0);
+        std::vector<uint16_t> px(W * H, 0);
+        drawAquarium(px.data(), s, nullptr, FishGuide::Popup::Volume);
+        HardwareDiagView dv{};
+        dv.fps = 35.2f; dv.ffatReady = true; dv.ffatUsedKb = 2480; dv.ffatTotalKb = 10112; dv.audioPackReady = true; dv.customAudioCount = 1;
+        drawDiagnosticsCard(px.data(), dv, s.time);
+        drawFishGuide(px.data(), ArchivePage, s.time, float(ArchivePage), &s);
+        assert(px[0] != px[W * H / 2]);
+    }
+}
+
+int main(){testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

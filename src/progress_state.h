@@ -13,6 +13,7 @@ using LegacyWonderRecordV2 = uint8_t[3 + LegacyWonderKindCountV2];    // v2 (8 w
 using WonderRecord = uint8_t[3 + WonderKindCount];                    // v3 (9 wonders incl. Lanternfish, 12 bytes)
 using StatsRecord = uint8_t[23];  // v1: companionDays + lastDateCode + lifetime counters
 using LayoutRecord = uint8_t[17]; // v1: 8 draggable scenery X positions (int16_t LE)
+using EcoRecord = uint8_t[12];    // v1: plant growth/bloom + egg clutch progress + hatched/bloom totals
 
 inline void encodeLayout(const Scene &scene, LayoutRecord &r) {
     const auto put16 = [](uint8_t *dst, int16_t v) {
@@ -212,5 +213,40 @@ inline bool restoreCollection(Scene &scene, const LegacyCollectionRecord &record
     for (int i = 0; i < LegacySpeciesCount; ++i) upgraded[4 + i] = record[3 + i];
     for (int i = 0; i < N; ++i) upgraded[4 + TotalSpeciesCount + i] = record[3 + LegacySpeciesCount + i];
     return restoreCollection(scene, upgraded);
+}
+
+inline void encodeEco(const Scene &scene, EcoRecord &r) {
+    r[0] = 1;
+    r[1] = static_cast<uint8_t>(std::max(0, std::min(100, int(scene.plantGrowth(0) * 100.0f + 0.5f))));
+    r[2] = static_cast<uint8_t>(std::max(0, std::min(100, int(scene.plantGrowth(1) * 100.0f + 0.5f))));
+    r[3] = scene.plantBloomState(0) <= 2 ? scene.plantBloomState(0) : 0;
+    r[4] = scene.plantBloomState(1) <= 2 ? scene.plantBloomState(1) : 0;
+    const uint8_t cnt = scene.eggClutchCount() >= 3 && scene.eggClutchCount() <= 4 ? scene.eggClutchCount() : 4;
+    r[5] = static_cast<uint8_t>((scene.eggClutchActive() ? 1u : 0u) | ((scene.eggClutchPatch() & 1u) << 1) | ((cnt & 7u) << 2));
+    r[6] = scene.eggClutchSpecies() < TotalSpeciesCount ? scene.eggClutchSpecies() : 0;
+    // Cap saved egg progress at 94% so power-off/reboot never silently hatches offscreen!
+    r[7] = static_cast<uint8_t>(std::max(0, std::min(94, int(scene.eggIncubationProgress() * 100.0f + 0.5f))));
+    const uint16_t hatched = scene.hatchedFryCount();
+    const uint16_t blooms = scene.totalBloomsCount();
+    r[8] = uint8_t(hatched & 0xffu);
+    r[9] = uint8_t((hatched >> 8) & 0xffu);
+    r[10] = uint8_t(blooms & 0xffu);
+    r[11] = uint8_t((blooms >> 8) & 0xffu);
+}
+
+inline bool restoreEco(Scene &scene, const EcoRecord &r) {
+    if (r[0] != 1) return false;
+    if (r[1] > 100 || r[2] > 100 || r[3] > 2 || r[4] > 2 || r[6] >= TotalSpeciesCount || r[7] > 100) return false;
+    scene.setPlantEco(0, float(r[1]) * 0.01f, r[3]);
+    scene.setPlantEco(1, float(r[2]) * 0.01f, r[4]);
+    const bool eggOn = (r[5] & 1u) != 0;
+    const uint8_t patch = (r[5] >> 1) & 1u;
+    const uint8_t cnt = (r[5] >> 2) & 7u;
+    scene.restoreEggClutch(eggOn, patch, r[6], (cnt >= 3 && cnt <= 4) ? cnt : 4, std::min(0.94f, float(r[7]) * 0.01f));
+    const uint16_t hatched = uint16_t(r[8]) | (uint16_t(r[9]) << 8);
+    const uint16_t blooms = uint16_t(r[10]) | (uint16_t(r[11]) << 8);
+    scene.restoreEcoTotals(hatched, blooms);
+    scene.ecoDirty = false;
+    return true;
 }
 }

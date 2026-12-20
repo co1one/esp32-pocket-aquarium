@@ -51,6 +51,11 @@ struct HardwareDiagView {
     uint8_t fpsHist[FpsHistCap]{};
     uint8_t fpsHistCount = 0;
     uint8_t fpsHistHead = 0;
+    // v15.0 Onboard FFat storage & audio pack telemetry
+    uint16_t ffatUsedKb = 0;
+    uint16_t ffatTotalKb = 0;
+    bool audioPackReady = false;
+    uint8_t customAudioCount = 0;
 };
 
 #ifdef ARDUINO
