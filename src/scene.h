@@ -12,7 +12,7 @@ constexpr int LegacyWonderKindCount = 7;
 constexpr int LegacyWonderKindCountV2 = 8;
 constexpr int WonderKindCount = 9; // Whale, Manta, Sub, Mermaid, MoonJellies, Bottle, RainRainbow, BlueTears, Lanternfish
 constexpr int SeabedCharmCount = 4;
-constexpr int TankThemeCount = 3;
+constexpr int TankThemeCount = 4;
 constexpr int MaxBabyFish = 2;
 constexpr int GardenEelCount = 3;
 constexpr int GlassMistPatches = 2;
@@ -50,6 +50,7 @@ enum class SoundEvent : uint8_t {
     PomodoroDone, WonderManta, WonderSub, LuckyPearl, HydrateCue, SurfaceKiss, BlueTears,
     VortexSwirl, BubbleComboMax,
     GiggleBubbles, CuteBurp, FlipWhoosh, PetPurr, HuffPout, KeepyBoop, ShutterClick,
+    SunriseAlarm, ChimeConcert,
     MusicNote0, MusicNote1, MusicNote2, MusicNote3, MusicNote4, MusicNote5, MusicNote6, MusicNote7
 };
 
@@ -127,13 +128,15 @@ enum class TankTheme : uint8_t {
     Sunlit = 0, // Default warm sunlit shallow ocean
     Sakura = 1, // Pastel rose-peach spring coral sea with gentle floating petals
     Aurora = 2, // Crystal teal-indigo deep sea with swaying northern-lights ribbons
+    Amber = 3,  // Warm honey-amber lo-fi sunset café reef with golden dust & mellow kalimba!
 };
 
 enum class EcoPreset : uint8_t {
     Reef = 0,      // Sunlit + OceanFlow + classic tropical coral reef roster
     SakuraKoi = 1, // Sakura + MusicBox + koi/goldfish/betta/octopus/axolotl roster
     AuroraIce = 2, // Aurora + RainNight + neon/discus/jellyfish/beluga/sea-angel roster
-    Custom = 3,    // User customized theme, soundscape, or fish roster away from preset
+    Custom = 3,    // User customized theme, soundscape, or fish roster away from preset (kept at 3 for NVS compat!)
+    AmberCafe = 4, // Amber + MusicBox + warm sunset golden/coral fish roster!
 };
 
 enum class SyncBanner : uint8_t {
@@ -487,6 +490,41 @@ public:
     bool chestBannerActive() const { return time < chestBannerUntil; }
     float chestPositionX() const { return chestX; }
     float chestPositionY() const { return chestY; }
+    // v6.0 Seabed Air Stone Bubbler (draggable + 3-mode soft/rich/off effervescent bubble curtain!)
+    static constexpr float AirStoneDefaultX = 206.0f;
+    static constexpr float AirStoneDefaultY = 232.0f;
+    bool airStoneAtTouch(float x, float y) const;
+    bool tapAirStone(float x, float y);
+    void cycleAirStoneMode();
+    void setAirStoneMode(uint8_t mode);
+    void setAirStonePositionX(float x);
+    bool beginAirStoneDrag(int touchX, int touchY);
+    void dragAirStoneTo(int touchX, int touchY);
+    void endAirStoneDrag();
+    uint8_t airStoneLevel() const { return airStoneMode; }
+    float airStonePositionX() const { return airStoneX; }
+    float airStonePositionY() const { return airStoneY; }
+    bool airBannerActive() const { return time < airBannerUntil; }
+    uint8_t airBannerMode() const { return airStoneMode; }
+    // v6.0 Hidden Pentatonic Underwater Wind-Chime Concert!
+    void playWindChimeAt(float x, float y);
+    bool chimeConcertBannerActive() const { return time < chimeConcertUntil; }
+    // v6.0 Sunrise Wake-Up Bedside Alarm & Eye-Care Auto-Dimming!
+    void setAutoDim(bool enabled) { autoDimEnabled = enabled; }
+    bool isAutoDimEnabled() const { return autoDimEnabled; }
+    void setAlarm(bool enabled, uint8_t hour, uint8_t minute);
+    void cycleAlarmPreset();
+    bool isAlarmEnabled() const { return alarmEnabled; }
+    uint8_t alarmHourValue() const { return alarmHour; }
+    uint8_t alarmMinuteValue() const { return alarmMinute; }
+    int alarmMinutesOfDay() const { return int(alarmHour) * 60 + int(alarmMinute); }
+    bool isAlarmRinging() const { return alarmRinging; }
+    float sunriseProgress() const { return sunriseGlow; }
+    bool sunriseWakeNeeded() const { return alarmRinging || sunriseGlow > 0.02f; }
+    bool dismissAlarm();
+    void triggerAlarmNow();
+    bool alarmWakeBannerActive() const { return time < alarmWakeBannerUntil; }
+    float liveRainAmbientLevel() const;
     bool tapHermit(float x, float y);
     bool hermitHiding() const { return time < hermit.hideUntil; }
     uint8_t hermitShellStyle() const { return hermit.shellStyle; }
@@ -590,7 +628,7 @@ public:
     bool randomizeBannerActive() const { return time < randomBannerUntil; }
     void showCacheClearedBanner() { cacheClearedUntil = time + 4.2f; }
     bool cacheClearedBannerActive() const { return time < cacheClearedUntil; }
-    void setEcoPresetState(EcoPreset preset) { ecoPreset = static_cast<uint8_t>(preset) <= 3 ? preset : EcoPreset::Custom; }
+    void setEcoPresetState(EcoPreset preset) { ecoPreset = static_cast<uint8_t>(preset) <= 4 ? preset : EcoPreset::Custom; }
     EcoPreset currentEcoPreset() const { return ecoPreset; }
     bool snowActive() const;
     bool lanternActive() const;
@@ -1039,6 +1077,31 @@ private:
     uint8_t greetingSlot = 0;
     SyncBanner syncBanner = SyncBanner::None;
     float syncBannerUntil = 0.0f;
+    // v6.0 Seabed Air Stone Bubbler + Pentatonic Wind-Chime + Bedside Sunrise Alarm!
+    uint8_t airStoneMode = 1; // 0=off, 1=soft fine curtain, 2=rich tumbling column
+    float airStoneX = AirStoneDefaultX, airStoneY = AirStoneDefaultY, airStoneFallVelocity = 0.0f;
+    int airStoneDragOffsetX = 0, airStoneDragOffsetY = 0;
+    bool airStoneDragged = false, airStoneSettling = false;
+    float airEmitAccum = 0.0f;
+    float airBannerUntil = -1.0f;
+    uint32_t airRng = 0x51A92026u;
+    struct AirBubble { bool active = false; float x = 0, y = 0, vx = 0, vy = 0, r = 2.0f; };
+    AirBubble airBubbles[22]{};
+    uint8_t chimeStreak = 0;
+    float chimeWindowUntil = -1.0f;
+    float chimeConcertUntil = -1.0f;
+    bool autoDimEnabled = false;
+    bool alarmEnabled = false;
+    uint8_t alarmHour = 7, alarmMinute = 30;
+    bool alarmRinging = false;
+    float sunriseGlow = 0.0f;
+    float alarmRingElapsed = 0.0f;
+    float alarmChimeNext = 0.0f;
+    float alarmWakeBannerUntil = -1.0f;
+    uint32_t alarmDismissDay = 0;
+    int16_t alarmDismissMin = -1;
+    mutable float cachedSunrise = -1.0f;
+    mutable bool cachedReefBaked = false;
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;
     uint8_t savedVolume = DefaultVolume;

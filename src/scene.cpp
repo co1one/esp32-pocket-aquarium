@@ -1526,19 +1526,22 @@ void Scene::applyEcoPreset(EcoPreset preset) {
     }
     cavePeekUntil = 0.0f;
     cavePeekFishIdx = -1;
-    static constexpr uint8_t rosters[3][6] = {
+    static constexpr uint8_t rosters[4][6] = {
         {3, 1, 17, 18, 6, 8},   // Reef: Clownfish, Blue Tang, Sea Turtle, Boxfish, Congo Puffer, Angelfish
-        {19, 0, 2, 16, 4, 15},  // SakuraKoi: Koi, Goldfish, Betta, Dumbo Octopus, Gourami, Sakura Axolotl (if unlocked)
-        {7, 9, 16, 14, 20, 21}, // AuroraIce: Neon Tetra, Discus, Dumbo Octopus, Starlight Jelly, Beluga, Sea Angel
+        {19, 0, 2, 16, 4, 15},  // SakuraKoi: Koi, Goldfish, Betta, Coral Octopus, Gourami, Sakura Axolotl
+        {7, 9, 16, 14, 20, 21}, // AuroraIce: Neon Tetra, Discus, Coral Octopus, Starlight Jelly, Beluga, Leafy Seadragon
+        {0, 3, 19, 13, 10, 18}, // AmberCafe: Goldfish, Clownfish, Tancho Koi, Coral Puffer, Seahorse, Boxfish
     };
-    static constexpr uint8_t fallbacks[3][3] = {
+    static constexpr uint8_t fallbacks[4][3] = {
         {12, 11, 10},
         {5, 13, 18},
         {1, 17, 8},
+        {2, 5, 17},
     };
-    const uint8_t idx = static_cast<uint8_t>(preset) % 3;
+    const uint8_t idx = preset == EcoPreset::AmberCafe ? 3u : (static_cast<uint8_t>(preset) % 3u);
     setTheme(static_cast<TankTheme>(idx));
-    setAmbientMode(idx == 0 ? AmbientMode::OceanFlow : idx == 1 ? AmbientMode::MusicBox : AmbientMode::RainNight);
+    setAmbientMode(idx == 0 ? AmbientMode::OceanFlow
+                 : idx == 2 ? AmbientMode::RainNight : AmbientMode::MusicBox);
     // Gently preserve up to 3 pinned residents or 3-star crowned friends so switching presets NEVER breaks emotional bonds!
     uint8_t chosen[6]{};
     bool keptExisting[6]{};
@@ -1610,13 +1613,17 @@ void Scene::applyEcoPreset(EcoPreset preset) {
 }
 
 void Scene::cycleEcoPreset() {
-    const uint8_t next = ecoPreset == EcoPreset::Custom ? 0u : ((static_cast<uint8_t>(ecoPreset) + 1u) % 3u);
-    applyEcoPreset(static_cast<EcoPreset>(next));
+    const EcoPreset next = ecoPreset == EcoPreset::Reef ? EcoPreset::SakuraKoi
+                         : ecoPreset == EcoPreset::SakuraKoi ? EcoPreset::AuroraIce
+                         : ecoPreset == EcoPreset::AuroraIce ? EcoPreset::AmberCafe
+                         : EcoPreset::Reef;
+    applyEcoPreset(next);
 }
 
 void Scene::resetDefaultLayout() {
     applySceneryLayout(252, 44, 203, 103, 293, 148.0f, 76.0f, 114.0f);
     chestX = 294.0f; chestY = 222.0f; chestDragged = chestSettling = false; chestFallVelocity = 0.0f;
+    airStoneX = AirStoneDefaultX; airStoneY = AirStoneDefaultY; airStoneDragged = airStoneSettling = false; airStoneFallVelocity = 0.0f;
     triggerGardenEelRelocate();
     layoutDirty = true;
     emitSound(SoundEvent::TapWater);
@@ -1625,7 +1632,7 @@ void Scene::resetDefaultLayout() {
 void Scene::randomizeTank() {
     // 1. Switch to a DIFFERENT aquarium theme & randomly pick an active soundscape (strictly respecting manual mute!).
     const uint8_t curTheme = static_cast<uint8_t>(tankTheme);
-    const uint8_t nextTheme = (curTheme + 1u + (random() % 2u)) % TankThemeCount;
+    const uint8_t nextTheme = (curTheme + 1u + (random() % (TankThemeCount - 1u))) % TankThemeCount;
     setTheme(static_cast<TankTheme>(nextTheme));
     const uint8_t nextAmb = 1u + (random() % 3u); // OceanFlow / RainNight / MusicBox
     ambMode = static_cast<AmbientMode>(nextAmb);
@@ -3177,12 +3184,20 @@ bool Scene::spawnWonder(WonderType type) {
     return true;
 }
 
+float Scene::liveRainAmbientLevel() const {
+    return (liveWeather == WeatherKind::Rain) ? 0.56f : 0.0f;
+}
+
 float Scene::rainAudioLevel() const {
-    if (wonder.type != WonderType::RainRainbow || wonder.stage != 0) return 0.0f;
-    const float t = wonder.elapsed;
-    if (t < 2.0f) return clampf(t * 0.5f, 0.0f, 1.0f);
-    if (t > 21.5f) return clampf((24.0f - t) / 2.5f, 0.0f, 1.0f);
-    return 1.0f;
+    float lvl = liveRainAmbientLevel();
+    if (wonder.type == WonderType::RainRainbow && wonder.stage == 0) {
+        const float t = wonder.elapsed;
+        float wLvl = 1.0f;
+        if (t < 2.0f) wLvl = clampf(t * 0.5f, 0.0f, 1.0f);
+        else if (t > 21.5f) wLvl = clampf((24.0f - t) / 2.5f, 0.0f, 1.0f);
+        if (wLvl > lvl) lvl = wLvl;
+    }
+    return lvl;
 }
 
 float Scene::whaleAudioPresence() const {
@@ -3297,6 +3312,172 @@ void Scene::setChestPositionX(float x) {
     chestY = 222.0f;
     chestDragged = chestSettling = false;
     chestFallVelocity = 0.0f;
+}
+
+// v6.0 Seabed Air Stone Bubbler (draggable + 3-mode soft/rich/off!)
+bool Scene::airStoneAtTouch(float x, float y) const {
+    return inside(x, y) && fabsf(x - airStoneX) <= 18.0f && y >= airStoneY - 18.0f && y <= airStoneY + 10.0f;
+}
+
+void Scene::setAirStoneMode(uint8_t mode) {
+    airStoneMode = mode <= 2 ? mode : 1;
+    if (airStoneMode == 0) {
+        for (auto &b : airBubbles) b.active = false;
+    }
+}
+
+void Scene::cycleAirStoneMode() {
+    airStoneMode = (airStoneMode + 1u) % 3u;
+    airBannerUntil = time + 2.6f;
+    if (airStoneMode == 0) {
+        emitSound(SoundEvent::TapWater);
+    } else {
+        emitSound(airStoneMode == 2 ? SoundEvent::BoxfishBubbles : SoundEvent::BubblePop);
+        for (int k = 0; k < (airStoneMode == 2 ? 5 : 3); ++k) {
+            spawnTrailDot(airStoneX + (k - 2) * 3.0f, airStoneY - 8.0f, (k - 2) * 5.0f, -22.0f - k * 3.0f, 2);
+        }
+    }
+    rippleX = airStoneX;
+    rippleY = airStoneY - 6.0f;
+    rippleTime = 0.36f;
+    completeDailyGoal(DailyPlay);
+    layoutDirty = true;
+}
+
+bool Scene::tapAirStone(float x, float y) {
+    if (!airStoneAtTouch(x, y)) return false;
+    cycleAirStoneMode();
+    return true;
+}
+
+bool Scene::beginAirStoneDrag(int touchX, int touchY) {
+    if (!airStoneAtTouch(float(touchX), float(touchY))) return false;
+    airStoneDragged = true;
+    airStoneSettling = false;
+    airStoneFallVelocity = 0.0f;
+    airStoneDragOffsetX = int(airStoneX) - touchX;
+    airStoneDragOffsetY = int(airStoneY) - touchY;
+    return true;
+}
+
+void Scene::dragAirStoneTo(int touchX, int touchY) {
+    if (!airStoneDragged) return;
+    airStoneX = clampf(float(touchX + airStoneDragOffsetX), 26.0f, float(W - 26));
+    airStoneY = clampf(float(touchY + airStoneDragOffsetY), 84.0f, 234.0f);
+}
+
+void Scene::endAirStoneDrag() {
+    if (!airStoneDragged) return;
+    airStoneDragged = false;
+    airStoneSettling = true;
+    airStoneFallVelocity = 0.0f;
+    layoutDirty = true;
+}
+
+void Scene::setAirStonePositionX(float x) {
+    airStoneX = clampf(x, 26.0f, float(W - 26));
+    airStoneY = AirStoneDefaultY;
+    airStoneDragged = airStoneSettling = false;
+    airStoneFallVelocity = 0.0f;
+}
+
+// v6.0 Hidden Pentatonic Underwater Wind-Chime Play (5 notes within 6.5s -> Mini Fish Concert!)
+void Scene::playWindChimeAt(float x, float y) {
+    const int noteIdx = std::max(0, std::min(4, int((x * 5.0f) / float(W))));
+    emitSound(static_cast<SoundEvent>(static_cast<int>(SoundEvent::MusicNote0) + noteIdx));
+    if (time <= chimeWindowUntil) {
+        ++chimeStreak;
+    } else {
+        chimeStreak = 1;
+    }
+    chimeWindowUntil = time + 6.5f;
+    spawnTrailDot(x, std::max(32.0f, y - 8.0f), 0.0f, -14.0f, 3);
+    if (chimeStreak >= 5) {
+        chimeStreak = 0;
+        chimeWindowUntil = -1.0f;
+        chimeConcertUntil = time + 4.2f;
+        emitSound(SoundEvent::ChimeConcert);
+        // Invite up to 4 swimming fish into a delighted listening semicircle around the chime!
+        int invited = 0;
+        for (int i = 0; i < activeFishCount && invited < 4; ++i) {
+            auto &f = fish[i];
+            if (f.activity != FishActivity::Swim) continue;
+            const float dx = x - f.x;
+            f.vx = dx >= 0.0f ? 26.0f : -26.0f;
+            f.reactionUntil = std::max(f.reactionUntil, time + 2.6f);
+            setFishMood(f, (invited & 1) ? FishMood::Heart : FishMood::Note, 2.8f);
+            addAffection(f.species, 3);
+            spawnHeart(f.x, f.y - 12.0f);
+            ++invited;
+        }
+        completeDailyGoal(DailyPlay);
+    }
+}
+
+// v6.0 Gentle Bedside Sunrise Wake-Up Alarm!
+void Scene::setAlarm(bool enabled, uint8_t hour, uint8_t minute) {
+    alarmEnabled = enabled;
+    alarmHour = hour % 24;
+    alarmMinute = minute % 60;
+    if (!alarmEnabled) {
+        alarmRinging = false;
+        sunriseGlow = 0.0f;
+        alarmRingElapsed = 0.0f;
+    }
+    alarmDismissMin = -1;
+}
+
+void Scene::cycleAlarmPreset() {
+    static constexpr uint8_t presetH[6] = {6, 7, 7, 8, 8, 9};
+    static constexpr uint8_t presetM[6] = {30, 0, 30, 0, 30, 0};
+    if (!alarmEnabled) {
+        setAlarm(true, presetH[0], presetM[0]);
+    } else {
+        int cur = -1;
+        for (int i = 0; i < 6; ++i) {
+            if (alarmHour == presetH[i] && alarmMinute == presetM[i]) { cur = i; break; }
+        }
+        if (cur >= 0 && cur < 5) {
+            setAlarm(true, presetH[cur + 1], presetM[cur + 1]);
+        } else {
+            setAlarm(false, 7, 30);
+        }
+    }
+    emitSound(alarmEnabled ? SoundEvent::ChimeBell : SoundEvent::TapWater);
+}
+
+bool Scene::dismissAlarm() {
+    if (!alarmRinging && sunriseGlow <= 0.02f) return false;
+    const bool wasRinging = alarmRinging;
+    alarmRinging = false;
+    sunriseGlow = 0.0f;
+    alarmRingElapsed = 0.0f;
+    alarmDismissDay = calDate.valid() ? calDate.code() : 1u;
+    alarmDismissMin = int16_t(alarmMinutesOfDay());
+    if (wasRinging) {
+        alarmWakeBannerUntil = time + 4.5f;
+        emitSound(SoundEvent::ChimeBell);
+        for (int i = 0; i < activeFishCount && i < 3; ++i) {
+            if (fish[i].activity == FishActivity::Swim) {
+                setFishMood(fish[i], FishMood::Heart, 2.4f);
+                spawnHeart(fish[i].x, fish[i].y - 12.0f);
+            }
+        }
+    }
+    return true;
+}
+
+void Scene::triggerAlarmNow() {
+    alarmRinging = true;
+    sunriseGlow = 1.0f;
+    alarmRingElapsed = 0.0f;
+    alarmChimeNext = 0.0f;
+    // Gently wake sleeping fish out of the cave to greet the morning!
+    for (int i = 0; i < activeFishCount; ++i) {
+        if (fish[i].activity == FishActivity::Hidden || fish[i].activity == FishActivity::HiddenGrass) {
+            fish[i].wakeTime = std::min(fish[i].wakeTime, time + 0.4f + float(i) * 0.35f);
+        }
+    }
 }
 
 bool Scene::tapHermit(float x, float y) {
@@ -4842,6 +5023,98 @@ void Scene::step(float dt) {
                 setFishMood(f, FishMood::Note, 1.8f);
                 emitSound(SoundEvent::FlipWhoosh);
             }
+        }
+    }
+    // 2.5. Seabed Air Stone Bubbler settling, effervescent micro-bubble curtain & playful fish lift!
+    if (airStoneSettling) {
+        airStoneFallVelocity += 165.0f * dt;
+        airStoneY += airStoneFallVelocity * dt;
+        if (airStoneY >= AirStoneDefaultY) {
+            airStoneY = AirStoneDefaultY;
+            airStoneSettling = false;
+            airStoneFallVelocity = 0.0f;
+            emitSound(SoundEvent::SandDrop);
+            spawnTrailDot(airStoneX - 7.0f, airStoneY + 1.0f, -10.0f, -9.0f, 2);
+            spawnTrailDot(airStoneX + 7.0f, airStoneY + 1.0f, 10.0f, -9.0f, 2);
+        }
+    }
+    auto nextAirRand = [&]() -> uint32_t {
+        airRng = airRng * 1664525u + 1013904223u;
+        return airRng >> 16;
+    };
+    if (airStoneMode > 0 && !airStoneDragged) {
+        const float rate = (airStoneMode == 2) ? (quiet ? 7.5f : 13.5f) : (quiet ? 3.5f : 6.2f);
+        airEmitAccum += dt * rate;
+        while (airEmitAccum >= 1.0f) {
+            airEmitAccum -= 1.0f;
+            for (auto &b : airBubbles) {
+                if (b.active) continue;
+                b.active = true;
+                const float spread = airStoneMode == 2 ? 9.0f : 6.5f;
+                b.x = airStoneX + (float(nextAirRand() % 100u) / 50.0f - 1.0f) * spread;
+                b.y = airStoneY - 8.0f;
+                b.vx = (float(nextAirRand() % 100u) / 50.0f - 1.0f) * 4.5f;
+                b.vy = -(airStoneMode == 2 ? 32.0f : 23.0f) - float(nextAirRand() % 12u);
+                b.r = (airStoneMode == 2 && (nextAirRand() % 4u == 0)) ? 3.0f : 2.0f;
+                break;
+            }
+        }
+    }
+    for (auto &b : airBubbles) {
+        if (!b.active) continue;
+        b.x += (b.vx + tiltX * 26.0f + fastSin(time * 4.2f + b.y * 0.08f) * 6.0f) * dt;
+        b.y += b.vy * dt;
+        if (b.y < 24.0f || b.x < 4.0f || b.x > float(W - 4)) b.active = false;
+    }
+    if (airStoneMode > 0 && !airStoneDragged) {
+        const float liftA = airStoneMode == 2 ? 42.0f : 22.0f;
+        for (int i = 0; i < activeFishCount; ++i) {
+            auto &f = fish[i];
+            if (f.activity != FishActivity::Swim || f.puffHold > 0.0f) continue;
+            if (fabsf(f.x - airStoneX) < 15.0f && f.y > 46.0f && f.y < airStoneY - 6.0f) {
+                f.vy = clampf(f.vy - liftA * dt, -32.0f, 22.0f);
+                if (airStoneMode == 2 && !quiet && f.quirk == FishQuirk::None && (nextAirRand() % 130u) == 0) {
+                    f.quirk = FishQuirk::LoopRoll;
+                    f.quirkUntil = time + 1.15f;
+                    f.rollAngle = 0.0f;
+                    f.quirkMidFired = false;
+                    setFishMood(f, FishMood::Note, 1.8f);
+                    emitSound(SoundEvent::FlipWhoosh);
+                }
+            }
+        }
+    }
+    // 2.6. Gentle Bedside Sunrise Wake-Up Alarm scheduler & escalating dawn glow!
+    if (alarmEnabled && clockMin >= 0) {
+        const uint32_t todayCode = calDate.valid() ? calDate.code() : 1u;
+        const int targetMin = alarmMinutesOfDay();
+        const bool dismissedToday = (alarmDismissDay == todayCode && alarmDismissMin == targetMin);
+        const int minsUntil = (targetMin - clockMin + 1440) % 1440;
+        if (dismissedToday) {
+            sunriseGlow = std::max(0.0f, sunriseGlow - dt * 0.6f);
+        } else if (minsUntil == 0) {
+            if (!alarmRinging) triggerAlarmNow();
+        } else if (minsUntil >= 1 && minsUntil <= 3) {
+            // Smooth 3-minute pre-sunrise golden dawn glow before alarm rings!
+            const float targetGlow = clampf(float(4 - minsUntil) * 0.28f, 0.22f, 0.86f);
+            sunriseGlow += (targetGlow - sunriseGlow) * std::min(1.0f, dt * 1.2f);
+            for (int i = 0; i < activeFishCount; ++i) {
+                if (fish[i].activity == FishActivity::Hidden) {
+                    fish[i].wakeTime = std::min(fish[i].wakeTime, time + 1.5f + float(i) * 0.6f);
+                }
+            }
+        } else if (!alarmRinging) {
+            sunriseGlow = std::max(0.0f, sunriseGlow - dt * 0.5f);
+        }
+    }
+    if (alarmRinging) {
+        alarmRingElapsed += dt;
+        sunriseGlow = 1.0f;
+        if (alarmRingElapsed >= 120.0f) {
+            dismissAlarm(); // Auto-silence safely after 2 min if nobody is home
+        } else if (alarmRingElapsed >= alarmChimeNext) {
+            emitSound(SoundEvent::SunriseAlarm);
+            alarmChimeNext = alarmRingElapsed + 3.4f;
         }
     }
     // 3. Shy Shell-Swapping Mini Hermit Crab patrolling left-center sand (x=58..136)
@@ -8578,16 +8851,18 @@ void Scene::drawMidgroundWonder(uint16_t *p, float night, const uint8_t *rMap,
 }
 
 void Scene::drawForegroundWeather(uint16_t *p, float night) const {
-    if (wonder.type != WonderType::RainRainbow || wonder.stage != 0) return;
+    const bool wonderRain = (wonder.type == WonderType::RainRainbow && wonder.stage == 0);
     const float lvl = rainAudioLevel();
     if (lvl <= 0.02f) return;
+    const float rainClk = wonderRain ? wonder.elapsed : ambientTime;
     const uint16_t dropCore = rgb(int(248 - 45 * night), int(254 - 35 * night), int(255 - 16 * night));
     const uint16_t dropTint = rgb(int(146 - 48 * night), int(206 - 58 * night), int(236 - 36 * night));
     const uint16_t ringCol = rgb(int(246 - 45 * night), int(254 - 35 * night), int(255 - 16 * night));
     const uint16_t ringShadow = rgb(int(96 - 40 * night), int(164 - 55 * night), int(196 - 36 * night));
     // Gentle diagonal raindrop streaks falling into the upper water surface.
-    for (int i = 0; i < 16; ++i) {
-        const float cyc = fmodf(wonder.elapsed * (1.7f + (i % 4) * 0.35f) + i * 0.27f, 1.0f);
+    const int streakCount = wonderRain ? 16 : 10;
+    for (int i = 0; i < streakCount; ++i) {
+        const float cyc = fmodf(rainClk * (1.7f + (i % 4) * 0.35f) + i * 0.27f, 1.0f);
         const int rx = 18 + ((i * 37 + 11) % (W - 36));
         const int ry = int(cyc * 54.0f);
         const unsigned a = static_cast<unsigned>(clampf((1.0f - cyc * 0.55f) * lvl * 13.0f, 0.0f, 13.0f));
@@ -8602,9 +8877,10 @@ void Scene::drawForegroundWeather(uint16_t *p, float night) const {
             }
         }
     }
-    // 8 animated expanding double-ring concentric raindrop ripples across the top water surface!
-    for (int i = 0; i < 8; ++i) {
-        const float cyc = fmodf(wonder.elapsed * (0.78f + (i % 3) * 0.20f) + i * 0.37f, 1.0f);
+    // Expanding double-ring concentric raindrop ripples across the top water surface!
+    const int rippleCount = wonderRain ? 8 : 5;
+    for (int i = 0; i < rippleCount; ++i) {
+        const float cyc = fmodf(rainClk * (0.78f + (i % 3) * 0.20f) + i * 0.37f, 1.0f);
         const int cx = 36 + ((i * 41 + 17) % (W - 72));
         const int cy = 16 + (i % 3) * 8;
         const int rx = 3 + int(cyc * 16.0f);
@@ -10322,13 +10598,21 @@ static void drawSeasonDecorations(uint16_t *p, uint8_t season, float ambientTime
 void Scene::draw(uint16_t *p, bool includeHearts) const {
     if (!p) return;
     const float night = 1.0f - daylight;
-    const float warm = warmGlow * (1.0f - quietBlend);
+    const float warm = std::max(warmGlow * (1.0f - quietBlend), sunriseGlow * 0.85f);
     const uint8_t themeId = static_cast<uint8_t>(tankTheme);
-    const float thR = tankTheme == TankTheme::Sakura ? 1.13f : tankTheme == TankTheme::Aurora ? 0.76f : 1.0f;
-    const float thG = tankTheme == TankTheme::Sakura ? 0.94f : tankTheme == TankTheme::Aurora ? 1.05f : 1.0f;
-    const float thB = tankTheme == TankTheme::Sakura ? 1.04f : tankTheme == TankTheme::Aurora ? 1.18f : 1.0f;
-    const float thRAdd = tankTheme == TankTheme::Sakura ? 2.4f : 0.0f;
-    const float thBAdd = tankTheme == TankTheme::Aurora ? 2.2f : (tankTheme == TankTheme::Sakura ? 0.8f : 0.0f);
+    const float thR = tankTheme == TankTheme::Sakura ? 1.13f
+                    : tankTheme == TankTheme::Aurora ? 0.76f
+                    : tankTheme == TankTheme::Amber  ? 1.18f : 1.0f;
+    const float thG = tankTheme == TankTheme::Sakura ? 0.94f
+                    : tankTheme == TankTheme::Aurora ? 1.05f
+                    : tankTheme == TankTheme::Amber  ? 0.99f : 1.0f;
+    const float thB = tankTheme == TankTheme::Sakura ? 1.04f
+                    : tankTheme == TankTheme::Aurora ? 1.18f
+                    : tankTheme == TankTheme::Amber  ? 0.74f : 1.0f;
+    const float thRAdd = tankTheme == TankTheme::Sakura ? 2.4f
+                       : tankTheme == TankTheme::Amber  ? 2.8f : 0.0f;
+    const float thBAdd = tankTheme == TankTheme::Aurora ? 2.2f
+                       : tankTheme == TankTheme::Sakura ? 0.8f : 0.0f;
     const auto sceneColor = [night, warm, thR, thG, thB](int red, int green, int blue) {
         const float rScale = (1.0f - .68f * night) * (1.0f + .22f * warm) * thR;
         const float gScale = (1.0f - .52f * night) * (1.0f - .03f * warm) * thG;
@@ -10337,9 +10621,49 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                    std::min(255, int(green * gScale)),
                    std::min(255, int(blue * bScale)));
     };
+    const int farPx = int(parallaxX * 9.5f);
+    const int farPy = int(parallaxY * 3.0f);
+    const uint16_t farReefCol = tankTheme == TankTheme::Sakura ? sceneColor(142, 146, 186)
+                              : tankTheme == TankTheme::Aurora ? sceneColor(62, 118, 154)
+                              : tankTheme == TankTheme::Amber  ? sceneColor(164, 124, 98)
+                              : sceneColor(72, 148, 178);
+    // Helper: row-major distant reef dunes renderer (fast contiguous scanlines, also pre-baked into bgCache when flat!).
+    const auto drawFarReefDunes = [&](uint16_t *dst, int offX, int offY) {
+        uint8_t crestArr[160], ridgeArr[160];
+        int minY = 200;
+        for (int ci = 0; ci < 160; ++ci) {
+            const float wx = float(ci * 2 - offX);
+            const float h1 = fastSin(wx * 0.019f + 0.6f) * 14.0f + fastSin(wx * 0.043f + 2.1f) * 7.0f;
+            const float h2 = fastSin(wx * 0.027f + 3.4f) * 10.0f;
+            const int cY = std::max(148, std::min(198, int(178.0f + h1 + float(offY))));
+            const int rY = std::max(158, std::min(200, int(187.0f + h2 + float(offY))));
+            crestArr[ci] = static_cast<uint8_t>(cY);
+            ridgeArr[ci] = static_cast<uint8_t>(rY);
+            if (cY < minY) minY = cY;
+        }
+        const uint32_t pack3 = packRgb565(farReefCol) * 3u + 0x01004008u;
+        const uint32_t pack2 = packRgb565(farReefCol) * 2u + 0x01004008u;
+        for (int y = minY; y < 201; ++y) {
+            uint16_t *row = dst + y * W;
+            int ci = 0;
+            while (ci < 160) {
+                const uint8_t lvl = (y >= ridgeArr[ci]) ? 2u : (y >= crestArr[ci] ? 1u : 0u);
+                const int start = ci++;
+                while (ci < 160) {
+                    const uint8_t nl = (y >= ridgeArr[ci]) ? 2u : (y >= crestArr[ci] ? 1u : 0u);
+                    if (nl != lvl) break;
+                    ++ci;
+                }
+                if (lvl > 0u) {
+                    blendSpanFast(row, start * 2, ci * 2 - 1, lvl == 2u ? pack3 : pack2, lvl == 2u ? 13u : 14u);
+                }
+            }
+        }
+    };
     const bool tintActive = night > 0.004f || warm > 0.004f || tankTheme != TankTheme::Sunlit;
     uint8_t redMap[32], greenMap[64], blueMap[32];
     uint8_t fishRedMap[32], fishGreenMap[64], fishBlueMap[32];
+    const bool flatReefBake = (bgCache != nullptr && farPx == 0 && farPy == 0);
     if (tintActive) {
         const float rScale = (1.0f - .68f * night) * (1.0f + .20f * warm) * thR;
         const float gScale = (1.0f - .52f * night) * (1.0f - .04f * warm) * thG;
@@ -10357,15 +10681,18 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             fishGreenMap[i] = static_cast<uint8_t>(std::min(63.0f, i * (1.0f - .24f * night) + .5f));
         }
         if (bgCache) {
-            if (fabsf(night - cachedNight) > 0.004f || fabsf(warm - cachedWarm) > 0.004f || cachedTheme != themeId) {
+            if (fabsf(night - cachedNight) > 0.004f || fabsf(warm - cachedWarm) > 0.004f ||
+                cachedTheme != themeId || cachedReefBaked != flatReefBake) {
                 for (int i = 0; i < W * H; ++i) {
                     const uint16_t source = background_sprite::pixels[i];
                     bgCache[i] = uint16_t((redMap[(source >> 11) & 31] << 11) |
                                           (greenMap[(source >> 5) & 63] << 5) | blueMap[source & 31]);
                 }
+                if (flatReefBake) drawFarReefDunes(bgCache, 0, 0);
                 cachedNight = night;
                 cachedWarm = warm;
                 cachedTheme = themeId;
+                cachedReefBaked = flatReefBake;
             }
             std::memcpy(p, bgCache, W * H * sizeof(uint16_t));
         } else {
@@ -10377,11 +10704,13 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
     } else {
         if (bgCache) {
-            if (cachedNight != 0.0f || cachedWarm != 0.0f || cachedTheme != themeId) {
+            if (cachedNight != 0.0f || cachedWarm != 0.0f || cachedTheme != themeId || cachedReefBaked != flatReefBake) {
                 std::memcpy(bgCache, background_sprite::pixels, W * H * sizeof(uint16_t));
+                if (flatReefBake) drawFarReefDunes(bgCache, 0, 0);
                 cachedNight = 0.0f;
                 cachedWarm = 0.0f;
                 cachedTheme = themeId;
+                cachedReefBaked = flatReefBake;
             }
             std::memcpy(p, bgCache, W * H * sizeof(uint16_t));
         } else {
@@ -10459,6 +10788,26 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 blendPixel(p[my * W + mx], rgb(255, 242, 236), ma);
             }
         }
+    } else if (tankTheme == TankTheme::Amber) {
+        // Warm Lo-Fi Sunset Café Reef: honey-peach upper glow + lazy golden floating bokeh motes!
+        const uint32_t ambPack = packRgb565(rgb(255, 198, 128));
+        const unsigned baseA = night > 0.45f ? 2u : 3u;
+        for (int y = 24; y < 86; y += 2) {
+            const unsigned ra = y < 56 ? baseA : std::max(1u, baseA * unsigned(86 - y) / 30u);
+            blendSpanFast(p + y * W, 0, W - 1, ambPack * ra + 0x01004008u, 16u - ra);
+            if (y + 1 < H) blendSpanFast(p + (y + 1) * W, 0, W - 1, ambPack * ra + 0x01004008u, 16u - ra);
+        }
+        const uint16_t goldDust = rgb(255, 236, 168);
+        const uint16_t peachDust = rgb(255, 198, 152);
+        for (int m = 0; m < 10; ++m) {
+            const float cyc = fmodf(ambientTime * (0.032f + (m % 3) * 0.009f) + m * 0.13f, 1.0f);
+            const int mx = (24 + m * 31 + int(fastSin(ambientTime * 0.55f + m * 1.6f) * 12.0f + slosh * 0.6f) + W * 2) % W;
+            const int my = 34 + int(cyc * 158.0f);
+            const unsigned ma = 3u + unsigned((0.5f + 0.5f * fastSin(ambientTime * 2.1f + m * 1.9f)) * 6.0f);
+            if (mx >= 3 && mx < W - 3 && my >= 30 && my < H - 26) {
+                blendEllipse(p, mx, my, (m % 3 == 0) ? 2 : 1, (m % 3 == 0) ? 2 : 1, (m & 1) ? goldDust : peachDust, ma);
+            }
+        }
     } else if (daylight > 0.35f && !quiet) {
         // Live outdoor Clear/Cloudy/Windy upper-water lighting flourishes!
         const bool isClear = (liveWeather == WeatherKind::Clear);
@@ -10489,28 +10838,13 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
     }
     // LAYER 0 (3D Diorama Far Depth, z = -0.30): Hazy Distant Ocean Reef Silhouettes + 3D Glass Tank Interior Perspective Box!
-    const int farPx = int(parallaxX * 9.5f);
-    const int farPy = int(parallaxY * 3.0f);
     {
-        const uint16_t farReefCol = tankTheme == TankTheme::Sakura ? sceneColor(142, 146, 186)
-                                  : tankTheme == TankTheme::Aurora ? sceneColor(62, 118, 154)
-                                  : sceneColor(72, 148, 178);
-        const uint16_t farKelpCol = tankTheme == TankTheme::Sakura ? sceneColor(126, 134, 176)
-                                  : sceneColor(58, 134, 162);
-        const uint32_t reefPack = packRgb565(farReefCol) * 3u + 0x01004008u;
-        const uint32_t reefPack2 = packRgb565(farReefCol) * 2u + 0x01004008u;
-        // Rolling distant reef dunes behind the midwater (2px stepped columns -> super fast <0.2ms!)
-        for (int x = 0; x < W; x += 2) {
-            const float wx = float(x - farPx);
-            const float h1 = fastSin(wx * 0.019f + 0.6f) * 14.0f + fastSin(wx * 0.043f + 2.1f) * 7.0f;
-            const float h2 = fastSin(wx * 0.027f + 3.4f) * 10.0f;
-            const int crestY = std::max(146, std::min(198, int(178.0f + h1 + float(farPy))));
-            const int ridge2Y = std::max(158, std::min(200, int(187.0f + h2 + float(farPy))));
-            const int xEnd = std::min(W - 1, x + 1);
-            for (int y = crestY; y < 201; ++y) {
-                blendSpanFast(p + y * W, x, xEnd, (y >= ridge2Y) ? reefPack : reefPack2, (y >= ridge2Y) ? 13u : 14u);
-            }
+        if (!flatReefBake) {
+            drawFarReefDunes(p, farPx, farPy);
         }
+        const uint16_t farKelpCol = tankTheme == TankTheme::Sakura ? sceneColor(126, 134, 176)
+                                  : tankTheme == TankTheme::Amber  ? sceneColor(148, 114, 92)
+                                  : sceneColor(58, 134, 162);
         // 3 faint distant swaying deep-ocean kelp silhouettes anchored on the far ridge!
         constexpr int fkBase[3] = {56, 168, 266};
         for (int k = 0; k < 3; ++k) {
@@ -11582,6 +11916,27 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const int tcy = int(chestY + 0.5f);
         drawTreasureChest(p, tcx, tcy, time < chestOpenUntil, time, night, pRed, pGreen, pBlue);
     }
+    // v6.0 Hand-Painted Crayon Seabed Air Stone Bubbler + Effervescent Rising Micro-Bubble Curtain!
+    {
+        const int asx = int(airStoneX + 0.5f) + fgSandPx;
+        const int asy = int(airStoneY + 0.5f);
+        const float liftFrac = clampf((AirStoneDefaultY - airStoneY) / 90.0f, 0.0f, 1.0f);
+        blendEllipse(p, asx, int(AirStoneDefaultY) + 2, std::max(6, int(13.0f - liftFrac * 5.0f)), 2,
+                     sceneColor(96, 86, 76), static_cast<unsigned>(std::max(2, int(5.0f - liftFrac * 3.0f))));
+        if (airStoneMode > 0 && !airStoneDragged) {
+            const unsigned fizzA = airStoneMode == 2 ? 5u : 3u;
+            blendEllipse(p, asx - 1, asy - 9, airStoneMode == 2 ? 12 : 9, 4, rgb(212, 248, 255), fizzA);
+        }
+        drawV4Sprite(p, v4_sprites::air_stone, asx, asy - 4, false, pRed, pGreen, pBlue);
+        for (const auto &ab : airBubbles) {
+            if (!ab.active) continue;
+            const int bx = int(ab.x + 0.5f) + fgSandPx;
+            const int by = int(ab.y + 0.5f);
+            if (bx >= 3 && bx < W - 3 && by >= 24 && by < H - 4) {
+                drawBubble(p, bx, by, int(ab.r + 0.5f), night);
+            }
+        }
+    }
     // Shy Shell-Swapping Mini Hermit Crab patrolling left-center sand (with optional spare shiny shell!).
     {
         if (hermit.spareActive) {
@@ -12250,36 +12605,63 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const uint32_t refractPack = packRgb565(crest) * 2u + 0x01004008u;
         const float waveAmp = 1.15f + (windySurf ? 1.55f : 0.0f) + (rainSurf ? 1.10f : 0.0f)
                             + disturbance * 3.4f + std::min(1.8f, fabsf(sloshVelocity) * 0.045f);
-        for (int x = 0; x < W; x += 2) {
-            const int xEnd = std::min(W - 1, x + 1);
+        // Row-major Waterline + Snell's Window ceiling renderer (contiguous cache-friendly spans -> 3x faster!).
+        uint8_t syArr[160], syBackArr[160];
+        int maxSy = 2;
+        for (int ci = 0; ci < 160; ++ci) {
+            const int x = ci * 2;
             const float slope = (1.0f - 2.0f * float(x) / float(W - 1)) * slosh;
             const float fx = float(x);
             const float waveF = (fastSin(fx * 0.048f - waterWavePhase) + 0.42f * fastSin(fx * 0.095f + waterWavePhase * 1.35f)) * waveAmp;
             const float waveB = fastSin(fx * 0.042f + waterWavePhase * 0.72f + 1.4f) * (waveAmp * 0.75f);
             const int sy = std::max(2, std::min(38, int(baseY + slope + waveF + 0.5f)));
             const int syBack = std::max(1, std::min(sy - 1, int(baseY - 2.2f + slope * 0.88f + waveB + 0.5f)));
-            for (int y = 0; y < syBack; ++y) {
-                blendSpanFast(p + y * W, x, xEnd, airPack, airInv);
-            }
-            for (int y = syBack; y < sy; ++y) {
-                blendSpanFast(p + y * W, x, xEnd, backPack, backInv);
-            }
-            if (sy < H) blendSpanFast(p + sy * W, x, xEnd, foamPack, foamInv);
-            if (sy + 1 < H) blendSpanFast(p + (sy + 1) * W, x, xEnd, crestPack, crestInv);
-            if (sy + 2 < H) blendSpanFast(p + (sy + 2) * W, x, xEnd, refractPack, 14u);
-            // Underwater Snell's Window mirror ceiling shimmer right beneath the waves (deepens with forward tilt!)
-            const int snellH = 3 + int(clampf(tiltY * 4.0f, 0.0f, 3.0f));
-            for (int sd = 3; sd <= 2 + snellH; ++sd) {
-                const int wy = sy + sd;
-                if (wy >= H) break;
-                const float sh = fastSin(fx * 0.075f + waterWavePhase * 1.15f + float(sd) * 0.9f);
-                if (sh > 0.15f) {
-                    const unsigned sa = (sd <= 4) ? 2u : 1u;
-                    blendSpanFast(p + wy * W, x, xEnd, packRgb565(foam) * sa + 0x01004008u, 16u - sa);
+            syArr[ci] = static_cast<uint8_t>(sy);
+            syBackArr[ci] = static_cast<uint8_t>(syBack);
+            if (sy > maxSy) maxSy = sy;
+        }
+        const int snellH = 3 + int(clampf(tiltY * 4.0f, 0.0f, 3.0f));
+        const int maxY = std::min(H - 1, maxSy + 2 + snellH);
+        const uint32_t snell2 = packRgb565(foam) * 2u + 0x01004008u;
+        const uint32_t snell1 = packRgb565(foam) * 1u + 0x01004008u;
+        for (int y = 0; y <= maxY; ++y) {
+            uint16_t *row = p + y * W;
+            int ci = 0;
+            while (ci < 160) {
+                const int sy = syArr[ci];
+                const int sb = syBackArr[ci];
+                uint8_t zone = 0;
+                if (y < sb) zone = 1;
+                else if (y < sy) zone = 2;
+                else if (y == sy) zone = 3;
+                else if (y == sy + 1) zone = 4;
+                else if (y == sy + 2) zone = 5;
+                else if (y <= sy + 2 + snellH) {
+                    const float sh = fastSin(float(ci * 2) * 0.075f + waterWavePhase * 1.15f + float(y - sy) * 0.9f);
+                    zone = (sh > 0.15f) ? ((y <= sy + 4) ? 6u : 7u) : 0u;
                 }
-            }
-            if ((tiltedOrSloshing || windySurf) && sy + 3 < H && ((x >> 2) & 3) == 0) {
-                blendPixel(p[(sy + 3) * W + x], foam, 6);
+                const int start = ci++;
+                if (zone <= 5) {
+                    while (ci < 160) {
+                        const int nsy = syArr[ci], nsb = syBackArr[ci];
+                        uint8_t nz = 0;
+                        if (y < nsb) nz = 1;
+                        else if (y < nsy) nz = 2;
+                        else if (y == nsy) nz = 3;
+                        else if (y == nsy + 1) nz = 4;
+                        else if (y == nsy + 2) nz = 5;
+                        if (nz != zone) break;
+                        ++ci;
+                    }
+                }
+                const int x0 = start * 2, x1 = ci * 2 - 1;
+                if (zone == 1) blendSpanFast(row, x0, x1, airPack, airInv);
+                else if (zone == 2) blendSpanFast(row, x0, x1, backPack, backInv);
+                else if (zone == 3) blendSpanFast(row, x0, x1, foamPack, foamInv);
+                else if (zone == 4) blendSpanFast(row, x0, x1, crestPack, crestInv);
+                else if (zone == 5) blendSpanFast(row, x0, x1, refractPack, 14u);
+                else if (zone == 6) blendSpanFast(row, x0, x1, snell2, 14u);
+                else if (zone == 7) blendSpanFast(row, x0, x1, snell1, 15u);
             }
         }
         // Short-lived glossy bubbles rise from the sand when the tank is shaken.
@@ -12473,25 +12855,30 @@ static void chevron(uint16_t *p, int x, int y, int direction, uint16_t color) {
 
 static void drawFrostedCircleBadge(uint16_t *p, int cx, int cy, int r,
                                    uint16_t rimCol, uint16_t fillCol, unsigned fillAlpha, bool darkGlass = false) {
-    // Soft translucent watercolor drop shadow + frosted warm cream-glass pill + refined 1px storybook indigo rim!
+    // Soft translucent watercolor drop shadow + frosted warm cream-glass pill + fast exact 1px storybook indigo rim!
     blendEllipse(p, cx, cy + 2, r, r - 1, rgb(24, 52, 74), 3);
     if (fillAlpha >= 16u) {
         ellipse(p, cx, cy, r - 1, r - 1, fillCol);
     } else {
         blendEllipse(p, cx, cy, r - 1, r - 1, fillCol, fillAlpha);
     }
-    // Delicate top crescent glass sheen
     blendEllipse(p, cx, cy - r / 2 + 1, r - 4, 2, rgb(255, 255, 250), darkGlass ? 4u : 8u);
+    // Exact zero-sqrtf incremental circle rim tracer (touches only ~56 rim pixels instead of 625!)
     const int outer2 = r * r + r / 2;
     const int inner2 = (r - 1) * (r - 1) - 1;
-    for (int dy = -r; dy <= r; ++dy) {
-        const int py = cy + dy;
-        if (py < 0 || py >= H) continue;
-        for (int dx = -r; dx <= r; ++dx) {
-            const int d2 = dx * dx + dy * dy;
-            if (d2 >= inner2 && d2 <= outer2) {
-                const int px = cx + dx;
-                if (px >= 0 && px < W) blendPixel(p[py * W + px], rimCol, 13);
+    int ox = r, ix = r - 1;
+    for (int dy = 0; dy <= r; ++dy) {
+        const int dy2 = dy * dy;
+        while (ox > 0 && ox * ox + dy2 > outer2) --ox;
+        while (ix > 0 && ix * ix + dy2 >= inner2) --ix;
+        const int rx0 = (dy2 >= inner2) ? 0 : (ix + 1);
+        for (int s = 0; s < (dy ? 2 : 1); ++s) {
+            const int py = s ? (cy - dy) : (cy + dy);
+            if (py < 0 || py >= H) continue;
+            uint16_t *row = p + py * W;
+            for (int dx = rx0; dx <= ox; ++dx) {
+                if (cx + dx >= 0 && cx + dx < W) blendPixel(row[cx + dx], rimCol, 13);
+                if (dx > 0 && cx - dx >= 0 && cx - dx < W) blendPixel(row[cx - dx], rimCol, 13);
             }
         }
     }
@@ -12505,19 +12892,24 @@ static void drawFrostedPillCard(uint16_t *p, int x, int y, int w, int h, int cr,
     const unsigned flInv = 16u - fillAlpha;
     const uint32_t hiPack = packRgb565(rgb(255, 255, 250)) * (darkGlass ? 3u : 7u) + 0x01004008u;
     const unsigned hiInv = darkGlass ? 13u : 9u;
+    // Precompute integer quarter-circle insets (zero sqrtf calls per frame!)
+    uint8_t cornerInset[16]{};
+    const int rLim = std::min(r, 15);
+    int cxHalf = r;
+    for (int d = 0; d <= rLim; ++d) {
+        while (cxHalf > 0 && cxHalf * cxHalf + d * d > r * r + r / 2) --cxHalf;
+        cornerInset[d] = static_cast<uint8_t>(std::max(0, r - cxHalf));
+    }
     for (int ry = 0; ry < h; ++ry) {
         int inset = 0;
         if (ry < r) {
-            const int d = r - ry;
-            inset = r - int(sqrtf(float(std::max(0, r * r - d * d))) + 0.5f);
+            inset = cornerInset[std::min(rLim, r - ry)];
         } else if (ry >= h - r) {
-            const int d = ry - (h - 1 - r);
-            inset = r - int(sqrtf(float(std::max(0, r * r - d * d))) + 0.5f);
+            inset = cornerInset[std::min(rLim, ry - (h - 1 - r))];
         }
         const int lx = std::max(0, x + inset);
         const int rx = std::min(W - 1, x + w - 1 - inset);
         if (lx > rx) continue;
-        // Soft drop shadow 2px underneath
         if (y + ry + 2 >= 0 && y + ry + 2 < H) {
             blendSpanFast(p + (y + ry + 2) * W, lx, rx, shPack, 13u);
         }
@@ -13285,7 +13677,20 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         return (W - bw) / 2;
     };
     const int bannerY = (scene.pureView() == PureViewMode::BigClock && !showHud) ? 10 : 39;
-    if (power && power->shutdownHold > 0.01f) {
+    if (scene.isAlarmRinging()) {
+        // Gentle glowing Sunrise Wake-Up Bedside Alarm card (tap anywhere or flip board to dismiss!)
+        const int bw = 186, bh = 46;
+        const int bx = (W - bw) / 2, by = 42;
+        const float pulse = 0.5f + 0.5f * fastSin(scene.time * 5.0f);
+        const uint16_t rim = pulse > 0.5f ? rgb(242, 148, 72) : rgb(216, 118, 68);
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 12, rim);
+        roundedCard(pixels, bx, by, bw, bh, 10, rgb(255, 246, 214));
+        ellipse(pixels, bx + 18, by + 16, 7, 7, rgb(255, 188, 76));
+        ellipse(pixels, bx + 17, by + 15, 4, 4, rgb(255, 240, 164));
+        drawLabel(pixels, bx + 31, by + 6, guide_text::bannerAlarmWake, rgb(39, 47, 78));
+        drawLabel(pixels, bx + (bw - int(guide_text::bannerAlarmHint.w)) / 2, by + 26,
+                  guide_text::bannerAlarmHint, rgb(186, 88, 62));
+    } else if (power && power->shutdownHold > 0.01f) {
         const int bw = 128, bh = 30;
         const int bx = bannerX(bw), by = bannerY;
         roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
@@ -13334,6 +13739,32 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 194));
         drawStarBadge(pixels, bx + 11, by + 12, true);
         drawLabel(pixels, bx + 20, by + (bh - bLbl.h) / 2, bLbl, rgb(39, 47, 78));
+    } else if (scene.alarmWakeBannerActive()) {
+        const auto &wLbl = guide_text::bannerAlarmWake;
+        const int bw = wLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(232, 138, 64));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 206));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - wLbl.h) / 2, wLbl, rgb(39, 47, 78));
+    } else if (scene.chimeConcertBannerActive()) {
+        const auto &cLbl = guide_text::bannerChimeConcert;
+        const int bw = cLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 236, 246));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - cLbl.h) / 2, cLbl, rgb(39, 47, 78));
+    } else if (scene.airBannerActive()) {
+        const uint8_t am = scene.airBannerMode();
+        const auto &aLbl = am == 0 ? guide_text::bannerAirOff
+                         : am == 1 ? guide_text::bannerAirSoft : guide_text::bannerAirRich;
+        const int bw = aLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, am == 0 ? rgb(228, 238, 240) : rgb(206, 246, 250));
+        drawStarBadge(pixels, bx + 11, by + 12, am > 0);
+        drawLabel(pixels, bx + 20, by + (bh - aLbl.h) / 2, aLbl, rgb(39, 47, 78));
     } else if (scene.studioSyncedBannerActive()) {
         const auto &sLbl = guide_text::studioSyncedBanner;
         const int bw = sLbl.w + 26, bh = 24;
@@ -13572,16 +14003,23 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         roundedCard(p, 10, 126, 300, 93, 12, ink);
         roundedCard(p, 12, 128, 296, 89, 10, cream);
         const auto &thLbl = scene.theme() == TankTheme::Sakura ? guide_text::themeSakura
-                          : scene.theme() == TankTheme::Aurora ? guide_text::themeAurora : guide_text::themeSunlit;
+                          : scene.theme() == TankTheme::Aurora ? guide_text::themeAurora
+                          : scene.theme() == TankTheme::Amber  ? guide_text::themeAmber
+                          : guide_text::themeSunlit;
         const uint16_t thCol = scene.theme() == TankTheme::Sakura ? rgb(255, 208, 224)
-                             : scene.theme() == TankTheme::Aurora ? rgb(164, 224, 246) : rgb(255, 236, 164);
+                             : scene.theme() == TankTheme::Aurora ? rgb(164, 224, 246)
+                             : scene.theme() == TankTheme::Amber  ? rgb(255, 210, 152)
+                             : rgb(255, 236, 164);
         const auto pr = scene.currentEcoPreset();
         const auto &prLbl = pr == EcoPreset::Custom ? guide_text::presetCustom
                           : pr == EcoPreset::SakuraKoi ? guide_text::presetSakura
-                          : pr == EcoPreset::AuroraIce ? guide_text::presetArctic : guide_text::presetReef;
+                          : pr == EcoPreset::AuroraIce ? guide_text::presetArctic
+                          : pr == EcoPreset::AmberCafe ? guide_text::presetAmber
+                          : guide_text::presetReef;
         const uint16_t prCol = pr == EcoPreset::Custom ? rgb(232, 238, 240)
                              : pr == EcoPreset::SakuraKoi ? rgb(255, 220, 232)
-                             : pr == EcoPreset::AuroraIce ? rgb(186, 232, 250) : mint;
+                             : pr == EcoPreset::AuroraIce ? rgb(186, 232, 250)
+                             : pr == EcoPreset::AmberCafe ? rgb(255, 218, 168) : mint;
         drawLabel(p, 22, 132, guide_text::lblThemeShort, ink);
         roundedCard(p, 54, 131, 96, 19, 7, ink);
         roundedCard(p, 56, 133, 92, 15, 5, thCol);
@@ -13640,14 +14078,25 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         drawStepBtn(236, "+", cream);
         drawAsciiText(p, 149, 95, ":", tealSub, 2);
 
-        // Card 2: Follow-Time ("Curtain") / Bubble Clock / Auto Screen-Off / Glass Mist!
+        // Card 2 (4 crisp 2-column symmetric rows):
+        // Row 0: 护眼调光 + 昼夜跟随 | Row 1: 整点报时 + 气泡时钟
+        // Row 2: 日出闹钟 + 自动息屏 | Row 3: 玻璃水雾 + 喝水提醒
         roundedCard(p, 10, 126, 300, 93, 12, ink);
         roundedCard(p, 12, 128, 296, 89, 10, cream);
+        // Row 0: Eye-Care Auto-Dim (left) + Follow-Time Day/Night (right)
+        drawLabel(p, 22, 132, guide_text::lblDimShort, ink);
+        roundedCard(p, 54, 131, 96, 19, 7, ink);
+        roundedCard(p, 56, 133, 92, 15, 5, scene.isAutoDimEnabled() ? mint : rgb(228, 236, 236));
+        const auto &dimLbl = scene.isAutoDimEnabled() ? guide_text::optOn : guide_text::optOff;
+        drawLabel(p, 56 + (92 - dimLbl.w) / 2, 133 + (15 - dimLbl.h) / 2, dimLbl, ink);
+        drawLabel(p, 162, 132, guide_text::lblDayShort, ink);
         const auto &autoLbl = !scene.isAutoDayNight() ? guide_text::optManual
                             : scene.isCurtainActive() ? guide_text::optCurtain : guide_text::optAuto;
         const uint16_t autoCol = !scene.isAutoDayNight() ? rgb(228, 236, 236)
                                : scene.isCurtainActive() ? rgb(255, 224, 166) : mint;
-        drawRow(131, guide_text::lblAutoDay, autoLbl, autoCol);
+        roundedCard(p, 194, 131, 102, 19, 7, ink);
+        roundedCard(p, 196, 133, 98, 15, 5, autoCol);
+        drawLabel(p, 196 + (98 - autoLbl.w) / 2, 133 + (15 - autoLbl.h) / 2, autoLbl, ink);
         // Row 1: Daytime Hourly Wind-Chime (left) + Top Bubble Clock (right) paired cleanly!
         drawLabel(p, 22, 153, guide_text::lblChimeShort, ink);
         roundedCard(p, 54, 152, 96, 19, 7, ink);
@@ -13659,11 +14108,26 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         roundedCard(p, 196, 154, 98, 15, 5, scene.isBubbleClockShown() ? rgb(174, 228, 238) : rgb(228, 236, 236));
         const auto &clLbl = scene.isBubbleClockShown() ? guide_text::optOn : guide_text::optOff;
         drawLabel(p, 196 + (98 - clLbl.w) / 2, 154 + (15 - clLbl.h) / 2, clLbl, ink);
+        // Row 2: Gentle Sunrise Wake-Up Alarm (left) + Auto Screen-Off (right)!
+        drawLabel(p, 22, 174, guide_text::lblAlarmShort, ink);
+        roundedCard(p, 54, 173, 96, 19, 7, ink);
+        roundedCard(p, 56, 175, 92, 15, 5, scene.isAlarmEnabled() ? peach : rgb(228, 236, 236));
+        if (scene.isAlarmEnabled()) {
+            char alBuf[10];
+            snprintf(alBuf, sizeof(alBuf), "%02u:%02u", unsigned(scene.alarmHourValue()), unsigned(scene.alarmMinuteValue()));
+            const int aw = asciiTextWidth(alBuf, 1);
+            drawAsciiText(p, 56 + (92 - aw) / 2, 179, alBuf, ink, 1);
+        } else {
+            drawLabel(p, 56 + (92 - guide_text::optOff.w) / 2, 175 + (15 - guide_text::optOff.h) / 2, guide_text::optOff, ink);
+        }
+        drawLabel(p, 162, 174, guide_text::lblSleepShort, ink);
         const uint8_t sleepM = scene.autoSleepMinutes();
         const auto &sleepLbl = sleepM == 5 ? guide_text::opt5m
                              : sleepM == 15 ? guide_text::opt15m
                              : sleepM == 30 ? guide_text::opt30m : guide_text::optAlways;
-        drawRow(173, guide_text::lblAutoSleep, sleepLbl, sleepM > 0 ? mint : rgb(228, 236, 236));
+        roundedCard(p, 194, 173, 102, 19, 7, ink);
+        roundedCard(p, 196, 175, 98, 15, 5, sleepM > 0 ? mint : rgb(228, 236, 236));
+        drawLabel(p, 196 + (98 - sleepLbl.w) / 2, 175 + (15 - sleepLbl.h) / 2, sleepLbl, ink);
         // Row 3: Glass Mist & Hydrate Reminder paired side-by-side cleanly!
         drawLabel(p, 22, 195, guide_text::lblMistShort, ink);
         roundedCard(p, 54, 194, 96, 19, 7, ink);

@@ -13,7 +13,7 @@ public:
     enum class Action {
         None, Single, Pinch, PinchTick,
         ToggleQuiet, ToggleMute, ToggleAmbient, CycleBrightness,
-        ToggleAutoDay, ToggleBubbleClock, ToggleHourlyChime, CycleAutoSleep, CycleTheme, CycleEcoPreset,
+        ToggleAutoDay, ToggleAutoDim, CycleAlarm, ToggleBubbleClock, ToggleHourlyChime, CycleAutoSleep, CycleTheme, CycleEcoPreset,
         RandomizeTank, ResetDefaultLayout, ClearCacheConfirmed,
         CyclePureView, TogglePureViewQuick, ToggleGlassMist, CycleHydrate, PeekHud, SyncNetwork, StartWifiPortal,
         ClockHourDec, ClockHourInc, ClockMinDec, ClockMinInc, SaveClockTime,
@@ -506,13 +506,17 @@ private:
                 if (start.x >= 174 && start.x <= 232) return Action::ClockMinDec;
                 if (start.x >= 234 && start.x <= 296) return Action::ClockMinInc;
             }
+            if (start.y >= 128 && start.y < 151) {
+                if (start.x >= 20 && start.x <= 158) return Action::ToggleAutoDim;
+                if (start.x >= 160 && start.x <= 306) return Action::ToggleAutoDay;
+            }
             if (start.y >= 151 && start.y < 173) {
                 if (start.x >= 20 && start.x <= 158) return Action::ToggleHourlyChime;
                 if (start.x >= 160 && start.x <= 306) return Action::ToggleBubbleClock;
             }
-            if (start.x >= 165 && start.x <= 306) {
-                if (start.y >= 128 && start.y < 151) return Action::ToggleAutoDay;
-                if (start.y >= 173 && start.y < 195) return Action::CycleAutoSleep;
+            if (start.y >= 173 && start.y < 195) {
+                if (start.x >= 20 && start.x <= 158) return Action::CycleAlarm;
+                if (start.x >= 160 && start.x <= 306) return Action::CycleAutoSleep;
             }
             if (start.y >= 195 && start.y < 219) {
                 if (start.x >= 20 && start.x <= 158) return Action::ToggleGlassMist;

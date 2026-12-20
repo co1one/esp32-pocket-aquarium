@@ -99,7 +99,8 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
         out, outCap,
         "{\"v\":4,\"prog\":\"%s\",\"col\":\"%s\",\"won\":\"%s\",\"stat\":\"%s\","
         "\"lay\":\"%s\",\"hats\":\"%s\",\"pin\":%lu,\"chest\":%d,\"theme\":%u,"
-        "\"amb\":%u,\"dgd\":%lu,\"dgm\":%u,\"bdg\":%u,\"wish\":%u,\"fm\":%lu}",
+        "\"amb\":%u,\"dgd\":%lu,\"dgm\":%u,\"bdg\":%u,\"wish\":%u,\"fm\":%lu,"
+        "\"airx\":%d,\"airm\":%u,\"alon\":%u,\"alm\":%d,\"adim\":%u}",
         hProg, hCol, hWon, hStat, hLay, hHats,
         static_cast<unsigned long>(scene.pinnedMask()),
         int(scene.chestPositionX() + 0.5f),
@@ -109,7 +110,12 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
         unsigned(scene.dailyGoalMask()),
         unsigned(scene.milestoneBadgesMask()),
         unsigned(scene.starWishCount()),
-        static_cast<unsigned long>(scene.totalFocusMinutes));
+        static_cast<unsigned long>(scene.totalFocusMinutes),
+        int(scene.airStonePositionX() + 0.5f),
+        unsigned(scene.airStoneLevel()),
+        scene.isAlarmEnabled() ? 1u : 0u,
+        scene.alarmMinutesOfDay(),
+        scene.isAutoDimEnabled() ? 1u : 0u);
     return (n > 0 && size_t(n) < outCap) ? size_t(n) : 0;
 }
 
@@ -165,6 +171,14 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
         scene.restoreMilestoneBadges(uint8_t(bdg), uint16_t(wish));
     }
     if (findUlong("\"fm\"", v)) scene.totalFocusMinutes = uint32_t(v);
+    if (findUlong("\"airx\"", v) && v >= 26 && v <= unsigned(W - 26)) scene.setAirStonePositionX(float(v));
+    if (findUlong("\"airm\"", v) && v <= 2) scene.setAirStoneMode(uint8_t(v));
+    unsigned long alon = 0, alm = 450;
+    if (findUlong("\"alon\"", alon)) {
+        findUlong("\"alm\"", alm);
+        scene.setAlarm(alon != 0, uint8_t((alm / 60) % 24), uint8_t(alm % 60));
+    }
+    if (findUlong("\"adim\"", v)) scene.setAutoDim(v != 0);
     scene.collectionDirty = scene.wonderDirty = scene.statsDirty = scene.layoutDirty = true;
     scene.pinnedDirty = scene.dailyGoalsDirty = scene.hatsDirty = scene.badgesDirty = true;
     return true;
@@ -174,39 +188,81 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
 #include <WiFi.h>
 #include <WebServer.h>
 
-// Phone Wireless Studio 2.0 (100% offline-capable in SoftAP or LAN, 0 Wi-Fi power when closed!).
+// Phone Wireless Studio 3.0 (100% offline-capable in SoftAP or LAN, 0 Wi-Fi power when closed!).
 static const char kPhoneStudioHtml[] PROGMEM = R"HTML(<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>口袋蜡笔鱼缸 · 手机小屋 2.0</title>
+<title>口袋蜡笔鱼缸 · 手机小屋 3.0</title>
 <style>
-body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
+body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
 .card{max-width:420px;margin:0 auto 12px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:13px;box-shadow:0 3px 0 #c6e2e4}
 h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:0 0 7px;color:#2c7080}
 p{font-size:12.5px;margin:3px 0 8px;color:#4a6170;line-height:1.45}
 img{width:100%;border-radius:10px;border:2px solid #272f4e;image-rendering:pixelated;background:#bfe8ee;display:block}
 .btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:10px;margin-top:8px;border-radius:11px;border:2px solid #272f4e;font-weight:700;font-size:13.5px;text-decoration:none;color:#272f4e;background:#a8ecd4;cursor:pointer}
 .btn.peach{background:#ffd8c2}.btn.sky{background:#bceaf4}.btn.gold{background:#ffea9e}.btn.sub{background:#e4f2f4;font-size:12.5px;padding:8px}
-input[type=text],select{width:100%;box-sizing:border-box;padding:9px;margin-top:6px;border-radius:10px;border:2px solid #272f4e;font-size:14px;background:#fff;color:#272f4e}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:6px}
+.chip{padding:7px 4px;border-radius:10px;border:2px solid #272f4e;background:#fff;font-weight:700;font-size:12px;color:#272f4e;cursor:pointer;text-align:center}
+.chip.mint{background:#c2f2df}.chip.peach{background:#ffdec8}.chip.sky{background:#c6eef8}.chip.gold{background:#fff0b4}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.thumb{border:2px solid #272f4e;border-radius:8px;overflow:hidden;cursor:pointer;background:#d2eef2;text-align:center;font-size:11px;padding-bottom:2px}
+.thumb.sel{border-color:#e8745a;box-shadow:0 0 0 2px #ffcab8}
+.thumb img{border:0;border-radius:0;margin-bottom:2px}
+input[type=text],input[type=time],select{width:100%;box-sizing:border-box;padding:9px;margin-top:6px;border-radius:10px;border:2px solid #272f4e;font-size:14px;background:#fff;color:#272f4e}
 .msg{margin-top:6px;font-size:12.5px;font-weight:700;color:#267a5c;min-height:16px}
+label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:#2c7080;font-weight:700}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 2.0</h1>
-<p>漂流瓶悄悄话：<b id="nc">0</b>/4 条 · 爱鱼昵称：<b id="nmc">0</b>/8 个</p>
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 3.0</h1>
+<p>拍立得相册：<b id="gc">0</b>/6 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8</p>
 </div>
 <div class="card">
-<h2>📸 拍立得鱼缸合影</h2>
+<h2>📸 拍立得成长相册墙（最多存 6 张）</h2>
 <img id="pic" src="/photo.bmp" alt="Aquarium Polaroid">
-<a class="btn" href="/photo.bmp" download="aquarium_polaroid.bmp">保存拍立得合影到相册</a>
+<a id="dlpic" class="btn" href="/photo.bmp" download="aquarium_polaroid.bmp">保存当前选中拍立得到相册</a>
+<div class="thumbs" id="gal"></div>
 </div>
 <div class="card">
-<h2>🕒 手机一键毫秒校时（无需外网）</h2>
-<p>直接把你手机当前的精准日期与时间同步写入鱼缸 RTC 时钟。</p>
+<h2>🎬 手机一键遥控展示台</h2>
+<p>拍视频/给朋友展示鱼缸超顺手！点击立即下发指令：</p>
+<label class="chk"><input id="autoex" type="checkbox" checked> 点按奇遇/特效后自动退屏播放</label>
+<div class="grid">
+<button class="chip sky" onclick="rem('wonder',0)">🐳 蓝鲸</button>
+<button class="chip sky" onclick="rem('wonder',1)">🪁 蝠鲼</button>
+<button class="chip gold" onclick="rem('wonder',2)">🚤 潜艇</button>
+<button class="chip peach" onclick="rem('wonder',3)">🧜 美人鱼</button>
+<button class="chip sky" onclick="rem('wonder',4)">🌙 月水母</button>
+<button class="chip peach" onclick="rem('wonder',5)">🍾 漂流瓶</button>
+<button class="chip mint" onclick="rem('wonder',6)">🌈 阵雨虹</button>
+<button class="chip sky" onclick="rem('wonder',7)">✨ 蓝眼泪</button>
+<button class="chip gold" onclick="rem('wonder',8)">🏮 灯笼鱼</button>
+</div>
+<div class="grid2">
+<button class="chip peach" onclick="rem('fairy',0)">🌟 撒彩虹仙女饵</button>
+<button class="chip mint" onclick="rem('airstone',0)">🫧 切换氧气石</button>
+<button class="chip gold" onclick="rem('snap',0)">📷 唤鱼拍合影</button>
+<button class="chip sky" onclick="rem('alarmtest',0)">🌅 试听日出闹钟</button>
+</div>
+<div class="grid2">
+<button class="chip" onclick="rem('theme',0)">☀ 阳光浅海</button>
+<button class="chip peach" onclick="rem('theme',1)">🌸 樱花春海</button>
+<button class="chip sky" onclick="rem('theme',2)">🌌 极光深海</button>
+<button class="chip gold" onclick="rem('theme',3)">☕ 琥珀夕海</button>
+</div>
+<div class="msg" id="rmsg"></div>
+</div>
+<div class="card">
+<h2>🕒 手机一键校时 &amp; 自定义日出闹钟</h2>
 <button class="btn sky" onclick="syncTime()">立即用手机时间校准鱼缸</button>
+<div class="grid2" style="margin-top:8px">
+<input id="altm" type="time" value="07:30">
+<select id="alon"><option value="1">闹钟开启</option><option value="0">闹钟关闭</option></select>
+</div>
+<button class="btn gold" onclick="saveAlarm()">保存日出唤醒闹钟</button>
 <div class="msg" id="tmsg"></div>
 </div>
 <div class="card">
 <h2>🏷️ 给爱鱼起专属中文昵称</h2>
-<p>给喜欢的鱼起个名字（最多约 6 个汉字），图鉴和轻点小鱼时都会浮现名牌！</p>
 <select id="sp">
 <option value="0">#1 金鱼</option><option value="1">#2 蓝倒吊</option><option value="2">#3 蓝红斗鱼</option>
 <option value="3">#4 小丑鱼</option><option value="4">#5 珍珠马甲</option><option value="5">#6 孔雀鱼</option>
@@ -233,29 +289,59 @@ input[type=text],select{width:100%;box-sizing:border-box;padding:9px;margin-top:
 </div>
 <div class="card">
 <h2>💾 完整存档备份与恢复</h2>
-<p>一键保存或恢复全部鱼群、亲密度、奇遇、摆件、帽饰与成就记录。</p>
 <a class="btn" href="/backup.json" download="aquarium_backup.json">导出备份文件 (.json)</a>
 <input id="bkfile" type="file" accept=".json,application/json" style="margin-top:8px;font-size:12px">
 <button class="btn sub" onclick="restoreBk()">上传并恢复备份</button>
 <div class="msg" id="bmsg"></div>
 </div>
 <script>
-async function refreshStatus(){try{const r=await fetch('/status');const j=await r.json();document.getElementById('nc').textContent=j.notes;document.getElementById('nmc').textContent=j.names;}catch(e){}}
+let curSlot=-1;
+function selPhoto(s){
+  curSlot=s;
+  const u=s<0?'/photo.bmp':'/photo.bmp?slot='+s;
+  document.getElementById('pic').src=u+'&t='+Date.now();
+  const dl=document.getElementById('dlpic');dl.href=u;dl.download='aquarium_snap_'+(s<0?'live':(s+1))+'.bmp';
+  document.querySelectorAll('.thumb').forEach(el=>el.classList.toggle('sel',Number(el.dataset.s)===s));
+}
+async function refreshStatus(){
+  try{
+    const r=await fetch('/status');const j=await r.json();
+    document.getElementById('nc').textContent=j.notes;
+    document.getElementById('nmc').textContent=j.names;
+    document.getElementById('gc').textContent=j.gallery||0;
+    if(j.alarm){document.getElementById('altm').value=j.alarm;document.getElementById('alon').value=j.alarmOn?'1':'0';}
+    const g=document.getElementById('gal');g.innerHTML='';
+    const cnt=j.gallery||0;
+    for(let i=0;i<cnt;i++){
+      const d=document.createElement('div');d.className='thumb'+(i===0?' sel':'');d.dataset.s=i;
+      d.innerHTML=`<img src="/photo.bmp?slot=${i}" loading="lazy">#${i+1}`;
+      d.onclick=()=>selPhoto(i);g.appendChild(d);
+    }
+    if(cnt>0&&curSlot<0)selPhoto(0);
+  }catch(e){}
+}
 refreshStatus();
 function rasterHex(cv,text,w,h,fs){
-  const ctx=cv.getContext('2d');
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+  const ctx=cv.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
   ctx.fillStyle='#000';ctx.font='bold '+fs+'px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.fillText(text,w/2,h/2+0.5,w-4);
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,w/2,h/2+0.5,w-4);
   const d=ctx.getImageData(0,0,w,h).data,stride=w/8;let hex='';
   for(let y=0;y<h;y++){for(let bx=0;bx<stride;bx++){let b=0;for(let k=0;k<8;k++){const i=(y*w+bx*8+k)*4;if(d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11<155)b|=(1<<(7-k));}hex+=(b<16?'0':'')+b.toString(16);}}
   return hex;
+}
+async function rem(cmd,id){
+  const m=document.getElementById('rmsg'),ex=document.getElementById('autoex').checked?1:0;
+  try{const r=await fetch('/remote',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`cmd=${cmd}&id=${id}&exit=${ex}`});m.textContent=r.ok?(ex?'✨ 已下发！鱼缸正在退屏播放...':'✨ 已加入指令队列，退出小屋即可看到'):'指令失败';}catch(e){m.textContent='连接已断开';}
 }
 async function syncTime(){
   const d=new Date(),m=document.getElementById('tmsg');
   const body=`y=${d.getFullYear()}&mo=${d.getMonth()+1}&d=${d.getDate()}&h=${d.getHours()}&mi=${d.getMinutes()}&s=${d.getSeconds()}`;
   try{const r=await fetch('/sync_time',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?`✨ 已校准为 ${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'校准失败';}catch(e){m.textContent='连接已断开';}
+}
+async function saveAlarm(){
+  const m=document.getElementById('tmsg'),t=document.getElementById('altm').value||'07:30',on=document.getElementById('alon').value;
+  const parts=t.split(':');const h=parseInt(parts[0]||7,10),mi=parseInt(parts[1]||30,10);
+  try{const r=await fetch('/alarm',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`on=${on}&h=${h}&m=${mi}`});m.textContent=r.ok?(on==='1'?`🌅 日出闹钟已设为 ${String(h).padStart(2,'0')}:${String(mi).padStart(2,'0')}`:'已关闭日出闹钟'):'设置失败';}catch(e){m.textContent='连接已断开';}
 }
 async function sendNick(){
   const t=document.getElementById('nick').value.trim(),sp=document.getElementById('sp').value,m=document.getElementById('nmsg');
@@ -263,7 +349,7 @@ async function sendNick(){
   const hex=rasterHex(document.getElementById('cvn'),t,88,14,11);
   const ascii=t.replace(/[^\x20-\x7e]/g,'').slice(0,14);
   const body=`sp=${sp}&w=88&h=14&bits=${hex}&ascii=${encodeURIComponent(ascii)}`;
-  try{const r=await fetch('/nickname',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?'🏷️ 昵称已保存！在图鉴或点击小鱼即可看到':'保存失败';document.getElementById('nick').value='';refreshStatus();}catch(e){m.textContent='连接已断开';}
+  try{const r=await fetch('/nickname',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?'🏷️ 昵称已保存！':'保存失败';document.getElementById('nick').value='';refreshStatus();}catch(e){m.textContent='连接已断开';}
 }
 async function clearNicks(){try{await fetch('/clear_nicks',{method:'POST'});document.getElementById('nmsg').textContent='已清空全部昵称';refreshStatus();}catch(e){}}
 async function sendNote(){

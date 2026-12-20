@@ -50,6 +50,7 @@ public:
     void setNightAmbience(bool night) { desiredNight = night; }
     void setRainLevel(float level) { desiredRain = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
     void setWhalePresence(float level) { desiredWhale = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
+    void setAirStoneLevel(uint8_t level) { desiredAirStone = level > 2 ? 2 : level; }
     void setTheme(TankTheme t) { desiredTheme = t; }
     bool isReady() const { return ready; }
 
@@ -90,6 +91,7 @@ private:
     volatile bool desiredNight = false;
     volatile float desiredRain = 0.0f;
     volatile float desiredWhale = 0.0f;
+    volatile uint8_t desiredAirStone = 0;
     volatile bool stopped = false;
     volatile uint8_t head = 0, tail = 0;
     SoundEvent queue[QueueCap]{};
@@ -113,6 +115,7 @@ private:
             synth.setNightAmbience(desiredNight);
             synth.setRainLevel(desiredRain);
             synth.setWhalePresence(desiredWhale);
+            synth.setAirStoneLevel(desiredAirStone);
             while (tail != head) {
                 const SoundEvent ev = queue[tail];
                 tail = (tail + 1) % QueueCap;

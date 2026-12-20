@@ -29,9 +29,11 @@ public:
     float whalePresence() const { return whaleTarget; }
     void setTheme(TankTheme t) { audioTheme = t; }
     TankTheme theme() const { return audioTheme; }
+    void setAirStoneLevel(uint8_t level) { airStoneTarget = level == 0 ? 0.0f : (level == 1 ? 0.55f : 1.0f); }
+    float airStoneLevel() const { return airStoneTarget; }
     bool shouldStream() const {
-        if (!muted && volumePercent > 0 && (ambientMode != AmbientMode::Off || rainTarget > 0.01f || active())) return true;
-        return masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || musicBoxGain > 0.002f || active());
+        if (!muted && volumePercent > 0 && (ambientMode != AmbientMode::Off || rainTarget > 0.01f || airStoneTarget > 0.01f || active())) return true;
+        return masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || musicBoxGain > 0.002f || airStoneGain > 0.002f || active());
     }
 
     void trigger(SoundEvent ev) {
@@ -269,6 +271,22 @@ public:
                 addVoice(1280.0f, 380.0f, 0.032f, 0.22f, Wave::NoiseWater, 0.0f, 0.045f);
                 addVoice(1046.50f, 1046.50f, 0.22f, 0.18f, Wave::Bell, 0.0f, 0.085f);
                 break;
+            case SoundEvent::SunriseAlarm:
+                // Gentle escalating sunrise harp arpeggio + soft warm morning chime!
+                addVoice(523.25f, 523.25f, 0.55f, 0.22f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(659.25f, 659.25f, 0.55f, 0.24f, Wave::Bell, 0.0f, 0.16f);
+                addVoice(783.99f, 783.99f, 0.62f, 0.25f, Wave::Bell, 0.0f, 0.32f);
+                addVoice(987.77f, 987.77f, 0.68f, 0.24f, Wave::Bell, 0.0f, 0.48f);
+                addVoice(1046.50f, 1046.50f, 0.90f, 0.26f, Wave::Sine, 4.5f, 0.64f);
+                break;
+            case SoundEvent::ChimeConcert:
+                // Sparkling 5-note pentatonic wind-chime celebration!
+                addVoice(523.25f, 523.25f, 0.34f, 0.22f, Wave::Bell, 0.0f, 0.00f);
+                addVoice(587.33f, 587.33f, 0.34f, 0.22f, Wave::Bell, 0.0f, 0.07f);
+                addVoice(659.25f, 659.25f, 0.38f, 0.24f, Wave::Bell, 0.0f, 0.14f);
+                addVoice(783.99f, 783.99f, 0.44f, 0.24f, Wave::Bell, 0.0f, 0.21f);
+                addVoice(1046.50f, 1046.50f, 0.62f, 0.26f, Wave::Bell, 0.0f, 0.28f);
+                break;
             case SoundEvent::MusicNote0: case SoundEvent::MusicNote1:
             case SoundEvent::MusicNote2: case SoundEvent::MusicNote3:
             case SoundEvent::MusicNote4: case SoundEvent::MusicNote5:
@@ -315,6 +333,7 @@ public:
             ? (ambientMode == AmbientMode::RainNight ? std::max(0.85f, rainTarget) : rainTarget)
             : 0.0f;
         const float targetMusicBox = (soundOn && ambientMode == AmbientMode::MusicBox) ? 1.0f : 0.0f;
+        const float targetAirStone = (soundOn && airStoneTarget > 0.01f) ? airStoneTarget : 0.0f;
         const bool anyVoice = active();
         // Update ultra-slow breathing wave LFOs once per chunk (~23ms) instead of every sample.
         const float chunkDt = float(frames) / float(SampleRate);
@@ -334,6 +353,7 @@ public:
             ambientGain += (targetAmbient - ambientGain) * 0.0025f;
             rainGain += (targetRain - rainGain) * 0.0018f;
             musicBoxGain += (targetMusicBox - musicBoxGain) * 0.0020f;
+            airStoneGain += (targetAirStone - airStoneGain) * 0.0025f;
             float mix = 0.0f;
 
             // 1) Velvety 2-pole low-passed ocean flow whisper + soft warm bubble murmurs.
@@ -471,8 +491,10 @@ public:
                     mbNextNote = SampleRate * paceMs / 1000;
                 }
                 // Barely-audible warm breathing harmonic pillow pad matched to current theme!
-                const float padF1 = audioTheme == TankTheme::Aurora ? 110.00f : 130.81f; // A2 for Aurora, C3 else
-                const float padF2 = audioTheme == TankTheme::Aurora ? 164.81f : 196.00f; // E3 for Aurora, G3 else
+                const float padF1 = audioTheme == TankTheme::Aurora ? 110.00f
+                                  : audioTheme == TankTheme::Amber ? 174.61f : 130.81f; // A2 Aurora, F3 Amber, C3 else
+                const float padF2 = audioTheme == TankTheme::Aurora ? 164.81f
+                                  : audioTheme == TankTheme::Amber ? 220.00f : 196.00f; // E3 Aurora, A3 Amber, G3 else
                 mbPadPhase1 += (6.2831853f * padF1) * (1.0f / float(SampleRate));
                 if (mbPadPhase1 >= 6.2831853f) mbPadPhase1 -= 6.2831853f;
                 mbPadPhase2 += (6.2831853f * padF2) * (1.0f / float(SampleRate));
@@ -503,6 +525,12 @@ public:
                         attack = p < 0.026f ? (p / 0.026f) : 1.0f;
                         decay = rem * rem * (0.50f + 0.50f * rem);
                         tone = 0.78f * fastSin(mv.phase) + 0.16f * fastSin(p2) * rem * rem + 0.06f * fastSin(sub);
+                    } else if (audioTheme == TankTheme::Amber) {
+                        // Lo-Fi Sunset Café Rhodes/Wood Kalimba: silky warm fundamental + mellow 2nd glow
+                        const float sub = mv.phase * 0.5f;
+                        attack = p < 0.068f ? (p / 0.068f) : 1.0f;
+                        decay = rem * rem * (0.45f + 0.55f * rem);
+                        tone = 0.80f * fastSin(mv.phase) + 0.14f * fastSin(sub) + 0.06f * fastSin(mv.phase * 0.5f + 0.4f);
                     } else {
                         // Sakura: Warm Woody Kalimba with velvety sub-octave body resonance
                         const float sub = mv.phase * 0.5f;
@@ -514,6 +542,37 @@ public:
                     --mv.left;
                 }
                 mix += mbMix * musicBoxGain;
+            }
+
+            // 3.5) Delicate fizzy seabed Air Stone micro-bubble effervescence!
+            if (airStoneGain > 0.002f) {
+                ambientNoise = ambientNoise * 1664525u + 1013904223u;
+                const float aw = float(int32_t(ambientNoise) >> 16) * (1.0f / 32768.0f);
+                airLp += (aw - airLp) * 0.16f;
+                airHp += (airLp - airHp) * 0.055f;
+                float aSample = (airLp - airHp) * (0.085f * (0.75f + 0.25f * swell));
+                if (airPopLeft == 0) {
+                    if (airNextPop > 0) --airNextPop;
+                    else {
+                        ambientNoise = ambientNoise * 1664525u + 1013904223u;
+                        const uint32_t rr = ambientNoise >> 16;
+                        airPopF0 = 380.0f + float(rr % 260);
+                        airPopTotal = SampleRate * (18 + (rr % 16)) / 1000;
+                        airPopLeft = airPopTotal;
+                        airPopPhase = 0.0f;
+                        const uint32_t gap = (airStoneGain > 0.7f) ? (85 + (rr % 130)) : (180 + (rr % 240));
+                        airNextPop = SampleRate * gap / 1000;
+                    }
+                }
+                if (airPopLeft > 0) {
+                    const float p = float(airPopTotal - airPopLeft) / float(airPopTotal);
+                    airPopPhase += (6.2831853f * airPopF0 * (1.0f + 0.45f * p)) * (1.0f / float(SampleRate));
+                    if (airPopPhase >= 6.2831853f) airPopPhase -= 6.2831853f;
+                    const float env = 4.0f * p * (1.0f - p);
+                    aSample += fastSin(airPopPhase) * env * env * 0.055f;
+                    --airPopLeft;
+                }
+                mix += aSample * airStoneGain;
             }
 
             if (anyVoice) {
@@ -595,6 +654,11 @@ private:
     float rainGain = 0.0f;
     float whaleTarget = 0.0f;
     float whaleDuck = 0.0f;
+    float airStoneTarget = 0.0f;
+    float airStoneGain = 0.0f;
+    float airLp = 0.0f, airHp = 0.0f;
+    float airPopF0 = 420.0f, airPopPhase = 0.0f;
+    uint32_t airPopTotal = 1, airPopLeft = 0, airNextPop = SampleRate / 6;
     float musicBoxGain = 0.0f;
     float mbPadPhase1 = 0.0f, mbPadPhase2 = 0.0f;
     uint32_t mbNextNote = SampleRate / 5;

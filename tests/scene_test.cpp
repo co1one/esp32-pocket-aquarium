@@ -3640,4 +3640,165 @@ static void testV40MasterpieceUpgrades() {
     }
 }
 
-int main(){testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV60UltimateEdition() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+    std::vector<uint16_t> bgCache(W * H, 0);
+
+    // 1. Eye-Care Auto-Dimming Time Curve (pure C++ logic)
+    {
+        assert(autoDimTargetBrightness(3 * 60, 60, 16) == 16);
+        assert(autoDimTargetBrightness(12 * 60, 60, 16) == 60);
+        assert(autoDimTargetBrightness(22 * 60, 60, 16) == 16);
+        const uint8_t dawnMid = autoDimTargetBrightness(7 * 60 + 30, 60, 16);
+        const uint8_t duskMid = autoDimTargetBrightness(19 * 60 + 30, 60, 16);
+        assert(dawnMid >= 35 && dawnMid <= 41);
+        assert(duskMid >= 35 && duskMid <= 41);
+    }
+
+    // 2. Bedside Sunrise Wake-Up Alarm (3-min dawn glow -> ring -> dismiss -> no re-ring same day)
+    {
+        Scene s(1601u);
+        s.applyCalendarDate({2026, 12, 20});
+        assert(!s.isAlarmEnabled());
+        s.cycleAlarmPreset();
+        assert(s.isAlarmEnabled() && s.alarmHourValue() == 6 && s.alarmMinuteValue() == 30);
+        s.setAlarm(true, 7, 30);
+        s.applyClockMinutes(7 * 60 + 28, true); // 2 min before alarm!
+        for (int k = 0; k < 25; ++k) s.step(0.05f);
+        assert(!s.isAlarmRinging() && s.sunriseProgress() > 0.25f && s.sunriseWakeNeeded());
+
+        s.applyClockMinutes(7 * 60 + 30, false); // Alarm minute!
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        s.step(0.05f);
+        assert(s.isAlarmRinging() && s.sunriseProgress() >= 0.99f);
+        bool gotAlarmSfx = false;
+        for (int k = 0; k < 8; ++k) {
+            if (s.popSoundEvent() == SoundEvent::SunriseAlarm) gotAlarmSfx = true;
+        }
+        assert(gotAlarmSfx);
+        drawAquarium(frame.data(), s); // Verify sunrise glow & morning wake card draw cleanly
+
+        assert(s.dismissAlarm());
+        assert(!s.isAlarmRinging() && s.alarmWakeBannerActive());
+        // Must NOT re-trigger on same day/minute!
+        for (int k = 0; k < 10; ++k) s.step(0.05f);
+        assert(!s.isAlarmRinging());
+    }
+
+    // 3. Draggable & Tappable Seabed Air Stone Bubbler + Effervescence AudioSynth
+    {
+        Scene s(1602u);
+        assert(s.airStoneLevel() == 1);
+        AquariumDragGesture dg;
+        const int ax = int(s.airStonePositionX()), ay = int(s.airStonePositionY()) - 6;
+        TouchPoint p0{ax, ay}, p1{ax + 34, ay - 26};
+        assert(dg.sample(s, &p0, true, 100));
+        assert(dg.sample(s, &p1, true, 150) && dg.dragging());
+        for (int k = 0; k < 3; ++k) dg.sample(s, nullptr, true, 200 + k * 20);
+        assert(!dg.dragging() && s.layoutDirty);
+        assert(std::fabs(s.airStonePositionX() - float(ax + 34)) < 3.0f);
+        for (int k = 0; k < 20; ++k) s.step(0.05f);
+        assert(std::fabs(s.airStonePositionY() - Scene::AirStoneDefaultY) < 0.6f);
+
+        // Quick tap cycles 1 -> 2 -> 0 -> 1
+        TouchPoint tapPt{int(s.airStonePositionX()), int(s.airStonePositionY()) - 6};
+        assert(dg.sample(s, &tapPt, true, 500));
+        for (int k = 0; k < 3; ++k) dg.sample(s, nullptr, true, 520 + k * 20);
+        AquariumDragGesture::Target which{};
+        TouchPoint out{};
+        assert(dg.consumePropTap(which, out) && which == AquariumDragGesture::Target::AirStone);
+        assert(s.tapAirStone(float(out.x), float(out.y)) && s.airStoneLevel() == 2 && s.airBannerActive());
+        s.cycleAirStoneMode(); assert(s.airStoneLevel() == 0);
+        s.cycleAirStoneMode(); assert(s.airStoneLevel() == 1);
+
+        AudioSynth synth;
+        synth.setMuted(false);
+        synth.setVolume(70);
+        synth.setAmbientMode(AmbientMode::Off);
+        synth.setAirStoneLevel(2);
+        assert(synth.shouldStream());
+        int16_t pcm[1024]{};
+        synth.renderStereo(pcm, 512);
+        int64_t energy = 0;
+        for (int i = 0; i < 1024; ++i) energy += std::abs(int(pcm[i]));
+        assert(energy > 200);
+    }
+
+    // 4. Hidden Pentatonic Underwater Wind-Chime Concert
+    {
+        Scene s(1603u);
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        for (int i = 0; i < 5; ++i) {
+            s.playWindChimeAt(50.0f + i * 52.0f, 218.0f);
+            s.step(0.25f);
+        }
+        assert(s.chimeConcertBannerActive());
+        bool heardConcert = false;
+        for (;;) {
+            const auto ev = s.popSoundEvent();
+            if (ev == SoundEvent::None) break;
+            if (ev == SoundEvent::ChimeConcert) heardConcert = true;
+        }
+        assert(heardConcert);
+        drawAquarium(frame.data(), s);
+    }
+
+    // 5. 4th Theme Amber Sunset Café + Live Weather Rain Sync + Settings Tab 1 Hitboxes + v6.0 Backup Codec + bgCache Flat/Tilted
+    {
+        Scene s(1604u);
+        s.setBackgroundCache(bgCache.data());
+        s.applyEcoPreset(EcoPreset::AmberCafe);
+        assert(s.theme() == TankTheme::Amber && s.currentEcoPreset() == EcoPreset::AmberCafe);
+        s.setLiveWeather(21, WeatherKind::Rain);
+        assert(s.liveRainAmbientLevel() > 0.5f && s.rainAudioLevel() > 0.5f);
+        for (int k = 0; k < 8; ++k) s.step(0.05f);
+        drawAquarium(frame.data(), s); // Flat pre-baked reef path
+        s.setTilt(0.45f, -0.25f);
+        drawAquarium(frame.data(), s); // Tilted dynamic row-major reef path
+        // Amber MusicBox timbre smoke
+        AudioSynth synth;
+        synth.setMuted(false); synth.setVolume(65);
+        synth.setTheme(TankTheme::Amber); synth.setAmbientMode(AmbientMode::MusicBox);
+        synth.trigger(SoundEvent::SunriseAlarm);
+        synth.trigger(SoundEvent::ChimeConcert);
+        int16_t pcm[256]{};
+        synth.renderStereo(pcm, 128);
+
+        // Settings Tab 1 hitboxes for ToggleAutoDim & CycleAlarm + render smoke
+        FishGuide g;
+        auto tapG = [&](int x, int y, uint32_t t0) {
+            TouchPoint pt{x, y};
+            g.sample(&pt, t0);
+            g.sample(nullptr, t0 + 20);
+            g.sample(nullptr, t0 + 40);
+            return g.sample(nullptr, t0 + 60);
+        };
+        tapG(50, 21, 10); // Open Settings (battery/settings pill x=34..66)
+        assert(g.settingsOpened());
+        tapG(180, 22, 100); // Tab 1: 时间电源 (x=141..224, y<38)
+        assert(g.settingsTab() == 1);
+        assert(tapG(88, 140, 200) == FishGuide::Action::ToggleAutoDim);
+        assert(tapG(88, 184, 300) == FishGuide::Action::CycleAlarm);
+        PowerStatus ps{};
+        ps.voltage = 4.12f; ps.percent = 92; ps.usbPowered = true;
+        drawSettingsMenu(frame.data(), s, ps, 1, 750, 0, 0.0f);
+
+        // Backup JSON preserves v6.0 Air Stone, Alarm, AutoDim & Amber theme!
+        s.setAirStonePositionX(142.0f);
+        s.setAirStoneMode(2);
+        s.setAlarm(true, 6, 45);
+        s.setAutoDim(false);
+        char backup[768]{};
+        const size_t n = encodeBackupJson(s, backup, sizeof(backup));
+        assert(n > 150 && n < sizeof(backup));
+        Scene dst(1605u);
+        assert(restoreBackupJson(dst, backup));
+        assert(dst.theme() == TankTheme::Amber);
+        assert(std::fabs(dst.airStonePositionX() - 142.0f) < 1.0f && dst.airStoneLevel() == 2);
+        assert(dst.isAlarmEnabled() && dst.alarmHourValue() == 6 && dst.alarmMinuteValue() == 45);
+        assert(!dst.isAutoDimEnabled());
+    }
+}
+
+int main(){testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

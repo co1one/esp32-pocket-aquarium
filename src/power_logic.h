@@ -64,6 +64,32 @@ inline float bedtimeFadeFactor(uint32_t idleMs, uint32_t sleepMs, uint32_t fadeW
     return 0.5f - 0.5f * std::cos(rem * 3.14159265f);
 }
 
+// Gentle sensorless eye-care brightness curve driven by real RTC time-of-day:
+// - 06:30..08:30 (390..510): smooth sunrise cosine ramp from nightBright -> dayBright
+// - 08:30..18:00 (510..1080): full dayBright
+// - 18:00..21:00 (1080..1260): smooth evening cosine ramp from dayBright -> nightBright
+// - 21:00..06:30: restful nightBright
+inline uint8_t autoDimTargetBrightness(int clockMin, uint8_t dayBright, uint8_t nightBright) {
+    if (clockMin < 0) return dayBright;
+    const int m = ((clockMin % 1440) + 1440) % 1440;
+    const float lo = float(std::min(dayBright, nightBright));
+    const float hi = float(std::max(dayBright, nightBright));
+    float frac = 0.0f;
+    if (m >= 510 && m < 1080) {
+        frac = 1.0f;
+    } else if (m >= 390 && m < 510) {
+        const float t = float(m - 390) / 120.0f;
+        frac = 0.5f - 0.5f * std::cos(t * 3.14159265f);
+    } else if (m >= 1080 && m < 1260) {
+        const float t = float(m - 1080) / 180.0f;
+        frac = 0.5f + 0.5f * std::cos(t * 3.14159265f);
+    } else {
+        frac = 0.0f;
+    }
+    const int out = int(lo + (hi - lo) * frac + 0.5f);
+    return static_cast<uint8_t>(std::max(6, std::min(100, out)));
+}
+
 // Conservative pure-battery remaining runtime estimate (minutes) for Waveshare 2.8" ESP32-S3
 // based on battery percentage, current backlight brightness [6..100], and smart eco mode.
 inline uint16_t estimateBatteryMinutes(int8_t pct, float brightness, bool ecoMode) {
