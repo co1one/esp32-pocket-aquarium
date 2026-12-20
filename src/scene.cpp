@@ -10105,50 +10105,52 @@ static void drawTreasureChest(uint16_t *p, int cx, int cy, bool open, float time
     }
 }
 
-static void drawSpiralShell(uint16_t *p, int cx, int cy, uint8_t style, int dir, float night) {
-    const uint16_t ink = rgb(58, 48, 66);
-    const uint16_t cMain = style == 1 ? (night > 0.45f ? rgb(198, 134, 162) : rgb(252, 180, 202))
-                         : style == 2 ? (night > 0.45f ? rgb(198, 164, 88) : rgb(252, 214, 112))
-                         : (night > 0.45f ? rgb(178, 146, 120) : rgb(242, 206, 164));
-    const uint16_t cStripe = style == 1 ? rgb(232, 118, 152)
-                           : style == 2 ? rgb(224, 154, 54)
-                           : rgb(188, 126, 84);
-    const uint16_t cHi = rgb(255, 250, 236);
-    // Cute layered conical-spiral conch shell tilting slightly backward!
-    ellipse(p, cx - dir * 1, cy - 4, 7, 6, ink);
-    ellipse(p, cx - dir * 1, cy - 4, 6, 5, cMain);
-    ellipse(p, cx - dir * 6, cy - 6, 4, 3, ink);
-    ellipse(p, cx - dir * 6, cy - 6, 3, 2, cMain);
-    for (int r = -1; r <= 1; ++r) {
-        const int rx = cx - dir * (r * 3 + 2);
-        if (rx >= 1 && rx < W - 1 && cy - 7 >= 0 && cy - 1 < H) {
-            for (int dy = -3; dy <= 2; ++dy) p[(cy - 4 + dy) * W + rx] = cStripe;
-        }
-    }
-    ellipse(p, cx - dir * 1, cy - 7, 2, 1, cHi);
+static void drawSpiralShell(uint16_t *p, int cx, int cy, uint8_t style, int dir, float night,
+                            const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr) {
+    (void)night;
+    const uint16_t tintC = style == 1 ? rgb(255, 168, 206) : rgb(255, 224, 114);
+    const unsigned tintM = style == 0 ? 0u : (style == 1 ? 5u : 6u);
+    blendEllipse(p, cx, cy + 2, 11, 2, rgb(104, 92, 80), 4);
+    drawV4Sprite(p, v4_sprites::hermit_shell_empty, cx, cy - 6, dir < 0, rMap, gMap, bMap, tintC, tintM);
 }
 
 static void drawHermitCrab(uint16_t *p, int cx, int cy, int dir, uint8_t shellStyle,
                            bool hiding, bool dancing, float time, float night,
-                           const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr) {
-    const uint16_t ink = rgb(58, 48, 66);
+                           const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr,
+                           float hideRem = 0.0f) {
+    (void)night;
     const int hop = dancing ? -int(fabsf(fastSin(time * 12.0f)) * 4.5f)
                   : (!hiding ? -int(fabsf(fastSin(time * 7.5f)) * 1.4f) : 0);
     const int y = cy + hop;
-    blendEllipse(p, cx, cy + 2, 12, 2, rgb(104, 92, 80), 5);
+    const uint16_t tintC = shellStyle == 1 ? rgb(255, 168, 206) : rgb(255, 224, 114);
+    const unsigned tintM = shellStyle == 0 ? 0u : (shellStyle == 1 ? 5u : 6u);
     if (hiding) {
-        // Safely tucked inside its spiral shell with 2 cute peeking blinking eyes!
-        drawSpiralShell(p, cx, y + 1, shellStyle, dir, night);
-        const int ex = cx + dir * 4;
-        if (ex >= 2 && ex < W - 2 && y - 3 >= 0) {
-            ellipse(p, ex, y - 3, 2, 2, rgb(255, 252, 242));
-            p[(y - 3) * W + ex] = ink;
+        // Hand-painted storybook crayon shell with the shy baby crab tucked snugly inside!
+        const int shiver = (hideRem > 3.15f) ? int(roundf(fastSin(time * 42.0f))) : 0;
+        const int sx = cx - dir * 2 + shiver;
+        blendEllipse(p, sx, cy + 2, 11, 2, rgb(104, 92, 80), 5);
+        drawV4Sprite(p, v4_sprites::hermit_crab_tucked, sx, y - 7, dir < 0, rMap, gMap, bMap, tintC, tintM);
+        // After the initial startled tuck, shyly peek out with two glossy blinking eyes!
+        const bool blink = fmodf(time + 0.35f, 1.75f) < 0.14f;
+        if (hideRem <= 3.15f && !blink) {
+            const uint16_t pupil = night > 0.45f ? rgb(34, 22, 30) : rgb(52, 30, 34);
+            const uint16_t glint = night > 0.45f ? rgb(212, 224, 236) : rgb(255, 250, 240);
+            const int ey = y - 4;
+            const int exs[2] = {sx + dir * 6, sx + dir * 9};
+            for (int k = 0; k < 2; ++k) {
+                const int ex = exs[k];
+                if (ex >= 1 && ex < W - 1 && ey >= 28 && ey < H - 2) {
+                    p[ey * W + ex] = glint;
+                    p[ey * W + ex + dir] = pupil;
+                    p[(ey + 1) * W + ex] = pupil;
+                    p[(ey + 1) * W + ex + dir] = pupil;
+                }
+            }
         }
         return;
     }
+    blendEllipse(p, cx, cy + 2, 12, 2, rgb(104, 92, 80), 5);
     // Hand-painted storybook crayon baby hermit crab (with gentle rose/gold tint for swapped shell styles 1 & 2!)
-    const uint16_t tintC = shellStyle == 1 ? rgb(255, 168, 206) : rgb(255, 224, 114);
-    const unsigned tintM = shellStyle == 0 ? 0u : (shellStyle == 1 ? 4u : 5u);
     drawV4Sprite(p, v4_sprites::hermit_crab, cx, y - 8, dir < 0, rMap, gMap, bMap, tintC, tintM);
 }
 
@@ -11479,12 +11481,13 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const int spy = int(hermit.spareY + 0.5f);
             const unsigned shimmer = 3u + unsigned(2.5f * (0.5f + 0.5f * fastSin(time * 5.0f)));
             blendEllipse(p, spx, spy - 4, 10, 7, rgb(255, 246, 198), shimmer);
-            drawSpiralShell(p, spx, spy, hermit.spareStyle, -1, night);
+            drawSpiralShell(p, spx, spy, hermit.spareStyle, -1, night, pRed, pGreen, pBlue);
         }
         const int hcx = int(hermit.x + 0.5f) + fgSandPx;
         const int hcy = int(hermit.y + 0.5f);
         drawHermitCrab(p, hcx, hcy, hermit.facing >= 0.0f ? 1 : -1, hermit.shellStyle,
-                       time < hermit.hideUntil, time < hermit.danceUntil, time, night, pRed, pGreen, pBlue);
+                       time < hermit.hideUntil, time < hermit.danceUntil, time, night,
+                       pRed, pGreen, pBlue, hermit.hideUntil - time);
         if (hermit.inspectUntil > time) {
             drawQuestionMark(p, hcx, std::max(24, hcy - 19));
         } else if (time < hermit.danceUntil) {
