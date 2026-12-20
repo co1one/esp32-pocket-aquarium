@@ -54,8 +54,8 @@ static void loadJukeboxTrackNow(uint8_t idx, bool showBanner = false) {
   audio.stopJukeboxClip();
   jukeLoaded = false;
   jukeAlarmLoaded = false;
-  const uint8_t count = audioStore.hasCustomBgm() ? 4u : 3u;
-  const uint8_t sel = uint8_t(idx % count);
+  uint8_t sel = uint8_t(idx % 6u);
+  if (sel >= 3u && !audioStore.hasCustomBgmSlot(uint8_t(sel - 3u))) sel = 0u;
   bool isCust = false;
   const size_t n = audioStore.loadJukeboxTrack(sel, jukePsramBuf, aquarium::AudioFlashStore::MaxTrackBytes, isCust);
   if (n > 0) {
@@ -560,18 +560,21 @@ static void pollTouch() {
     audio.setAmbientMode(scene.ambientMode());
     audio.setTheme(scene.theme());
     if (scene.ambientMode() == aquarium::AmbientMode::Jukebox && audioPackReadyFlag) {
-      loadJukeboxTrackNow(audioStore.hasCustomBgm() ? 3u : jukeTrackIdx, true);
+      uint8_t startIdx = jukeTrackIdx;
+      for (uint8_t s = 0; s < aquarium::AudioFlashStore::CustomBgmSlots; ++s) {
+        if (audioStore.hasCustomBgmSlot(s)) { startIdx = uint8_t(3u + s); break; }
+      }
+      loadJukeboxTrackNow(startIdx, true);
     }
     const bool saved = progressReady && progressStore.putUChar("amb_mode", static_cast<uint8_t>(scene.ambientMode())) == 1;
     if (progressReady) progressStore.putUChar("eco_preset", static_cast<uint8_t>(scene.currentEcoPreset()));
     Serial.printf("aquarium amb_mode=%u muted=%d saved=%d\n", static_cast<unsigned>(scene.ambientMode()), scene.isMuted(), saved);
   } else if (action == Action::NextJukeTrack) {
-    const uint8_t count = audioStore.hasCustomBgm() ? 4u : 3u;
-    jukeTrackIdx = uint8_t((jukeTrackIdx + 1u) % count);
+    jukeTrackIdx = audioStore.nextJukeboxTrackIndex(jukeTrackIdx);
     if (audioPackReadyFlag) {
       loadJukeboxTrackNow(jukeTrackIdx, true);
     } else {
-      scene.showJukeboxTrackBanner(jukeTrackIdx, false);
+      scene.showJukeboxTrackBanner(jukeTrackIdx, jukeTrackIdx >= 3u);
     }
     if (!scene.isMuted() && scene.volume() > 0) audio.play(aquarium::SoundEvent::TapWater);
   } else if (action == Action::CyclePureView) {
@@ -1488,16 +1491,17 @@ static void performPhoneStudio() {
     char js[768];
     int pos = snprintf(js, sizeof(js),
              "{\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
-             "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
-             "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"roster\":[",
+             "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
+             "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"roster\":[",
              scene.customBottleNoteCount(), scene.customFishNameCount(),
              unsigned(polaroidGalleryCount), unsigned(scene.alarmHourValue()),
              unsigned(scene.alarmMinuteValue()), scene.isAlarmEnabled() ? 1 : 0,
              double(pwr.voltage), int(pwr.percent), pwr.usbPowered ? 1 : 0,
-             int(scene.realTemperatureC()), double(diagFps),
+             int(scene.realTemperatureC()), int(scene.dailyTempMinC()), int(scene.dailyTempMaxC()), double(diagFps),
              unsigned(scene.companionDays), (unsigned long)scene.meals,
              (unsigned long)audioStore.usedKb(), (unsigned long)audioStore.totalKb(),
-             unsigned(scene.hatchedFryCount()), unsigned(scene.totalBloomsCount()));
+             unsigned(scene.hatchedFryCount()), unsigned(scene.totalBloomsCount()),
+             unsigned(audioStore.customBgmMask()), unsigned(scene.favoriteSpecies()));
     if (pos < 0) pos = 0;
     for (unsigned i = 0; i < scene.fishCount() && pos < int(sizeof(js)) - 56; ++i) {
       const uint8_t sp = scene.fish[i].species;
@@ -1545,6 +1549,12 @@ static void performPhoneStudio() {
         } else if (slot == "greet") {
           auUploadPath = aquarium::AudioFlashStore::CustomGreetPath;
           auUploadLimit = aquarium::AudioFlashStore::MaxSfxBytes;
+        } else if (slot == "bgm2") {
+          auUploadPath = aquarium::AudioFlashStore::CustomBgmPath2;
+          auUploadLimit = aquarium::AudioFlashStore::MaxTrackBytes;
+        } else if (slot == "bgm3") {
+          auUploadPath = aquarium::AudioFlashStore::CustomBgmPath3;
+          auUploadLimit = aquarium::AudioFlashStore::MaxTrackBytes;
         } else {
           auUploadPath = aquarium::AudioFlashStore::CustomBgmPath;
           auUploadLimit = aquarium::AudioFlashStore::MaxTrackBytes;
@@ -1576,6 +1586,8 @@ static void performPhoneStudio() {
     const String slot = server.arg("slot");
     const char *p = slot == "alarm" ? aquarium::AudioFlashStore::CustomAlarmPath
                   : slot == "greet" ? aquarium::AudioFlashStore::CustomGreetPath
+                  : slot == "bgm2"  ? aquarium::AudioFlashStore::CustomBgmPath2
+                  : slot == "bgm3"  ? aquarium::AudioFlashStore::CustomBgmPath3
                   : aquarium::AudioFlashStore::CustomBgmPath;
     audioStore.removeCustom(p);
     jukeLoaded = false;
@@ -1787,8 +1799,13 @@ static void performPhoneStudio() {
     scene.bloomPlantNow(0);
   } else if (remoteCmd == "eggs") {
     scene.spawnEggClutch(1);
+  } else if (remoteCmd == "resetlayout") {
+    scene.resetDefaultLayout();
+  } else if (remoteCmd == "nightlight") {
+    scene.setPureView(scene.isNightlightMode() ? aquarium::PureViewMode::Off : aquarium::PureViewMode::Nightlight);
+    if (progressReady) progressStore.putUChar("pure_view", static_cast<uint8_t>(scene.pureView()));
   } else if (remoteCmd == "juke") {
-    jukeTrackIdx = uint8_t(remoteId % 3);
+    jukeTrackIdx = uint8_t(remoteId % 6);
     scene.setAmbientMode(aquarium::AmbientMode::Jukebox);
     if (progressReady) progressStore.putUChar("amb_mode", static_cast<uint8_t>(scene.ambientMode()));
     jukeLoaded = false;
@@ -2590,10 +2607,19 @@ void loop() {
           scene.onDeskKnock();
         }
         lastActivityMs = nowMs;
+      } else if (motion.consumeGentleKnock()) {
+        if (scene.isAlarmRinging()) {
+          scene.dismissAlarm();
+          Serial.println("aquarium sunrise alarm dismissed by gentle knock");
+        } else {
+          scene.gentleGlassKnock();
+        }
+        lastActivityMs = nowMs;
       }
     } else {
       motion.consumeSnowglobe();
       motion.consumeDoubleKnock();
+      motion.consumeGentleKnock();
     }
     if (fabsf(motion.tiltX()) > 0.16f || fabsf(motion.tiltY()) > 0.16f) lastActivityMs = nowMs;
     scene.setTilt(motion.tiltX(), motion.tiltY());
@@ -2681,7 +2707,7 @@ void loop() {
     }
   }
   uint8_t baseBrightness = scene.brightness();
-  if (scene.isAutoDimEnabled() && !scene.isCurtainActive() && rtcMinutes >= 0 && !scene.sunriseWakeNeeded() &&
+  if (!scene.isNightlightMode() && scene.isAutoDimEnabled() && !scene.isCurtainActive() && rtcMinutes >= 0 && !scene.sunriseWakeNeeded() &&
       (!hasManualBright || nowMs - lastManualBrightMs >= 1800000UL)) {
     uint8_t dimB = aquarium::autoDimTargetBrightness(rtcMinutes, scene.dayBrightnessValue(), scene.nightBrightnessValue());
     if (lowBatEco && dimB > 50) dimB = 50;
@@ -2786,9 +2812,7 @@ void loop() {
     dv.ffatUsedKb = static_cast<uint16_t>(std::min<uint32_t>(65535u, audioStore.usedKb()));
     dv.ffatTotalKb = static_cast<uint16_t>(std::min<uint32_t>(65535u, audioStore.totalKb()));
     dv.audioPackReady = audioPackReadyFlag;
-    dv.customAudioCount = uint8_t((audioStore.hasCustomBgm() ? 1 : 0) +
-                                  (audioStore.hasCustomAlarm() ? 1 : 0) +
-                                  (audioStore.hasCustomGreet() ? 1 : 0));
+    dv.customAudioCount = audioStore.totalCustomCount();
     dv.vbat = pwr.voltage;
     dv.batPct = pwr.percent;
     dv.usbPowered = pwr.usbPowered;
@@ -2859,7 +2883,7 @@ void loop() {
   // Adaptive Eco-FPS pacing on pure battery: uncapped full speed on USB or active touch,
   // silky ~30 FPS normal battery, calm ~22.7 FPS Eco mode (Core 1 sleeps between frames for +30-40% runtime!).
   const bool recentAct = (nowMs - lastActivityMs < 4500UL) || dragGesture.captured() || uiFadeStep > 0;
-  const uint16_t paceMs = aquarium::adaptiveFrameIntervalMs(pwr.usbPowered, lowBatEco, recentAct);
+  const uint16_t paceMs = aquarium::adaptiveFrameIntervalMs(pwr.usbPowered, lowBatEco, recentAct, scene.isNightlightMode());
   if (paceMs > 0 && workMs + 2 < paceMs) {
     vTaskDelay(pdMS_TO_TICKS(paceMs - workMs));
   }

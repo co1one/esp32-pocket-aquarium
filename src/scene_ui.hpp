@@ -1049,13 +1049,40 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         const uint8_t jt = scene.jukeBannerTrack();
         const auto &jLbl = jt == 0 ? guide_text::jukeBanner0
                          : jt == 1 ? guide_text::jukeBanner1
-                         : jt == 2 ? guide_text::jukeBanner2 : guide_text::jukeBannerCustom;
+                         : jt == 2 ? guide_text::jukeBanner2
+                         : jt == 3 ? guide_text::jukeBannerCustom1
+                         : jt == 4 ? guide_text::jukeBannerCustom2
+                         : jt == 5 ? guide_text::jukeBannerCustom3 : guide_text::jukeBannerCustom;
         const int bw = jLbl.w + 26, bh = 24;
         const int bx = bannerX(bw), by = bannerY;
         roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
         roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 202));
         drawStarBadge(pixels, bx + 11, by + 12, true);
         drawLabel(pixels, bx + 20, by + (bh - jLbl.h) / 2, jLbl, rgb(39, 47, 78));
+    } else if (scene.ringDiveBannerActive()) {
+        const auto &rLbl = guide_text::bannerRingDive;
+        const int bw = rLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(214, 248, 240));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - rLbl.h) / 2, rLbl, rgb(39, 47, 78));
+    } else if (scene.noseKissBannerActive()) {
+        const auto &kLbl = guide_text::bannerNoseKiss;
+        const int bw = kLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 232, 236));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - kLbl.h) / 2, kLbl, rgb(39, 47, 78));
+    } else if (scene.gentleKnockBannerActive()) {
+        const auto &gLbl = guide_text::bannerGentleKnock;
+        const int bw = gLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(224, 246, 255));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - gLbl.h) / 2, gLbl, rgb(39, 47, 78));
     } else if (scene.ecoBannerActive()) {
         const uint8_t ek = scene.ecoBannerType();
         const auto &eLbl = ek == 1 ? guide_text::bannerEcoBloom
@@ -1474,10 +1501,12 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         const auto pv = scene.pureView();
         const auto &pvLbl = pv == PureViewMode::ClockOnly ? guide_text::pvClock
                           : pv == PureViewMode::BigClock ? guide_text::pvBigClock
-                          : pv == PureViewMode::FullClean ? guide_text::pvFull : guide_text::pvOff;
+                          : pv == PureViewMode::FullClean ? guide_text::pvFull
+                          : pv == PureViewMode::Nightlight ? guide_text::pvNightlight : guide_text::pvOff;
         const uint16_t pvCol = pv == PureViewMode::Off ? rgb(228, 236, 236)
                              : pv == PureViewMode::ClockOnly ? mint
-                             : pv == PureViewMode::BigClock ? rgb(174, 228, 244) : peach;
+                             : pv == PureViewMode::BigClock ? rgb(174, 228, 244)
+                             : pv == PureViewMode::Nightlight ? rgb(224, 212, 248) : peach;
         const auto cs = scene.bigClockStyle();
         const auto &csLbl = cs == BigClockStyle::FlipClock ? guide_text::clockFlip
                           : cs == BigClockStyle::MinimalAmber ? guide_text::clockMinimal
@@ -2183,7 +2212,7 @@ static void drawArchiveCard(uint16_t *p, float time, int x, const Scene *scene) 
         drawAsciiText(p, x + 84, wy + 5, tBuf, ink, 1);
         const int afterT = x + 89 + asciiTextWidth(tBuf, 1);
         drawLabel(p, afterT, wy + 2, wLbl, ink);
-        if (scene->needsUmbrellaToday() && afterT + int(wLbl.w) + int(guide_text::badgeUmbrella.w) + 10 < x + 256) {
+        if (scene->needsUmbrellaToday() && afterT + int(wLbl.w) + int(guide_text::badgeUmbrella.w) + 10 < x + 240) {
             const int ux = afterT + int(wLbl.w) + 5;
             roundedCard(p, ux, wy + 2, int(guide_text::badgeUmbrella.w) + 8, 14, 4, rgb(174, 214, 248));
             drawLabel(p, ux + 4, wy + 2 + (14 - int(guide_text::badgeUmbrella.h)) / 2, guide_text::badgeUmbrella, ink);
@@ -2195,7 +2224,16 @@ static void drawArchiveCard(uint16_t *p, float time, int x, const Scene *scene) 
         const auto d = scene->calendarDate();
         char dBuf[16];
         snprintf(dBuf, sizeof(dBuf), "%02u/%02u", unsigned(d.month), unsigned(d.day));
-        drawAsciiText(p, x + 258, wy + 5, dBuf, tealSub, 1);
+        drawAsciiText(p, x + 242, wy + 5, dBuf, tealSub, 1);
+        const SeasonKind sn = scene->seasonKind();
+        const auto &sLbl = sn == SeasonKind::Spring ? guide_text::seasonSpring
+                         : sn == SeasonKind::Summer ? guide_text::seasonSummer
+                         : sn == SeasonKind::Autumn ? guide_text::seasonAutumn : guide_text::seasonWinter;
+        const uint16_t sBg = sn == SeasonKind::Spring ? rgb(255, 222, 232)
+                           : sn == SeasonKind::Summer ? rgb(212, 248, 226)
+                           : sn == SeasonKind::Autumn ? rgb(255, 228, 184) : rgb(210, 236, 255);
+        roundedCard(p, x + 276, wy + 2, 18, 14, 4, sBg);
+        drawLabel(p, x + 276 + (18 - int(sLbl.w)) / 2, wy + 2 + (14 - int(sLbl.h)) / 2, sLbl, ink);
     }
     span(p, wy + 17, x + 26, x + 292, rgb(166, 214, 224));
     drawLabel(p, x + 26, wy + 19, guide_text::archNet, tealSub);
@@ -2858,7 +2896,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V16.0 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V18.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

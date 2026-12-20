@@ -581,11 +581,18 @@ class AudioFlashStore {
 public:
     static constexpr const char *DirPath = "/audio";
     static constexpr const char *PackStamp = "/audio/pack_v15.ok";
-    static constexpr const char *CustomBgmPath = "/audio/custom_bgm.adp";
+    static constexpr uint8_t CustomBgmSlots = 3;
+    static constexpr const char *CustomBgmPath  = "/audio/custom_bgm.adp";  // Slot 0 (backward compatible!)
+    static constexpr const char *CustomBgmPath2 = "/audio/custom_bgm2.adp"; // Slot 1
+    static constexpr const char *CustomBgmPath3 = "/audio/custom_bgm3.adp"; // Slot 2
     static constexpr const char *CustomAlarmPath = "/audio/custom_alarm.adp";
     static constexpr const char *CustomGreetPath = "/audio/custom_greet.adp";
     static constexpr size_t MaxTrackBytes = 524288u; // Up to ~47.5 seconds IMA-ADPCM per track!
     static constexpr size_t MaxSfxBytes   = 65536u;  // Up to ~5.9 seconds IMA-ADPCM per short voice/sfx!
+
+    static const char *customBgmPath(uint8_t slot) {
+        return slot == 1u ? CustomBgmPath2 : (slot == 2u ? CustomBgmPath3 : CustomBgmPath);
+    }
 
     bool begin() {
         if (ready) return true;
@@ -597,14 +604,34 @@ public:
 
     bool isReady() const { return ready; }
     bool isPackBaked() const { return packBaked; }
-    bool hasCustomBgm() const { return customBgm; }
+    bool hasCustomBgmSlot(uint8_t slot) const { return slot < CustomBgmSlots ? customBgmSlot[slot] : false; }
+    bool hasCustomBgm() const { return customBgmSlot[0] || customBgmSlot[1] || customBgmSlot[2]; }
+    uint8_t customBgmMask() const {
+        return uint8_t((customBgmSlot[0] ? 1u : 0u) | (customBgmSlot[1] ? 2u : 0u) | (customBgmSlot[2] ? 4u : 0u));
+    }
     bool hasCustomAlarm() const { return customAlarm; }
     bool hasCustomGreet() const { return customGreet; }
+    uint8_t totalCustomCount() const {
+        return uint8_t((customBgmSlot[0] ? 1u : 0u) + (customBgmSlot[1] ? 1u : 0u) +
+                       (customBgmSlot[2] ? 1u : 0u) + (customAlarm ? 1u : 0u) + (customGreet ? 1u : 0u));
+    }
+
+    // Cycles cleanly across Builtin 0..2 and any uploaded Custom Slots 3..5!
+    uint8_t nextJukeboxTrackIndex(uint8_t curIdx) const {
+        for (uint8_t step = 1; step <= 6u; ++step) {
+            const uint8_t cand = uint8_t((curIdx + step) % 6u);
+            if (cand < 3u) return cand;
+            if (customBgmSlot[cand - 3u]) return cand;
+        }
+        return 0u;
+    }
 
     void refreshFlags() {
         if (!ready) return;
         packBaked = FFat.exists(PackStamp) && FFat.exists(builtinTrackPath(BuiltinAudioTrack::JukeUkulele));
-        customBgm = FFat.exists(CustomBgmPath);
+        customBgmSlot[0] = FFat.exists(CustomBgmPath);
+        customBgmSlot[1] = FFat.exists(CustomBgmPath2);
+        customBgmSlot[2] = FFat.exists(CustomBgmPath3);
         customAlarm = FFat.exists(CustomAlarmPath);
         customGreet = FFat.exists(CustomGreetPath);
     }
@@ -659,9 +686,12 @@ public:
 
     size_t loadJukeboxTrack(uint8_t trackIdx, uint8_t *dst, size_t dstCap, bool &outIsCustom) {
         outIsCustom = false;
-        if (trackIdx == 3u && customBgm) {
-            const size_t n = loadFileToBuffer(CustomBgmPath, dst, dstCap);
-            if (n > 0) { outIsCustom = true; return n; }
+        if (trackIdx >= 3u && trackIdx < 6u) {
+            const uint8_t slot = uint8_t(trackIdx - 3u);
+            if (customBgmSlot[slot]) {
+                const size_t n = loadFileToBuffer(customBgmPath(slot), dst, dstCap);
+                if (n > 0) { outIsCustom = true; return n; }
+            }
         }
         const auto tr = static_cast<BuiltinAudioTrack>(trackIdx % 3u);
         return loadFileToBuffer(builtinTrackPath(tr), dst, dstCap);
@@ -696,7 +726,7 @@ public:
 private:
     bool ready = false;
     bool packBaked = false;
-    bool customBgm = false;
+    bool customBgmSlot[CustomBgmSlots]{};
     bool customAlarm = false;
     bool customGreet = false;
 };

@@ -113,6 +113,8 @@ enum class FishQuirk : uint8_t {
     BestieSwim,
     BubbleElevator,
     ParadeSwim,
+    RingDive,
+    NoseKiss,
 };
 
 enum class BigClockStyle : uint8_t {
@@ -132,10 +134,11 @@ enum class AmbientMode : uint8_t {
 };
 
 enum class PureViewMode : uint8_t {
-    Off = 0,       // Normal always-visible top bar
-    ClockOnly = 1, // Hide left/right icons; keep top-center bubble clock
-    FullClean = 2, // Hide all top bar icons for pure picture-book frame
-    BigClock = 3,  // Translucent minimalist desk big clock / bedside night clock floating behind fish!
+    Off = 0,        // Normal always-visible top bar
+    ClockOnly = 1,  // Hide left/right icons; keep top-center bubble clock
+    FullClean = 2,  // Hide all top bar icons for pure picture-book frame
+    BigClock = 3,   // Translucent minimalist desk big clock / bedside night clock floating behind fish!
+    Nightlight = 4, // Ultra-calm bedside breathing micro-nightlight (~15 FPS power-saving glow!)
 };
 
 enum class TankTheme : uint8_t {
@@ -318,6 +321,7 @@ public:
     bool dailyGoalsDirty = false;
     float currentLunarPhase() const { return lunarPhaseForDate(calDate); }
     HolidayKind currentHoliday() const { return holidayForDate(calDate); }
+    SeasonKind seasonKind() const { return seasonForDate(calDate); }
     unsigned fishCount() const { return activeFishCount; }
     uint8_t affectionStars(unsigned id) const;
     void addAffection(unsigned id, uint8_t amount);
@@ -491,6 +495,17 @@ public:
     void setAmbientMode(AmbientMode m);
     AmbientMode ambientMode() const { return ambMode; }
     void cycleAmbientMode();
+    bool isNightlightMode() const { return pureViewMode == PureViewMode::Nightlight; }
+    void boostNightlight(float sec = 30.0f);
+    bool isNightlightBoosted() const { return time < nightlightBoostUntil; }
+    void gentleGlassKnock();
+    bool gentleKnockBannerActive() const { return time < gentleKnockBannerUntil; }
+    bool ringDiveBannerActive() const { return time < ringDiveBannerUntil; }
+    bool noseKissBannerActive() const { return time < noseKissBannerUntil; }
+    uint16_t ringDiveCount() const { return ringDives; }
+    uint16_t noseKissCount() const { return noseKisses; }
+    void spawnAutumnLeaf(float x = -1.0f);
+    void spawnBubbleRing(float x, float y, float vx = 0.0f);
     void setPureView(PureViewMode m);
     PureViewMode pureView() const { return pureViewMode; }
     void cyclePureView();
@@ -997,7 +1012,6 @@ private:
     void spawnTrailDot(float x, float y, float vx, float vy, uint8_t size);
     void spawnInkPuff(float x, float y);
     void spawnShockWave(float x, float y, float maxRadius, float duration, uint8_t style);
-    void spawnBubbleRing(float x, float y, float vx);
     void spawnPetal(float x, float y, float vx, float vy, uint8_t kind);
     void spawnMiniRipple(float x, float y);
     void spawnBioGlow(float x, float y, float vx, float vy);
@@ -1465,8 +1479,35 @@ private:
     float crabWakeUntil = -1.0f;
     bool hermitSleeping = false;
     float hermitWakeUntil = -1.0f;
+    float hermitFullUntil = -1.0f;
     float wonderCuriousCd = 4.0f;
     uint32_t v17Rng = 0x172026B9u;
+    // v18.0 Four Seasons, Bedside Breathing Nightlight, Ring Dive, Gentle Knock & Social Micro-Theaters (isolated v18Rng!)
+    struct AutumnLeaf {
+        bool active = false;
+        float x = 0.0f, y = 30.0f, vx = 4.5f, phase = 0.0f, age = 0.0f;
+        uint8_t hue = 0; // 0=maple red, 1=golden ginkgo
+    };
+    struct BubblePass {
+        bool active = false;
+        float x = 0.0f, y = 0.0f, vx = 0.0f, vy = 0.0f, age = 0.0f;
+        int8_t fromIdx = -1, targetIdx = -1;
+        bool bounced = false;
+    };
+    AutumnLeaf autumnLeaves[3]{};
+    BubblePass bubblePass{};
+    float nightlightBoostUntil = -1.0f;
+    float gentleKnockBannerUntil = -1.0f;
+    float ringDiveBannerUntil = -1.0f;
+    float noseKissBannerUntil = -1.0f;
+    float ringDiveCooldown = 2.0f;
+    float noseKissCooldown = 14.0f;
+    float snailCrabGreetCd = 6.0f;
+    float autumnLeafTimer = 7.0f;
+    int8_t hermitTargetFood = -1;
+    uint16_t ringDives = 0;
+    uint16_t noseKisses = 0;
+    uint32_t v18Rng = 0x182026D9u;
     void spawnPollenMote(float x, float y, float vx, float vy, bool isLeaf, uint8_t hue);
     void dispersePlantBloom(unsigned patch, bool byTap);
     void hatchEggClutch();

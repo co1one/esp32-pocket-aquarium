@@ -532,18 +532,29 @@ void Scene::cycleAmbientMode() {
 
 void Scene::setPureView(PureViewMode m) {
     const uint8_t raw = static_cast<uint8_t>(m);
-    pureViewMode = raw <= 3 ? m : PureViewMode::Off;
+    pureViewMode = raw <= 4 ? m : PureViewMode::Off;
     hudPeekUntil = 0.0f;
+    if (pureViewMode == PureViewMode::Nightlight) {
+        nightlightBoostUntil = time + 6.0f; // Gentle intro glow when entering Bedside Nightlight!
+    }
 }
 
 void Scene::cyclePureView() {
-    // Natural cycle: Off -> ClockOnly -> BigClock (Desk/Bedside) -> FullClean -> Off
+    // Natural cycle: Off -> ClockOnly -> BigClock (Desk/Bedside) -> FullClean -> Nightlight -> Off
     pureViewMode = pureViewMode == PureViewMode::Off ? PureViewMode::ClockOnly
                  : pureViewMode == PureViewMode::ClockOnly ? PureViewMode::BigClock
                  : pureViewMode == PureViewMode::BigClock ? PureViewMode::FullClean
+                 : pureViewMode == PureViewMode::FullClean ? PureViewMode::Nightlight
                  : PureViewMode::Off;
     hudPeekUntil = 0.0f;
+    if (pureViewMode == PureViewMode::Nightlight) {
+        nightlightBoostUntil = time + 6.0f;
+    }
     emitSound(SoundEvent::TapWater);
+}
+
+void Scene::boostNightlight(float sec) {
+    if (sec > 0.0f) nightlightBoostUntil = std::max(nightlightBoostUntil, time + sec);
 }
 
 void Scene::togglePureViewQuick() {
@@ -557,7 +568,7 @@ void Scene::peekHud(float sec) {
 }
 
 bool Scene::clockPillVisible() const {
-    if (pureViewMode == PureViewMode::BigClock) return time < hudPeekUntil;
+    if (pureViewMode == PureViewMode::BigClock || pureViewMode == PureViewMode::Nightlight) return time < hudPeekUntil;
     if (pomodoroActive()) return true;
     if (!isBubbleClockShown()) return false;
     return pureViewMode != PureViewMode::FullClean || time < hudPeekUntil;
@@ -2376,6 +2387,10 @@ bool Scene::popBubble(float x, float y, float extraRadius) {
             emitSoundAt(SoundEvent::MusicNote1, b.x); // Re (D5)
         } else if (bubbleCombo == 3) {
             emitSoundAt(SoundEvent::MusicNote2, b.x); // Mi (E5)
+            // v18.0 3-Combo Pop summons a shimmering hollow Bubble Ring for fish to dive through!
+            if (activeBubbleRings() < 3) {
+                spawnBubbleRing(clampf(b.x, 42.0f, float(W - 42)), clampf(b.y, 56.0f, 166.0f), 0.0f);
+            }
         } else if (bubbleCombo == 4) {
             emitSoundAt(SoundEvent::MusicNote3, b.x); // So (G5)
         } else {
@@ -4412,6 +4427,7 @@ void Scene::checkMilestoneBadges() {
 
 bool Scene::interact(float x, float y) {
     if (!inside(x, y)) return false;
+    if (pureViewMode == PureViewMode::Nightlight) boostNightlight(30.0f);
     idleAttentionTimer = 0.0f;
     begAttentionIdx = -1;
     if (tapHydratePrompt(x, y)) return true;
@@ -5000,6 +5016,17 @@ float Scene::brightnessNormalized() const {
 }
 
 uint8_t Scene::brightness() const {
+    // v18.0 Bedside Breathing Micro-Nightlight: ultra-low 6-10% breathing glow, gently boosting to ~20% for 30s on tap/knock!
+    if (pureViewMode == PureViewMode::Nightlight) {
+        const float breath = 6.0f + 4.0f * (0.5f + 0.5f * fastSin(time * 0.72f));
+        float val = breath;
+        if (time < nightlightBoostUntil) {
+            const float rem = nightlightBoostUntil - time;
+            const float boostF = rem < 5.0f ? clampf(rem / 5.0f, 0.0f, 1.0f) : 1.0f;
+            val = breath + (20.0f - breath) * boostF;
+        }
+        return static_cast<uint8_t>(clampf(val, float(NightMinBrightness), 24.0f) + 0.5f);
+    }
     float val = dayBrightness + (nightBrightness - dayBrightness) * quietBlend;
     // Bedside Big-Clock night mode softly dims to a warm restful sleep-lamp level!
     if (pureViewMode == PureViewMode::BigClock && quietBlend > 0.35f) {
@@ -5723,8 +5750,58 @@ void Scene::applyOfflineEcoElapsed(int elapsedMinutes) {
 // ============================================================================
 
 void Scene::showJukeboxTrackBanner(uint8_t trackIdx, bool isCustom) {
-    jukeBannerCode = isCustom ? 3u : uint8_t(trackIdx % 3u);
+    if (isCustom) {
+        // Supports 3 custom playlist slots: trackIdx 3->slot1 (code 3), 4->slot2 (code 4), 5->slot3 (code 5)
+        const uint8_t slot = (trackIdx >= 3u && trackIdx < 6u) ? uint8_t(trackIdx - 3u) : 0u;
+        jukeBannerCode = uint8_t(3u + slot);
+    } else {
+        jukeBannerCode = uint8_t(trackIdx % 3u);
+    }
     jukeBannerUntil = time + 3.2f;
+}
+
+void Scene::gentleGlassKnock() {
+    // v18.0 Light single knock on desk/casing: wakes Bedside Nightlight softly for 30s & invites fish curiously
+    // to the front glass WITHOUT scaring them into grass/cave!
+    if (pureViewMode == PureViewMode::Nightlight) {
+        boostNightlight(30.0f);
+    }
+    rippleX = 160.0f;
+    rippleY = 116.0f;
+    rippleTime = 0.44f;
+    emitSoundAt(SoundEvent::TapWater, 160.0f);
+    int invited = 0;
+    for (int i = 0; i < activeFishCount && invited < 3; ++i) {
+        auto &f = fish[i];
+        if (f.activity != FishActivity::Swim) continue;
+        f.scareUntil = 0.0f;
+        f.zTarget = 0.92f;
+        f.glassPeekUntil = std::max(f.glassPeekUntil, time + 2.8f);
+        f.vx = clampf((160.0f - f.x) * 0.72f, -32.0f, 32.0f);
+        f.vy = clampf((116.0f - f.y) * 0.48f, -18.0f, 18.0f);
+        setFishMood(f, (invited == 0) ? FishMood::Heart : FishMood::Question, 2.2f);
+        ++invited;
+    }
+    if (invited > 0) {
+        gentleKnockBannerUntil = time + 2.8f;
+    }
+}
+
+void Scene::spawnAutumnLeaf(float x) {
+    for (auto &lf : autumnLeaves) {
+        if (lf.active) continue;
+        v18Rng = v18Rng * 1664525u + 1013904223u;
+        const bool fromLeft = (v18Rng >> 16) & 1u;
+        lf.active = true;
+        lf.x = x >= 0.0f ? clampf(x, 16.0f, float(W - 16)) : (fromLeft ? -8.0f : float(W + 8));
+        lf.y = 30.0f;
+        lf.vx = fromLeft ? (5.5f + float((v18Rng >> 20) % 4u) * 1.2f)
+                         : -(5.5f + float((v18Rng >> 20) % 4u) * 1.2f);
+        lf.phase = float((v18Rng >> 8) % 628u) * 0.01f;
+        lf.age = 0.0f;
+        lf.hue = uint8_t((v18Rng >> 24) & 1u); // 0=maple crimson, 1=golden ginkgo
+        return;
+    }
 }
 
 void Scene::setGyroSlosh(float gx, float gy) {

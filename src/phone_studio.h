@@ -230,8 +230,13 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <div class="card">
 <h2>📸 拍立得成长相册墙（最多存 12 张）</h2>
 <img id="pic" src="/photo.bmp" alt="Aquarium Polaroid">
-<a id="dlpic" class="btn" href="/photo.bmp" download="aquarium_polaroid.bmp">保存当前选中拍立得到相册</a>
+<div class="grid2" style="margin-top:8px">
+<a id="dlpic" class="btn" style="margin-top:0" href="/photo.bmp" download="aquarium_polaroid.bmp">保存原图 (.bmp)</a>
+<button class="btn peach" style="margin-top:0" onclick="makeJournalCard()">✨ 生成手账纪念卡</button>
+</div>
+<canvas id="jcv" width="680" height="820" style="display:none"></canvas>
 <div class="thumbs" id="gal"></div>
+<div class="msg" id="jmsg"></div>
 </div>
 <div class="card">
 <h2>🎬 手机一键遥控展示台</h2>
@@ -257,6 +262,8 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="chip mint" onclick="rem('snail',0)">🐌 召小螺上壁</button>
 <button class="chip peach" onclick="rem('bloom',0)">🌸 体验水草开花</button>
 <button class="chip gold" onclick="rem('eggs',0)">🥚 体验产卵孵化</button>
+<button class="chip sky" onclick="rem('nightlight',0)">🌙 切换微光夜灯</button>
+<button class="chip mint" onclick="rem('resetlayout',0)">🪨 恢复清爽默认造景</button>
 </div>
 <div class="grid2">
 <button class="chip" onclick="rem('theme',0)">☀ 阳光浅海</button>
@@ -267,18 +274,23 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <div class="msg" id="rmsg"></div>
 </div>
 <div class="card">
-<h2>🎵 鱼缸留声机 &amp; 趣味音效台（板载 FFat）</h2>
-<p>把喜欢的歌 (.mp3/.wav/.m4a) 转成水底无损压缩音轨存入板载 9.9MB 存储，或一键试听内置物理建模高音质乐曲：</p>
+<h2>🎵 鱼缸留声机 3 槽自定义歌单 &amp; 音效台</h2>
+<p>把喜欢的歌 (.mp3/.wav/.m4a) 转成水底无损压缩音轨存入板载 9.9MB 存储（最多 3 首轮播），或一键试听内置乐曲：</p>
 <div class="grid">
 <button class="chip gold" onclick="rem('juke',0)">🎸 浅海尤克</button>
 <button class="chip sky" onclick="rem('juke',1)">🎹 雨夜电钢</button>
 <button class="chip mint" onclick="rem('juke',2)">🪘 珊瑚马林</button>
+<button class="chip peach" id="cb0" onclick="rem('juke',3)">💿 自定义曲1</button>
+<button class="chip peach" id="cb1" onclick="rem('juke',4)">💿 自定义曲2</button>
+<button class="chip peach" id="cb2" onclick="rem('juke',5)">💿 自定义曲3</button>
 <button class="chip sky" onclick="rem('sfx',0)">🐳 鲸歌合唱</button>
 <button class="chip peach" onclick="rem('sfx',1)">🌊 海鸥浪花</button>
 <button class="chip gold" onclick="rem('sfx',2)">🎺 欢庆小号</button>
 </div>
 <select id="auslot" style="margin-top:8px">
-<option value="bgm">留声机专属 BGM（最长 42 秒循环）</option>
+<option value="bgm">自定义歌单 · 曲目 1（最长 42 秒循环）</option>
+<option value="bgm2">自定义歌单 · 曲目 2（最长 42 秒循环）</option>
+<option value="bgm3">自定义歌单 · 曲目 3（最长 42 秒循环）</option>
 <option value="alarm">自定义日出闹钟铃声（最长 42 秒）</option>
 <option value="greet">迎主 / 彩蛋趣味短语音（最长 5 秒）</option>
 </select>
@@ -331,7 +343,7 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <div class="msg" id="bmsg"></div>
 </div>
 <script>
-let curSlot=-1;
+let curSlot=-1,lastSt=null;
 function selPhoto(s){
   curSlot=s;
   const u=s<0?'/photo.bmp':'/photo.bmp?slot='+s;
@@ -339,10 +351,39 @@ function selPhoto(s){
   const dl=document.getElementById('dlpic');dl.href=u;dl.download='aquarium_snap_'+(s<0?'live':(s+1))+'.bmp';
   document.querySelectorAll('.thumb').forEach(el=>el.classList.toggle('sel',Number(el.dataset.s)===s));
 }
+function makeJournalCard(){
+  const img=document.getElementById('pic'),cv=document.getElementById('jcv'),m=document.getElementById('jmsg');
+  if(!img.complete||!img.naturalWidth){m.textContent='请等待上方照片加载完成哦~';return;}
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#fffaf0';ctx.fillRect(0,0,680,820);
+  ctx.strokeStyle='#272f4e';ctx.lineWidth=8;ctx.strokeRect(16,16,648,788);
+  ctx.fillStyle='#272f4e';ctx.font='bold 28px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign='center';ctx.fillText('🐠 口袋蜡笔水族箱 · 今日手账',340,68);
+  ctx.fillStyle='#eaf7f8';ctx.fillRect(38,94,604,458);
+  ctx.imageSmoothingEnabled=false;ctx.drawImage(img,42,98,596,450);
+  ctx.strokeStyle='#272f4e';ctx.lineWidth=4;ctx.strokeRect(42,98,596,450);
+  const st=lastSt||{},d=new Date();
+  const dt=`${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')}`;
+  const fav=(st.favSp!==undefined&&SP[st.favSp])?SP[st.favSp]:'小金鱼';
+  const wx=(st.temp!==undefined&&st.temp>-90)?(`🌡️ ${st.temp}°C`+(st.tMin>-90&&st.tMax>-90?` (${st.tMin}~${st.tMax}°C)`:'')):'☀️ 晴朗好心情';
+  ctx.fillStyle='#272f4e';ctx.font='bold 24px sans-serif';ctx.textAlign='left';
+  ctx.fillText(`📅 ${dt}   ·   陪伴第 ${st.days||1} 天`,46,602);
+  ctx.fillStyle='#3d7080';ctx.font='21px sans-serif';
+  ctx.fillText(`👑 头号爱鱼：${fav}     🍤 累计投喂：${st.meals||0} 次`,46,646);
+  ctx.fillText(`${wx}     🌱 孵育 ${st.hatched||0} 苗 · 开花 ${st.blooms||0} 朵`,46,686);
+  ctx.fillStyle='#f8e8d0';ctx.fillRect(44,714,592,62);
+  ctx.fillStyle='#784830';ctx.font='bold 20px sans-serif';ctx.textAlign='center';
+  ctx.fillText('✨ “慢慢呼吸，听听水声，小鱼今天也在等你呀~”',340,753);
+  const a=document.createElement('a');a.href=cv.toDataURL('image/png');
+  a.download='aquarium_journal_'+dt.replaceAll('.','')+'.png';a.click();
+  m.textContent='✨ 今日鱼缸手账纪念卡已生成并开始下载！';
+}
 const SP=['金鱼','蓝倒吊','斗鱼','小丑鱼','珍珠马甲','孔雀鱼','斑点鲀','霓虹灯','神仙鱼','七彩鱼','小海马','狮子鱼','金斑豚','珊瑚豚','星水母','美西螈','小章鱼','小海龟','小木瓜','丹顶鲤','小白鲸','叶海龙'];
 async function refreshStatus(){
   try{
-    const r=await fetch('/status');const j=await r.json();
+    const r=await fetch('/status');const j=await r.json();lastSt=j;
+    const bm=j.bgmMask||0;
+    for(let k=0;k<3;k++){const b=document.getElementById('cb'+k);if(b)b.textContent=(bm&(1<<k))?`💿 自定义曲${k+1} ✓`:`💿 自定义曲${k+1} (空)`;}
     document.getElementById('nc').textContent=j.notes;
     document.getElementById('nmc').textContent=j.names;
     document.getElementById('gc').textContent=j.gallery||0;

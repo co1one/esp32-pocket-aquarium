@@ -92,6 +92,21 @@ inline float lunarPhaseForDate(const CalendarDate &date) {
     return p;
 }
 
+enum class SeasonKind : uint8_t {
+    Spring = 0, // Mar..May -> floating petals & lively sprouts
+    Summer = 1, // Jun..Aug -> bright sunbeams & lively micro-bubbles
+    Autumn = 2, // Sep..Nov -> drifting crimson/amber maple leaves on waterline
+    Winter = 3, // Dec..Feb -> gentle floating ice-blue snow crystals
+};
+
+inline SeasonKind seasonForDate(const CalendarDate &date) {
+    if (!date.valid()) return SeasonKind::Summer;
+    if (date.month >= 3 && date.month <= 5) return SeasonKind::Spring;
+    if (date.month >= 6 && date.month <= 8) return SeasonKind::Summer;
+    if (date.month >= 9 && date.month <= 11) return SeasonKind::Autumn;
+    return SeasonKind::Winter;
+}
+
 enum class HolidayKind : uint8_t {
     None = 0,
     Christmas = 1,      // Dec 20..27 -> Santa mini-hat & warm gold sparkles

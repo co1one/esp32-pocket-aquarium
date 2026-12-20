@@ -95,13 +95,17 @@ public:
             }
         }
 
-        // 3. Shake vs. Double-Knock on desk/casing (light crisp double-tap below shake threshold!)
+        // 3. Three-tier physical tap/shake distinction:
+        //    - Hard Shake (>= 0.32g): scares fish into grass/cave!
+        //    - Double-Knock (two 0.135..0.315g taps within 0.11..0.46s): playful rally!
+        //    - Gentle Single-Knock (one crisp 0.135..0.315g tap followed by calm >= 0.46s): summons curious fish gently!
         const float d2 = dx * dx + dy * dy + dz * dz;
         if (cooldown <= 0.0f && d2 >= 0.32f * 0.32f) {
             cooldown = 0.85f;
             knockStage = 0;
             knockAge = 0.0f;
             knockQuiet = 0.0f;
+            pendingSingleKnock = false;
             return true;
         }
         if (!faceDownLatched && cooldown <= 0.0f && knockCooldown <= 0.0f) {
@@ -118,11 +122,16 @@ public:
                 if (isCalm) knockQuiet += dt;
                 if (knockPulse && knockAge >= 0.11f && knockAge <= 0.65f && knockQuiet >= 0.055f) {
                     pendingDoubleKnock = true;
+                    pendingSingleKnock = false;
                     knockStage = 0;
                     knockAge = 0.0f;
                     knockQuiet = 0.0f;
                     knockCooldown = 1.6f;
                 } else if (knockAge > 0.65f) {
+                    if (knockQuiet >= 0.25f) {
+                        pendingSingleKnock = true;
+                        knockCooldown = 1.2f;
+                    }
                     knockStage = 0;
                     knockAge = 0.0f;
                     knockQuiet = 0.0f;
@@ -136,6 +145,11 @@ public:
     bool consumeDoubleKnock() {
         if (!pendingDoubleKnock) return false;
         pendingDoubleKnock = false;
+        return true;
+    }
+    bool consumeGentleKnock() {
+        if (!pendingSingleKnock) return false;
+        pendingSingleKnock = false;
         return true;
     }
     bool consumeSnowglobe() {
@@ -293,6 +307,7 @@ private:
     float knockQuiet = 0.0f;
     float knockCooldown = 0.0f;
     bool pendingDoubleKnock = false;
+    bool pendingSingleKnock = false;
     // Underwater Snowglobe (invert & return) state
     float invertTimer = 0.0f;
     float invertReturnWindow = 0.0f;

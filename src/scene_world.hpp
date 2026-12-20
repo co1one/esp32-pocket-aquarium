@@ -2869,11 +2869,14 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
     const unsigned fgA = sty == BigClockStyle::MinimalAmber ? 9u : (warmAmberNight ? 9u : 11u);
     const unsigned shA = sty == BigClockStyle::MinimalAmber ? 4u : (warmAmberNight ? 5u : 4u);
     const int baseY = sty == BigClockStyle::FlipClock ? 49 : 48;
-    const int x0 = 100; // Total width = 22+7+22+18+22+7+22 = 120 -> dead-center x=100..220!
+    // v18.0 Subtle anti-burn-in micro-drift (±2px per minute) for 24/7 desk/bedside clocks!
+    const int driftX = mins >= 0 ? ((mins % 5) - 2) : 0;
+    const int driftY = mins >= 0 ? (((mins / 5) % 5) - 2) : 0;
+    const int x0 = 100 + driftX; // Total width = 22+7+22+18+22+7+22 = 120 -> dead-center x=100..220!
 
     if (sty == BigClockStyle::AnalogDial) {
         // v12.0/v17.0 Translucent Submerged Scandinavian Analog Dial (crisp contrast rim over bright themes!)
-        const int cx = W / 2, cy = 104, rad = 50;
+        const int cx = W / 2 + driftX, cy = 104 + driftY, rad = 50;
         const uint16_t dialTint = warmAmberNight ? rgb(24, 34, 58) : rgb(214, 244, 248);
         const uint16_t rimCol = warmAmberNight ? rgb(255, 212, 142) : rgb(255, 254, 244);
         const uint16_t secCol = rgb(252, 132, 116);
@@ -2977,23 +2980,23 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
             rect(p, tx + 1, midY - 2, 3, 5, ink);
             rect(p, tx + 62, midY - 2, 3, 5, ink);
         };
-        drawFlipTile(85, d0, d1, flipP >= 0.0f && (d0 != o0 || d1 != o1));
-        drawFlipTile(169, d2, d3, flipP >= 0.0f && (d2 != o2 || d3 != o3));
+        drawFlipTile(85 + driftX, d0, d1, flipP >= 0.0f && (d0 != o0 || d1 != o1));
+        drawFlipTile(169 + driftX, d2, d3, flipP >= 0.0f && (d2 != o2 || d3 != o3));
         const float pulse = 0.55f + 0.45f * sinf(scene.time * 3.14159f);
         const unsigned cA = static_cast<unsigned>(clampf(pulse * 13.0f, 3.0f, 13.0f));
-        blendEllipse(p, 160, baseY + 13, 2, 2, fg, cA);
-        blendEllipse(p, 160, baseY + 27, 2, 2, fg, cA);
+        blendEllipse(p, 160 + driftX, baseY + 13 + driftY, 2, 2, fg, cA);
+        blendEllipse(p, 160 + driftX, baseY + 27 + driftY, 2, 2, fg, cA);
     } else {
-        drawBigRoundedDigit(p, x0,      baseY, d0, fg, sh, fgA, shA);
-        drawBigRoundedDigit(p, x0 + 29, baseY, d1, fg, sh, fgA, shA);
+        drawBigRoundedDigit(p, x0,      baseY + driftY, d0, fg, sh, fgA, shA);
+        drawBigRoundedDigit(p, x0 + 29, baseY + driftY, d1, fg, sh, fgA, shA);
         const float pulse = 0.55f + 0.45f * sinf(scene.time * 3.14159f);
         const unsigned cA = static_cast<unsigned>(clampf(pulse * float(fgA), 2.0f, float(fgA)));
-        blendEllipse(p, x0 + 61, baseY + 14, 2, 2, sh, shA);
-        blendEllipse(p, x0 + 61, baseY + 28, 2, 2, sh, shA);
-        blendEllipse(p, x0 + 60, baseY + 13, 2, 2, fg, cA);
-        blendEllipse(p, x0 + 60, baseY + 27, 2, 2, fg, cA);
-        drawBigRoundedDigit(p, x0 + 69, baseY, d2, fg, sh, fgA, shA);
-        drawBigRoundedDigit(p, x0 + 98, baseY, d3, fg, sh, fgA, shA);
+        blendEllipse(p, x0 + 61, baseY + 14 + driftY, 2, 2, sh, shA);
+        blendEllipse(p, x0 + 61, baseY + 28 + driftY, 2, 2, sh, shA);
+        blendEllipse(p, x0 + 60, baseY + 13 + driftY, 2, 2, fg, cA);
+        blendEllipse(p, x0 + 60, baseY + 27 + driftY, 2, 2, fg, cA);
+        drawBigRoundedDigit(p, x0 + 69, baseY + driftY, d2, fg, sh, fgA, shA);
+        drawBigRoundedDigit(p, x0 + 98, baseY + driftY, d3, fg, sh, fgA, shA);
     }
 
     // Floating translucent sub-row: [Date]  [WeatherIcon] [Temp] cleanly centered!
@@ -3461,6 +3464,82 @@ static void drawSeasonDecorations(uint16_t *p, uint8_t season, float ambientTime
 
 void Scene::draw(uint16_t *p, bool includeHearts) const {
     if (!p) return;
+    // v18.0 Ultra-Calm Bedside Breathing Micro-Nightlight Mode (<4ms render, ~15 FPS power-saving pearl lamp!)
+    if (pureViewMode == PureViewMode::Nightlight) {
+        const float breath = 0.5f + 0.5f * fastSin(time * 0.72f);
+        const bool boosted = time < nightlightBoostUntil;
+        const bool auroraLamp = (tankTheme == TankTheme::Aurora);
+        const float gx = float(W / 2) + fastSin(time * 0.25f) * 6.0f;
+        const float gy = 114.0f + fastCos(time * 0.22f) * 4.0f;
+        const float invRx2 = 1.0f / ((118.0f + breath * 18.0f) * (118.0f + breath * 18.0f));
+        const float invRy2 = 1.0f / ((88.0f + breath * 14.0f) * (88.0f + breath * 14.0f));
+        const float glowAmp = (boosted ? 1.15f : 0.72f) * (0.76f + 0.24f * breath);
+        const float gR = auroraLamp ? 36.0f : 74.0f;
+        const float gG = auroraLamp ? 66.0f : 50.0f;
+        const float gB = auroraLamp ? 96.0f : 24.0f;
+        // Seamless per-pixel smooth radial twilight-to-amber bedside lamp gradient (ZERO banding steps!)
+        for (int y = 0; y < H; ++y) {
+            const float f = float(y) / float(H - 1);
+            const float baseR = 8.0f - f * 4.0f;
+            const float baseG = 14.0f - f * 7.0f;
+            const float baseB = 28.0f - f * 14.0f;
+            const float dy = float(y) - gy;
+            const float dy2 = dy * dy * invRy2;
+            uint16_t *row = p + y * W;
+            for (int x = 0; x < W; ++x) {
+                const float dx = float(x) - gx;
+                const float d2 = dx * dx * invRx2 + dy2;
+                float fall = 0.0f;
+                if (d2 < 1.0f) {
+                    const float u = 1.0f - d2;
+                    fall = u * u * glowAmp; // Smooth quartic Gaussian-like falloff
+                }
+                const uint8_t r = uint8_t(clampf(baseR + gR * fall, 0.0f, 255.0f));
+                const uint8_t g = uint8_t(clampf(baseG + gG * fall, 0.0f, 255.0f));
+                const uint8_t b = uint8_t(clampf(baseB + gB * fall, 0.0f, 255.0f));
+                row[x] = rgb(r, g, b);
+            }
+        }
+        const uint16_t innerCol = auroraLamp ? rgb(164, 232, 255) : rgb(255, 214, 148);
+        // Subtle floating translucent glowing pearl core in center of the breathing aura
+        const int pcx = int(gx + 0.5f), pcy = int(gy + 0.5f);
+        blendEllipse(p, pcx, pcy, 15, 15, innerCol, boosted ? 4u : 2u);
+        blendEllipse(p, pcx, pcy, 9, 9, rgb(255, 242, 212), boosted ? 5u : 3u);
+        blendEllipse(p, pcx - 3, pcy - 3, 2, 2, rgb(255, 252, 238), boosted ? 8u : 5u);
+        // 2 dreamy ultra-slow glowing moon-jellyfish gliding peacefully across the nightlight
+        for (int j = 0; j < 2; ++j) {
+            const float cyc = fmodf(ambientTime * (0.018f + j * 0.007f) + j * 0.52f, 1.0f);
+            const int jx = 76 + j * 148 + int(fastSin(ambientTime * 0.35f + j * 2.4f) * 26.0f);
+            const int jy = H - 22 - int(cyc * float(H - 52));
+            drawMoonJellySilhouette(p, jx, jy, ambientTime * 1.4f + j * 1.9f, boosted ? 9u : 6u, j == 0);
+        }
+        // 8 slow breathing starlight fireflies
+        for (int m = 0; m < 8; ++m) {
+            const float mp = 0.4f + 0.6f * fastSin(ambientTime * (0.65f + (m % 3) * 0.18f) + float(m) * 1.7f);
+            const int mx = (26 + m * 37 + int(fastSin(ambientTime * 0.25f + float(m)) * 12.0f) + W) % W;
+            const int my = 38 + ((m * 47 + 160 - int(fmodf(ambientTime * 2.2f, 150.0f))) % 150);
+            const unsigned ma = std::max(1u, static_cast<unsigned>(mp * (boosted ? 10.0f : 6.0f)));
+            blendEllipse(p, mx, my, 2, 2, innerCol, std::max(1u, ma / 2u));
+            blendPixel(p[my * W + mx], rgb(255, 248, 224), ma);
+        }
+        // Gentle translucent mini HH:MM corner bedside clock with ±2px anti-burn-in drift!
+        const int mins = currentClockMinutes();
+        if (mins >= 0) {
+            const int dX = (mins % 5) - 2, dY = ((mins / 5) % 5) - 2;
+            char cBuf[16];
+            snprintf(cBuf, sizeof(cBuf), "%02d:%02d", (mins / 60) % 24, mins % 60);
+            const uint16_t cCol = boosted ? rgb(255, 218, 154) : rgb(156, 128, 92);
+            drawAsciiText(p, W - 70 + dX, H - 24 + dY, cBuf, cCol, 2);
+        }
+        if (boosted) {
+            const auto &hLbl = guide_text::bannerNightlightHint;
+            const int hx = (W - int(hLbl.w)) / 2;
+            blendEllipse(p, W / 2, 18, int(hLbl.w) / 2 + 12, 8, rgb(12, 20, 36), 8u);
+            drawLabel(p, hx, 13, hLbl, rgb(255, 228, 178));
+        }
+        if (includeHearts) drawHearts(p);
+        return;
+    }
     const float night = 1.0f - daylight;
     const float warm = std::max(warmGlow * (1.0f - quietBlend), sunriseGlow * 0.85f);
     const uint8_t themeId = static_cast<uint8_t>(tankTheme);
@@ -6146,6 +6225,49 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 blendSpanFast(p + (iy + 7) * W, std::max(2, ix - 16), std::min(W - 3, ix + 16), packRgb565(foam) * 5u + 0x01004008u, 11u);
             }
             drawV4Sprite(p, v4_sprites::theme_ice_floe, ix, iy, false, fRed, fGreen, fBlue);
+        }
+        // v18.0 Four Seasons Visual Ambience: Autumn floating crayon Maple/Ginkgo Leaves + Winter Snow-Crystal Motes!
+        for (const auto &lf : autumnLeaves) {
+            if (!lf.active) continue;
+            const int lx = int(lf.x + 0.5f), ly = int(lf.y + 0.5f);
+            if (lx < 4 || lx >= W - 4 || ly < 24 || ly >= H - 20) continue;
+            const uint16_t ink = applyTint(rgb(48, 42, 68), fRed, fGreen, fBlue);
+            const uint16_t lCol = lf.hue == 0 ? applyTint(rgb(236, 98, 72), fRed, fGreen, fBlue)
+                                              : applyTint(rgb(246, 198, 82), fRed, fGreen, fBlue);
+            const uint16_t lHi  = lf.hue == 0 ? applyTint(rgb(255, 168, 124), fRed, fGreen, fBlue)
+                                              : applyTint(rgb(255, 238, 152), fRed, fGreen, fBlue);
+            blendEllipse(p, lx, ly + 3, 6, 1, foam, 5u);
+            ellipse(p, lx, ly, 5, 3, ink);
+            ellipse(p, lx - 3, ly - 1, 3, 2, ink);
+            ellipse(p, lx + 3, ly - 1, 3, 2, ink);
+            ellipse(p, lx, ly, 4, 2, lCol);
+            ellipse(p, lx - 3, ly - 1, 2, 1, lCol);
+            ellipse(p, lx + 3, ly - 1, 2, 1, lCol);
+            p[ly * W + lx] = lHi;
+            if (lx + 5 < W && ly + 1 < H) p[(ly + 1) * W + (lx + 5)] = ink;
+        }
+        if (seasonKind() == SeasonKind::Winter) {
+            const uint16_t snowCol = night > 0.45f ? rgb(192, 232, 255) : rgb(242, 252, 255);
+            for (int sw = 0; sw < 10; ++sw) {
+                const int sx = (18 + sw * 31 + int(fastSin(ambientTime * 0.55f + float(sw) * 1.4f) * 14.0f) + W) % W;
+                const int sy = 28 + ((sw * 29 + int(ambientTime * (5.5f + float(sw % 3) * 1.6f))) % 148);
+                const unsigned sa = night > 0.45f ? 7u : 5u;
+                blendPixel(p[sy * W + sx], snowCol, sa + 3u);
+                if (sx > 1 && sx < W - 2 && sy > 26 && sy < H - 4) {
+                    blendPixel(p[sy * W + (sx - 1)], snowCol, sa);
+                    blendPixel(p[sy * W + (sx + 1)], snowCol, sa);
+                    blendPixel(p[(sy - 1) * W + sx], snowCol, sa);
+                    blendPixel(p[(sy + 1) * W + sx], snowCol, sa);
+                }
+            }
+        }
+        // v18.0 Fish-to-Fish Playful Shimmering Bubble Pass!
+        if (bubblePass.active) {
+            const int bpx = int(bubblePass.x + 0.5f), bpy = int(bubblePass.y + 0.5f);
+            if (bpx >= 6 && bpx < W - 6 && bpy >= 30 && bpy < H - 12) {
+                blendEllipse(p, bpx, bpy, 6, 6, rgb(212, 248, 255), 5u);
+                drawBubble(p, bpx, bpy, 4, night);
+            }
         }
         // Short-lived glossy bubbles rise from the sand when the tank is shaken.
         if (disturbance > .02f) {

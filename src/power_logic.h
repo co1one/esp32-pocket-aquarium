@@ -91,11 +91,13 @@ inline uint8_t autoDimTargetBrightness(int clockMin, uint8_t dayBright, uint8_t 
 }
 
 // Adaptive frame pacing interval (ms) for pure-battery longevity while keeping USB at uncapped full FPS:
+// - Bedside Nightlight idle: 66ms (~15 FPS ultra-calm breathing glow, dramatically extending battery runtime!)
 // - USB powered: 0ms (uncapped 35-42+ FPS silky max speed)
 // - Battery active touch (<4s): 0ms (instant snappy touch response)
 // - Battery normal idle: 33ms (~30 FPS smooth with brief CPU sleep)
 // - Battery Eco mode (<=28% hysteresis) idle: 44ms (~22.7 FPS calm, extending battery runtime +30-40%!)
-inline uint16_t adaptiveFrameIntervalMs(bool usbPowered, bool ecoMode, bool recentActivity) {
+inline uint16_t adaptiveFrameIntervalMs(bool usbPowered, bool ecoMode, bool recentActivity, bool nightlight = false) {
+    if (nightlight && !recentActivity) return 66;
     if (usbPowered || recentActivity) return 0;
     return ecoMode ? 44 : 33;
 }
@@ -118,11 +120,16 @@ public:
         return (adcMilliVolts * power_hw::DividerRatio) * 0.001f;
     }
 
-    // Piecewise-linear single-cell 3.7V Li-ion/LiPo discharge curve (ETA6098 charges to 4.20V).
+    // v18.0 Refined 13-point single-cell 3.7V LiPo OCV discharge curve (denser in the 3.60-4.08V plateau
+    // so percentage stays smooth instead of jumping, while preserving exact canonical anchor points).
     static int8_t percentFromVoltage(float volts) {
         if (!std::isfinite(volts) || volts < 1.5f) return -1;
-        static constexpr float tableV[] = {3.30f, 3.40f, 3.50f, 3.60f, 3.70f, 3.80f, 3.90f, 4.00f, 4.10f, 4.20f};
-        static constexpr int8_t tableP[] = {0, 4, 10, 20, 36, 54, 70, 82, 92, 100};
+        static constexpr float tableV[] = {
+            3.30f, 3.40f, 3.50f, 3.60f, 3.66f, 3.70f, 3.75f, 3.80f, 3.85f, 3.90f, 3.98f, 4.08f, 4.20f
+        };
+        static constexpr int8_t tableP[] = {
+            0, 4, 10, 20, 30, 36, 45, 54, 63, 70, 80, 91, 100
+        };
         constexpr int count = sizeof(tableV) / sizeof(tableV[0]);
         if (volts <= tableV[0]) return 0;
         if (volts >= tableV[count - 1]) return 100;
@@ -139,10 +146,20 @@ public:
         const float rawV = voltageFromAdcMilliVolts(adcMilliVolts);
         if (!initialized) {
             filteredVoltage = rawV;
+            histV[0] = histV[1] = histV[2] = rawV;
             initialized = true;
         } else {
+            // 3-sample median rejects single ADC spikes before EMA smoothing!
+            histV[0] = histV[1];
+            histV[1] = histV[2];
+            histV[2] = rawV;
+            float a = histV[0], b = histV[1], c = histV[2];
+            if (a > b) std::swap(a, b);
+            if (b > c) std::swap(b, c);
+            if (a > b) std::swap(a, b);
+            const float medV = b;
             // Smooth EMA suppresses ADC ripple while tracking real battery sag promptly.
-            filteredVoltage += (rawV - filteredVoltage) * 0.22f;
+            filteredVoltage += (medV - filteredVoltage) * 0.22f;
         }
         usb = usbHint;
         present = filteredVoltage >= 1.5f;
@@ -173,6 +190,7 @@ public:
 private:
     bool initialized = false;
     float filteredVoltage = 0.0f;
+    float histV[3]{};
     int8_t pct = -1;
     bool present = false, usb = false, eco = false, low = false, critical = false;
 };
