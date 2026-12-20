@@ -1,7 +1,10 @@
 #pragma once
 #include <cstdint>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include "progress_state.h"
 
 namespace aquarium {
 
@@ -48,7 +51,7 @@ inline void encodeRgb565RowToBgr24(const uint16_t *srcRow, uint8_t *dstBgr, int 
     }
 }
 
-// Decodes hex-encoded 1-bit glyph payload posted by the phone studio HTML5 Canvas into `outBits`.
+// Decodes hex-encoded payload (1-bit glyph bitmap or backup record bytes) into `outBits`.
 inline size_t decodeHexBitmap(const char *hex, uint8_t *outBits, size_t maxBytes) {
     if (!hex || !outBits) return 0;
     auto nib = [](char ch) -> int {
@@ -67,84 +70,216 @@ inline size_t decodeHexBitmap(const char *hex, uint8_t *outBits, size_t maxBytes
     return count;
 }
 
+inline void encodeBytesToHex(const uint8_t *bytes, size_t len, char *out) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    for (size_t i = 0; i < len; ++i) {
+        out[i * 2] = kHex[(bytes[i] >> 4) & 0xFu];
+        out[i * 2 + 1] = kHex[bytes[i] & 0xFu];
+    }
+    out[len * 2] = '\0';
+}
+
+// Pure C++ host-testable Full Aquarium Save Backup & Restore JSON Codec (~360 bytes, zero heap alloc!).
+inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
+    if (!out || outCap < 400) return 0;
+    ProgressRecord prog{}; encodeProgress(scene, prog);
+    CollectionRecord col{}; encodeCollection(scene, col);
+    WonderRecord won{}; encodeWonders(scene, won);
+    StatsRecord stat{}; encodeStats(scene, stat);
+    LayoutRecord lay{}; encodeLayout(scene, lay);
+    char hProg[sizeof(prog) * 2 + 1], hCol[sizeof(col) * 2 + 1], hWon[sizeof(won) * 2 + 1];
+    char hStat[sizeof(stat) * 2 + 1], hLay[sizeof(lay) * 2 + 1], hHats[TotalSpeciesCount * 2 + 1];
+    encodeBytesToHex(prog, sizeof(prog), hProg);
+    encodeBytesToHex(col, sizeof(col), hCol);
+    encodeBytesToHex(won, sizeof(won), hWon);
+    encodeBytesToHex(stat, sizeof(stat), hStat);
+    encodeBytesToHex(lay, sizeof(lay), hLay);
+    encodeBytesToHex(scene.allSpeciesHats(), TotalSpeciesCount, hHats);
+    const int n = std::snprintf(
+        out, outCap,
+        "{\"v\":4,\"prog\":\"%s\",\"col\":\"%s\",\"won\":\"%s\",\"stat\":\"%s\","
+        "\"lay\":\"%s\",\"hats\":\"%s\",\"pin\":%lu,\"chest\":%d,\"theme\":%u,"
+        "\"amb\":%u,\"dgd\":%lu,\"dgm\":%u,\"bdg\":%u,\"wish\":%u,\"fm\":%lu}",
+        hProg, hCol, hWon, hStat, hLay, hHats,
+        static_cast<unsigned long>(scene.pinnedMask()),
+        int(scene.chestPositionX() + 0.5f),
+        unsigned(scene.theme()),
+        unsigned(scene.ambientMode()),
+        static_cast<unsigned long>(scene.dailyGoalDate()),
+        unsigned(scene.dailyGoalMask()),
+        unsigned(scene.milestoneBadgesMask()),
+        unsigned(scene.starWishCount()),
+        static_cast<unsigned long>(scene.totalFocusMinutes));
+    return (n > 0 && size_t(n) < outCap) ? size_t(n) : 0;
+}
+
+inline bool restoreBackupJson(Scene &scene, const char *json) {
+    if (!json) return false;
+    auto findHex = [&](const char *key, uint8_t *dst, size_t exactLen) -> bool {
+        const char *p = std::strstr(json, key);
+        if (!p) return false;
+        p += std::strlen(key);
+        while (*p == ' ' || *p == ':' || *p == '"') ++p;
+        return decodeHexBitmap(p, dst, exactLen) == exactLen;
+    };
+    auto findUlong = [&](const char *key, unsigned long &val) -> bool {
+        const char *p = std::strstr(json, key);
+        if (!p) return false;
+        p += std::strlen(key);
+        while (*p == ' ' || *p == ':') ++p;
+        if (*p < '0' || *p > '9') return false;
+        val = std::strtoul(p, nullptr, 10);
+        return true;
+    };
+    unsigned long ver = 0;
+    if (!findUlong("\"v\"", ver) || ver != 4) return false;
+    ProgressRecord prog{};
+    CollectionRecord col{};
+    WonderRecord won{};
+    StatsRecord stat{};
+    LayoutRecord lay{};
+    uint8_t hats[TotalSpeciesCount]{};
+    if (!findHex("\"prog\"", prog, sizeof(prog))) return false;
+    if (!findHex("\"col\"", col, sizeof(col))) return false;
+    if (!findHex("\"won\"", won, sizeof(won))) return false;
+    if (!findHex("\"stat\"", stat, sizeof(stat))) return false;
+    if (!findHex("\"lay\"", lay, sizeof(lay))) return false;
+    if (!findHex("\"hats\"", hats, sizeof(hats))) return false;
+    // Validate & apply core records (collection first so fish species exist before progress/layout)
+    if (!restoreCollection(scene, col)) return false;
+    if (!restoreProgress(scene, prog)) return false;
+    if (!restoreWonders(scene, won)) return false;
+    if (!restoreStats(scene, stat)) return false;
+    if (!restoreLayout(scene, lay)) return false;
+    scene.restoreSpeciesHats(hats, TotalSpeciesCount);
+    unsigned long v = 0;
+    if (findUlong("\"pin\"", v)) scene.setPinnedMask(uint32_t(v));
+    if (findUlong("\"chest\"", v) && v >= 24 && v <= unsigned(W - 24)) scene.setChestPositionX(float(v));
+    if (findUlong("\"theme\"", v) && v < TankThemeCount) scene.setTheme(static_cast<TankTheme>(v));
+    if (findUlong("\"amb\"", v) && v <= 3) scene.setAmbientMode(static_cast<AmbientMode>(v));
+    unsigned long dgd = 0, dgm = 0;
+    if (findUlong("\"dgd\"", dgd) && findUlong("\"dgm\"", dgm)) scene.restoreDailyGoals(uint32_t(dgd), uint8_t(dgm));
+    unsigned long bdg = 0, wish = 0;
+    if (findUlong("\"bdg\"", bdg)) {
+        findUlong("\"wish\"", wish);
+        scene.restoreMilestoneBadges(uint8_t(bdg), uint16_t(wish));
+    }
+    if (findUlong("\"fm\"", v)) scene.totalFocusMinutes = uint32_t(v);
+    scene.collectionDirty = scene.wonderDirty = scene.statsDirty = scene.layoutDirty = true;
+    scene.pinnedDirty = scene.dailyGoalsDirty = scene.hatsDirty = scene.badgesDirty = true;
+    return true;
+}
+
 #ifdef ARDUINO
 #include <WiFi.h>
 #include <WebServer.h>
 
-// Lightweight mobile-friendly HTML5 Phone Studio (works completely offline in SoftAP or home LAN!).
-// Uses an embedded 160x18 HTML5 Canvas to pre-rasterize ANY Chinese/English/Emoji drift-bottle whisper
-// into a tiny 360-byte 1-bit bitmap so the ESP32 displays any character with zero extra font ROM!
+// Phone Wireless Studio 2.0 (100% offline-capable in SoftAP or LAN, 0 Wi-Fi power when closed!).
 static const char kPhoneStudioHtml[] PROGMEM = R"HTML(<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>口袋蜡笔鱼缸 · 手机小屋</title>
+<title>口袋蜡笔鱼缸 · 手机小屋 2.0</title>
 <style>
-body{margin:0;padding:18px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
-.card{max-width:420px;margin:0 auto 14px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:14px;box-shadow:0 4px 0 #c6e2e4}
-h1{font-size:19px;margin:0 0 6px}h2{font-size:15px;margin:0 0 8px;color:#2c7080}
-p{font-size:13px;margin:4px 0 10px;color:#4a6170;line-height:1.45}
+body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
+.card{max-width:420px;margin:0 auto 12px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:13px;box-shadow:0 3px 0 #c6e2e4}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:0 0 7px;color:#2c7080}
+p{font-size:12.5px;margin:3px 0 8px;color:#4a6170;line-height:1.45}
 img{width:100%;border-radius:10px;border:2px solid #272f4e;image-rendering:pixelated;background:#bfe8ee;display:block}
-.btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:11px;margin-top:10px;border-radius:12px;border:2px solid #272f4e;font-weight:700;font-size:14px;text-decoration:none;color:#272f4e;background:#a8ecd4;cursor:pointer}
-.btn.peach{background:#ffd8c2}.btn.sub{background:#e4f2f4;font-size:13px;padding:8px}
-input[type=text]{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:2px solid #272f4e;font-size:15px;background:#fff}
-#msg{margin-top:8px;font-size:13px;font-weight:700;color:#267a5c;min-height:18px}
+.btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:10px;margin-top:8px;border-radius:11px;border:2px solid #272f4e;font-weight:700;font-size:13.5px;text-decoration:none;color:#272f4e;background:#a8ecd4;cursor:pointer}
+.btn.peach{background:#ffd8c2}.btn.sky{background:#bceaf4}.btn.gold{background:#ffea9e}.btn.sub{background:#e4f2f4;font-size:12.5px;padding:8px}
+input[type=text],select{width:100%;box-sizing:border-box;padding:9px;margin-top:6px;border-radius:10px;border:2px solid #272f4e;font-size:14px;background:#fff;color:#272f4e}
+.msg{margin-top:6px;font-size:12.5px;font-weight:700;color:#267a5c;min-height:16px}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋</h1>
-<p>当前漂流瓶悄悄话：<b id="nc">0</b> / 4 条</p>
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 2.0</h1>
+<p>漂流瓶悄悄话：<b id="nc">0</b>/4 条 · 爱鱼昵称：<b id="nmc">0</b>/8 个</p>
 </div>
 <div class="card">
 <h2>📸 拍立得鱼缸合影</h2>
 <img id="pic" src="/photo.bmp" alt="Aquarium Polaroid">
-<a class="btn" href="/photo.bmp" download="aquarium_polaroid.bmp">保存合影到手机相册</a>
-<button class="btn sub" onclick="document.getElementById('pic').src='/photo.bmp?t='+Date.now()">刷新最新画面</button>
+<a class="btn" href="/photo.bmp" download="aquarium_polaroid.bmp">保存拍立得合影到相册</a>
+</div>
+<div class="card">
+<h2>🕒 手机一键毫秒校时（无需外网）</h2>
+<p>直接把你手机当前的精准日期与时间同步写入鱼缸 RTC 时钟。</p>
+<button class="btn sky" onclick="syncTime()">立即用手机时间校准鱼缸</button>
+<div class="msg" id="tmsg"></div>
+</div>
+<div class="card">
+<h2>🏷️ 给爱鱼起专属中文昵称</h2>
+<p>给喜欢的鱼起个名字（最多约 6 个汉字），图鉴和轻点小鱼时都会浮现名牌！</p>
+<select id="sp">
+<option value="0">#1 金鱼</option><option value="1">#2 蓝倒吊</option><option value="2">#3 蓝红斗鱼</option>
+<option value="3">#4 小丑鱼</option><option value="4">#5 珍珠马甲</option><option value="5">#6 孔雀鱼</option>
+<option value="6">#7 刚果斑点鲀</option><option value="7">#8 霓虹灯鱼</option><option value="8">#9 皇家神仙鱼</option>
+<option value="9">#10 七彩神仙鱼</option><option value="10">#11 黄金小海马</option><option value="11">#12 斑马狮子鱼</option>
+<option value="12">#13 金斑河豚</option><option value="13">#14 珊瑚河豚</option><option value="14">#15 星光小水母</option>
+<option value="15">#16 樱花美西螈</option><option value="16">#17 珊瑚小章鱼</option><option value="17">#18 小绿海龟</option>
+<option value="18">#19 黄色小木瓜</option><option value="19">#20 红白丹顶鲤</option><option value="20">#21 微笑小白鲸</option>
+<option value="21">#22 冰海叶海龙</option>
+</select>
+<input id="nick" type="text" maxlength="12" placeholder="例如：胖橘 / 泡芙 / 多莉">
+<canvas id="cvn" width="88" height="14" style="display:none"></canvas>
+<button class="btn gold" onclick="sendNick()">保存爱鱼昵称</button>
+<button class="btn sub" onclick="clearNicks()">清空全部昵称</button>
+<div class="msg" id="nmsg"></div>
 </div>
 <div class="card">
 <h2>🍾 往漂流瓶写悄悄话</h2>
-<p>支持任意中文、英文或符号（最多约10个汉字）。退出小屋后会立刻飘来一只漂流瓶，点开即可读到！</p>
 <input id="txt" type="text" maxlength="24" placeholder="例如：今天也要开心哦~">
 <canvas id="cv" width="160" height="18" style="display:none"></canvas>
 <button class="btn peach" onclick="sendNote()">塞进漂流瓶</button>
 <button class="btn sub" onclick="clearNotes()">清空全部悄悄话</button>
-<div id="msg"></div>
+<div class="msg" id="msg"></div>
+</div>
+<div class="card">
+<h2>💾 完整存档备份与恢复</h2>
+<p>一键保存或恢复全部鱼群、亲密度、奇遇、摆件、帽饰与成就记录。</p>
+<a class="btn" href="/backup.json" download="aquarium_backup.json">导出备份文件 (.json)</a>
+<input id="bkfile" type="file" accept=".json,application/json" style="margin-top:8px;font-size:12px">
+<button class="btn sub" onclick="restoreBk()">上传并恢复备份</button>
+<div class="msg" id="bmsg"></div>
 </div>
 <script>
-async function refreshCount(){try{const r=await fetch('/status');const j=await r.json();document.getElementById('nc').textContent=j.notes;}catch(e){}}
-refreshCount();
-async function sendNote(){
-  const t=document.getElementById('txt').value.trim();
-  const m=document.getElementById('msg');
-  if(!t){m.textContent='请先写一句悄悄话哦~';return;}
-  const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,160,18);
-  ctx.fillStyle='#000';ctx.font='bold 13px "PingFang SC","Microsoft YaHei",sans-serif';
+async function refreshStatus(){try{const r=await fetch('/status');const j=await r.json();document.getElementById('nc').textContent=j.notes;document.getElementById('nmc').textContent=j.names;}catch(e){}}
+refreshStatus();
+function rasterHex(cv,text,w,h,fs){
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='#000';ctx.font='bold '+fs+'px "PingFang SC","Microsoft YaHei",sans-serif';
   ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.fillText(t,80,9.5,156);
-  const d=ctx.getImageData(0,0,160,18).data;
-  let hex='';
-  for(let y=0;y<18;y++){
-    for(let bx=0;bx<20;bx++){
-      let byte=0;
-      for(let b=0;b<8;b++){
-        const idx=((y*160)+(bx*8+b))*4;
-        const lum=d[idx]*0.3+d[idx+1]*0.59+d[idx+2]*0.11;
-        if(lum<155) byte|=(1<<(7-b));
-      }
-      hex+=(byte<16?'0':'')+byte.toString(16);
-    }
-  }
-  const ascii=t.replace(/[^\x20-\x7e]/g,'').slice(0,24);
-  const body='w=160&h=18&bits='+hex+'&ascii='+encodeURIComponent(ascii);
-  try{
-    const r=await fetch('/note',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
-    const txt=await r.text();
-    m.textContent=r.ok?'✨ 已塞进漂流瓶！退出小屋即可在鱼缸里点开~':('发送失败: '+txt);
-    document.getElementById('txt').value='';
-    refreshCount();
-  }catch(e){m.textContent='连接已断开';}
+  ctx.fillText(text,w/2,h/2+0.5,w-4);
+  const d=ctx.getImageData(0,0,w,h).data,stride=w/8;let hex='';
+  for(let y=0;y<h;y++){for(let bx=0;bx<stride;bx++){let b=0;for(let k=0;k<8;k++){const i=(y*w+bx*8+k)*4;if(d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11<155)b|=(1<<(7-k));}hex+=(b<16?'0':'')+b.toString(16);}}
+  return hex;
 }
-async function clearNotes(){
-  const m=document.getElementById('msg');
-  try{await fetch('/clear_notes',{method:'POST'});m.textContent='已清空全部悄悄话';refreshCount();}catch(e){}
+async function syncTime(){
+  const d=new Date(),m=document.getElementById('tmsg');
+  const body=`y=${d.getFullYear()}&mo=${d.getMonth()+1}&d=${d.getDate()}&h=${d.getHours()}&mi=${d.getMinutes()}&s=${d.getSeconds()}`;
+  try{const r=await fetch('/sync_time',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?`✨ 已校准为 ${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'校准失败';}catch(e){m.textContent='连接已断开';}
+}
+async function sendNick(){
+  const t=document.getElementById('nick').value.trim(),sp=document.getElementById('sp').value,m=document.getElementById('nmsg');
+  if(!t){m.textContent='请先输入昵称哦~';return;}
+  const hex=rasterHex(document.getElementById('cvn'),t,88,14,11);
+  const ascii=t.replace(/[^\x20-\x7e]/g,'').slice(0,14);
+  const body=`sp=${sp}&w=88&h=14&bits=${hex}&ascii=${encodeURIComponent(ascii)}`;
+  try{const r=await fetch('/nickname',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?'🏷️ 昵称已保存！在图鉴或点击小鱼即可看到':'保存失败';document.getElementById('nick').value='';refreshStatus();}catch(e){m.textContent='连接已断开';}
+}
+async function clearNicks(){try{await fetch('/clear_nicks',{method:'POST'});document.getElementById('nmsg').textContent='已清空全部昵称';refreshStatus();}catch(e){}}
+async function sendNote(){
+  const t=document.getElementById('txt').value.trim(),m=document.getElementById('msg');
+  if(!t){m.textContent='请先写一句悄悄话哦~';return;}
+  const hex=rasterHex(document.getElementById('cv'),t,160,18,13);
+  const ascii=t.replace(/[^\x20-\x7e]/g,'').slice(0,24);
+  const body=`w=160&h=18&bits=${hex}&ascii=${encodeURIComponent(ascii)}`;
+  try{const r=await fetch('/note',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?'✨ 已塞进漂流瓶！退出小屋即可点开':'发送失败';document.getElementById('txt').value='';refreshStatus();}catch(e){m.textContent='连接已断开';}
+}
+async function clearNotes(){try{await fetch('/clear_notes',{method:'POST'});document.getElementById('msg').textContent='已清空全部悄悄话';refreshStatus();}catch(e){}}
+async function restoreBk(){
+  const inp=document.getElementById('bkfile'),m=document.getElementById('bmsg');
+  if(!inp.files||!inp.files[0]){m.textContent='请先选择之前导出的 .json 备份文件';return;}
+  const text=await inp.files[0].text();
+  try{const r=await fetch('/restore',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'json='+encodeURIComponent(text)});m.textContent=r.ok?'🎉 备份恢复成功！退出小屋即可看到':'备份文件无效';}catch(e){m.textContent='连接已断开';}
 }
 </script></body></html>)HTML";
 

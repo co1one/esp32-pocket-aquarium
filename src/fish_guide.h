@@ -431,12 +431,12 @@ private:
                     if (wonderSlot >= 0) return Action::ReplayWonder;
                     return Action::None;
                 }
-                // Full 8-Wonder 2 columns x 4 rows grid (slots 0..7 including BlueTears!).
-                if (start.y >= 67 && start.y <= 199 && start.x >= 16 && start.x <= 304) {
-                    const int col = start.x >= 160 ? 1 : 0;
-                    const int row = (start.y - 67) / 32;
-                    if (row >= 0 && row < 4) {
-                        const int idx = row * 2 + col;
+                // Full 9-Wonder 3 columns x 3 rows grid (slots 0..8 including BlueTears & Lanternfish!).
+                if (start.y >= 68 && start.y <= 198 && start.x >= 16 && start.x <= 306) {
+                    const int col = std::min(2, std::max(0, (start.x - 16) / 96));
+                    const int row = (start.y - 68) / 42;
+                    if (row >= 0 && row < 3) {
+                        const int idx = row * 3 + col;
                         if (idx < WonderKindCount) {
                             wonderSlot = (wonderSlot == idx) ? -1 : int8_t(idx);
                         }

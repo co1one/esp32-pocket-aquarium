@@ -9,7 +9,8 @@ constexpr int LegacySpeciesCount = 16;
 constexpr int SpeciesCount = 18, HiddenSpeciesCount = 4;
 constexpr int TotalSpeciesCount = SpeciesCount + HiddenSpeciesCount; // 22 species!
 constexpr int LegacyWonderKindCount = 7;
-constexpr int WonderKindCount = 8; // Whale, Manta, Sub, Mermaid, MoonJellies, Bottle, RainRainbow, BlueTears
+constexpr int LegacyWonderKindCountV2 = 8;
+constexpr int WonderKindCount = 9; // Whale, Manta, Sub, Mermaid, MoonJellies, Bottle, RainRainbow, BlueTears, Lanternfish
 constexpr int SeabedCharmCount = 4;
 constexpr int TankThemeCount = 3;
 constexpr int MaxBabyFish = 2;
@@ -157,6 +158,7 @@ enum class WonderType : uint8_t {
     Bottle,      // Daytime floating corked drift bottle -> starlight double-affection pellets & charm
     RainRainbow, // Gentle surface rain ripples + raindrops + post-rain sunbeam & underwater rainbow
     BlueTears,   // Night-only bioluminescent ice-cyan ocean wave + fish/finger starlight trails!
+    Lanternfish, // Night-only glowing baby lanternfish visitor (dynamic 3-color underwater light!)
 };
 
 struct Fish {
@@ -395,7 +397,12 @@ public:
     void setTheme(TankTheme t);
     void cycleTheme();
     void startPomodoro(uint8_t minutes);
+    void startShortTimer(uint8_t minutes);
     void stopPomodoro();
+    bool shortTimerMode() const { return pomoShortMode; }
+    void toggleShortTimerMode() { pomoShortMode = !pomoShortMode; }
+    bool activeTimerIsShort() const { return pomoRemaining > 0.0f && pomoIsShort; }
+    bool shortTimerDoneBannerActive() const { return time < shortDoneUntil; }
     bool pomodoroActive() const { return pomoRemaining > 0.0f; }
     uint16_t pomodoroRemainingSec() const;
     float pomodoroProgress() const;
@@ -471,6 +478,11 @@ public:
     float lanternY() const { return lantern.y; }
     bool tapLanternfish(float x, float y);
     bool tapChest(float x, float y);
+    bool chestAtTouch(float x, float y) const;
+    bool beginChestDrag(int touchX, int touchY);
+    void dragChestTo(int touchX, int touchY);
+    void endChestDrag();
+    void setChestPositionX(float x);
     bool chestOpen() const { return time < chestOpenUntil; }
     bool chestBannerActive() const { return time < chestBannerUntil; }
     float chestPositionX() const { return chestX; }
@@ -529,6 +541,36 @@ public:
     int activeBottleNoteSlot() const { return activeBottleNoteIdx; }
     void showBottleNoteCard(int slot, float durationSec = 6.5f);
     bool bottleNotesDirty = false;
+    // Stage 4/5 (v4.0): Custom Fish Nicknames (up to 8 species, 88x14 1-bit Canvas sprite + ASCII fallback) & 6 Milestone Badges!
+    static constexpr int MaxCustomFishNames = 8;
+    static constexpr int FishNameW = 88;
+    static constexpr int FishNameH = 14;
+    static constexpr int FishNameBytes = (FishNameW / 8) * FishNameH; // 154 bytes
+    struct CustomFishName {
+        bool active = false;
+        uint8_t species = 0;
+        uint8_t width = 0;
+        uint8_t height = 0;
+        uint8_t bits[FishNameBytes]{};
+        char asciiFallback[16]{};
+    };
+    bool setFishNickname(uint8_t species, uint8_t w, uint8_t h, const uint8_t *bits, const char *ascii = nullptr);
+    void clearFishNicknames();
+    unsigned customFishNameCount() const;
+    const CustomFishName *fishNicknameForSpecies(unsigned species) const;
+    const CustomFishName *fishNicknameSlot(unsigned slot) const { return slot < MaxCustomFishNames ? &fishNames[slot] : nullptr; }
+    bool nicknamesDirty = false;
+    static constexpr int MilestoneBadgeCount = 6; // 0:7d, 1:100meals, 2:3x3star, 3:6wonders, 4:5focus, 5:wish/3bottles
+    uint8_t milestoneBadgesMask() const { return milestoneBadges; }
+    uint16_t starWishCount() const { return starWishes; }
+    void restoreMilestoneBadges(uint8_t mask, uint16_t wishes);
+    void checkMilestoneBadges();
+    bool badgeBannerActive() const { return time < badgeBannerUntil; }
+    bool studioSyncedBannerActive() const { return time < studioSyncedUntil; }
+    bool backupRestoredBannerActive() const { return time < backupRestoredUntil; }
+    void showStudioSyncedBanner() { studioSyncedUntil = time + 3.8f; }
+    void showBackupRestoredBanner() { backupRestoredUntil = time + 4.2f; }
+    bool badgesDirty = false;
     bool starlightWandActive() const { return stirring && stirHoldTime >= 0.35f; }
     void applyCalendarDate(const CalendarDate &date);
     CalendarDate calendarDate() const { return calDate; }
@@ -841,11 +883,17 @@ private:
         float stayUntil = -1.0f;
         float nextIn = 46.0f;
     } lantern{};
-    // Sunken miniature treasure chest + bubble-surfing column
-    float chestX = 294.0f, chestY = 222.0f;
+    // Sunken miniature treasure chest + bubble-surfing column (draggable & persisted!)
+    float chestX = 294.0f, chestY = 222.0f, chestFallVelocity = 0.0f;
+    int chestDragOffsetX = 0, chestDragOffsetY = 0;
+    bool chestDragged = false, chestSettling = false;
     float chestOpenUntil = -1.0f;
     float chestBubbleCd = 0.25f;
     float chestBannerUntil = -1.0f;
+    float musicBeatClock = 0.0f;
+    bool pomoShortMode = false;
+    bool pomoIsShort = false;
+    float shortDoneUntil = -1.0f;
     // Shy shell-swapping mini hermit crab (patrols left-center sand x=58..136)
     struct HermitCrab {
         float x = 96.0f, y = 231.0f, vx = 7.2f;
@@ -882,6 +930,15 @@ private:
     uint8_t bottleNoteReadCursor = 0;
     int8_t activeBottleNoteIdx = -1;
     float bottleNoteCardUntil = -1.0f;
+    CustomFishName fishNames[MaxCustomFishNames]{};
+    uint8_t nextFishNameSlot = 0;
+    int8_t namePopupFishIdx = -1;
+    float namePopupUntil = -1.0f;
+    uint8_t milestoneBadges = 0;
+    uint16_t starWishes = 0;
+    float badgeBannerUntil = -1.0f;
+    float studioSyncedUntil = -1.0f;
+    float backupRestoredUntil = -1.0f;
     float pickGardenEelColonyX(float oldBaseX);
     uint32_t lastPearlDateCode = 0;
     bool dailyPearlClaimed = false;

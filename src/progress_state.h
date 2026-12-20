@@ -9,7 +9,8 @@ using LegacyCollectionRecord = uint8_t[3 + LegacySpeciesCount + N];   // v1 (16 
 using LegacyCollectionRecordV2 = uint8_t[4 + LegacySpeciesCount + N]; // v2 (16 species, 28 bytes)
 using CollectionRecord = uint8_t[4 + TotalSpeciesCount + N];          // v3 (22 species, 34 bytes)
 using LegacyWonderRecord = uint8_t[3 + LegacyWonderKindCount];        // v1 (7 wonders, 10 bytes)
-using WonderRecord = uint8_t[3 + WonderKindCount];                    // v2 (8 wonders incl. BlueTears, 11 bytes)
+using LegacyWonderRecordV2 = uint8_t[3 + LegacyWonderKindCountV2];    // v2 (8 wonders, 11 bytes)
+using WonderRecord = uint8_t[3 + WonderKindCount];                    // v3 (9 wonders incl. Lanternfish, 12 bytes)
 using StatsRecord = uint8_t[23];  // v1: companionDays + lastDateCode + lifetime counters
 using LayoutRecord = uint8_t[17]; // v1: 8 draggable scenery X positions (int16_t LE)
 
@@ -82,7 +83,7 @@ inline bool restoreStats(Scene &scene, const StatsRecord &r) {
 }
 
 inline void encodeWonders(const Scene &scene, WonderRecord &record) {
-    record[0] = 2;
+    record[0] = 3;
     record[1] = scene.unlockedCharms & ((1u << SeabedCharmCount) - 1u);
     record[2] = scene.equippedCharm <= SeabedCharmCount ? scene.equippedCharm : 0;
     for (int i = 0; i < WonderKindCount; ++i) {
@@ -91,7 +92,7 @@ inline void encodeWonders(const Scene &scene, WonderRecord &record) {
 }
 
 inline bool restoreWonders(Scene &scene, const WonderRecord &record) {
-    if (record[0] != 2) return false;
+    if (record[0] != 3) return false;
     const uint8_t maxMask = (1u << SeabedCharmCount) - 1u;
     if (record[1] > maxMask || record[2] > SeabedCharmCount) return false;
     if (record[2] > 0 && !(record[1] & (1u << (record[2] - 1)))) return false;
@@ -105,10 +106,20 @@ inline bool restoreWonders(Scene &scene, const WonderRecord &record) {
     return true;
 }
 
+inline bool restoreWonders(Scene &scene, const LegacyWonderRecordV2 &record) {
+    if (record[0] != 2) return false;
+    WonderRecord upgraded{};
+    upgraded[0] = 3;
+    upgraded[1] = record[1];
+    upgraded[2] = record[2];
+    for (int i = 0; i < LegacyWonderKindCountV2; ++i) upgraded[3 + i] = record[3 + i];
+    return restoreWonders(scene, upgraded);
+}
+
 inline bool restoreWonders(Scene &scene, const LegacyWonderRecord &record) {
     if (record[0] != 1) return false;
     WonderRecord upgraded{};
-    upgraded[0] = 2;
+    upgraded[0] = 3;
     upgraded[1] = record[1];
     upgraded[2] = record[2];
     for (int i = 0; i < LegacyWonderKindCount; ++i) upgraded[3 + i] = record[3 + i];

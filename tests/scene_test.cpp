@@ -2528,22 +2528,27 @@ static void testSixPolishAndEelUpgrade() {
         }
     }
 
-    // 1. 8-Wonder Scrapbook (Blue Tears slot 7) + Legacy v1 (7-wonder) migration + top-right Replay button!
+    // 1. 9-Wonder 3x3 Scrapbook (BlueTears slot 7 + Lanternfish slot 8) + Legacy v1/v2 migration + top-right Replay button!
     {
         Scene w(307);
-        assert(WonderKindCount == 8);
+        assert(WonderKindCount == 9);
         assert(w.spawnWonder(WonderType::BlueTears));
         assert(w.wonderCounts[7] == 1);
         assert(w.replayWonder(7) && w.activeWonder() == WonderType::BlueTears);
-        WonderRecord v2{};
-        encodeWonders(w, v2);
-        Scene r2(309);
-        assert(restoreWonders(r2, v2) && r2.wonderCounts[7] == 2);
-        // Legacy 7-wonder save migrates cleanly with BlueTears count initialized to 0.
+        assert(w.spawnWonder(WonderType::Lanternfish) && w.lanternfishActive() && w.wonderCounts[8] == 1);
+        WonderRecord v3{};
+        encodeWonders(w, v3);
+        Scene r3(309);
+        assert(restoreWonders(r3, v3) && r3.wonderCounts[7] == 2 && r3.wonderCounts[8] == 1);
+        // Legacy 8-wonder v2 and 7-wonder v1 saves migrate cleanly with Lanternfish initialized to 0.
+        LegacyWonderRecordV2 v2{};
+        v2[0] = 2; v2[1] = 0x05; v2[2] = 1; v2[3] = 4; v2[10] = 3;
+        Scene r2(310);
+        assert(restoreWonders(r2, v2) && r2.wonderCounts[0] == 4 && r2.wonderCounts[7] == 3 && r2.wonderCounts[8] == 0);
         LegacyWonderRecord v1{};
         v1[0] = 1; v1[1] = 0x05; v1[2] = 1; v1[3] = 4; v1[9] = 2;
         Scene r1(311);
-        assert(restoreWonders(r1, v1) && r1.wonderCounts[0] == 4 && r1.wonderCounts[6] == 2 && r1.wonderCounts[7] == 0);
+        assert(restoreWonders(r1, v1) && r1.wonderCounts[0] == 4 && r1.wonderCounts[6] == 2 && r1.wonderCounts[7] == 0 && r1.wonderCounts[8] == 0);
         FishGuide ui;
         uint32_t ms = 0;
         const auto tap = [&](TouchPoint pt) {
@@ -2554,9 +2559,10 @@ static void testSixPolishAndEelUpgrade() {
         };
         tap({299, 21});
         ui.setPage(WonderScrapbookPage);
-        assert(tap({230, 178}) == FishGuide::Action::None && ui.selectedWonderSlot() == 7); // BlueTears slot 7!
+        assert(tap({160, 172}) == FishGuide::Action::None && ui.selectedWonderSlot() == 7); // BlueTears slot 7 (col 1, row 2)!
+        assert(tap({256, 172}) == FishGuide::Action::None && ui.selectedWonderSlot() == 8); // Lanternfish slot 8 (col 2, row 2)!
         assert(tap({258, 55}) == FishGuide::Action::ReplayWonder);
-        drawFishGuide(fb.data(), WonderScrapbookPage, 1.0f, -999, &r2, 0.0f, 7);
+        drawFishGuide(fb.data(), WonderScrapbookPage, 1.0f, -999, &r3, 0.0f, 8);
     }
 
     // 2. Real-date Lunar Phase, Holidays & 3D Gravity Waterline rendering!
@@ -3538,4 +3544,100 @@ static void testV30HardwareEcosystemWardrobeBreathAndStudio() {
     }
 }
 
-int main(){testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV40MasterpieceUpgrades() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+
+    // 1. Draggable & Gravity-Settling Sunken Treasure Chest via AquariumDragGesture!
+    {
+        Scene s(1301u);
+        AquariumDragGesture dg;
+        const int cx = int(s.chestPositionX()), cy = int(s.chestPositionY()) - 10;
+        TouchPoint p0{cx, cy}, p1{cx - 48, cy - 28};
+        assert(dg.sample(s, &p0, true, 100));
+        assert(dg.sample(s, &p1, true, 150) && dg.dragging());
+        for (int k = 0; k < 3; ++k) dg.sample(s, nullptr, true, 200 + k * 20);
+        assert(!dg.dragging() && s.layoutDirty);
+        assert(std::fabs(s.chestPositionX() - float(cx - 48)) < 3.0f);
+        for (int k = 0; k < 20; ++k) s.step(0.05f);
+        assert(std::fabs(s.chestPositionY() - 222.0f) < 0.5f);
+        // Quick tap opens chest!
+        TouchPoint tapPt{int(s.chestPositionX()), int(s.chestPositionY()) - 8};
+        assert(dg.sample(s, &tapPt, true, 400));
+        for (int k = 0; k < 3; ++k) dg.sample(s, nullptr, true, 420 + k * 20);
+        AquariumDragGesture::Target which{};
+        TouchPoint out{};
+        assert(dg.consumePropTap(which, out) && which == AquariumDragGesture::Target::Chest);
+        assert(s.tapChest(float(out.x), float(out.y)) && s.chestOpen());
+    }
+
+    // 2. Short Practical Timer (3/5/10m) vs Deep Focus Pomodoro + MusicBox Rhythm Dance!
+    {
+        Scene s(1302u);
+        assert(!s.shortTimerMode());
+        s.toggleShortTimerMode();
+        assert(s.shortTimerMode());
+        s.startShortTimer(3);
+        assert(s.pomodoroActive() && s.activeTimerIsShort());
+        for (int k = 0; k < 1805; ++k) s.step(0.1f); // 180.5s -> right after 3m finishes!
+        assert(!s.pomodoroActive() && s.shortTimerDoneBannerActive());
+        assert(s.focusSessions == 0 && s.totalFocusMinutes == 0); // Doesn't inflate focus metrics!
+
+        s.setAmbientMode(AmbientMode::MusicBox);
+        s.setMuted(false);
+        for (int k = 0; k < 30; ++k) s.step(0.05f);
+        s.draw(frame.data());
+    }
+
+    // 3. Custom Fish Nicknames (set, lookup, live tap popup & Fish Guide ribbon)!
+    {
+        Scene s(1303u);
+        s.activeFishCount = 1;
+        s.fish[0].species = 0; s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].x = 160.0f; s.fish[0].y = 110.0f;
+        assert(s.setFishNickname(0, 0, 0, nullptr, "ORANGEY"));
+        assert(s.customFishNameCount() == 1 && s.nicknamesDirty);
+        assert(s.fishNicknameForSpecies(0) != nullptr);
+        assert(s.interactFish(160.0f, 110.0f));
+        s.draw(frame.data()); // Renders floating nameplate!
+        drawFishGuide(frame.data(), 0, 1.0f, 0.0f, &s, 0.0f, -1); // Renders guide ribbon!
+        s.clearFishNicknames();
+        assert(s.customFishNameCount() == 0);
+    }
+
+    // 4. 6 Milestone Achievement Badges + Full Portable Backup & Restore JSON Codec!
+    {
+        Scene src(1304u);
+        src.companionDays = 10;
+        src.meals = 120;
+        src.focusSessions = 6;
+        src.totalFocusMinutes = 150;
+        src.addAffection(0, 100); src.addAffection(1, 100); src.addAffection(2, 100);
+        for (int w = 1; w <= 6; ++w) src.spawnWonder(static_cast<WonderType>(w));
+        src.spawnWonder(WonderType::Lanternfish);
+        src.spawnShootingStar(); src.step(0.2f); src.wishOnShootingStar(160.0f, 90.0f);
+        src.setSpeciesHat(0, 2);
+        src.setChestPositionX(244.0f);
+        src.setTheme(TankTheme::Sakura);
+        src.setAmbientMode(AmbientMode::MusicBox);
+        src.checkMilestoneBadges();
+        assert(src.milestoneBadgesMask() == 0x3Fu && src.badgeBannerActive()); // All 6 badges lit!
+        drawFishGuide(frame.data(), ArchivePage, 1.0f, -999, &src, 0.0f, -1);
+
+        char backup[640]{};
+        const size_t n = encodeBackupJson(src, backup, sizeof(backup));
+        assert(n > 120 && n < sizeof(backup));
+        Scene dst(1305u);
+        assert(restoreBackupJson(dst, backup));
+        assert(dst.companionDays == 10 && dst.meals == 120 && dst.focusSessions == 6);
+        assert(dst.totalFocusMinutes == 150);
+        assert(dst.affection[0] == 100 && dst.speciesHat(0) == 2);
+        assert(dst.wonderCounts[8] == 1);
+        assert(std::fabs(dst.chestPositionX() - 244.0f) < 1.0f);
+        assert(dst.theme() == TankTheme::Sakura && dst.ambientMode() == AmbientMode::MusicBox);
+        assert(dst.milestoneBadgesMask() == 0x3Fu && dst.starWishCount() >= 1);
+        assert(!restoreBackupJson(dst, "{\"v\":99,\"bad\":1}")); // Rejects corrupted backup cleanly!
+    }
+}
+
+int main(){testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

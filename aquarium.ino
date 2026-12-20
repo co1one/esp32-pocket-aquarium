@@ -33,6 +33,9 @@ static uint32_t recordedMeals;
 static uint32_t lastSaveMs;
 static uint16_t *frame;
 static uint16_t *presentFrame;
+static uint16_t *fadeFrame;
+static uint8_t uiFadeStep = 0; // 0=idle, 1..6 = silky 0.19s cross-fade between Guide/Settings/Themes!
+static uint8_t lastUiScreenKey = 0;
 static uint16_t *polaroidSnap;
 static bool polaroidSnapValid = false;
 static bool polaroidSnapCapturedThisShot = false;
@@ -69,6 +72,8 @@ static bool pendingWifiPortal = false;
 static bool pendingPhoneStudio = false;
 static uint8_t studioBmpRow[aquarium::W * 3];
 static uint8_t studioNoteBits[aquarium::Scene::BottleNoteBytes];
+static uint8_t studioNameBits[aquarium::Scene::FishNameBytes];
+static char studioBackupBuf[640];
 static bool bootAutoSyncDone = false;
 static uint32_t lastNetSyncMs = 0;
 static bool bootFadeActive = false;
@@ -89,6 +94,20 @@ static uint32_t transferTotalUs;
 static constexpr uint32_t FrameIntervalUs = 25000;    // Up to 40 FPS via dual-core async LCD pipeline!
 static constexpr uint32_t EcoFrameIntervalUs = 66667; // ~15 FPS eco mode after 2 min idle on pure battery
 static uint16_t workHistogram[101];
+
+static bool cpuSleepClocked = false;
+static void enterSleepCpuClock() {
+  if (!cpuSleepClocked) {
+    setCpuFrequencyMhz(80); // Drop ESP32-S3 240MHz -> 80MHz while ScreenOff/Standby to extend pure-battery runtime!
+    cpuSleepClocked = true;
+  }
+}
+static void restoreActiveCpuClock() {
+  if (cpuSleepClocked) {
+    setCpuFrequencyMhz(240);
+    cpuSleepClocked = false;
+  }
+}
 
 static void lcdDisplayTask(void *) {
   for (;;) {
@@ -215,6 +234,8 @@ static void pollTouch() {
         Serial.println("aquarium crab tapped");
       } else if (tapWhich == T::Charm && scene.tapCharm(propTap.x, propTap.y)) {
         Serial.println("aquarium charm tapped");
+      } else if (tapWhich == T::Chest && scene.tapChest(propTap.x, propTap.y)) {
+        Serial.println("aquarium treasure chest tapped");
       }
     }
     if (!wasCapturingShelter && dragGesture.captured()) {
@@ -412,12 +433,24 @@ static void pollTouch() {
   } else if (action == Action::StartPhoneStudio) {
     pendingPhoneStudio = true;
   } else if (action == Action::StartPomo15 || action == Action::StartPomo25 || action == Action::StartPomo45) {
-    const uint8_t mins = action == Action::StartPomo15 ? 15 : action == Action::StartPomo45 ? 45 : 25;
-    scene.startPomodoro(mins);
-    Serial.printf("aquarium pomodoro started=%u min\n", mins);
+    if (scene.shortTimerMode()) {
+      const uint8_t mins = action == Action::StartPomo15 ? 3 : action == Action::StartPomo45 ? 10 : 5;
+      scene.startShortTimer(mins);
+      Serial.printf("aquarium short timer started=%u min\n", mins);
+    } else {
+      const uint8_t mins = action == Action::StartPomo15 ? 15 : action == Action::StartPomo45 ? 45 : 25;
+      scene.startPomodoro(mins);
+      Serial.printf("aquarium pomodoro started=%u min\n", mins);
+    }
   } else if (action == Action::StopPomo) {
-    scene.stopPomodoro();
-    Serial.println("aquarium pomodoro stopped");
+    if (scene.pomodoroActive()) {
+      scene.stopPomodoro();
+      Serial.println("aquarium timer stopped");
+    } else {
+      scene.toggleShortTimerMode();
+      guide.openPopup(aquarium::FishGuide::Popup::Pomodoro);
+      Serial.printf("aquarium timer_mode short=%d\n", scene.shortTimerMode());
+    }
   } else if (action == Action::StartLaserToy) {
     if (scene.laserActive()) scene.stopLaserToy();
     else scene.startLaserToy();
@@ -612,6 +645,20 @@ static bool loadProgress() {
       }
     }
     scene.bottleNotesDirty = false;
+    for (int fi = 0; fi < aquarium::Scene::MaxCustomFishNames; ++fi) {
+      char key[10];
+      snprintf(key, sizeof(key), "fname%d", fi);
+      if (progressStore.getBytesLength(key) == sizeof(aquarium::Scene::CustomFishName)) {
+        aquarium::Scene::CustomFishName fn{};
+        if (progressStore.getBytes(key, &fn, sizeof(fn)) == sizeof(fn) && fn.active) {
+          scene.setFishNickname(fn.species, fn.width, fn.height,
+                                fn.width > 0 ? fn.bits : nullptr, fn.asciiFallback);
+        }
+      }
+    }
+    scene.nicknamesDirty = false;
+    scene.restoreMilestoneBadges(progressStore.getUChar("badges_m", 0),
+                                 progressStore.getUShort("wishes_c", 0));
     aquarium::ScreenAxes stored;
     if (progressStore.getBytesLength("imu_axes") == sizeof(stored)) {
       progressStore.getBytes("imu_axes", &stored, sizeof(stored));
@@ -643,9 +690,13 @@ static bool loadProgress() {
       progressStore.getBytes("wonders", wonderRec, wSize) == wSize) {
     aquarium::restoreWonders(scene, wonderRec);
   } else {
+    aquarium::LegacyWonderRecordV2 legacyV2{};
     aquarium::LegacyWonderRecord legacyW{};
-    if (wSize == sizeof(legacyW) &&
-        progressStore.getBytes("wonders", legacyW, wSize) == wSize) {
+    if (wSize == sizeof(legacyV2) &&
+        progressStore.getBytes("wonders", legacyV2, wSize) == wSize) {
+      aquarium::restoreWonders(scene, legacyV2);
+    } else if (wSize == sizeof(legacyW) &&
+               progressStore.getBytes("wonders", legacyW, wSize) == wSize) {
       aquarium::restoreWonders(scene, legacyW);
     }
   }
@@ -653,6 +704,10 @@ static bool loadProgress() {
   if (progressStore.getBytesLength("layout") == sizeof(layoutRec) &&
       progressStore.getBytes("layout", layoutRec, sizeof(layoutRec)) == sizeof(layoutRec)) {
     aquarium::restoreLayout(scene, layoutRec);
+  }
+  const int16_t savedChestX = progressStore.getShort("chest_x", -1);
+  if (savedChestX >= 24 && savedChestX <= aquarium::W - 24) {
+    scene.setChestPositionX(float(savedChestX));
   }
   const size_t size = progressStore.getBytesLength("progress");
   aquarium::ProgressRecord record{};
@@ -666,7 +721,7 @@ static bool loadProgress() {
 }
 
 static void saveProgressIfDue(uint32_t now) {
-  if (!progressReady || (!progressDirty && !scene.collectionDirty && !scene.wonderDirty && !scene.statsDirty && !scene.layoutDirty && !scene.lastFedDirty && !scene.lastPearlDirty && !scene.digestStampDirty && !scene.pinnedDirty && !scene.dailyGoalsDirty) || now - lastSaveMs < 10000) return;
+  if (!progressReady || (!progressDirty && !scene.collectionDirty && !scene.wonderDirty && !scene.statsDirty && !scene.layoutDirty && !scene.lastFedDirty && !scene.lastPearlDirty && !scene.digestStampDirty && !scene.pinnedDirty && !scene.dailyGoalsDirty && !scene.hatsDirty && !scene.bottleNotesDirty && !scene.nicknamesDirty && !scene.badgesDirty) || now - lastSaveMs < 10000) return;
   lastSaveMs = now;
   if (progressDirty) {
     aquarium::ProgressRecord record;
@@ -725,9 +780,10 @@ static void saveProgressIfDue(uint32_t now) {
     aquarium::LayoutRecord lrec;
     aquarium::encodeLayout(scene, lrec);
     if (progressStore.putBytes("layout", lrec, sizeof(lrec)) == sizeof(lrec)) {
+      progressStore.putShort("chest_x", static_cast<int16_t>(scene.chestPositionX() + 0.5f));
       scene.layoutDirty = false;
-      Serial.printf("aquarium layout saved cave=%d clam=%.0f anem=%.0f\n",
-                    scene.cavePositionX(), scene.clamPositionX(), scene.anemonePositionX());
+      Serial.printf("aquarium layout saved cave=%d clam=%.0f anem=%.0f chest=%.0f\n",
+                    scene.cavePositionX(), scene.clamPositionX(), scene.anemonePositionX(), scene.chestPositionX());
     }
   }
   if (scene.pinnedDirty) {
@@ -752,6 +808,21 @@ static void saveProgressIfDue(uint32_t now) {
       else progressStore.remove(key);
     }
     scene.bottleNotesDirty = false;
+  }
+  if (scene.nicknamesDirty) {
+    for (int fi = 0; fi < aquarium::Scene::MaxCustomFishNames; ++fi) {
+      char key[10];
+      snprintf(key, sizeof(key), "fname%d", fi);
+      const auto *fn = scene.fishNicknameSlot(unsigned(fi));
+      if (fn && fn->active) progressStore.putBytes(key, fn, sizeof(*fn));
+      else progressStore.remove(key);
+    }
+    scene.nicknamesDirty = false;
+  }
+  if (scene.badgesDirty) {
+    progressStore.putUChar("badges_m", scene.milestoneBadgesMask());
+    progressStore.putUShort("wishes_c", scene.starWishCount());
+    scene.badgesDirty = false;
   }
 }
 
@@ -982,6 +1053,20 @@ static void saveBottleNotesNow() {
   scene.bottleNotesDirty = false;
 }
 
+static void saveFishNicknamesNow() {
+  if (!progressReady) return;
+  for (int fi = 0; fi < aquarium::Scene::MaxCustomFishNames; ++fi) {
+    char key[10];
+    snprintf(key, sizeof(key), "fname%d", fi);
+    const auto *fn = scene.fishNicknameSlot(unsigned(fi));
+    if (fn && fn->active) progressStore.putBytes(key, fn, sizeof(*fn));
+    else progressStore.remove(key);
+  }
+  scene.nicknamesDirty = false;
+}
+
+static void flushAllStateNow();
+
 static void performPhoneStudio() {
   pendingPhoneStudio = false;
   Serial.println("aquarium starting on-demand Phone Wireless Studio");
@@ -1033,13 +1118,81 @@ static void performPhoneStudio() {
 
   WebServer server(80);
   bool wroteNewNote = false;
+  bool syncedPhoneClock = false;
+  bool restoredBackup = false;
   server.on("/", HTTP_GET, [&]() {
     server.send_P(200, "text/html; charset=utf-8", aquarium::kPhoneStudioHtml);
   });
   server.on("/status", HTTP_GET, [&]() {
-    char js[48];
-    snprintf(js, sizeof(js), "{\"notes\":%u}", scene.customBottleNoteCount());
+    char js[64];
+    snprintf(js, sizeof(js), "{\"notes\":%u,\"names\":%u}",
+             scene.customBottleNoteCount(), scene.customFishNameCount());
     server.send(200, "application/json", js);
+  });
+  server.on("/sync_time", HTTP_POST, [&]() {
+    const int yy = server.arg("y").toInt();
+    const int mo = server.arg("mo").toInt();
+    const int dd = server.arg("d").toInt();
+    const int hh = server.arg("h").toInt();
+    const int mi = server.arg("mi").toInt();
+    const int ss = server.arg("s").toInt();
+    if (yy >= 2024 && yy <= 2099 && mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31 &&
+        hh >= 0 && hh <= 23 && mi >= 0 && mi <= 59 && ss >= 0 && ss <= 59) {
+      writeRtcDateTime(uint16_t(yy), uint8_t(mo), uint8_t(dd), uint8_t(hh), uint8_t(mi), uint8_t(ss));
+      rtcDate = {uint16_t(yy), uint8_t(mo), uint8_t(dd)};
+      rtcMinutes = hh * 60 + mi;
+      scene.applyCalendarDate(rtcDate);
+      scene.applyClockMinutes(rtcMinutes, false);
+      syncedPhoneClock = true;
+      server.send(200, "text/plain", "SYNCED");
+      Serial.printf("aquarium phone synced clock %04d-%02d-%02d %02d:%02d:%02d\n", yy, mo, dd, hh, mi, ss);
+    } else {
+      server.send(400, "text/plain", "bad time");
+    }
+  });
+  server.on("/nickname", HTTP_POST, [&]() {
+    const int sp = server.arg("sp").toInt();
+    const String bitsHex = server.arg("bits");
+    const String asciiArg = server.arg("ascii");
+    const int nw = server.arg("w").toInt();
+    const int nh = server.arg("h").toInt();
+    size_t decoded = 0;
+    if (bitsHex.length() >= 2 && nw > 0 && nw <= aquarium::Scene::FishNameW && nh > 0 && nh <= aquarium::Scene::FishNameH) {
+      memset(studioNameBits, 0, sizeof(studioNameBits));
+      decoded = aquarium::decodeHexBitmap(bitsHex.c_str(), studioNameBits, sizeof(studioNameBits));
+    }
+    const bool ok = (sp >= 0 && sp < aquarium::TotalSpeciesCount) &&
+                    scene.setFishNickname(uint8_t(sp), decoded > 0 ? uint8_t(nw) : 0,
+                                          decoded > 0 ? uint8_t(nh) : 0,
+                                          decoded > 0 ? studioNameBits : nullptr, asciiArg.c_str());
+    if (ok) {
+      saveFishNicknamesNow();
+      server.send(200, "text/plain", "OK");
+      Serial.printf("aquarium phone saved nickname sp=%d total=%u\n", sp, scene.customFishNameCount());
+    } else {
+      server.send(400, "text/plain", "invalid nickname");
+    }
+  });
+  server.on("/clear_nicks", HTTP_POST, [&]() {
+    scene.clearFishNicknames();
+    saveFishNicknamesNow();
+    server.send(200, "text/plain", "CLEARED");
+  });
+  server.on("/backup.json", HTTP_GET, [&]() {
+    const size_t n = aquarium::encodeBackupJson(scene, studioBackupBuf, sizeof(studioBackupBuf));
+    if (n == 0) { server.send(500, "text/plain", "encode err"); return; }
+    server.send(200, "application/json", studioBackupBuf);
+  });
+  server.on("/restore", HTTP_POST, [&]() {
+    const String body = server.arg("json");
+    if (body.length() >= 40 && aquarium::restoreBackupJson(scene, body.c_str())) {
+      restoredBackup = true;
+      flushAllStateNow();
+      server.send(200, "text/plain", "RESTORED");
+      Serial.println("aquarium phone restored full backup JSON!");
+    } else {
+      server.send(400, "text/plain", "invalid backup");
+    }
   });
   server.on("/photo.bmp", HTTP_GET, [&]() {
     const uint16_t *src = (polaroidSnap && polaroidSnapValid) ? polaroidSnap : frame;
@@ -1121,6 +1274,11 @@ static void performPhoneStudio() {
     // Reward the user right away with a floating Drift Bottle containing their fresh whisper note!
     scene.spawnWonder(aquarium::WonderType::Bottle);
   }
+  if (restoredBackup) {
+    scene.showBackupRestoredBanner();
+  } else if (syncedPhoneClock) {
+    scene.showStudioSyncedBanner();
+  }
   Serial.println("aquarium Phone Studio closed (WiFi OFF)");
   lastActivityMs = millis();
   lastFrameUs = micros();
@@ -1148,6 +1306,7 @@ static void performSoftCacheReset() {
     progressStore.remove("wonders");
     progressStore.remove("stats");
     progressStore.remove("layout");
+    progressStore.remove("chest_x");
     progressStore.remove("guide_page");
     progressStore.remove("pinned_mask");
     progressStore.remove("dg_date");
@@ -1165,6 +1324,13 @@ static void performSoftCacheReset() {
       snprintf(key, sizeof(key), "bnote%d", ni);
       progressStore.remove(key);
     }
+    for (int fi = 0; fi < aquarium::Scene::MaxCustomFishNames; ++fi) {
+      char key[10];
+      snprintf(key, sizeof(key), "fname%d", fi);
+      progressStore.remove(key);
+    }
+    progressStore.remove("badges_m");
+    progressStore.remove("wishes_c");
   }
   // Construct directly in global BSS storage via placement-new to avoid pinning a ~5.5 KB temporary Scene on stack!
   new (&scene) aquarium::Scene(esp_random());
@@ -1391,6 +1557,7 @@ static void flushAllStateNow() {
   aquarium::LayoutRecord lrec;
   aquarium::encodeLayout(scene, lrec);
   progressStore.putBytes("layout", lrec, sizeof(lrec));
+  progressStore.putShort("chest_x", static_cast<int16_t>(scene.chestPositionX() + 0.5f));
   scene.layoutDirty = false;
   progressStore.putUInt("pinned_mask", scene.pinnedMask());
   scene.pinnedDirty = false;
@@ -1399,6 +1566,11 @@ static void flushAllStateNow() {
   scene.dailyGoalsDirty = false;
   progressStore.putBytes("hats", scene.allSpeciesHats(), aquarium::TotalSpeciesCount);
   scene.hatsDirty = false;
+  progressStore.putUChar("badges_m", scene.milestoneBadgesMask());
+  progressStore.putUShort("wishes_c", scene.starWishCount());
+  scene.badgesDirty = false;
+  saveBottleNotesNow();
+  saveFishNicknamesNow();
   progressStore.putBool("quiet", scene.isQuiet());
   progressStore.putBool("muted", scene.isManualMuted());
   progressStore.putUChar("volume", scene.storedVolume());
@@ -1501,6 +1673,8 @@ void setup() {
       aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   polaroidSnap = static_cast<uint16_t *>(heap_caps_malloc(
       aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  fadeFrame = static_cast<uint16_t *>(heap_caps_malloc(
+      aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (presentFrame) {
     lcdStartSem = xSemaphoreCreateBinary();
     lcdDoneSem = xSemaphoreCreateBinary();
@@ -1526,7 +1700,7 @@ void setup() {
   // Release CST3530 reset HIGH now so its 500ms boot window overlaps completely with LCD_Init()'s ~510ms!
   TOUCH2_ReleaseReset();
   LCD_Init();
-  Wire.begin(11, 10, 100000); // Board RTC/IMU bus; touch uses Wire1.
+  Wire.begin(11, 10, 400000); // 400 kHz Fast-Mode I2C for QMI8658C IMU & PCF85063A RTC (cuts per-frame IMU read 4x!)
   Wire.setTimeOut(10);
   imuReady = imu.begin();
   updateDaylight(true); // Sync RTC clock, date, day/night sky & daily greeting BEFORE rendering Frame 1!
@@ -1570,12 +1744,14 @@ void loop() {
   const uint32_t nowMs = millis();
   const auto powerEvent = power.update(nowMs);
   if (powerEvent == aquarium::PowerEvent::RequestShutdown) {
+    restoreActiveCpuClock();
     executeSafeShutdown("long_press");
     lastFrameUs = micros();
     return;
   }
   if (powerEvent == aquarium::PowerEvent::WakeFromStandby) {
     Serial.println("aquarium waking from USB standby");
+    restoreActiveCpuClock();
     waitLcdIdle();
     lastActivityMs = nowMs;
     power.wakeFromUsbStandby();
@@ -1602,9 +1778,11 @@ void loop() {
       fadeBacklight(appliedBrightness, 0, 300);
       waitLcdIdle();
       LCD_Sleep(true);
+      enterSleepCpuClock();
     } else if (power.currentMode() == aquarium::PowerMode::ScreenOff) {
       Serial.println("aquarium screen ON (short press)");
       flipSlept = false;
+      restoreActiveCpuClock();
       waitLcdIdle();
       power.setMode(aquarium::PowerMode::Active);
       LCD_Sleep(false);
@@ -1635,6 +1813,7 @@ void loop() {
         if (!motion.faceDownSleeping()) {
           Serial.println("aquarium screen ON (flip wake)");
           flipSlept = false;
+          restoreActiveCpuClock();
           lastActivityMs = nowMs;
           waitLcdIdle();
           power.setMode(aquarium::PowerMode::Active);
@@ -1673,6 +1852,7 @@ void loop() {
     appliedBrightness = 0;
     waitLcdIdle();
     LCD_Sleep(true);
+    enterSleepCpuClock();
     return;
   }
 
@@ -1734,6 +1914,7 @@ void loop() {
       fadeBacklight(appliedBrightness, 0, 260);
       waitLcdIdle();
       LCD_Sleep(true);
+      enterSleepCpuClock();
       return;
     }
     if (!guide.overlayOpen()) {
@@ -1817,6 +1998,14 @@ void loop() {
     progressDirty = true;
     scene.statsDirty = true;
   }
+  // Silky 6-frame (~0.19s) SWAR cross-fade transition whenever opening/closing Guide/Settings or switching Theme!
+  const uint8_t curScreenKey = static_cast<uint8_t>((guide.opened() ? 1u : guide.settingsOpened() ? 2u : 0u) |
+                                                    (static_cast<uint8_t>(scene.theme()) << 2));
+  if (totalFrames > 2 && curScreenKey != lastUiScreenKey && fadeFrame) {
+    memcpy(fadeFrame, frame, aquarium::W * aquarium::H * sizeof(uint16_t));
+    uiFadeStep = 1;
+  }
+  lastUiScreenKey = curScreenKey;
   if (guide.opened()) {
     aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot());
   } else if (guide.settingsOpened()) {
@@ -1835,6 +2024,18 @@ void loop() {
         polaroidSnapCapturedThisShot = false;
       }
     }
+  }
+  if (uiFadeStep > 0 && fadeFrame) {
+    constexpr uint8_t FadeFrames = 6;
+    const unsigned a = (unsigned(uiFadeStep) * 16u) / (FadeFrames + 1u);
+    const unsigned inv = 16u - a;
+    for (int i = 0; i < aquarium::W * aquarium::H; ++i) {
+      const uint32_t s = (uint32_t(frame[i]) | (uint32_t(frame[i]) << 16)) & 0x07E0F81Fu;
+      const uint32_t d = (uint32_t(fadeFrame[i]) | (uint32_t(fadeFrame[i]) << 16)) & 0x07E0F81Fu;
+      const uint32_t r = ((s * a + d * inv + 0x01004008u) >> 4) & 0x07E0F81Fu;
+      frame[i] = uint16_t(r | (r >> 16));
+    }
+    if (++uiFadeStep > FadeFrames) uiFadeStep = 0;
   }
   const uint32_t renderEnd = micros();
   const uint32_t syncUs = submitFrameAsync();
