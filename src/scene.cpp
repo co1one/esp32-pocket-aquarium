@@ -1921,19 +1921,37 @@ void Scene::splash(float x, float y) {
     }
 }
 
-void Scene::emitSound(SoundEvent ev) {
+void Scene::emitSoundAt(SoundEvent ev, float x) {
     if (ev == SoundEvent::None) return;
     const uint8_t next = (soundHead + 1) % SoundEventCapacity;
     if (next == soundTail) soundTail = (soundTail + 1) % SoundEventCapacity;
     soundQueue[soundHead] = ev;
+    const float pan = clampf((x - float(W) * 0.5f) / (float(W) * 0.5f), -1.0f, 1.0f);
+    soundPanQueue[soundHead] = static_cast<int8_t>(pan * 100.0f);
     soundHead = next;
 }
 
+void Scene::emitSound(SoundEvent ev) {
+    emitSoundAt(ev, float(W) * 0.5f);
+}
+
 SoundEvent Scene::popSoundEvent() {
-    if (soundHead == soundTail) return SoundEvent::None;
-    const SoundEvent ev = soundQueue[soundTail];
-    soundTail = (soundTail + 1) % SoundEventCapacity;
+    SoundEvent ev = SoundEvent::None;
+    float pan = 0.0f;
+    popSoundEventEx(ev, pan);
     return ev;
+}
+
+bool Scene::popSoundEventEx(SoundEvent &outEv, float &outPan) {
+    if (soundHead == soundTail) {
+        outEv = SoundEvent::None;
+        outPan = 0.0f;
+        return false;
+    }
+    outEv = soundQueue[soundTail];
+    outPan = float(soundPanQueue[soundTail]) * 0.01f;
+    soundTail = (soundTail + 1) % SoundEventCapacity;
+    return true;
 }
 
 void Scene::spawnHeart(float x, float y) {
@@ -2399,7 +2417,7 @@ bool Scene::feed(float x, float y) {
     maybeTriggerDailyFortune(x, y);
     completeDailyGoal(DailyFeed);
     splash(x, y);
-    emitSound(SoundEvent::TapWater);
+    emitSoundAt(SoundEvent::TapWater, x);
     return true;
 }
 
@@ -2446,18 +2464,18 @@ bool Scene::popBubble(float x, float y, float extraRadius) {
         else bubbleCombo = 1;
         bubbleComboUntil = time + 3.2f;
         if (bubbleCombo == 1) {
-            emitSound(SoundEvent::BubblePop);
+            emitSoundAt(SoundEvent::BubblePop, b.x);
         } else if (bubbleCombo == 2) {
-            emitSound(SoundEvent::MusicNote1); // Re (D5)
+            emitSoundAt(SoundEvent::MusicNote1, b.x); // Re (D5)
         } else if (bubbleCombo == 3) {
-            emitSound(SoundEvent::MusicNote2); // Mi (E5)
+            emitSoundAt(SoundEvent::MusicNote2, b.x); // Mi (E5)
         } else if (bubbleCombo == 4) {
-            emitSound(SoundEvent::MusicNote3); // So (G5)
+            emitSoundAt(SoundEvent::MusicNote3, b.x); // So (G5)
         } else {
             // 5-Combo Rainbow Finale: shimmering rainbow multi-ring ripple + joyful cheering fish!
             bubbleCombo = 0;
             bubbleComboUntil = 0.0f;
-            emitSound(SoundEvent::BubbleComboMax);
+            emitSoundAt(SoundEvent::BubbleComboMax, b.x);
             spawnShockWave(b.x, b.y, 64.0f, 0.96f, 3);
             spawnPopBurst(clampf(b.x - 14.0f, 16.0f, float(W - 16)), clampf(b.y - 8.0f, 36.0f, 190.0f), 1);
             spawnPopBurst(clampf(b.x + 14.0f, 16.0f, float(W - 16)), clampf(b.y + 6.0f, 36.0f, 190.0f), 2);
@@ -2532,7 +2550,7 @@ bool Scene::tapClam(float x, float y) {
             }
         }
     }
-    emitSound(lucky ? SoundEvent::LuckyPearl : SoundEvent::ClamOpen);
+    emitSoundAt(lucky ? SoundEvent::LuckyPearl : SoundEvent::ClamOpen, clamX);
     rippleX = clamX;
     rippleY = clamY - 16.0f;
     rippleTime = .45f;
@@ -2540,6 +2558,8 @@ bool Scene::tapClam(float x, float y) {
         spawnBigBubble(clamX + (i - 1) * 10.0f, clamY - 22.0f - i * 8.0f,
                        6.0f + (i == 1 ? 1.5f : 0.0f), uint8_t(clamOpens + i));
     }
+    // v10.0: Roll out a tactile gravity-rolling iridescent pearl marble onto the sandbed!
+    spawnRollingPearl(clamX);
     return true;
 }
 
@@ -2551,7 +2571,7 @@ bool Scene::tapCrab(float x, float y) {
     crabHop = 1.0f;
     ++crabTaps;
     completeDailyGoal(DailyPlay);
-    emitSound(SoundEvent::CrabShy);
+    emitSoundAt(SoundEvent::CrabShy, crabX);
     rippleX = crabX;
     rippleY = crabY - 10.0f;
     rippleTime = .42f;
@@ -3633,10 +3653,158 @@ bool Scene::spawnPaperBoat() {
     boat.rock = 0.6f;
     boat.elapsed = 0.0f;
     boat.duration = 42.0f;
+    boat.hopY = 0.0f;
+    boat.hopVy = 0.0f;
+    boat.waveCharge = 0.0f;
+    boat.lastTiltSign = 0;
     boat.bannerUntil = time + 3.2f;
     boat.nextBoatIn = 380.0f + float((v7Rng >> 20) % 200u);
-    emitSound(SoundEvent::TapWater);
+    emitSoundAt(SoundEvent::TapWater, boat.x);
     return true;
+}
+
+bool Scene::triggerBoatWaveHop() {
+    if (!boat.active) return false;
+    boat.hopVy = 76.0f;
+    boat.hopY = std::max(boat.hopY, 1.5f);
+    boat.rock = 1.0f;
+    boat.waveCharge = 0.0f;
+    rippleX = boat.x;
+    rippleY = 38.0f;
+    rippleTime = 0.56f;
+    emitSoundAt(SoundEvent::BubblePop, boat.x);
+    spawnPopBurst(boat.x, 36.0f, 2);
+    spawnTrailDot(boat.x - 9.0f, 40.0f, -14.0f, -12.0f, 2);
+    spawnTrailDot(boat.x + 9.0f, 40.0f, 14.0f, -12.0f, 2);
+    for (int i = 0; i < activeFishCount; ++i) {
+        auto &f = fish[i];
+        if (f.activity == FishActivity::Swim && fabsf(f.x - boat.x) < 120.0f) {
+            f.reactionUntil = std::max(f.reactionUntil, time + 1.8f);
+            setFishMood(f, FishMood::Note, 1.8f);
+        }
+    }
+    return true;
+}
+
+bool Scene::spawnRollingPearl(float x) {
+    v10Rng = v10Rng * 1664525u + 1013904223u;
+    const float sx = x >= 0.0f ? clampf(x, 26.0f, float(W - 26)) : clampf(clamX, 26.0f, float(W - 26));
+    const float dir = (fabsf(tiltX) > 0.08f) ? (tiltX >= 0.0f ? 1.0f : -1.0f)
+                                             : (((v10Rng >> 16) & 1u) ? 1.0f : -1.0f);
+    pearl.active = true;
+    pearl.x = sx;
+    pearl.y = 214.0f;
+    pearl.vx = dir * 34.0f;
+    pearl.vy = -56.0f;
+    pearl.age = 0.0f;
+    pearl.ttl = 14.0f;
+    pearl.rot = 0.0f;
+    pearl.boopCd = 0.5f;
+    if (!luckyPearlBannerActive()) pearlBannerUntil = time + 3.2f;
+    return true;
+}
+
+bool Scene::tapRollingPearl(float x, float y) {
+    if (!pearl.active || !inside(x, y)) return false;
+    const float dx = x - pearl.x, dy = y - pearl.y;
+    if (dx * dx + dy * dy > 18.0f * 18.0f) return false;
+    pearl.vy = -78.0f;
+    pearl.vx = clampf(pearl.vx + (x < pearl.x ? 32.0f : -32.0f), -95.0f, 95.0f);
+    pearl.ttl = std::min(22.0f, pearl.age + 10.0f);
+    ++pearlBounces;
+    emitSoundAt(SoundEvent::MusicNote2, pearl.x);
+    spawnPopBurst(pearl.x, pearl.y - 6.0f, 0);
+    spawnTrailDot(pearl.x, pearl.y - 6.0f, 0.0f, -18.0f, 2);
+    return true;
+}
+
+void Scene::spawnBioSand(float x, float y, float r) {
+    if (!(quiet || daylight < 0.38f) || y < 186.0f) return;
+    BioSand *slot = nullptr;
+    for (auto &b : bioSand) {
+        if (!b.active) { slot = &b; break; }
+    }
+    if (!slot) {
+        slot = &bioSand[0];
+        for (auto &b : bioSand) {
+            if (b.age > slot->age) slot = &b;
+        }
+    }
+    *slot = {true, clampf(x, 12.0f, float(W - 12)), clampf(y, 206.0f, 236.0f), 0.0f, r};
+}
+
+unsigned Scene::activeBioSandCount() const {
+    unsigned n = 0;
+    for (const auto &b : bioSand) if (b.active) ++n;
+    return n;
+}
+
+bool Scene::spawnDragonfly() {
+    v10Rng = v10Rng * 1664525u + 1013904223u;
+    const bool fromLeft = ((v10Rng >> 17) & 1u) == 0u;
+    dfly.active = true;
+    dfly.dir = fromLeft ? 1 : -1;
+    dfly.kissed = false;
+    dfly.x = fromLeft ? -16.0f : float(W + 16);
+    dfly.y = 35.0f;
+    dfly.vx = float(dfly.dir) * 44.0f;
+    dfly.age = 0.0f;
+    dfly.wingPhase = 0.0f;
+    dfly.kissX = 96.0f + float((v10Rng >> 20) % 128u);
+    dfly.nextIn = 38.0f + float((v10Rng >> 12) % 28u);
+    return true;
+}
+
+uint8_t Scene::favoriteSpecies() const {
+    uint8_t bestSp = activeFishCount > 0 ? fish[0].species : 0;
+    int bestScore = -1;
+    for (int i = 0; i < activeFishCount; ++i) {
+        const uint8_t sp = fish[i].species;
+        const int aff = sp < TotalSpeciesCount ? int(affection[sp]) : 0;
+        const int score = aff * 2 + (isPinned(sp) ? 1 : 0);
+        if (score > bestScore) {
+            bestScore = score;
+            bestSp = sp;
+        }
+    }
+    return bestSp;
+}
+
+bool Scene::greetOwnerOnWake() {
+    if (activeFishCount == 0) return false;
+    const uint8_t favSp = favoriteSpecies();
+    int favIdx = -1;
+    for (int i = 0; i < activeFishCount; ++i) {
+        if (fish[i].species == favSp) { favIdx = i; break; }
+    }
+    if (favIdx < 0) favIdx = 0;
+    auto &f = fish[favIdx];
+    if (f.activity != FishActivity::Swim) {
+        // Pick the highest-affection swimming fish if favorite is tucked deeply asleep in cave
+        for (int i = 0; i < activeFishCount; ++i) {
+            if (fish[i].activity == FishActivity::Swim) { favIdx = i; break; }
+        }
+    }
+    auto &g = fish[favIdx];
+    g.zTarget = 0.96f;
+    g.glassPeekUntil = std::max(g.glassPeekUntil, time + 4.2f);
+    g.reactionUntil = std::max(g.reactionUntil, time + 3.2f);
+    g.napPose = 0.0f;
+    g.vx = clampf((160.0f - g.x) * 0.9f, -34.0f, 34.0f);
+    setFishMood(g, FishMood::Heart, 3.2f);
+    spawnHeart(g.x, g.y - 12.0f);
+    favGreetBannerUntil = time + 3.6f;
+    emitSoundAt(SoundEvent::FishHappy, g.x);
+    return true;
+}
+
+void Scene::triggerInstantSnap() {
+    photoShutterAt = -1.0f;
+    photoFrameAge = 0.0f;
+    ++photoCalls;
+    completeDailyGoal(DailyPlay);
+    emitSound(SoundEvent::ShutterClick);
+    snapSavedBannerUntil = time + 3.6f;
 }
 
 bool Scene::paperBoatAtTouch(float x, float y) const {
@@ -4214,6 +4382,7 @@ bool Scene::interact(float x, float y) {
     if (tapChest(x, y)) return true;
     if (tapPaperBoat(x, y)) return true;
     if (tapSnail(x, y)) return true;
+    if (tapRollingPearl(x, y)) return true;
     if (tapHermit(x, y)) return true;
     if (tapCrab(x, y)) return true;
     if (tapGardenEels(x, y)) return true;
@@ -4374,6 +4543,9 @@ void Scene::stirWater(float x, float y) {
     }
     wipeMist(x, y);
     brushSandTreasure(x, y);
+    if (y >= 188.0f && (quiet || daylight < 0.38f)) {
+        spawnBioSand(x, y, 7.5f);
+    }
     bool eelSpooked = false;
     for (const auto &e : eels) {
         const float edx = x - e.x, edy = y - (e.y - 10.0f);
@@ -5634,6 +5806,35 @@ void Scene::step(float dt) {
                 boat.vx += (boat.vx >= 0.0f ? 2.5f : -2.5f) * dt;
             }
             boat.x += boat.vx * dt;
+            // v10.0 Paper Boat Wave-Hop: rapid rocking / board slosh charges up an adorable arc leap over the crest!
+            const int8_t curTiltSign = (tiltX > 0.14f) ? 1 : (tiltX < -0.14f ? -1 : 0);
+            if (curTiltSign != 0 && boat.lastTiltSign != 0 && curTiltSign != boat.lastTiltSign) {
+                boat.waveCharge += 0.56f;
+            }
+            if (curTiltSign != 0) boat.lastTiltSign = curTiltSign;
+            if (fabsf(sloshVelocity) > 20.0f) {
+                boat.waveCharge += fabsf(sloshVelocity) * 0.016f * dt;
+            } else {
+                boat.waveCharge = std::max(0.0f, boat.waveCharge - dt * 0.25f);
+            }
+            if (boat.waveCharge >= 1.0f && boat.hopY <= 0.1f) {
+                triggerBoatWaveHop();
+            }
+            if (boat.hopY > 0.0f || boat.hopVy > 0.0f) {
+                boat.hopY += boat.hopVy * dt;
+                boat.hopVy -= 155.0f * dt;
+                if (boat.hopY <= 0.0f) {
+                    if (boat.hopVy < -24.0f) {
+                        rippleX = boat.x;
+                        rippleY = 38.0f;
+                        rippleTime = 0.42f;
+                        spawnTrailDot(boat.x - 6.0f, 40.0f, -10.0f, -10.0f, 2);
+                        spawnTrailDot(boat.x + 6.0f, 40.0f, 10.0f, -10.0f, 2);
+                    }
+                    boat.hopY = 0.0f;
+                    boat.hopVy = 0.0f;
+                }
+            }
             if (boat.elapsed < boat.duration - 6.0f) {
                 if (boat.x < 28.0f) { boat.x = 28.0f; boat.vx = fabsf(boat.vx) * 0.8f + 4.0f; }
                 if (boat.x > float(W - 28)) { boat.x = float(W - 28); boat.vx = -fabsf(boat.vx) * 0.8f - 4.0f; }
@@ -5839,6 +6040,135 @@ void Scene::step(float dt) {
                     spawnHeart((f.x + snail.x) * 0.5f, std::min(f.y, snail.y) - 10.0f);
                     break;
                 }
+            }
+        }
+        // 2.12. v10.0 Gravity-Rolling Pearl Marble + Night Bio-Sand Footprints + Golden-Hour Dragonfly!
+        if (pearl.active) {
+            pearl.age += dt;
+            pearl.boopCd = std::max(0.0f, pearl.boopCd - dt);
+            pearl.vx = clampf(pearl.vx + tiltX * 145.0f * dt, -110.0f, 110.0f);
+            pearl.vx *= (1.0f - std::min(0.35f, dt * 0.52f));
+            pearl.x += pearl.vx * dt;
+            pearl.rot += pearl.vx * dt * 0.18f;
+            if (pearl.y < 229.0f || pearl.vy < 0.0f) {
+                pearl.y += pearl.vy * dt;
+                pearl.vy += 260.0f * dt;
+                if (pearl.y >= 229.0f) {
+                    pearl.y = 229.0f;
+                    if (pearl.vy > 36.0f) {
+                        pearl.vy = -pearl.vy * 0.36f;
+                        emitSoundAt(SoundEvent::MusicNote1, pearl.x);
+                    } else {
+                        pearl.vy = 0.0f;
+                    }
+                }
+            }
+            auto bouncePearl = [&](float newVx, float noteIdx) {
+                pearl.vx = newVx;
+                pearl.vy = std::min(pearl.vy, -34.0f);
+                ++pearlBounces;
+                const SoundEvent ev = noteIdx < 1.0f ? SoundEvent::MusicNote1
+                                    : (noteIdx < 2.0f ? SoundEvent::MusicNote2 : SoundEvent::MusicNote3);
+                emitSoundAt(ev, pearl.x);
+                spawnTrailDot(pearl.x, pearl.y - 4.0f, -newVx * 0.14f, -16.0f, 2);
+            };
+            if (pearl.x < 18.0f) {
+                pearl.x = 18.0f;
+                bouncePearl(std::max(28.0f, fabsf(pearl.vx) * 0.86f), 0.0f);
+            } else if (pearl.x > float(W - 18)) {
+                pearl.x = float(W - 18);
+                bouncePearl(-std::max(28.0f, fabsf(pearl.vx) * 0.86f), 2.0f);
+            }
+            if (pearl.y >= 216.0f) {
+                const float obsX[4] = {float(caveX), anemoneX, chestX, airStoneX};
+                const float obsR[4] = {24.0f, 17.0f, 16.0f, 13.0f};
+                for (int oi = 0; oi < 4; ++oi) {
+                    const float dx = pearl.x - obsX[oi];
+                    if (fabsf(dx) < obsR[oi] && ((dx < 0.0f && pearl.vx > 0.0f) || (dx >= 0.0f && pearl.vx < 0.0f))) {
+                        const float pushDir = dx >= 0.0f ? 1.0f : -1.0f;
+                        pearl.x = clampf(obsX[oi] + pushDir * (obsR[oi] + 1.0f), 18.0f, float(W - 18));
+                        bouncePearl(pushDir * std::max(28.0f, fabsf(pearl.vx) * 0.88f), float(oi % 3));
+                        break;
+                    }
+                }
+            }
+            // Curious low-swimming fish happily nose-boop the rolling pearl!
+            if (pearl.boopCd <= 0.0f) {
+                for (int i = 0; i < activeFishCount; ++i) {
+                    auto &f = fish[i];
+                    if (f.activity != FishActivity::Swim) continue;
+                    if (f.y >= 165.0f && fabsf(f.x - pearl.x) <= 26.0f) {
+                        pearl.boopCd = 1.6f;
+                        pearl.vx = clampf((f.vx >= 0.0f ? 52.0f : -52.0f), -96.0f, 96.0f);
+                        pearl.vy = -44.0f;
+                        f.reactionUntil = std::max(f.reactionUntil, time + 1.6f);
+                        setFishMood(f, FishMood::Heart, 1.8f);
+                        addAffection(f.species, 2);
+                        spawnHeart(pearl.x, pearl.y - 10.0f);
+                        emitSoundAt(SoundEvent::KeepyBoop, pearl.x);
+                        break;
+                    }
+                }
+            }
+            if (pearl.age >= pearl.ttl) {
+                pearl.active = false;
+                for (int k = 0; k < 4; ++k) {
+                    spawnBigBubble(pearl.x + float(k - 1) * 6.0f, pearl.y - 6.0f - float(k) * 4.0f, 4.8f, uint8_t(k % 3));
+                }
+                emitSoundAt(SoundEvent::BubblePop, pearl.x);
+            }
+        }
+        // Night-only bioluminescent sand footprints & gentle ripples!
+        for (auto &bs : bioSand) {
+            if (!bs.active) continue;
+            bs.age += dt;
+            if (bs.age >= 1.55f) bs.active = false;
+        }
+        if (isNightNow) {
+            bioSandStepCd -= dt;
+            if (bioSandStepCd <= 0.0f) {
+                bioSandStepCd = 0.28f;
+                if (!crabDragged && crabPause <= 0.0f && time >= crabShyUntil) spawnBioSand(crabX, 232.0f, 5.5f);
+                if (time >= hermit.hideUntil && time >= hermit.danceUntil) spawnBioSand(hermit.x, 232.0f, 4.8f);
+                if (pearl.active && pearl.y >= 224.0f) spawnBioSand(pearl.x, 231.0f, 6.0f);
+                for (int i = 0; i < activeFishCount; ++i) {
+                    if (fish[i].activity == FishActivity::Swim && fish[i].y >= 178.0f) {
+                        spawnBioSand(fish[i].x, 224.0f, 6.2f);
+                        break;
+                    }
+                }
+            }
+        }
+        // Golden-hour water-skimming pastel Dragonfly!
+        if (!dfly.active) {
+            if (warmGlow > 0.16f && !quiet) {
+                dfly.nextIn -= dt;
+                if (dfly.nextIn <= 0.0f) spawnDragonfly();
+            }
+        } else {
+            dfly.age += dt;
+            dfly.wingPhase += dt * 44.0f;
+            dfly.x += dfly.vx * dt;
+            const float distKiss = fabsf(dfly.x - dfly.kissX);
+            const float dip = distKiss < 46.0f ? (1.0f - distKiss / 46.0f) * 9.0f : 0.0f;
+            dfly.y = 35.0f + dip + fastSin(dfly.age * 7.2f) * 1.8f;
+            if (!dfly.kissed && distKiss <= 7.0f) {
+                dfly.kissed = true;
+                spawnMiniRipple(dfly.x, 44.0f);
+                rippleX = dfly.x;
+                rippleY = 44.0f;
+                rippleTime = 0.45f;
+                emitSoundAt(SoundEvent::TapWater, dfly.x);
+                for (int i = 0; i < activeFishCount; ++i) {
+                    auto &f = fish[i];
+                    if (f.activity == FishActivity::Swim && fabsf(f.x - dfly.x) < 88.0f && f.y < 145.0f) {
+                        setFishMood(f, FishMood::Question, 1.8f);
+                        f.reactionUntil = std::max(f.reactionUntil, time + 1.4f);
+                    }
+                }
+            }
+            if ((dfly.dir > 0 && dfly.x > float(W + 22)) || (dfly.dir < 0 && dfly.x < -22.0f) || dfly.age > 11.0f) {
+                dfly.active = false;
             }
         }
     }
@@ -6315,9 +6645,10 @@ void Scene::step(float dt) {
                     spawnBigBubble(52.0f + i * 54.0f, 186.0f - (i % 2) * 14.0f, 6.0f, uint8_t(i % 3));
                 }
             } else {
+                const uint8_t doneMins = activePomoMinutes > 0 ? activePomoMinutes : 25u;
                 pomoDoneUntil = time + 5.5f;
                 ++focusSessions;
-                totalFocusMinutes += activePomoMinutes > 0 ? activePomoMinutes : 25u;
+                totalFocusMinutes += doneMins;
                 activePomoMinutes = 0;
                 if (calDate.valid()) {
                     const uint32_t dc = calDate.code();
@@ -6341,6 +6672,20 @@ void Scene::step(float dt) {
                         addAffection(f.species, 5);
                         spawnHeart(f.x, f.y - 14.0f);
                     }
+                }
+                // v10.0 Focus >= 15m Grand Reward: Rainbow Fairy Treat + 4s Full-Tank Fireworks + Drift Bottle!
+                if (doneMins >= 15u) {
+                    dropFairyTreat(160.0f, 44.0f);
+                    for (int k = 0; k < 10; ++k) {
+                        const float ang = float(k) * 0.6283f;
+                        spawnPetal(160.0f + cosf(ang) * 28.0f, 102.0f + sinf(ang) * 16.0f,
+                                   cosf(ang) * 18.0f, sinf(ang) * 12.0f - 10.0f, uint8_t(k & 1));
+                    }
+                    spawnShockWave(92.0f, 102.0f, 46.0f, 0.90f, 1);
+                    spawnShockWave(160.0f, 84.0f, 56.0f, 1.00f, 1);
+                    spawnShockWave(228.0f, 102.0f, 46.0f, 0.90f, 1);
+                    focusRewardBannerUntil = time + 5.2f;
+                    if (wonder.type == WonderType::None) spawnWonder(WonderType::Bottle);
                 }
             }
         }
@@ -7715,6 +8060,19 @@ void Scene::step(float dt) {
         f.vy += (clampf((targetY - f.y) * .8f + clampf(avoidY[i], -28, 28) * yield, -36, 36) - f.vy) * clampf(dt * 2, 0, 1);
         f.x = clampf(f.x + f.vx * dt, 18, 302);
         f.y = clampf(f.y + f.vy * dt, 35, 195);
+        // v10.0 High-speed tail wake micro-bubbles & 100-affection 3★ warm-gold stardust (v10Rng isolated!)
+        if ((f.vx * f.vx + f.vy * f.vy) > 46.0f * 46.0f) {
+            v10Rng = v10Rng * 1664525u + 1013904223u;
+            if (((v10Rng >> 16) % 11u) == 0u) {
+                spawnTrailDot(f.x - faceSign * 10.0f, f.y + 1.0f, -faceSign * 5.0f, -15.0f, 1);
+            }
+        }
+        if (f.species < TotalSpeciesCount && affection[f.species] >= 100u) {
+            v10Rng = v10Rng * 1664525u + 1013904223u;
+            if (((v10Rng >> 16) % 72u) == 0u) {
+                spawnPetal(f.x - faceSign * 4.0f, f.y - 2.0f, -faceSign * 3.0f, -10.0f, 1);
+            }
+        }
 
         // Smooth 3D Z-depth roaming (0.0=far behind kelp/cave, 0.5=mid, 1.0=right up against front glass)!
         if (time < f.glassPeekUntil || time < f.petBlissUntil || f.quirk == FishQuirk::HeadPet ||
@@ -13035,6 +13393,24 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         // Subtle cozy sand rim right over the burrow lip so the eel looks genuinely planted in sand!
         blendEllipse(p, bx, by + 1, 4, 1, sceneColor(246, 224, 178), 11);
     }
+    // v10.0 Night-Only Bioluminescent Sand Ripples & Footprints (glowing cyan-teal on seabed!)
+    if (night > 0.35f) {
+        const uint16_t bioOuter = rgb(58, 224, 246);
+        const uint16_t bioCore = rgb(192, 255, 255);
+        for (const auto &bs : bioSand) {
+            if (!bs.active) continue;
+            const float fade = clampf(1.0f - bs.age / 1.55f, 0.0f, 1.0f);
+            const float grow = 1.0f + bs.age * 0.45f;
+            const int bx = int(bs.x + 0.5f) + fgSandPx;
+            const int by = int(bs.y + 0.5f);
+            const int rx = std::max(3, int(bs.r * grow));
+            const int ry = std::max(2, int(bs.r * 0.36f * grow));
+            const unsigned aOut = std::max(1u, static_cast<unsigned>(fade * 8.5f));
+            const unsigned aIn = std::max(1u, static_cast<unsigned>(fade * 13.0f));
+            blendEllipse(p, bx, by, rx, ry, bioOuter, aOut);
+            blendEllipse(p, bx, by, std::max(2, rx / 2), std::max(1, ry / 2), bioCore, aIn);
+        }
+    }
     // Cute baby sand crab patrolling the sunny foreground sand bed (draggable & flutters softly down!).
     {
         const bool lifted = crabDragged || crabSettling;
@@ -13147,6 +13523,23 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         } else if (time < hermit.danceUntil) {
             drawFishMood(p, hcx, std::max(24, hcy - 19), FishMood::Note, time, night);
         }
+    }
+    // v10.0 Gravity-Rolling Iridescent Pearl Marble (tilts with board, bounces off props with chimes!)
+    if (pearl.active) {
+        const int px = int(pearl.x + 0.5f) + fgSandPx;
+        const int py = int(pearl.y + 0.5f);
+        const float lift = clampf((229.0f - pearl.y) / 48.0f, 0.0f, 1.0f);
+        const int shR = std::max(3, int(6.5f - lift * 2.5f));
+        blendEllipse(p, px, 233, shR, 2, sceneColor(96, 86, 78), static_cast<unsigned>(std::max(2, int(6.0f - lift * 3.0f))));
+        // Soft pearlescent aura + dark crayon ink rim + blush-ivory marble body + rolling iridescent glint!
+        blendEllipse(p, px, py, 8, 8, rgb(228, 246, 255), night > 0.4f ? 6 : 4);
+        ellipse(p, px, py, 5, 5, sceneColor(48, 52, 82));
+        ellipse(p, px, py, 4, 4, rgb(252, 240, 246));
+        const int gx = px + int(fastCos(pearl.rot) * 2.2f);
+        const int gy = py + int(fastSin(pearl.rot) * 2.2f);
+        const uint16_t iridCol = ((int(time * 4.0f) & 1) == 0) ? rgb(176, 242, 252) : rgb(255, 212, 232);
+        blendEllipse(p, gx, gy, 2, 2, iridCol, 11);
+        ellipse(p, px - 2, py - 2, 1, 1, rgb(255, 255, 255));
     }
     // Collectible souvenir charm placed on the foreground sandy seabed (with 4 playful interactive mechanisms + zero-G snowglobe lift!).
     const float zeroGLift = snowglobeLift();
@@ -13860,20 +14253,47 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 else if (zone == 7) blendSpanFast(row, x0, x1, snell1, 15u);
             }
         }
-        // v7.0 Hand-Painted Crayon Origami Paper Boat surfing right along the sunlit top wave band (clear of top-bar HUD!).
+        // v7.0 Hand-Painted Crayon Origami Paper Boat surfing right along the sunlit top wave band (with v10.0 Wave-Hop!).
         if (boat.active) {
             const int bci = std::max(0, std::min(159, int(boat.x * 0.5f)));
             const int bx = int(boat.x + 0.5f);
             const int rockY = int(fastSin(boat.phase * 1.4f) * (1.2f + boat.rock * 2.8f));
-            const int by = std::max(42, int(syArr[bci]) + 15 + rockY);
+            const int hopOff = int(boat.hopY + 0.5f);
+            const int baseBy = std::max(42, int(syArr[bci]) + 15 + rockY);
+            const int by = std::max(26, baseBy - hopOff);
             const uint32_t bRefPack = packRgb565(foam) * 6u + 0x01004008u;
-            if (by + 7 < H) {
-                blendSpanFast(p + (by + 7) * W, std::max(2, bx - 14), std::min(W - 3, bx + 14), bRefPack, 10u);
+            const int wakeW = 14 + (hopOff > 2 ? 4 : 0);
+            if (baseBy + 7 < H) {
+                blendSpanFast(p + (baseBy + 7) * W, std::max(2, bx - wakeW), std::min(W - 3, bx + wakeW), bRefPack, 10u);
             }
-            if (by + 9 < H) {
-                blendSpanFast(p + (by + 9) * W, std::max(2, bx - 9), std::min(W - 3, bx + 9), packRgb565(foam) * 3u + 0x01004008u, 13u);
+            if (baseBy + 9 < H) {
+                blendSpanFast(p + (baseBy + 9) * W, std::max(2, bx - 9), std::min(W - 3, bx + 9), packRgb565(foam) * 3u + 0x01004008u, 13u);
             }
             drawV4Sprite(p, v4_sprites::paper_boat, bx, by, boat.vx < -0.5f, fRed, fGreen, fBlue);
+        }
+        // v10.0 Golden-Hour Water-Skimming Pastel Dragonfly!
+        if (dfly.active) {
+            const int dx = int(dfly.x + 0.5f);
+            const int dy = int(dfly.y + 0.5f);
+            const int dir = dfly.dir >= 0 ? 1 : -1;
+            const uint16_t dInk = rgb(44, 52, 82);
+            const uint16_t dBody = rgb(252, 148, 122);
+            const uint16_t dTail = rgb(118, 220, 212);
+            const uint16_t dWing = rgb(236, 254, 255);
+            const int flap = int(fastSin(dfly.wingPhase) * 5.0f);
+            // 4 translucent fluttering crayon wings
+            blendEllipse(p, dx - dir * 2, dy - 4 + flap / 2, 7, 2 + std::abs(flap) / 3, dWing, 11);
+            blendEllipse(p, dx - dir * 4, dy - 3 - flap / 2, 6, 2, rgb(255, 240, 216), 9);
+            // Slender segmented tail trailing behind + warm coral thorax & head
+            line(p, dx - dir * 13, dy + 1, dx - dir * 2, dy, dInk);
+            line(p, dx - dir * 12, dy, dx - dir * 3, dy, dTail);
+            ellipse(p, dx - dir * 1, dy, 4, 2, dInk);
+            ellipse(p, dx - dir * 1, dy, 3, 1, dBody);
+            ellipse(p, dx + dir * 3, dy, 3, 2, dInk);
+            ellipse(p, dx + dir * 3, dy, 2, 1, rgb(255, 220, 152));
+            if (dx + dir * 4 >= 0 && dx + dir * 4 < W && dy >= 0 && dy < H) {
+                p[dy * W + dx + dir * 4] = rgb(255, 255, 255);
+            }
         }
         // v8.0 Aurora Theme Exclusive: Floating Miniature Glacier Iceberg drifting serenely along the waterline!
         if (tankTheme == TankTheme::Aurora) {
@@ -14758,8 +15178,8 @@ static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
     const uint16_t tealSub = rgb(44, 112, 128);
     // Cute crayon pointer up to top-center hub pill!
     triangle(p, {152, 33}, {145, 41}, {159, 41}, ink);
-    roundedCard(p, 76, 40, 168, 172, 10, ink);
-    roundedCard(p, 78, 42, 164, 168, 8, cream);
+    roundedCard(p, 76, 40, 168, 180, 10, ink);
+    roundedCard(p, 78, 42, 164, 176, 8, cream);
     triangle(p, {152, 36}, {147, 43}, {157, 43}, cream);
 
     // Top live status strip: Date + Time + Real Weather & Temperature!
@@ -14845,7 +15265,18 @@ static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
     drawLabel(p, 166 + (68 - guide_text::btnBreath.w) / 2, 164 + (21 - guide_text::btnBreath.h) / 2,
               guide_text::btnBreath, ink);
 
-    drawLabel(p, 78 + (164 - guide_text::pomoTip.w) / 2, 192, guide_text::pomoTip, tealSub);
+    // Row 5 (y=191..214): One-Tap Instant Polaroid Snap into 12-photo permanent FFat album!
+    roundedCard(p, 84, 191, 152, 23, 7, ink);
+    roundedCard(p, 86, 193, 148, 19, 5, rgb(255, 238, 184));
+    const int snapTotW = 14 + 4 + int(guide_text::btnInstantSnap.w);
+    const int snapX = 86 + (148 - snapTotW) / 2;
+    roundedCard(p, snapX, 198, 13, 9, 2, ink);
+    roundedCard(p, snapX + 1, 199, 11, 7, 1, rgb(186, 234, 246));
+    rect(p, snapX + 4, 196, 5, 2, ink);
+    ellipse(p, snapX + 6, 202, 2, 2, ink);
+    ellipse(p, snapX + 6, 202, 1, 1, cream);
+    drawLabel(p, snapX + 17, 193 + (19 - int(guide_text::btnInstantSnap.h)) / 2,
+              guide_text::btnInstantSnap, ink);
 }
 
 static void drawBrightnessPopup(uint16_t *p, const Scene &scene) {
@@ -15001,6 +15432,7 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         return (W - bw) / 2;
     };
     const int bannerY = (scene.pureView() == PureViewMode::BigClock && !showHud) ? 10 : 39;
+    const bool hideForPomo = (activePopup == FishGuide::Popup::Pomodoro);
     if (scene.isAlarmRinging()) {
         // Gentle glowing Sunrise Wake-Up Bedside Alarm card (tap anywhere or flip board to dismiss!)
         const int bw = 186, bh = 46;
@@ -15024,6 +15456,8 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         roundedCard(pixels, bx + 10, by + 20, bw - 20, 6, 3, rgb(218, 232, 232));
         const int fill = std::max(4, int((bw - 20) * clampf(power->shutdownHold, 0.0f, 1.0f)));
         roundedCard(pixels, bx + 10, by + 20, fill, 6, 3, rgb(242, 132, 118));
+    } else if (hideForPomo) {
+        // Keep the Clock/Pomodoro popup clean and unobstructed by floating scene banners!
     } else if (power && power->lowBattery && fmodf(scene.time, 30.0f) < 6.0f) {
         const int bw = guide_text::lowBatWarn.w + 18, bh = 24;
         const int bx = bannerX(bw), by = 39;
@@ -15096,6 +15530,38 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         drawStarBadge(pixels, bx + 10, by + 11, true);
         drawLabel(pixels, bx + 19, by + (bh - int(guide_text::lblHideSeek.h)) / 2, guide_text::lblHideSeek, rgb(39, 47, 78));
         drawAsciiText(pixels, bx + 24 + int(guide_text::lblHideSeek.w), by + 7, hsTxt, rgb(44, 112, 128), 1);
+    } else if (scene.snapSavedBannerActive()) {
+        const auto &sLbl = guide_text::bannerSnapSaved;
+        const int bw = sLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 204));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - sLbl.h) / 2, sLbl, rgb(39, 47, 78));
+    } else if (scene.focusRewardBannerActive()) {
+        const auto &fLbl = guide_text::bannerFocusReward;
+        const int bw = fLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(216, 132, 42));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 194));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - fLbl.h) / 2, fLbl, rgb(39, 47, 78));
+    } else if (scene.favGreetBannerActive()) {
+        const auto &gLbl = guide_text::bannerFavGreet;
+        const int bw = gLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 232, 238));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - gLbl.h) / 2, gLbl, rgb(39, 47, 78));
+    } else if (scene.pearlMarbleBannerActive()) {
+        const auto &pLbl = guide_text::bannerPearlMarble;
+        const int bw = pLbl.w + 26, bh = 24;
+        const int bx = bannerX(bw), by = bannerY;
+        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+        roundedCard(pixels, bx, by, bw, bh, 8, rgb(228, 248, 255));
+        drawStarBadge(pixels, bx + 11, by + 12, true);
+        drawLabel(pixels, bx + 20, by + (bh - pLbl.h) / 2, pLbl, rgb(39, 47, 78));
     } else if (scene.chimeConcertBannerActive()) {
         const auto &cLbl = guide_text::bannerChimeConcert;
         const int bw = cLbl.w + 26, bh = 24;
@@ -15560,7 +16026,12 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         roundedCard(p, 10, 41, 300, 84, 12, ink);
         roundedCard(p, 12, 43, 296, 80, 10, aqua);
         drawLabel(p, 22, 48, guide_text::moreShuffleTitle, ink);
-        // Upper-right compact [手机小屋] Wireless Photo & Bottle Note button (x=212..300, y=46..66)!
+        // Upper-right compact [硬件状态] Geek Diagnostics Dashboard button (x=136..206, y=46..67)!
+        roundedCard(p, 136, 46, 70, 21, 7, ink);
+        roundedCard(p, 138, 48, 66, 17, 5, rgb(186, 234, 248));
+        drawLabel(p, 138 + (66 - int(guide_text::btnSysDiag.w)) / 2,
+                  48 + (17 - int(guide_text::btnSysDiag.h)) / 2, guide_text::btnSysDiag, ink);
+        // Upper-right compact [手机小屋] Wireless Photo & Bottle Note button (x=212..300, y=46..67)!
         roundedCard(p, 212, 46, 88, 21, 7, ink);
         roundedCard(p, 214, 48, 84, 17, 5, peach);
         drawLabel(p, 214 + (84 - int(guide_text::btnPhoneLink.w)) / 2,
@@ -16385,7 +16856,7 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
     }
 }
 
-// v7.0 On-Device Cream Polaroid Growth Photo Album Viewer (persistent across power-off via onboard 9MB FFat!).
+// v7.0 / v10.0 On-Device Cream Polaroid Growth Photo Album + Desk Slideshow Mode (12-photo permanent FFat!)
 void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
     if (!p) return;
     const uint16_t ink = rgb(39, 47, 78);
@@ -16396,13 +16867,65 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
     const uint16_t coral = rgb(246, 126, 118);
 
     std::fill(p, p + W * H, bg);
+
+    // v10.0 Desk Polaroid Slideshow Mode: distraction-free oversized Polaroid frame + subtle live HH:MM mini clock!
+    if (view.slideshow && view.count > 0 && view.pixels) {
+        const int cardX = 28, cardY = 10, cardW = 264, cardH = 220;
+        roundedCard(p, cardX + 4, cardY + 4, cardW, cardH, 12, rgb(188, 212, 212));
+        roundedCard(p, cardX, cardY, cardW, cardH, 12, ink);
+        roundedCard(p, cardX + 2, cardY + 2, cardW - 4, cardH - 4, 10, cream);
+
+        const int vx = cardX + 8, vy = cardY + 8, vw = 248, vh = 172;
+        rect(p, vx - 1, vy - 1, vw + 2, vh + 2, rgb(198, 212, 216));
+        for (int dy = 0; dy < vh; ++dy) {
+            const int srcY = (dy * H) / vh;
+            const uint16_t *srcRow = view.pixels + srcY * W;
+            uint16_t *dstRow = p + (vy + dy) * W + vx;
+            for (int dx = 0; dx < vw; ++dx) {
+                dstRow[dx] = srcRow[(dx * W) / vw];
+            }
+        }
+        const int capY = vy + vh + 14;
+        ellipse(p, vx + 4, capY + 2, 2, 2, coral);
+        ellipse(p, vx + 8, capY + 2, 2, 2, coral);
+        triangle(p, {vx + 2, capY + 3}, {vx + 10, capY + 3}, {vx + 6, capY + 8}, coral);
+        char capBuf[28];
+        if (view.meta.month >= 1 && view.meta.month <= 12 && view.meta.day >= 1 && view.meta.day <= 31) {
+            snprintf(capBuf, sizeof(capBuf), "SNAP %02u/%02u #%u",
+                     unsigned(view.meta.month), unsigned(view.meta.day), unsigned(view.meta.shotNum));
+        } else {
+            snprintf(capBuf, sizeof(capBuf), "AQUARIUM #%u", unsigned(view.meta.shotNum ? view.meta.shotNum : (view.index + 1)));
+        }
+        drawAsciiText(p, vx + 15, capY, capBuf, ink, 1);
+        char rightBuf[24];
+        if (view.clockMinutes >= 0) {
+            const int m = view.clockMinutes % 1440;
+            snprintf(rightBuf, sizeof(rightBuf), "%02d:%02d  %u/%u", m / 60, m % 60,
+                     unsigned(view.index + 1), unsigned(view.count));
+        } else {
+            snprintf(rightBuf, sizeof(rightBuf), "SLIDE %u/%u", unsigned(view.index + 1), unsigned(view.count));
+        }
+        drawAsciiText(p, vx + vw - asciiTextWidth(rightBuf, 1), capY, rightBuf, teal, 1);
+        return;
+    }
+
     rect(p, 0, 0, W, 35, header);
     span(p, 35, 0, W, ink);
     roundedCard(p, 8, 5, 42, 25, 8, ink);
     roundedCard(p, 10, 7, 38, 21, 6, cream);
     chevron(p, 24, 17, -1, ink);
     line(p, 20, 17, 36, 17, ink);
-    drawLabel(p, (W - int(guide_text::albumTitle.w)) / 2, 7 + (21 - int(guide_text::albumTitle.h)) / 2,
+    if (view.count > 0) {
+        // Compact [▶ 轮播] Desk Slideshow toggle right next to Back button (x=56..106, y=5..30)!
+        roundedCard(p, 56, 5, 50, 25, 8, ink);
+        roundedCard(p, 58, 7, 46, 21, 6, rgb(255, 240, 186));
+        triangle(p, {63, 13}, {63, 21}, {69, 17}, ink);
+        drawLabel(p, 73, 7 + (21 - int(guide_text::btnSlideshow.h)) / 2, guide_text::btnSlideshow, ink);
+    }
+    const int titleX = view.count > 0
+        ? (106 + (W - 64 - 106 - int(guide_text::albumTitle.w)) / 2)
+        : (W - int(guide_text::albumTitle.w)) / 2;
+    drawLabel(p, titleX, 7 + (21 - int(guide_text::albumTitle.h)) / 2,
               guide_text::albumTitle, cream);
     if (view.count > 0) {
         const auto &dLbl = view.confirmDelete ? guide_text::btnAlbumDelSure : guide_text::btnAlbumDel;
@@ -16469,12 +16992,96 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
         roundedCard(p, W - 34, 110, 24, 30, 7, cream);
         chevron(p, W - 20, 125, 1, ink);
     }
-    const int dotStart = W / 2 - int(view.count) * 5;
+    const int dotStep = view.count > 8 ? 8 : 10;
+    const int dotStart = W / 2 - (int(view.count) * dotStep) / 2;
     for (uint8_t i = 0; i < view.count; ++i) {
         const bool cur = (i == view.index);
-        ellipse(p, dotStart + i * 10 + 4, 215, cur ? 3 : 2, 2, cur ? coral : rgb(156, 188, 192));
+        ellipse(p, dotStart + i * dotStep + dotStep / 2, 215, cur ? 3 : 2, 2, cur ? coral : rgb(156, 188, 192));
     }
     drawLabel(p, (W - int(guide_text::albumHint.w)) / 2, 222, guide_text::albumHint, teal);
+}
+
+// v10.0 Geek Hardware Diagnostics Dashboard (tap anywhere to return cleanly to Settings!)
+void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) {
+    if (!p) return;
+    const uint16_t ink = rgb(39, 47, 78);
+    const uint16_t bg = rgb(232, 246, 244);
+    const uint16_t header = rgb(62, 132, 152);
+    const uint16_t cream = rgb(255, 251, 240);
+    const uint16_t mint = rgb(206, 246, 228);
+    const uint16_t peach = rgb(255, 232, 216);
+    const uint16_t sky = rgb(208, 240, 252);
+    const uint16_t gold = rgb(255, 244, 202);
+    const uint16_t teal = rgb(44, 112, 128);
+    const uint16_t okDot = ((int(time * 2.5f) & 1) == 0) ? rgb(86, 224, 148) : rgb(154, 246, 192);
+
+    std::fill(p, p + W * H, bg);
+    rect(p, 0, 0, W, 34, header);
+    span(p, 34, 0, W, ink);
+    ellipse(p, 22, 17, 5, 5, ink);
+    ellipse(p, 22, 17, 3, 3, okDot);
+    drawLabel(p, (W - int(guide_text::diagTitle.w)) / 2, 7 + (20 - int(guide_text::diagTitle.h)) / 2,
+              guide_text::diagTitle, cream);
+
+    const auto drawTile = [&](int x, int y, int w, int h, uint16_t fill, const char *hdr) {
+        roundedCard(p, x, y, w, h, 10, ink);
+        roundedCard(p, x + 2, y + 2, w - 4, h - 4, 8, fill);
+        roundedCard(p, x + 6, y + 6, w - 12, 15, 5, cream);
+        drawAsciiText(p, x + 11, y + 10, hdr, teal, 1);
+    };
+
+    char buf[32];
+    // Tile 1 (Top-Left): Render Engine & Memory
+    drawTile(12, 42, 144, 76, mint, "ENGINE / MEM");
+    snprintf(buf, sizeof(buf), "%.1f FPS", double(diag.fps));
+    drawAsciiText(p, 22, 66, buf, ink, 2);
+    snprintf(buf, sizeof(buf), "R:%ums SPI:%ums", unsigned(diag.renderMs), unsigned(diag.spiMs));
+    drawAsciiText(p, 20, 88, buf, teal, 1);
+    snprintf(buf, sizeof(buf), "RAM:%luK PS:%.1fM",
+             (unsigned long)diag.freeHeapKb, double(diag.freePsramKb) / 1024.0);
+    drawAsciiText(p, 20, 102, buf, ink, 1);
+
+    // Tile 2 (Top-Right): Battery & Power
+    drawTile(164, 42, 144, 76, peach, "POWER / BAT");
+    if (diag.vbat > 0.5f && diag.batPct >= 0) {
+        snprintf(buf, sizeof(buf), "%d%% %.1fV", int(diag.batPct), double(diag.vbat));
+    } else if (diag.usbPowered) {
+        snprintf(buf, sizeof(buf), "USB 5V");
+    } else {
+        snprintf(buf, sizeof(buf), "BAT N/A");
+    }
+    drawAsciiText(p, 174, 66, buf, ink, 2);
+    snprintf(buf, sizeof(buf), "SRC:%s ECO:%s", diag.usbPowered ? "USB" : "BAT", diag.ecoMode ? "ON" : "OFF");
+    drawAsciiText(p, 174, 88, buf, teal, 1);
+    if (diag.usbPowered) {
+        snprintf(buf, sizeof(buf), "RUN:USB STEADY");
+    } else if (diag.estMinutes > 0) {
+        snprintf(buf, sizeof(buf), "EST:~%uH%02uM", unsigned(diag.estMinutes / 60), unsigned(diag.estMinutes % 60));
+    } else {
+        snprintf(buf, sizeof(buf), "EST:MEASURING");
+    }
+    drawAsciiText(p, 174, 102, buf, ink, 1);
+
+    // Tile 3 (Bottom-Left): Sensors & FFat Album
+    drawTile(12, 126, 144, 74, sky, "SENSOR / FFAT");
+    snprintf(buf, sizeof(buf), "IMU X:%+.2f", double(diag.tiltX));
+    drawAsciiText(p, 20, 151, buf, ink, 1);
+    snprintf(buf, sizeof(buf), "IMU Y:%+.2f", double(diag.tiltY));
+    drawAsciiText(p, 20, 165, buf, ink, 1);
+    snprintf(buf, sizeof(buf), "TP:%s ALB:%u/%d",
+             diag.touchOk ? "OK" : "ERR", unsigned(diag.albumCount), PolaroidGalleryCap);
+    drawAsciiText(p, 20, 181, buf, teal, 1);
+
+    // Tile 4 (Bottom-Right): MCU & Wireless
+    drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
+    snprintf(buf, sizeof(buf), "ESP32-S3 240M");
+    drawAsciiText(p, 174, 151, buf, ink, 1);
+    snprintf(buf, sizeof(buf), "FW:V10.0 %s", diag.ffatReady ? "FS:OK" : "FS:--");
+    drawAsciiText(p, 174, 166, buf, teal, 1);
+    snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
+    drawAsciiText(p, 174, 181, buf, ink, 1);
+
+    drawLabel(p, (W - int(guide_text::diagHint.w)) / 2, 212, guide_text::diagHint, teal);
 }
 
 }

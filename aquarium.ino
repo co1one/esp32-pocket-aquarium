@@ -119,6 +119,11 @@ static uint32_t totalFrames;
 static uint32_t sampleFrames;
 static uint32_t renderTotalUs;
 static uint32_t transferTotalUs;
+static float diagFps = 0.0f;
+static uint16_t diagRenderMs = 0;
+static uint16_t diagSpiMs = 0;
+static uint32_t albumSlideLastMs = 0;
+static bool bootGreeted = false;
 static constexpr uint32_t FrameIntervalUs = 20000;    // Up to 50 FPS via 80MHz SPI GDMA ping-pong pipeline!
 static constexpr uint32_t EcoFrameIntervalUs = 66667; // ~15 FPS eco mode after 2 min idle on pure battery
 static uint16_t workHistogram[101];
@@ -282,6 +287,9 @@ static void reportRuntime(uint32_t nowMs) {
     peeking += fish.activity == aquarium::FishActivity::PeekGrass;
   }
   const auto pwr = power.status();
+  diagFps = static_cast<float>(sampleFrames * 1000.0 / elapsed);
+  diagRenderMs = static_cast<uint16_t>((sampleFrames ? renderTotalUs / sampleFrames : 0) / 1000u);
+  diagSpiMs = static_cast<uint16_t>(lastLcdPushUs / 1000u);
   Serial.printf(
       "aquarium uptime_ms=%lu frames=%lu fps=%.2f render_avg_us=%lu "
       "lcd_sync_us=%lu lcd_spi_us=%lu async=%d work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d date=%04u-%02u-%02u days=%u temp=%d weather=%u imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f tilt=%.2f,%.2f fish=%u babies=%u sheltered=%u grass=%u peeking=%u quiet=%d muted=%d vol=%u ambient=%d theme=%u air=%u alarm=%d pomo=%u wonder=%u brightness=%u vbat=%.2fV pct=%d usb=%d pmode=%u\n",
@@ -479,23 +487,37 @@ static void pollTouch() {
     Serial.printf("aquarium clock_style=%u\n", static_cast<unsigned>(scene.bigClockStyle()));
   } else if (action == Action::OpenAlbum) {
     albumIdx = 0;
+    albumSlideLastMs = nowMs;
     audio.play(aquarium::SoundEvent::TapWater);
     Serial.printf("aquarium polaroid album opened count=%u\n", unsigned(polaroidGalleryCount));
   } else if (action == Action::AlbumPrev) {
     if (polaroidGalleryCount > 1) {
       albumIdx = uint8_t((albumIdx + polaroidGalleryCount - 1) % polaroidGalleryCount);
+      albumSlideLastMs = nowMs;
       audio.play(aquarium::SoundEvent::TapWater);
     }
   } else if (action == Action::AlbumNext) {
     if (polaroidGalleryCount > 1) {
       albumIdx = uint8_t((albumIdx + 1) % polaroidGalleryCount);
+      albumSlideLastMs = nowMs;
       audio.play(aquarium::SoundEvent::TapWater);
     }
+  } else if (action == Action::AlbumToggleSlideshow) {
+    if (polaroidGalleryCount == 0) guide.setAlbumSlideshow(false);
+    albumSlideLastMs = nowMs;
+    audio.play(aquarium::SoundEvent::TapWater);
+    Serial.printf("aquarium album slideshow=%d\n", guide.albumSlideshow() ? 1 : 0);
   } else if (action == Action::AlbumDelete) {
     deletePolaroidSlot(albumIdx);
     audio.play(aquarium::SoundEvent::CrabShy);
   } else if (action == Action::AlbumClose) {
     audio.play(aquarium::SoundEvent::TapWater);
+  } else if (action == Action::OpenDiagnostics) {
+    audio.play(aquarium::SoundEvent::TapWater);
+    Serial.println("aquarium hardware diagnostics opened");
+  } else if (action == Action::InstantSnap) {
+    scene.triggerInstantSnap();
+    Serial.println("aquarium instant polaroid snap triggered");
   } else if (action == Action::TogglePureViewQuick) {
     scene.togglePureViewQuick();
     if (progressReady) progressStore.putUChar("pure_view", static_cast<uint8_t>(scene.pureView()));
@@ -2084,6 +2106,7 @@ void loop() {
       waitLcdIdle();
       power.setMode(aquarium::PowerMode::Active);
       LCD_Sleep(false);
+      if (!guide.overlayOpen()) scene.greetOwnerOnWake();
       const auto pwr = power.status();
       if (frame) {
         if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot());
@@ -2139,6 +2162,7 @@ void loop() {
           waitLcdIdle();
           power.setMode(aquarium::PowerMode::Active);
           LCD_Sleep(false);
+          if (!guide.overlayOpen()) scene.greetOwnerOnWake();
           const auto pwr = power.status();
           if (frame) {
             if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot());
@@ -2317,9 +2341,10 @@ void loop() {
   audio.setWhalePresence(scene.whaleAudioPresence());
   audio.setAirStoneLevel(scene.airStoneLevel());
   for (;;) {
-    const auto ev = scene.popSoundEvent();
-    if (ev == aquarium::SoundEvent::None) break;
-    audio.play(ev);
+    aquarium::SoundEvent ev = aquarium::SoundEvent::None;
+    float pan = 0.0f;
+    if (!scene.popSoundEventEx(ev, pan)) break;
+    audio.play(ev, pan);
   }
   uint8_t baseBrightness = scene.brightness();
   if (scene.isAutoDimEnabled() && !scene.isCurtainActive() && rtcMinutes >= 0 && !scene.sunriseWakeNeeded() &&
@@ -2338,6 +2363,10 @@ void loop() {
     constexpr uint32_t BootFadeMs = 320;
     if (fadeElapsed >= BootFadeMs) {
       bootFadeActive = false;
+      if (!bootGreeted) {
+        bootGreeted = true;
+        if (!guide.overlayOpen()) scene.greetOwnerOnWake();
+      }
     } else {
       const float t = float(fadeElapsed) / float(BootFadeMs);
       const float eased = 0.5f - 0.5f * cosf(t * 3.1415926f);
@@ -2353,16 +2382,53 @@ void loop() {
     progressDirty = true;
     scene.statsDirty = true;
   }
-  // Silky 6-frame (~0.19s) SWAR cross-fade transition whenever opening/closing Album/Guide/Settings or switching Theme!
-  const uint8_t curScreenKey = static_cast<uint8_t>((guide.albumOpened() ? 3u : guide.opened() ? 1u : guide.settingsOpened() ? 2u : 0u) |
-                                                    (static_cast<uint8_t>(scene.theme()) << 2));
+  // Desk Polaroid Slideshow auto-advance every 15s with silky 6-frame cross-fade!
+  if (guide.albumSlideshow() && polaroidGalleryCount > 1 && nowMs - albumSlideLastMs >= 15000UL) {
+    albumSlideLastMs = nowMs;
+    albumIdx = uint8_t((albumIdx + 1) % polaroidGalleryCount);
+    if (fadeFrame) {
+      const uint16_t *prevImg = (lcdAsyncReady && frameZeroCopySwap && presentFrame) ? presentFrame : frame;
+      memcpy(fadeFrame, prevImg, aquarium::W * aquarium::H * sizeof(uint16_t));
+      uiFadeStep = 1;
+    }
+  }
+  // Silky 6-frame (~0.19s) SWAR cross-fade transition whenever opening/closing Album/Guide/Settings/Diagnostics or switching Theme!
+  const uint8_t uiModeCode = guide.diagnosticsOpened() ? 4u
+                           : guide.albumSlideshow() ? 5u
+                           : guide.albumOpened() ? 3u
+                           : guide.opened() ? 1u
+                           : guide.settingsOpened() ? 2u : 0u;
+  const uint8_t curScreenKey = static_cast<uint8_t>(uiModeCode | (static_cast<uint8_t>(scene.theme()) << 3));
   if (totalFrames > 2 && curScreenKey != lastUiScreenKey && fadeFrame) {
     const uint16_t *prevImg = (lcdAsyncReady && frameZeroCopySwap && presentFrame) ? presentFrame : frame;
     memcpy(fadeFrame, prevImg, aquarium::W * aquarium::H * sizeof(uint16_t));
     uiFadeStep = 1;
   }
   lastUiScreenKey = curScreenKey;
-  if (guide.albumOpened()) {
+  if (guide.diagnosticsOpened()) {
+    aquarium::HardwareDiagView dv{};
+    const uint32_t winMs = nowMs > lastReportMs ? (nowMs - lastReportMs) : 1u;
+    dv.fps = diagFps > 0.1f ? diagFps : (sampleFrames > 0 ? float(sampleFrames * 1000.0 / winMs) : 0.0f);
+    dv.renderMs = diagRenderMs > 0 ? diagRenderMs
+                : static_cast<uint16_t>((sampleFrames ? renderTotalUs / sampleFrames : 0) / 1000u);
+    dv.spiMs = diagSpiMs > 0 ? diagSpiMs : static_cast<uint16_t>(lastLcdPushUs / 1000u);
+    dv.freeHeapKb = ESP.getFreeHeap() / 1024u;
+    dv.freePsramKb = ESP.getFreePsram() / 1024u;
+    dv.albumCount = polaroidGalleryCount;
+    dv.ffatReady = polaroidStore.isReady();
+    dv.vbat = pwr.voltage;
+    dv.batPct = pwr.percent;
+    dv.usbPowered = pwr.usbPowered;
+    dv.ecoMode = lowBatEco;
+    dv.estMinutes = (!pwr.usbPowered && pwr.percent > 0)
+        ? aquarium::estimateBatteryMinutes(pwr.percent, float(scene.brightness()), lowBatEco) : 0;
+    dv.tiltX = motion.tiltX();
+    dv.tiltY = motion.tiltY();
+    dv.touchOk = touchReady;
+    strncpy(dv.wifiSsid, wifiSsid, sizeof(dv.wifiSsid) - 1);
+    dv.wifiSsid[sizeof(dv.wifiSsid) - 1] = '\0';
+    aquarium::drawDiagnosticsCard(frame, dv, scene.time);
+  } else if (guide.albumOpened()) {
     aquarium::PolaroidAlbumView av{};
     av.count = polaroidGalleryCount;
     if (polaroidGalleryCount > 0) {
@@ -2372,6 +2438,8 @@ void loop() {
       av.meta = getPolaroidMeta(albumIdx);
     }
     av.confirmDelete = guide.albumDeleteArmed();
+    av.slideshow = guide.albumSlideshow();
+    av.clockMinutes = rtcMinutes;
     aquarium::drawPolaroidAlbum(frame, av, scene.time);
   } else if (guide.opened()) {
     aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount);

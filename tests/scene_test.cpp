@@ -4234,4 +4234,199 @@ static void testV90SilkyLivingReef() {
     }
 }
 
-int main(){testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV100GrandFinale() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+
+    // 1. Gravity-Rolling Pearl Marble + Origami Paper Boat Wave-Hop!
+    {
+        Scene s(2001u);
+        assert(!s.rollingPearlActive());
+        assert(s.tapClam(s.clamPositionX(), s.clamPositionY() - 10.0f));
+        assert(s.rollingPearlActive());
+        s.setTilt(0.55f, 0.0f);
+        const float px0 = s.rollingPearlX();
+        for (int k = 0; k < 60; ++k) s.step(0.05f);
+        assert(s.rollingPearlActive() && (s.rollingPearlX() != px0 || s.pearlBounceCount() > 0));
+        // Tap pearl to hop it upward!
+        const uint16_t bBefore = s.pearlBounceCount();
+        assert(s.tapRollingPearl(s.rollingPearlX(), s.rollingPearlY()));
+        assert(s.pearlBounceCount() == bBefore + 1);
+        // Curious low fish boops the rolling pearl!
+        s.setTilt(0.0f, 0.0f);
+        for (int k = 0; k < 36; ++k) s.step(0.05f); // Clear any prior boop cooldown
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].x = s.rollingPearlX();
+        s.fish[0].y = 180.0f;
+        const uint8_t affBefore = s.affection[s.fish[0].species];
+        s.step(0.05f);
+        assert(s.affection[s.fish[0].species] >= affBefore + 2);
+        drawAquarium(frame.data(), s);
+        // Dissolves cleanly after TTL expires
+        for (int k = 0; k < 460; ++k) s.step(0.05f);
+        assert(!s.rollingPearlActive());
+
+        // Paper Boat Wave-Hop on alternating board tilt!
+        assert(s.spawnPaperBoat());
+        assert(!s.paperBoatHopping());
+        s.setTilt(0.35f, 0.0f);
+        s.step(0.05f);
+        s.setTilt(-0.35f, 0.0f);
+        s.step(0.05f);
+        s.setTilt(0.35f, 0.0f);
+        s.step(0.05f);
+        assert(s.paperBoatHopping() && s.paperBoatHopY() > 0.5f);
+        drawAquarium(frame.data(), s);
+        for (int k = 0; k < 40; ++k) s.step(0.05f);
+        assert(!s.paperBoatHopping());
+    }
+
+    // 2. Night Bio-Sand Footprints + Golden-Hour Water-Skimming Dragonfly + High-Speed Wake + 100-Affection Stardust!
+    {
+        Scene s(2002u);
+        s.setQuiet(false, true);
+        s.stirWater(120.0f, 224.0f);
+        s.endStir();
+        assert(s.activeBioSandCount() == 0); // Day mode never spawns night bio-sand!
+        s.setQuiet(true, true);
+        s.stirWater(120.0f, 224.0f);
+        s.stirWater(136.0f, 224.0f);
+        s.endStir();
+        assert(s.activeBioSandCount() >= 1);
+        drawAquarium(frame.data(), s);
+        for (int k = 0; k < 40; ++k) s.step(0.05f);
+        // Crab / hermit / low fish also keep night bio-sand softly alive when moving, and old spots expire cleanly.
+
+        Scene d(2003u);
+        d.applyClockMinutes(17 * 60 + 30, true); // Golden hour
+        d.setQuiet(false, true);
+        assert(d.spawnDragonfly());
+        assert(d.dragonflyActive());
+        d.affection[d.fish[0].species] = 100;
+        d.fish[0].vx = 65.0f;
+        bool sawRipple = false;
+        for (int k = 0; k < 200; ++k) {
+            d.step(0.05f);
+            if (d.activeMiniRipples() > 0) sawRipple = true;
+            if (k == 40) drawAquarium(frame.data(), d);
+        }
+        assert(sawRipple);
+        assert(!d.dragonflyActive()); // Exits smoothly across the screen!
+    }
+
+    // 3. Acoustic Polish: Spatial Stereo Panning + Day/Night Dual Timbre + 14s Natural Tidal Breathing!
+    {
+        Scene s(2004u);
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        assert(s.feed(24.0f, 90.0f));
+        SoundEvent ev = SoundEvent::None;
+        float pan = 0.0f;
+        assert(s.popSoundEventEx(ev, pan) && ev == SoundEvent::TapWater && pan < -0.70f);
+        assert(s.feed(296.0f, 90.0f));
+        assert(s.popSoundEventEx(ev, pan) && ev == SoundEvent::TapWater && pan > 0.70f);
+
+        AudioSynth leftS, rightS;
+        leftS.setMuted(false); leftS.setVolume(80); leftS.setAmbientMode(AmbientMode::Off);
+        rightS.setMuted(false); rightS.setVolume(80); rightS.setAmbientMode(AmbientMode::Off);
+        leftS.trigger(SoundEvent::BubblePop, -1.0f);
+        rightS.trigger(SoundEvent::BubblePop, +1.0f);
+        int16_t bufL[512]{}, bufR[512]{};
+        leftS.renderStereo(bufL, 256);
+        rightS.renderStereo(bufR, 256);
+        int64_t lLeft = 0, lRight = 0, rLeft = 0, rRight = 0;
+        for (int i = 0; i < 256; ++i) {
+            lLeft += std::abs(bufL[i * 2]); lRight += std::abs(bufL[i * 2 + 1]);
+            rLeft += std::abs(bufR[i * 2]); rRight += std::abs(bufR[i * 2 + 1]);
+        }
+        assert(lLeft > lRight * 12 / 10 && rRight > rLeft * 12 / 10);
+
+        AudioSynth dayS, nightS;
+        dayS.setMuted(false); dayS.setVolume(80); dayS.setAmbientMode(AmbientMode::Off); dayS.setNightAmbience(false);
+        nightS.setMuted(false); nightS.setVolume(80); nightS.setAmbientMode(AmbientMode::Off); nightS.setNightAmbience(true);
+        dayS.trigger(SoundEvent::MusicNote2, 0.0f);
+        nightS.trigger(SoundEvent::MusicNote2, 0.0f);
+        int16_t bDay[512]{}, bNight[512]{};
+        dayS.renderStereo(bDay, 256);
+        nightS.renderStereo(bNight, 256);
+        int diffSamples = 0;
+        for (int i = 0; i < 512; ++i) if (bDay[i] != bNight[i]) ++diffSamples;
+        assert(diffSamples > 120); // Day Marimba vs Night Crystal Bell!
+    }
+
+    // 4. Focus >= 15m Grand Reward + Favorite #1 Fish Wake Greeting!
+    {
+        Scene s(2005u);
+        s.startPomodoro(15);
+        for (int k = 0; k < 15 * 60 * 10 + 5; ++k) s.step(0.1f);
+        assert(s.pomodoroDoneBannerActive() && s.focusRewardBannerActive());
+        assert(!s.dailyGoalBannerActive()); // Dedicated focus celebration does not hijack daily-goals banner!
+        bool hasFairy = false;
+        for (const auto &fd : s.food) if (fd.active && fd.fairy) hasFairy = true;
+        assert(hasFairy);
+        assert(s.activeWonder() == WonderType::Bottle);
+        drawAquarium(frame.data(), s);
+
+        Scene g(2006u);
+        const uint8_t targetSp = g.fish[2].species;
+        g.affection[targetSp] = 96;
+        assert(g.favoriteSpecies() == targetSp);
+        assert(g.greetOwnerOnWake());
+        assert(g.favGreetBannerActive());
+        assert(g.fish[2].zTarget >= 0.95f && g.fish[2].mood == FishMood::Heart);
+        drawAquarium(frame.data(), g);
+    }
+
+    // 5. 12-Photo Album + One-Tap Instant Snap + Desk Polaroid Slideshow + Geek Diagnostics Dashboard!
+    {
+        static_assert(PolaroidGalleryCap == 12, "Polaroid album must support 12 photos");
+        FishGuide g;
+        auto tapG = [&](int x, int y, uint32_t t) {
+            const TouchPoint pt{static_cast<uint16_t>(x), static_cast<uint16_t>(y)};
+            g.sample(&pt, t);
+            g.sample(nullptr, t + 40);
+            g.sample(nullptr, t + 60);
+            return g.sample(nullptr, t + 80);
+        };
+        // Clock popup -> [一键抓拍存相册]
+        assert(tapG(160, 18, 100) == FishGuide::Action::None && g.activePopup() == FishGuide::Popup::Pomodoro);
+        assert(tapG(160, 202, 300) == FishGuide::Action::InstantSnap && g.activePopup() == FishGuide::Popup::None);
+        Scene snapS(2007u);
+        snapS.triggerInstantSnap();
+        assert(snapS.snapSavedBannerActive() && snapS.polaroidFrameActive());
+        for (int k = 0; k < 6; ++k) snapS.step(0.05f);
+        assert(snapS.polaroidSnapReady());
+        drawAquarium(frame.data(), snapS, nullptr, FishGuide::Popup::Pomodoro);
+
+        // Album -> [▶ 轮播] Desk Polaroid Slideshow -> tap anywhere exits cleanly!
+        g.setAlbumOpened(true);
+        assert(!g.albumSlideshow());
+        assert(tapG(80, 18, 600) == FishGuide::Action::AlbumToggleSlideshow && g.albumSlideshow());
+        assert(tapG(160, 120, 900) == FishGuide::Action::AlbumToggleSlideshow && !g.albumSlideshow() && g.albumOpened());
+        PolaroidAlbumView av{};
+        av.pixels = frame.data();
+        av.count = 12;
+        av.index = 3;
+        av.meta = {2026, 12, 20, 12, 1, 0};
+        av.slideshow = false;
+        drawPolaroidAlbum(frame.data(), av, 2.0f);
+        av.slideshow = true;
+        av.clockMinutes = 18 * 60 + 25;
+        drawPolaroidAlbum(frame.data(), av, 2.0f);
+        g.setAlbumOpened(false);
+
+        // Settings -> Tab 2 -> [硬件状态] Diagnostics Dashboard -> tap returns to Settings!
+        assert(tapG(49, 18, 1200) == FishGuide::Action::None && g.settingsOpened());
+        assert(tapG(265, 18, 1400) == FishGuide::Action::None && g.settingsTab() == 2);
+        assert(tapG(170, 56, 1600) == FishGuide::Action::OpenDiagnostics && g.diagnosticsOpened() && g.overlayOpen());
+        HardwareDiagView dv{};
+        dv.fps = 31.8f; dv.renderMs = 21; dv.spiMs = 10;
+        dv.freeHeapKb = 31; dv.freePsramKb = 5920; dv.albumCount = 6; dv.ffatReady = true;
+        dv.vbat = 4.12f; dv.batPct = 92; dv.usbPowered = true; dv.ecoMode = false;
+        dv.tiltX = 0.02f; dv.tiltY = -0.01f; dv.touchOk = true;
+        std::snprintf(dv.wifiSsid, sizeof(dv.wifiSsid), "cococo");
+        drawDiagnosticsCard(frame.data(), dv, 1.5f);
+        assert(tapG(160, 120, 1800) == FishGuide::Action::None && !g.diagnosticsOpened() && g.settingsOpened());
+    }
+}
+
+int main(){testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

@@ -216,10 +216,10 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 </style></head><body>
 <div class="card">
 <h1>🐟 口袋蜡笔鱼缸 · 手机小屋 3.0</h1>
-<p>拍立得相册：<b id="gc">0</b>/6 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8</p>
+<p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8</p>
 </div>
 <div class="card">
-<h2>📸 拍立得成长相册墙（最多存 6 张）</h2>
+<h2>📸 拍立得成长相册墙（最多存 12 张）</h2>
 <img id="pic" src="/photo.bmp" alt="Aquarium Polaroid">
 <a id="dlpic" class="btn" href="/photo.bmp" download="aquarium_polaroid.bmp">保存当前选中拍立得到相册</a>
 <div class="thumbs" id="gal"></div>

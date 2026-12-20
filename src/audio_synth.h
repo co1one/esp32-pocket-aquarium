@@ -36,8 +36,9 @@ public:
         return masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || musicBoxGain > 0.002f || bowlGain > 0.002f || airStoneGain > 0.002f || revEnergy > 0.0015f || active());
     }
 
-    void trigger(SoundEvent ev) {
+    void trigger(SoundEvent ev, float pan = 0.0f) {
         if (ev == SoundEvent::None || muted || volumePercent == 0) return;
+        pendingPan = std::max(-1.0f, std::min(1.0f, pan));
         switch (ev) {
             case SoundEvent::TapWater:
                 // Soft warm water-drop "bloop"
@@ -359,7 +360,12 @@ public:
             bowlGain += (targetBowl - bowlGain) * 0.0018f;
             airStoneGain += (targetAirStone - airStoneGain) * 0.0025f;
             float mix = 0.0f;
+            float mixL = 0.0f, mixR = 0.0f;
             float wetSend = 0.0f;
+            // 14-second ultra-gentle natural tidal breathing envelope (+-14% organic ebb & flow for long listening!).
+            tidalPhase += (6.2831853f / (14.0f * float(SampleRate)));
+            if (tidalPhase >= 6.2831853f) tidalPhase -= 6.2831853f;
+            const float tidalEnv = 0.86f + 0.14f * fastSin(tidalPhase);
 
             // 1) Velvety 2-pole low-passed ocean flow whisper + soft warm bubble murmurs.
             if (ambientGain > 0.001f) {
@@ -407,7 +413,7 @@ public:
                     ambSample += fastSin(ambBubblePhase) * env * env * (nightAmbience ? 0.07f : 0.095f);
                     --ambBubbleSamplesLeft;
                 }
-                mix += ambSample * ambientGain;
+                mix += ambSample * ambientGain * tidalEnv;
             }
 
             // 2) Silky warm rainfall hush (2-pole filtered — zero harsh static!) + gentle sparse pond droplets.
@@ -443,7 +449,7 @@ public:
                     rSample += fastSin(rainDropPhase) * env * env * 0.068f;
                     --rainDropLeft;
                 }
-                mix += rSample * rainGain;
+                mix += rSample * rainGain * tidalEnv;
             }
 
             // 3) Cozy Studio-Ghibli-inspired 5-song underwater lullaby with gentle rubato breathing
@@ -589,8 +595,8 @@ public:
                     bMix += tone * env * (nightAmbience ? 0.14f : 0.17f);
                     --bv.left;
                 }
-                mix += bMix * bowlGain;
-                wetSend += bMix * bowlGain * 0.85f;
+                mix += bMix * bowlGain * tidalEnv;
+                wetSend += bMix * bowlGain * tidalEnv * 0.85f;
             }
 
             // 3.5) Delicate fizzy seabed Air Stone micro-bubble effervescence!
@@ -642,9 +648,16 @@ public:
                             sample = fastSin(v.phase);
                             break;
                         case Wave::Bell: {
-                            float p2 = v.phase * 2.0f;
-                            if (p2 >= 6.2831853f) p2 -= 6.2831853f;
-                            sample = 0.78f * fastSin(v.phase) + 0.22f * fastSin(p2) * (1.0f - progress);
+                            if (nightAmbience) {
+                                // Nighttime: Ethereal Underwater Crystal Bell (2.756x shimmering glass partial!)
+                                float pC = fmodf(v.phase * 2.756f, 6.2831853f);
+                                sample = 0.76f * fastSin(v.phase) + 0.24f * fastSin(pC) * (1.0f - progress * 0.65f);
+                            } else {
+                                // Daytime: Warm Woody Tropical Marimba (crisp brief 3.98x mallet knock + warm hollow body!)
+                                const float mallet = progress < 0.22f ? (1.0f - progress / 0.22f) : 0.0f;
+                                float pM = fmodf(v.phase * 3.98f, 6.2831853f);
+                                sample = 0.84f * fastSin(v.phase) + 0.16f * fastSin(pM) * mallet;
+                            }
                             break;
                         }
                         case Wave::SoftTri: {
@@ -671,8 +684,10 @@ public:
                     const float env = attack * rem * rem;
                     const float voiceSoft = nightAmbience ? 0.65f : 1.0f;
                     const float vOut = sample * env * v.amp * voiceSoft;
-                    mix += vOut;
-                    wetSend += vOut * (v.wave == Wave::NoiseWater ? 0.25f : 0.88f);
+                    const float panShift = v.pan * 0.36f;
+                    mixL += vOut * (1.0f - panShift);
+                    mixR += vOut * (1.0f + panShift);
+                    wetSend += vOut * (v.wave == Wave::NoiseWater ? 0.25f : (nightAmbience ? 0.96f : 0.78f));
 
                     if (++v.sampleIndex >= v.totalSamples) v.active = false;
                 }
@@ -687,9 +702,9 @@ public:
             revIdx = (revIdx + 1u) & RevMask;
             revEnergy = revEnergy * 0.997f + fabsf(revLp) * 0.003f;
 
-            // Gentle soft clip + subtle L/R glass-tank stereo spread!
-            const float scaledL = (mix + tapA * 0.26f + tapB * 0.14f) * masterGain;
-            const float scaledR = (mix + tapB * 0.26f + tapA * 0.14f) * masterGain;
+            // Gentle soft clip + spatial stereo panning + subtle L/R glass-tank stereo spread!
+            const float scaledL = (mix + mixL + tapA * 0.26f + tapB * 0.14f) * masterGain;
+            const float scaledR = (mix + mixR + tapB * 0.26f + tapA * 0.14f) * masterGain;
             const float limL = scaledL / (1.0f + fabsf(scaledL) * 0.35f);
             const float limR = scaledR / (1.0f + fabsf(scaledR) * 0.35f);
             out[i * 2] = static_cast<int16_t>(std::max(-26000.0f, std::min(26000.0f, limL * 32767.0f)));
@@ -702,7 +717,7 @@ private:
     struct Voice {
         bool active = false;
         Wave wave = Wave::Sine;
-        float startFreq = 440, endFreq = 440, amp = 0.25f, phase = 0, tremoloHz = 0;
+        float startFreq = 440, endFreq = 440, amp = 0.25f, phase = 0, tremoloHz = 0, pan = 0.0f;
         uint32_t sampleIndex = 0, totalSamples = 1, delaySamples = 0;
     };
     static constexpr float MaxMasterGain = 0.52f;
@@ -732,6 +747,8 @@ private:
     int16_t revBuf[RevSize]{};
     uint32_t revIdx = 0;
     float revLp = 0.0f, revEnergy = 0.0f;
+    float tidalPhase = 0.0f;
+    float pendingPan = 0.0f;
     float mbPadPhase1 = 0.0f, mbPadPhase2 = 0.0f;
     uint32_t mbNextNote = SampleRate / 5;
     uint8_t mbStep = 0, mbSong = 0, mbVoiceIdx = 0;
@@ -768,7 +785,7 @@ private:
         }
         const uint32_t total = std::max<uint32_t>(1, static_cast<uint32_t>(durSec * SampleRate));
         const uint32_t delay = static_cast<uint32_t>(delaySec * SampleRate);
-        *slot = {true, wave, f0, f1, amp, 0.0f, tremHz, 0, total, delay};
+        *slot = {true, wave, f0, f1, amp, 0.0f, tremHz, pendingPan, 0, total, delay};
     }
 };
 

@@ -70,11 +70,13 @@ public:
         stopped = false;
     }
 
-    void play(SoundEvent ev) {
+    void play(SoundEvent ev, float pan = 0.0f) {
         if (!ready || stopped || ev == SoundEvent::None || desiredMuted || desiredVolume == 0) return;
         const uint8_t next = (head + 1) % QueueCap;
         if (next == tail) return;
         queue[head] = ev;
+        const float p = pan < -1.0f ? -1.0f : (pan > 1.0f ? 1.0f : pan);
+        queuePan[head] = static_cast<int8_t>(p * 64.0f);
         head = next;
     }
 
@@ -95,6 +97,7 @@ private:
     volatile bool stopped = false;
     volatile uint8_t head = 0, tail = 0;
     SoundEvent queue[QueueCap]{};
+    int8_t queuePan[QueueCap]{};
     int16_t pcm[ChunkFrames * 2]{};
     bool ready = false;
 
@@ -118,8 +121,9 @@ private:
             synth.setAirStoneLevel(desiredAirStone);
             while (tail != head) {
                 const SoundEvent ev = queue[tail];
+                const float pan = float(queuePan[tail]) * (1.0f / 64.0f);
                 tail = (tail + 1) % QueueCap;
-                synth.trigger(ev);
+                synth.trigger(ev, pan);
             }
             if (synth.shouldStream()) {
                 synth.renderStereo(pcm, ChunkFrames);

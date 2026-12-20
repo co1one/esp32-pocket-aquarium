@@ -9,7 +9,7 @@
 
 namespace aquarium {
 
-constexpr int PolaroidGalleryCap = 6;
+constexpr int PolaroidGalleryCap = 12;
 
 struct PolaroidMeta {
     uint16_t year = 0;
@@ -24,17 +24,46 @@ struct PolaroidAlbumView {
     const uint16_t *pixels = nullptr; // 320x240 RGB565 snapshot (newest-first index)
     PolaroidMeta meta{};
     uint8_t index = 0;                // 0-based current photo index
-    uint8_t count = 0;                // total stored photos (0..6)
+    uint8_t count = 0;                // total stored photos (0..12)
     bool confirmDelete = false;       // 2-tap delete confirmation active
+    bool slideshow = false;           // Desk Polaroid Slideshow Mode (auto-advances every 15s!)
+    int clockMinutes = -1;            // Live RTC minutes-of-day for subtle slideshow mini clock
+};
+
+struct HardwareDiagView {
+    float fps = 0.0f;
+    uint16_t renderMs = 0;
+    uint16_t spiMs = 0;
+    uint32_t freeHeapKb = 0;
+    uint32_t freePsramKb = 0;
+    uint8_t albumCount = 0;
+    bool ffatReady = false;
+    float vbat = 0.0f;
+    int8_t batPct = -1;
+    bool usbPowered = true;
+    bool ecoMode = false;
+    uint16_t estMinutes = 0;
+    float tiltX = 0.0f, tiltY = 0.0f;
+    bool touchOk = true;
+    char wifiSsid[24]{};
 };
 
 #ifdef ARDUINO
 
-// Persistent 6-photo Polaroid album backed by ESP32-S3 onboard 9.9 MB FFat flash partition!
+// Persistent 12-photo Polaroid album backed by ESP32-S3 onboard 9.9 MB FFat flash partition!
 class PolaroidFlashStore {
 public:
-    static constexpr uint32_t Magic = 0x504F4C37u; // "POL7"
+    static constexpr uint32_t LegacyMagic6 = 0x504F4C37u; // "POL7" (v7.0..v9.0 6-slot format)
+    static constexpr uint32_t Magic = 0x504F4C3Au;        // "POL:" (v10.0 12-slot format)
     static constexpr size_t FrameBytes = 320u * 240u * sizeof(uint16_t);
+
+    struct LegacyHeader6 {
+        uint32_t magic = LegacyMagic6;
+        uint8_t count = 0;
+        uint8_t head = 0;
+        uint16_t totalShots = 0;
+        PolaroidMeta slots[6]{};
+    };
 
     struct MetaHeader {
         uint32_t magic = Magic;
@@ -67,14 +96,17 @@ public:
         MetaHeader hdr{};
         const size_t n = mf.read(reinterpret_cast<uint8_t *>(&hdr), sizeof(hdr));
         mf.close();
-        if (n != sizeof(hdr) || hdr.magic != Magic || hdr.count > PolaroidGalleryCap ||
-            hdr.head >= PolaroidGalleryCap) {
+        int cap = PolaroidGalleryCap;
+        if (n == sizeof(LegacyHeader6) && hdr.magic == LegacyMagic6 && hdr.count <= 6 && hdr.head < 6) {
+            cap = 6;
+        } else if (n != sizeof(hdr) || hdr.magic != Magic || hdr.count > PolaroidGalleryCap ||
+                   hdr.head >= PolaroidGalleryCap) {
             return false;
         }
         // Compact valid photos cleanly in chronological order so there are never empty holes!
         uint8_t loaded = 0;
         for (int k = 0; k < hdr.count; ++k) {
-            const int oldest = (int(hdr.head) + PolaroidGalleryCap - int(hdr.count) + k) % PolaroidGalleryCap;
+            const int oldest = (int(hdr.head) + cap - int(hdr.count) + k) % cap;
             if (!hdr.slots[oldest].valid || !buffers[loaded]) continue;
             char path[32];
             std::snprintf(path, sizeof(path), "/polaroids/s%d.raw", oldest);

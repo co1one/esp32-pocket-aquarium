@@ -23,15 +23,20 @@ public:
         BrightnessSlide, BrightnessSlideEnd,
         VolumeSlide, VolumeSlideEnd,
         GuidePoke, GuideInvite, GuidePin, GuideCycleHat, GuideNextInTank, SelectCharm, ReplayWonder,
-        OpenAlbum, AlbumPrev, AlbumNext, AlbumDelete, AlbumClose
+        OpenAlbum, AlbumPrev, AlbumNext, AlbumDelete, AlbumClose,
+        InstantSnap, AlbumToggleSlideshow, OpenDiagnostics
     };
 
     bool opened() const { return open; }
     bool albumOpened() const { return albumOpen; }
-    void setAlbumOpened(bool v) { albumOpen = v; albumConfirmDel = false; }
+    void setAlbumOpened(bool v) { albumOpen = v; albumConfirmDel = false; if (!v) albumSlide = false; }
+    bool albumSlideshow() const { return albumOpen && albumSlide; }
+    void setAlbumSlideshow(bool v) { albumSlide = albumOpen && v; }
     bool albumDeleteArmed() const { return albumConfirmDel; }
     void resetAlbumDelete() { albumConfirmDel = false; }
     bool settingsOpened() const { return settingsOpen; }
+    bool diagnosticsOpened() const { return diagOpen; }
+    void closeDiagnostics() { diagOpen = false; }
     uint8_t settingsTab() const { return tab; }
     void setSettingsTab(uint8_t nextTab) { tab = nextTab <= 2 ? nextTab : 0; resetClearCacheConfirm(); }
     uint8_t clearCacheStage() const { return clearConfirmStage; }
@@ -47,14 +52,14 @@ public:
         if (quietPress) return PressedBtn::Quiet;
         return PressedBtn::None;
     }
-    bool overlayOpen() const { return open || settingsOpen || albumOpen || popup != Popup::None; }
+    bool overlayOpen() const { return open || settingsOpen || albumOpen || diagOpen || popup != Popup::None; }
     unsigned page() const { return selected; }
     float position() const { return visual; }
     float sliderNormalized() const { return sliderVal; }
     uint8_t chosenCharmSlot() const { return charmSlot; }
     int8_t selectedWonderSlot() const { return wonderSlot; }
     void clearSelectedWonder() { wonderSlot = -1; }
-    void close() { open = false; settingsOpen = false; albumOpen = false; albumConfirmDel = false; resetClearCacheConfirm(); popup = Popup::None; popupTimer = 0; visual = selected; }
+    void close() { open = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); popup = Popup::None; popupTimer = 0; visual = selected; }
     void closePopup() { popup = Popup::None; popupTimer = 0; }
     void openPopup(Popup p) {
         if (open || settingsOpen) return;
@@ -126,6 +131,10 @@ public:
             if (!held || ++emptySamples != 3) return Action::None;
             held = false;
             dragging = false;
+            if (startedInDiag) {
+                if (!moved) diagOpen = false;
+                return Action::None;
+            }
             if (startedInAlbum) return finishAlbum();
             if (startedInGuide) return finishGuide();
             if (startedInSettings) return finishSettings();
@@ -208,9 +217,12 @@ public:
                         if (start.x < 160) return Action::SyncNetwork;
                         return Action::StartWifiPortal;
                     }
-                    if (start.y > 160 && start.y <= 192) {
+                    if (start.y > 160 && start.y <= 189) {
                         if (start.x < 160) return Action::StartLaserToy;
                         return Action::StartBreathing;
+                    }
+                    if (start.y > 189 && start.y <= 221) {
+                        return Action::InstantSnap;
                     }
                 }
                 return Action::None;
@@ -280,16 +292,17 @@ public:
         }
         held = true;
         start = end = *point;
-        startedInAlbum = albumOpen;
-        startedInGuide = !albumOpen && open;
-        startedInSettings = !albumOpen && settingsOpen;
+        startedInDiag = diagOpen;
+        startedInAlbum = !diagOpen && albumOpen;
+        startedInGuide = !diagOpen && !albumOpen && open;
+        startedInSettings = !diagOpen && !albumOpen && settingsOpen;
         startedMs = lastRepeatMs = nowMs;
         moved = waterStir = pinchSent = soundLongSent = guideRepeated = false;
         brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = false;
         soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = waterPress = dismissPress = false;
         dragFrom = visual;
 
-        if (albumOpen || open || settingsOpen) return Action::None;
+        if (diagOpen || albumOpen || open || settingsOpen) return Action::None;
 
         // Unified 25x25 top-bar icon hitboxes (exact 6px gaps: Bright=18, Battery=49, Clock=144, Sound=239, Quiet=270, Guide=301).
         // When Pure Viewing Mode hides the HUD, tapping the top strip gently wakes the HUD for 6s without mis-triggering!
@@ -330,7 +343,7 @@ public:
 
         // Active popup hitboxes (Brightness, Volume, or Unified Clock/Weather/Pomodoro hub).
         if (popup == Popup::Pomodoro) {
-            if (point->x >= 74 && point->x <= 246 && point->y >= 40 && point->y <= 212) {
+            if (point->x >= 74 && point->x <= 246 && point->y >= 40 && point->y <= 222) {
                 pomoBtnPress = true;
                 popupTimer = PopupDuration * 1.6f;
                 return Action::None;
@@ -410,8 +423,8 @@ private:
     float sliderVal = 0.5f;
     float visual = 0, dragFrom = 0, previewReact = 0;
     bool dragging = false, moved = false;
-    bool open = false, settingsOpen = false, albumOpen = false, albumConfirmDel = false;
-    bool held = false, startedInGuide = false, startedInSettings = false, startedInAlbum = false;
+    bool open = false, settingsOpen = false, albumOpen = false, albumSlide = false, albumConfirmDel = false, diagOpen = false;
+    bool held = false, startedInGuide = false, startedInSettings = false, startedInAlbum = false, startedInDiag = false;
 
     Action finishAlbum() {
         if (!albumOpen) return Action::None;
@@ -422,10 +435,20 @@ private:
             return dx < 0 ? Action::AlbumNext : Action::AlbumPrev;
         }
         if (moved || std::abs(dx) >= 14 || std::abs(dy) >= 14) return Action::None;
-        if (start.x < 64 && start.y < 40) {
+        if (albumSlide) {
+            albumSlide = false;
+            return Action::AlbumToggleSlideshow;
+        }
+        if (start.x < 53 && start.y < 40) {
             albumOpen = false;
+            albumSlide = false;
             albumConfirmDel = false;
             return Action::AlbumClose;
+        }
+        if (start.x >= 53 && start.x <= 112 && start.y < 40) {
+            albumConfirmDel = false;
+            albumSlide = true;
+            return Action::AlbumToggleSlideshow;
         }
         if (start.x > 246 && start.y < 40) {
             if (!albumConfirmDel) {
@@ -573,8 +596,13 @@ private:
                 if (start.x >= 160 && start.x <= 306) return Action::CycleHydrate;
             }
         } else {
-            // Tab 2 (更多管理): Card 1 = Randomize Tank + Default Layout + Phone Studio; Card 2 = 3-Step Soft Cache Reset!
-            if (start.y >= 44 && start.y <= 78 && start.x >= 206 && start.x <= 306) {
+            // Tab 2 (更多管理): Card 1 = Randomize Tank + Default Layout + Diagnostics + Phone Studio; Card 2 = 3-Step Soft Cache Reset!
+            if (start.y >= 44 && start.y <= 78 && start.x >= 132 && start.x <= 207) {
+                resetClearCacheConfirm();
+                diagOpen = true;
+                return Action::OpenDiagnostics;
+            }
+            if (start.y >= 44 && start.y <= 78 && start.x >= 208 && start.x <= 306) {
                 resetClearCacheConfirm();
                 settingsOpen = false;
                 return Action::StartPhoneStudio;
@@ -621,6 +649,7 @@ void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position =
                    const Scene *scene = nullptr, float previewReact = 0, int8_t selectedWonder = -1,
                    uint8_t albumCount = 0);
 void drawPolaroidAlbum(uint16_t *pixels, const PolaroidAlbumView &view, float time);
+void drawDiagnosticsCard(uint16_t *pixels, const HardwareDiagView &diag, float time);
 void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &power,
                       uint8_t tab = 0, int editClockMin = -1,
                       uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f);

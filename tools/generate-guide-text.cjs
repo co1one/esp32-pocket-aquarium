@@ -359,6 +359,16 @@ label('fortune4', '今日宜: 偷看小鱼游', 12);
 label('fortune5', '今日宜: 攒一点开心', 12);
 label('fortune6', '今日宜: 早点歇一歇', 12);
 label('fortune7', '今日宜: 许个小愿望', 12);
+// v10.0 Grand Finale labels (Instant Snap, Slideshow, Hardware Diagnostics, Pearl Marble, Focus Reward, Favorite Greet)
+label('btnInstantSnap', '一键抓拍存相册', 11);
+label('btnSlideshow', '轮播', 11);
+label('btnSysDiag', '硬件状态', 11);
+label('diagTitle', '鱼缸硬件状态仪表盘', 13);
+label('diagHint', '轻点任意处返回设置', 10);
+label('bannerPearlMarble', '贝壳滚出小珍珠! 倾斜板子玩滚珠', 12);
+label('bannerFocusReward', '专注完成! 奖励彩虹仙女饵+烟花', 12);
+label('bannerSnapSaved', '已抓拍存入永久拍立得相册!', 12);
+label('bannerFavGreet', '头号爱鱼游来贴玻璃打招呼啦!', 12);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

@@ -586,6 +586,29 @@ public:
     bool crabHermitMeetActive() const { return time < crabHermitMeetUntil; }
     bool snailFishMeetActive() const { return time < snailFishMeetUntil; }
     uint32_t boatBoopCount() const { return boatBoops; }
+    // v10.0 Grand Finale: Gravity Rolling Pearl Marble, Boat Wave-Hop, Night Bio-Sand, Dusk Dragonfly,
+    // Focus Grand Reward, Favorite #1 Wake Greet, Instant Snap & Spatial Audio Pan!
+    bool spawnRollingPearl(float x = -1.0f);
+    bool rollingPearlActive() const { return pearl.active; }
+    float rollingPearlX() const { return pearl.x; }
+    float rollingPearlY() const { return pearl.y; }
+    bool tapRollingPearl(float x, float y);
+    bool pearlMarbleBannerActive() const { return time < pearlBannerUntil; }
+    uint16_t pearlBounceCount() const { return pearlBounces; }
+    bool triggerBoatWaveHop();
+    bool paperBoatHopping() const { return boat.active && boat.hopY > 0.5f; }
+    float paperBoatHopY() const { return boat.hopY; }
+    bool spawnDragonfly();
+    bool dragonflyActive() const { return dfly.active; }
+    float dragonflyX() const { return dfly.x; }
+    unsigned activeBioSandCount() const;
+    bool focusRewardBannerActive() const { return time < focusRewardBannerUntil; }
+    uint8_t favoriteSpecies() const;
+    bool greetOwnerOnWake();
+    bool favGreetBannerActive() const { return time < favGreetBannerUntil; }
+    void triggerInstantSnap();
+    bool snapSavedBannerActive() const { return time < snapSavedBannerUntil; }
+    bool popSoundEventEx(SoundEvent &outEv, float &outPan);
     bool tapHermit(float x, float y);
     bool hermitHiding() const { return time < hermit.hideUntil; }
     uint8_t hermitShellStyle() const { return hermit.shellStyle; }
@@ -884,8 +907,10 @@ private:
     uint8_t discoverySpecies = 0;
     uint8_t replaceCursor = 0;
     SoundEvent soundQueue[SoundEventCapacity]{};
+    int8_t soundPanQueue[SoundEventCapacity]{};
     uint8_t soundHead = 0, soundTail = 0;
     void emitSound(SoundEvent ev);
+    void emitSoundAt(SoundEvent ev, float x);
     void spawnHeart(float x, float y);
     void spawnBigBubble(float x, float y, float radius, uint8_t hue, int8_t note = -1);
     void spawnPopBurst(float x, float y, uint8_t hue);
@@ -1195,6 +1220,8 @@ private:
         float elapsed = 0.0f, duration = 42.0f;
         float nextBoatIn = 380.0f;
         float bannerUntil = -1.0f;
+        float hopY = 0.0f, hopVy = 0.0f, waveCharge = 0.0f;
+        int8_t lastTiltSign = 0;
     } boat{};
     BigClockStyle clockStyle = BigClockStyle::Classic;
     float bestieBannerUntil = -1.0f;
@@ -1233,6 +1260,30 @@ private:
     float fortuneBannerUntil = -1.0f;
     uint8_t fortuneIdx = 0;
     void maybeTriggerDailyFortune(float x, float y);
+    // v10.0 Grand Finale state
+    struct RollingPearl {
+        bool active = false;
+        float x = 148.0f, y = 229.0f, vx = 24.0f, vy = 0.0f;
+        float age = 0.0f, ttl = 14.0f, rot = 0.0f, boopCd = 0.0f;
+    } pearl{};
+    float pearlBannerUntil = -1.0f;
+    uint16_t pearlBounces = 0;
+    struct BioSand { bool active = false; float x = 0, y = 224.0f, age = 0.0f, r = 6.5f; };
+    BioSand bioSand[18]{};
+    float bioSandStepCd = 0.0f;
+    void spawnBioSand(float x, float y, float r = 6.5f);
+    struct Dragonfly {
+        bool active = false;
+        int8_t dir = 1;
+        bool kissed = false;
+        float x = -20.0f, y = 18.0f, vx = 42.0f;
+        float age = 0.0f, wingPhase = 0.0f, kissX = 160.0f, nextIn = 22.0f;
+    } dfly{};
+    float wakeSparkAccum = 0.0f;
+    float focusRewardBannerUntil = -1.0f;
+    float favGreetBannerUntil = -1.0f;
+    float snapSavedBannerUntil = -1.0f;
+    uint32_t v10Rng = 0x102026A5u;
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;
     uint8_t savedVolume = DefaultVolume;
