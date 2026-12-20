@@ -348,6 +348,17 @@ label('bannerHideFound', '哇! 找到一只小可爱啦', 12);
 label('bannerHideWin', '全部找到啦! 奖励彩虹仙女饵', 12);
 label('bannerHideOver', '时间到! 小鱼们笑着出来啦', 12);
 label('lblHideSeek', '捉迷藏', 11);
+// v9.0 Silky Living Reef labels (Current Wave surf, Hourly Fish Parade & Daily First-Meal Fortune Slips)
+label('bannerCurrentWave', '掀起清凉洋流 · 全员冲浪!', 12);
+label('bannerParade', '整点报时 · 鱼群列队巡游!', 12);
+label('fortune0', '今日宜: 发呆听水声', 12);
+label('fortune1', '今日宜: 喝杯暖热饮', 12);
+label('fortune2', '今日宜: 戳戳小河豚', 12);
+label('fortune3', '今日宜: 深呼吸放空', 12);
+label('fortune4', '今日宜: 偷看小鱼游', 12);
+label('fortune5', '今日宜: 攒一点开心', 12);
+label('fortune6', '今日宜: 早点歇一歇', 12);
+label('fortune7', '今日宜: 许个小愿望', 12);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

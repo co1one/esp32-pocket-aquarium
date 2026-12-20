@@ -4078,4 +4078,160 @@ static void testV80CraftAndAcoustic() {
     }
 }
 
-int main(){testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV90SilkyLivingReef() {
+    using namespace aquarium;
+    std::vector<uint16_t> frame(W * H, 0);
+
+    // 1. Adaptive Eco-FPS pacing & extended battery runtime estimate
+    {
+        assert(adaptiveFrameIntervalMs(true, false, false) == 0);  // USB always uncapped max FPS
+        assert(adaptiveFrameIntervalMs(true, true, false) == 0);
+        assert(adaptiveFrameIntervalMs(false, false, true) == 0);  // Active touch always uncapped
+        assert(adaptiveFrameIntervalMs(false, true, true) == 0);
+        assert(adaptiveFrameIntervalMs(false, false, false) == 33); // Normal battery idle ~30 FPS
+        assert(adaptiveFrameIntervalMs(false, true, false) == 44);  // Eco battery idle ~22.7 FPS
+        const uint16_t mNorm = estimateBatteryMinutes(25, 35.0f, false);
+        const uint16_t mEco = estimateBatteryMinutes(25, 35.0f, true);
+        assert(mEco > mNorm + 8);
+    }
+
+    // 2. Finger Horizontal Swipe -> Sweeping Ocean Current Wave (pushes fish, boat, food & grass!)
+    {
+        Scene s(1901u);
+        s.spawnPaperBoat();
+        assert(s.feed(120.0f, 65.0f));
+        assert(!s.currentWaveActive());
+        for (int k = 0; k < 8; ++k) {
+            s.stirWater(70.0f + float(k) * 10.0f, 110.0f);
+            s.step(0.03f);
+        }
+        s.endStir();
+        assert(s.currentWaveActive() && s.currentWaveDirection() == 1 && s.currentWaveBannerActive());
+        const float bx0 = s.paperBoatX();
+        for (int k = 0; k < 15; ++k) s.step(0.05f);
+        assert(s.paperBoatX() > bx0 + 3.0f);
+        drawAquarium(frame.data(), s);
+        for (int k = 0; k < 60; ++k) s.step(0.05f);
+        assert(!s.currentWaveActive());
+    }
+
+    // 3. Cross-Species Living Theater: Crab x Hermit, Fish Boop Paper Boat, Air Stone Bubble Elevator, Snail x Fish!
+    {
+        Scene s(1902u);
+        // (a) Crab x Hermit greeting/startle: advance past initial 14s cooldown & drag crab right beside hermit!
+        for (int k = 0; k < 290; ++k) s.step(0.05f);
+        // Bring crab right beside hermit via drag-drop
+        assert(s.beginCrabDrag(int(s.crabPositionX()), int(s.crabPositionY())));
+        s.dragCrabTo(int(s.hermitPositionX()) + 12, int(s.hermitPositionY()));
+        s.endCrabDrag();
+        for (int k = 0; k < 12; ++k) s.step(0.05f);
+        assert(s.crabHermitMeetActive());
+
+        // (b) Playful Fish Booping Origami Paper Boat
+        s.spawnPaperBoat();
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].x = s.paperBoatX();
+        s.fish[0].y = 54.0f;
+        s.fish[0].vy = -4.0f;
+        s.step(0.05f);
+        assert(s.boatBoopCount() >= 1);
+
+        // (c) Air Stone Bubble Elevator lifting fish into FishQuirk::BubbleElevator!
+        Scene sElev(1906u);
+        sElev.setAirStoneMode(0);
+        sElev.setAirStonePositionX(260.0f);
+        for (int k = 0; k < 270; ++k) sElev.step(0.05f); // advance past initial 13s cooldown
+        sElev.setAirStoneMode(2);
+        sElev.fish[1].activity = FishActivity::Swim;
+        sElev.fish[1].quirk = FishQuirk::None;
+        sElev.fish[1].x = sElev.airStonePositionX();
+        sElev.fish[1].y = 168.0f;
+        sElev.step(0.05f);
+        assert(sElev.fish[1].quirk == FishQuirk::BubbleElevator);
+        const float ey0 = sElev.fish[1].y;
+        for (int k = 0; k < 18; ++k) sElev.step(0.05f);
+        assert(sElev.fish[1].y < ey0 - 15.0f);
+
+        // (d) Golden Snail on Left Wall x Glass-Peeking Fish Greeting!
+        Scene sSnail(1907u);
+        sSnail.summonSnailToWall(1); // Keep on floor during initial 14s cooldown
+        for (int k = 0; k < 290; ++k) sSnail.step(0.05f);
+        sSnail.summonSnailToWall(0);
+        sSnail.fish[0].activity = FishActivity::Swim;
+        sSnail.fish[0].x = 28.0f;
+        sSnail.fish[0].y = sSnail.snailPositionY();
+        const uint8_t prevAff = sSnail.affection[sSnail.fish[0].species];
+        sSnail.step(0.05f);
+        assert(sSnail.snailFishMeetActive() && sSnail.affection[sSnail.fish[0].species] >= prevAff + 2);
+        drawAquarium(frame.data(), sSnail);
+    }
+
+    // 4. Hourly Chime Fish Parade + Daily First-Meal Fortune Slip + Snowy Cave Roof & Cloudy Shadows + All-22-Species Turbo Render!
+    {
+        Scene s(1903u);
+        s.applyCalendarDate({2026, 12, 20});
+        s.applyClockMinutes(11 * 60 + 59, true);
+        assert(!s.hourlyParadeActive());
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        // Cross 11:59 -> 12:00 triggers synchronized Hourly Fish Parade + ChimeBell!
+        s.applyClockMinutes(12 * 60, false);
+        assert(s.hourlyParadeActive() && s.hourlyParadeBannerActive());
+        assert(s.anyFishInQuirk(FishQuirk::ParadeSwim));
+        bool gotBell = false;
+        for (;;) {
+            const auto ev = s.popSoundEvent();
+            if (ev == SoundEvent::None) break;
+            if (ev == SoundEvent::ChimeBell) gotBell = true;
+        }
+        assert(gotBell);
+        for (int k = 0; k < 20; ++k) s.step(0.05f);
+        drawAquarium(frame.data(), s);
+
+        // Daily First-Meal Fortune Slip: triggers once on first meal of a calendar day, never repeats same day, resets next day!
+        Scene fScene(1904u);
+        fScene.applyCalendarDate({2026, 12, 20});
+        assert(!fScene.dailyFortuneBannerActive());
+        assert(fScene.feed(140.0f, 80.0f));
+        assert(fScene.dailyFortuneBannerActive() && fScene.dailyFortuneIndex() < 8);
+        drawAquarium(frame.data(), fScene);
+        for (int k = 0; k < 110; ++k) fScene.step(0.05f); // 5.5s -> expires
+        assert(!fScene.dailyFortuneBannerActive());
+        assert(fScene.feed(160.0f, 80.0f));
+        assert(!fScene.dailyFortuneBannerActive()); // Never repeats same day!
+        fScene.applyCalendarDate({2026, 12, 21});   // Next day resets cleanly!
+        assert(fScene.feed(160.0f, 80.0f));
+        assert(fScene.dailyFortuneBannerActive());
+
+        // Snowy Cave Cream Roof (-3°C Snow) & Cloudy Drifting Water Shadows + Full 22-Species Fixed-Point Turbo Render Sweep
+        // (with active-fish + row-trimmed hot-prop SRAM cache paths active under ASan/UBSan)!
+        Scene wScene(1905u);
+        std::vector<uint32_t> fishBuf(Scene::fishSpriteCachePixels());
+        std::vector<uint32_t> activeFishBuf(Scene::ActiveFishSramPixels);
+        std::vector<uint32_t> hotPropBuf(Scene::hotPropSramPixels());
+        wScene.setFishSpriteCache(fishBuf.data(), fishBuf.size());
+        wScene.setActiveFishSramCache(activeFishBuf.data(), activeFishBuf.size());
+        wScene.setHotPropSramCache(hotPropBuf.data(), hotPropBuf.size());
+        wScene.applyCalendarDate({2026, 12, 20});
+        wScene.setLiveWeather(-3, WeatherKind::Snow);
+        for (uint8_t sp = 0; sp < TotalSpeciesCount; sp += 6) {
+            for (int i = 0; i < int(wScene.fishCount()); ++i) {
+                wScene.fish[i].species = uint8_t((sp + i) % TotalSpeciesCount);
+                wScene.fish[i].activity = FishActivity::Swim;
+                wScene.fish[i].x = 46.0f + float(i) * 44.0f;
+                wScene.fish[i].y = 92.0f + float(i % 2) * 32.0f;
+            }
+            wScene.setQuiet(false, true);
+            wScene.step(0.05f);
+            drawAquarium(frame.data(), wScene); // Untinted daytime fast-path across all 22 species!
+            wScene.setQuiet(true, true);
+            wScene.step(0.05f);
+            drawAquarium(frame.data(), wScene); // Tinted nighttime path across all 22 species!
+        }
+        wScene.setQuiet(false, true);
+        wScene.setLiveWeather(16, WeatherKind::Cloudy);
+        wScene.step(0.05f);
+        drawAquarium(frame.data(), wScene); // Cloudy soft drifting water shadows!
+    }
+}
+
+int main(){testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

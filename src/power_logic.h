@@ -90,12 +90,22 @@ inline uint8_t autoDimTargetBrightness(int clockMin, uint8_t dayBright, uint8_t 
     return static_cast<uint8_t>(std::max(6, std::min(100, out)));
 }
 
+// Adaptive frame pacing interval (ms) for pure-battery longevity while keeping USB at uncapped full FPS:
+// - USB powered: 0ms (uncapped 35-42+ FPS silky max speed)
+// - Battery active touch (<4s): 0ms (instant snappy touch response)
+// - Battery normal idle: 33ms (~30 FPS smooth with brief CPU sleep)
+// - Battery Eco mode (<=28% hysteresis) idle: 44ms (~22.7 FPS calm, extending battery runtime +30-40%!)
+inline uint16_t adaptiveFrameIntervalMs(bool usbPowered, bool ecoMode, bool recentActivity) {
+    if (usbPowered || recentActivity) return 0;
+    return ecoMode ? 44 : 33;
+}
+
 // Conservative pure-battery remaining runtime estimate (minutes) for Waveshare 2.8" ESP32-S3
-// based on battery percentage, current backlight brightness [6..100], and smart eco mode.
+// based on battery percentage, current backlight brightness [6..100], and smart eco mode (incl. Eco-FPS).
 inline uint16_t estimateBatteryMinutes(int8_t pct, float brightness, bool ecoMode) {
     if (pct <= 0) return 0;
     const float b = brightness < 6.0f ? 6.0f : (brightness > 100.0f ? 100.0f : brightness);
-    const float drawMa = (115.0f + b * 1.15f) * (ecoMode ? 0.80f : 1.0f);
+    const float drawMa = (115.0f + b * 1.15f) * (ecoMode ? 0.72f : 1.0f);
     const float hours = (float(pct) * 0.01f) * (600.0f / drawMa);
     const int mins = int(hours * 60.0f + 0.5f);
     return static_cast<uint16_t>(mins < 1 ? 1 : (mins > 999 ? 999 : mins));

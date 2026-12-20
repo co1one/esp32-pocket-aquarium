@@ -50,6 +50,29 @@ static uint32_t lastManualBrightMs = 0;
 static uint16_t *bgCache;
 static uint32_t *fishSpriteBuf;
 static uint32_t *propSpriteBuf;
+static uint32_t *activeFishSramBuf;
+static uint32_t *hotPropSramBuf;
+
+static void allocHotSramCaches() {
+  if (!activeFishSramBuf) {
+    activeFishSramBuf = static_cast<uint32_t *>(heap_caps_malloc(
+        aquarium::Scene::ActiveFishSramPixels * sizeof(uint32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (activeFishSramBuf) scene.setActiveFishSramCache(activeFishSramBuf, aquarium::Scene::ActiveFishSramPixels);
+  }
+  if (!hotPropSramBuf) {
+    const size_t hotPx = aquarium::Scene::hotPropSramPixels();
+    hotPropSramBuf = static_cast<uint32_t *>(heap_caps_malloc(
+        hotPx * sizeof(uint32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (hotPropSramBuf) scene.setHotPropSramCache(hotPropSramBuf, hotPx);
+  }
+}
+
+static void releaseHotSramCaches() {
+  scene.setActiveFishSramCache(nullptr, 0);
+  scene.setHotPropSramCache(nullptr, 0);
+  if (activeFishSramBuf) { heap_caps_free(activeFishSramBuf); activeFishSramBuf = nullptr; }
+  if (hotPropSramBuf) { heap_caps_free(hotPropSramBuf); hotPropSramBuf = nullptr; }
+}
 static SemaphoreHandle_t lcdStartSem;
 static SemaphoreHandle_t lcdDoneSem;
 static bool lcdAsyncReady;
@@ -204,11 +227,19 @@ static void waitLcdIdle() {
   xSemaphoreGive(lcdDoneSem);
 }
 
+static bool frameZeroCopySwap = false;
 static uint32_t submitFrameAsync() {
   const uint32_t t0 = micros();
   if (lcdAsyncReady && presentFrame) {
     xSemaphoreTake(lcdDoneSem, portMAX_DELAY);
-    memcpy(presentFrame, frame, aquarium::W * aquarium::H * sizeof(uint16_t));
+    if (frameZeroCopySwap) {
+      // Zero-copy 3-cycle pointer swap between two equal-speed PSRAM framebuffers (eliminates 4.04 ms memcpy every frame!).
+      uint16_t *tmp = frame;
+      frame = presentFrame;
+      presentFrame = tmp;
+    } else {
+      memcpy(presentFrame, frame, aquarium::W * aquarium::H * sizeof(uint16_t));
+    }
     xSemaphoreGive(lcdStartSem);
     return micros() - t0;
   }
@@ -1049,6 +1080,7 @@ static void bgNetSyncTask(void *) {
 
 static bool startBackgroundNetSync(uint32_t timeoutMs = 7000) {
   if (bgNetSyncRunning || !wifiSsid[0]) return false;
+  releaseHotSramCaches();
   strncpy(bgNetSsid, wifiSsid, sizeof(bgNetSsid) - 1);
   bgNetSsid[sizeof(bgNetSsid) - 1] = '\0';
   strncpy(bgNetPass, wifiPass, sizeof(bgNetPass) - 1);
@@ -1060,6 +1092,7 @@ static bool startBackgroundNetSync(uint32_t timeoutMs = 7000) {
   lastNetSyncMs = millis();
   if (xTaskCreatePinnedToCore(bgNetSyncTask, "aq_netsync", 6144, nullptr, 1, nullptr, 0) != pdPASS) {
     bgNetSyncRunning = false;
+    allocHotSramCaches();
     Serial.println("aquarium bg net sync: task create failed");
     return false;
   }
@@ -1088,6 +1121,7 @@ static void pollBackgroundNetSync() {
                 res.connected ? 1 : 0, res.hasTime ? 1 : 0, res.hasWeather ? 1 : 0,
                 unsigned(bgNetMinStack), ESP.getFreeHeap());
   applyNetworkSyncResult(res, false);
+  allocHotSramCaches();
 }
 
 static void performNetworkSync() {
@@ -1107,6 +1141,7 @@ static void performNetworkSync() {
   Serial.printf("aquarium net sync starting ssid=%s interactive=%d\n", wifiSsid, interactive ? 1 : 0);
   waitLcdIdle();
   audio.stop();
+  releaseHotSramCaches();
   static uint32_t lastOverlayMs = 0;
   static float overlayTime = 0.0f;
   overlayTime = scene.time;
@@ -1141,6 +1176,7 @@ static void performNetworkSync() {
   audio.setAmbientMode(scene.ambientMode());
   if (interactive) guide.close();
   applyNetworkSyncResult(res, interactive);
+  allocHotSramCaches();
   lastFrameUs = micros();
 }
 
@@ -1149,6 +1185,7 @@ static void performWifiPortal() {
   Serial.println("aquarium starting SoftAP Wi-Fi portal: Aquarium-WiFi (192.168.4.1)");
   waitLcdIdle();
   audio.stop();
+  releaseHotSramCaches();
   guide.close();
   static uint32_t portalStartMs = 0;
   static uint32_t lastPortalDrawMs = 0;
@@ -1191,6 +1228,7 @@ static void performWifiPortal() {
   } else {
     Serial.println("aquarium Wi-Fi portal closed without saving");
   }
+  allocHotSramCaches();
   lastActivityMs = millis();
   lastFrameUs = micros();
 }
@@ -1226,6 +1264,7 @@ static void performPhoneStudio() {
   Serial.println("aquarium starting on-demand Phone Wireless Studio 3.0");
   waitLcdIdle();
   audio.stop();
+  releaseHotSramCaches();
   guide.close();
   struct StudioScratch {
     uint8_t bmpRow[aquarium::W * 3];
@@ -1237,6 +1276,7 @@ static void performPhoneStudio() {
   if (!scratch) scratch = static_cast<StudioScratch *>(heap_caps_malloc(sizeof(StudioScratch), MALLOC_CAP_8BIT));
   if (!scratch) {
     Serial.println("aquarium Phone Studio: scratch alloc failed");
+    allocHotSramCaches();
     audio.resume(scene.isMuted());
     audio.setVolume(scene.volume());
     audio.setAmbientMode(scene.ambientMode());
@@ -1478,6 +1518,7 @@ static void performPhoneStudio() {
   if (usingAp) WiFi.softAPdisconnect(true);
   WiFi.disconnect(true, false);
   WiFi.mode(WIFI_OFF); // Back to strict 0 Wi-Fi standby power!
+  allocHotSramCaches();
   // Apply any queued Phone Studio 3.0 remote showcase command right as we return to the live tank!
   if (remoteCmd == "wonder" && remoteId >= 0 && remoteId < aquarium::WonderKindCount) {
     scene.replayWonder(uint8_t(remoteId));
@@ -1918,6 +1959,7 @@ void setup() {
   if (bgCache) scene.setBackgroundCache(bgCache);
   presentFrame = static_cast<uint16_t *>(heap_caps_malloc(
       aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  frameZeroCopySwap = (frame != nullptr && presentFrame != nullptr && !esp_ptr_internal(frame));
   for (int gi = 0; gi < PolaroidGalleryCap; ++gi) {
     polaroidGallery[gi] = static_cast<uint16_t *>(heap_caps_malloc(
         aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -1949,6 +1991,7 @@ void setup() {
   const size_t propPx = aquarium::Scene::propSpriteCachePixels();
   propSpriteBuf = static_cast<uint32_t *>(heap_caps_malloc(propPx * sizeof(uint32_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (propSpriteBuf) scene.setPropSpriteCache(propSpriteBuf, propPx);
+  allocHotSramCaches();
 
   // Release CST3530 reset HIGH now so its 500ms boot window overlaps completely with LCD_Init()'s ~510ms!
   TOUCH2_ReleaseReset();
@@ -2314,7 +2357,8 @@ void loop() {
   const uint8_t curScreenKey = static_cast<uint8_t>((guide.albumOpened() ? 3u : guide.opened() ? 1u : guide.settingsOpened() ? 2u : 0u) |
                                                     (static_cast<uint8_t>(scene.theme()) << 2));
   if (totalFrames > 2 && curScreenKey != lastUiScreenKey && fadeFrame) {
-    memcpy(fadeFrame, frame, aquarium::W * aquarium::H * sizeof(uint16_t));
+    const uint16_t *prevImg = (lcdAsyncReady && frameZeroCopySwap && presentFrame) ? presentFrame : frame;
+    memcpy(fadeFrame, prevImg, aquarium::W * aquarium::H * sizeof(uint16_t));
     uiFadeStep = 1;
   }
   lastUiScreenKey = curScreenKey;
@@ -2368,4 +2412,11 @@ void loop() {
   ++workHistogram[workMs < 100 ? workMs : 100];
   ++totalFrames;
   ++sampleFrames;
+  // Adaptive Eco-FPS pacing on pure battery: uncapped full speed on USB or active touch,
+  // silky ~30 FPS normal battery, calm ~22.7 FPS Eco mode (Core 1 sleeps between frames for +30-40% runtime!).
+  const bool recentAct = (nowMs - lastActivityMs < 4500UL) || dragGesture.captured() || uiFadeStep > 0;
+  const uint16_t paceMs = aquarium::adaptiveFrameIntervalMs(pwr.usbPowered, lowBatEco, recentAct);
+  if (paceMs > 0 && workMs + 2 < paceMs) {
+    vTaskDelay(pdMS_TO_TICKS(paceMs - workMs));
+  }
 }

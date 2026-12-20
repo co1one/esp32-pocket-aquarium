@@ -110,6 +110,8 @@ enum class FishQuirk : uint8_t {
     PlantWeave,
     Sunbathe,
     BestieSwim,
+    BubbleElevator,
+    ParadeSwim,
 };
 
 enum class BigClockStyle : uint8_t {
@@ -280,8 +282,12 @@ public:
     explicit Scene(uint32_t seed = 0x1d5a0be5);
     static size_t fishSpriteCachePixels();
     static size_t propSpriteCachePixels();
+    static constexpr size_t ActiveFishSramPixels = 8500; // Fits worst-case 8 largest active species (~34 KB SRAM)
+    static size_t hotPropSramPixels();                   // Row-trimmed 4 largest props: cave, grass_l, grass_r, waterweed (~42 KB SRAM)
     void setFishSpriteCache(uint32_t *buffer, size_t capacityPixels);
     void setPropSpriteCache(uint32_t *buffer, size_t capacityPixels);
+    void setActiveFishSramCache(uint32_t *buffer, size_t capacityPixels);
+    void setHotPropSramCache(uint32_t *buffer, size_t capacityPixels);
     void step(float dt);
     void draw(uint16_t *pixels, bool includeHearts = true) const;
     void drawHearts(uint16_t *pixels) const;
@@ -567,6 +573,19 @@ public:
     uint8_t hideSeekBannerKind() const { return hideSeek.bannerKind; } // 0=start, 1=found, 2=win, 3=over
     bool isColdWeatherActive() const { return hasRealTemp() && realTempC <= 5; }
     bool isHotWeatherActive() const { return hasRealTemp() && realTempC >= 28; }
+    // v9.0 Cross-Species Living Theater, Horizontal Ocean Current Wave, Hourly Fish Parade & Daily Fortune Slip!
+    void triggerCurrentWave(int8_t dir, float y = 112.0f);
+    bool currentWaveActive() const { return currentWaveTimer > 0.0f; }
+    int8_t currentWaveDirection() const { return currentWaveDir; }
+    bool currentWaveBannerActive() const { return time < currentWaveBannerUntil; }
+    bool triggerHourlyParade(int hour = -1);
+    bool hourlyParadeActive() const { return paradeTimer > 0.0f; }
+    bool hourlyParadeBannerActive() const { return time < paradeBannerUntil; }
+    bool dailyFortuneBannerActive() const { return time < fortuneBannerUntil; }
+    uint8_t dailyFortuneIndex() const { return fortuneIdx; }
+    bool crabHermitMeetActive() const { return time < crabHermitMeetUntil; }
+    bool snailFishMeetActive() const { return time < snailFishMeetUntil; }
+    uint32_t boatBoopCount() const { return boatBoops; }
     bool tapHermit(float x, float y);
     bool hermitHiding() const { return time < hermit.hideUntil; }
     uint8_t hermitShellStyle() const { return hermit.shellStyle; }
@@ -1081,10 +1100,24 @@ private:
     mutable float cachedWarm = -1.0f;
     mutable uint8_t cachedTheme = 255;
     struct CachedSprite { uint8_t w = 0, h = 0; const uint32_t *pixels = nullptr; };
+    struct TrimmedProp {
+        uint8_t w = 0, h = 0;
+        uint8_t rowMinX[88]{};
+        uint8_t rowMaxX[88]{};
+        uint16_t rowOff[88]{};
+        const uint32_t *pixels = nullptr;
+    };
     CachedSprite fishCache[TotalSpeciesCount]{};
     CachedSprite propCache[7]{};
+    mutable CachedSprite fastFishCache[TotalSpeciesCount]{};
+    mutable uint32_t fastFishMask = 0;
+    uint32_t *activeFishSramBuf = nullptr;
+    size_t activeFishSramCap = 0;
+    TrimmedProp hotPropCache[4]{}; // 0=cave, 1=grass_left, 2=grass_right, 3=waterweed
     bool fishCacheReady = false;
     bool propCacheReady = false;
+    bool hotPropCacheReady = false;
+    void syncActiveFishSramCache() const;
     bool quiet = false, muted = false, manualMuted = false;
     AmbientMode ambMode = AmbientMode::OceanFlow;
     PureViewMode pureViewMode = PureViewMode::Off;
@@ -1144,6 +1177,7 @@ private:
     int16_t alarmDismissMin = -1;
     mutable float cachedSunrise = -1.0f;
     mutable bool cachedReefBaked = false;
+    mutable uint8_t cachedWeather = 255;
     // v7.0 Wall-Crawling Golden Mystery Snail + Floating Origami Paper Boat + Desk Clock Style + Living Rhythms
     struct GoldenSnail {
         uint8_t surface = 0; // 0=LeftWall, 1=Floor, 2=RightWall
@@ -1180,6 +1214,25 @@ private:
         float nextClueBubble = 0.0f;
     } hideSeek{};
     float coldBreathTimer = 2.0f;
+    // v9.0 Cross-species theater + Current Wave + Hourly Parade + Daily First-Meal Fortune Slip
+    float currentWaveTimer = 0.0f;
+    float currentWaveY = 112.0f;
+    int8_t currentWaveDir = 1;
+    float currentWaveBannerUntil = -1.0f;
+    float swipeStartX = 0.0f, swipeStartY = 0.0f, swipeStartAt = -10.0f;
+    float swipeMaxDevY = 0.0f;
+    bool swipeFired = false;
+    float crabHermitCooldown = 14.0f, crabHermitMeetUntil = -1.0f;
+    float boatBoopCooldown = 4.0f;
+    uint32_t boatBoops = 0;
+    float elevatorCooldown = 13.0f;
+    float snailFishCooldown = 14.0f, snailFishMeetUntil = -1.0f;
+    float paradeTimer = 0.0f, paradeBannerUntil = -1.0f;
+    float paradeNextBubble = 0.0f;
+    uint32_t fortuneDateCode = 0;
+    float fortuneBannerUntil = -1.0f;
+    uint8_t fortuneIdx = 0;
+    void maybeTriggerDailyFortune(float x, float y);
     EcoPreset ecoPreset = EcoPreset::Reef;
     uint8_t volumePercent = DefaultVolume;
     uint8_t savedVolume = DefaultVolume;
