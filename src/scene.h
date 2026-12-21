@@ -115,6 +115,9 @@ enum class FishQuirk : uint8_t {
     ParadeSwim,
     RingDive,
     NoseKiss,
+    HorizontalTwirl,
+    FigureEight,
+    DolphinArc,
 };
 
 enum class BigClockStyle : uint8_t {
@@ -239,6 +242,9 @@ struct Fish {
     float zTarget = 0.52f;       // Smooth target 3D depth for organic weaving between foliage layers
     float nextZChange = 3.5f;    // Countdown until next gentle 3D depth cruise change
     float morningYawnAt = 0.0f;  // v24.0 Staggered morning wake-up yawn & stretch ritual timestamp
+    uint8_t trickVariant = 0;    // v25.2 Per-trick direction/style variant (0=up/CW, 1=down/CCW)
+    float trickAnchorZ = 0.52f;  // Starting Z-depth anchor for 3D horizontal left-right twirls
+    float trickStartDir = 1.0f;  // Locked initial heading (+1/-1) during left-right horizontal turns
 };
 struct Food {
     float x, y;
@@ -380,6 +386,7 @@ public:
     unsigned activeKeepyBalls() const;
     TouchZone lastFishTouchZone() const { return static_cast<TouchZone>(lastFishZone); }
     bool anyFishInQuirk(FishQuirk q) const;
+    float activeTrickCooldown() const { return tankTrickCooldown; }
     float grassBrushSway(int idx) const { return (idx >= 0 && idx < GrassPatchCount) ? grassFishBrush[idx] : 0.0f; }
     float waterPlantBrushSway(int idx) const { return (idx >= 0 && idx < GrassPatchCount) ? waterPlantFishBrush[idx] : 0.0f; }
     float anemoneBrushSway() const { return anemoneFishBrush; }
@@ -1128,6 +1135,8 @@ private:
     float nextTreasureIn = 55.0f;
     float treasureBannerUntil = 0.0f;
     float nextGlassPeekIn = 38.0f;
+    float tankTrickCooldown = 0.0f;
+    uint8_t lastAutoTrick = 255;
     float nextEelRelocateAt = 32.0f;
     // Night-exclusive Lanternfish glowing visitor
     struct LanternVisitor {

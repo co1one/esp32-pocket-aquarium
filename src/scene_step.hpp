@@ -303,6 +303,7 @@ void Scene::step(float dt) {
     warmGlow += (warmGlowTarget - warmGlow) * dt * 1.5f;
     if (fabsf(warmGlowTarget - warmGlow) < .002f) warmGlow = warmGlowTarget;
     disturbance = std::max(0.0f, disturbance - dt * .88f);
+    tankTrickCooldown = std::max(0.0f, tankTrickCooldown - dt);
     const float windBoost = liveWeather == WeatherKind::Windy ? 1.85f : 1.0f;
     waterWavePhase += dt * (2.6f * windBoost + disturbance * 4.5f);
     // v25.0 Dramatic glass-bowl gravity-driven waterline tilt & wave slosh + 6-axis gyro liquid inertia!
@@ -582,13 +583,15 @@ void Scene::step(float dt) {
         if (f.activity != FishActivity::Swim) continue;
         if (fabsf(f.x - chestX) < 17.0f && f.y > 54.0f && f.y < 206.0f && f.puffHold <= 0.0f) {
             f.vy = clampf(f.vy - (time < chestOpenUntil ? 48.0f : 30.0f) * dt, -34.0f, 24.0f);
-            if (!quiet && f.quirk == FishQuirk::None && (random() % 110) == 0) {
-                f.quirk = FishQuirk::LoopRoll;
-                f.quirkUntil = time + 1.25f;
-                f.rollAngle = 0.0f;
-                f.quirkMidFired = false;
-                setFishMood(f, FishMood::Note, 1.8f);
-                emitSound(SoundEvent::FlipWhoosh);
+            if (!quiet && f.quirk == FishQuirk::None && tankTrickCooldown <= 0.0f &&
+                (random() % 1000u) < static_cast<uint32_t>(dt * 85.0f + 0.5f)) {
+                static constexpr FishQuirk surfTricks[3] = {
+                    FishQuirk::LoopRoll, FishQuirk::HorizontalTwirl, FishQuirk::DolphinArc
+                };
+                if (triggerFishTrick(surfTricks[random() % 3], i)) {
+                    tankTrickCooldown = 9.0f + float(random() % 7);
+                    emitSound(SoundEvent::FlipWhoosh);
+                }
             }
         }
     }
@@ -664,13 +667,15 @@ void Scene::step(float dt) {
             if (f.activity != FishActivity::Swim || f.puffHold > 0.0f) continue;
             if (fabsf(f.x - airStoneX) < 15.0f && f.y > 46.0f && f.y < airStoneY - 6.0f) {
                 f.vy = clampf(f.vy - liftA * dt, -32.0f, 22.0f);
-                if (airStoneMode == 2 && !quiet && f.quirk == FishQuirk::None && (nextAirRand() % 130u) == 0) {
-                    f.quirk = FishQuirk::LoopRoll;
-                    f.quirkUntil = time + 1.15f;
-                    f.rollAngle = 0.0f;
-                    f.quirkMidFired = false;
-                    setFishMood(f, FishMood::Note, 1.8f);
-                    emitSound(SoundEvent::FlipWhoosh);
+                if (airStoneMode == 2 && !quiet && f.quirk == FishQuirk::None && tankTrickCooldown <= 0.0f &&
+                    (nextAirRand() % 1000u) < static_cast<uint32_t>(dt * 65.0f + 0.5f)) {
+                    static constexpr FishQuirk airTricks[3] = {
+                        FishQuirk::HorizontalTwirl, FishQuirk::DolphinArc, FishQuirk::LoopRoll
+                    };
+                    if (triggerFishTrick(airTricks[nextAirRand() % 3u], i)) {
+                        tankTrickCooldown = 9.0f + float(nextAirRand() % 7u);
+                        emitSound(SoundEvent::FlipWhoosh);
+                    }
                 }
             }
         }
@@ -2076,9 +2081,12 @@ void Scene::step(float dt) {
             if (f.quirk == FishQuirk::DoryPause) {
                 f.vx = (f.vx >= 0 ? -48.0f : 48.0f);
                 f.vy = -8.0f;
-            } else if (f.quirk == FishQuirk::LoopRoll) {
+            } else if (f.quirk == FishQuirk::LoopRoll || f.quirk == FishQuirk::HorizontalTwirl ||
+                       f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc) {
                 f.rollAngle = 0.0f;
-                f.vx = (f.facing >= 0.0f ? 26.0f : -26.0f);
+                const float exitDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                f.facing = exitDir;
+                f.vx = exitDir * 24.0f;
                 f.vy = 0.0f;
             } else if (f.quirk == FishQuirk::TailChase) {
                 f.rollAngle = 0.0f;
@@ -2572,22 +2580,35 @@ void Scene::step(float dt) {
             if (f.quirk == FishQuirk::None && !quiet) {
                 f.quirkTimer -= dt;
                 if (f.quirkTimer <= 0.0f) {
-                    f.quirkTimer = 7.5f + float(random() % 9);
+                    // v25.2 Calm, organic pacing (12.5..23.5s per fish + global 9..15s acrobatic cooldown)
+                    f.quirkTimer = 12.5f + float(random() % 12);
                     const uint32_t trickRoll = random() % 100;
                     const bool bellySpec = (f.species == 0 || isPuffer(f.species) || f.species == 17);
-                    const bool loopSpec = (f.species == 0 || f.species == 1 || f.species == 3 || f.species == 5 ||
-                                           f.species == 17 || f.species == 19 || f.species == 20);
+                    const bool acroSpec = (f.species == 0 || f.species == 1 || f.species == 3 || f.species == 5 ||
+                                           f.species == 15 || f.species == 17 || f.species == 18 ||
+                                           f.species == 19 || f.species == 20);
                     const bool chaseSpec = (f.species == 0 || f.species == 5 || f.species == 15 || f.species == 18);
                     const bool bubbleSpec = (f.species == 0 || f.species == 3 || f.species == 10 || isPuffer(f.species));
-                    if (bellySpec && (time < f.fullUntil || f.hunger < 0.28f) && trickRoll < 26) {
+                    if (bellySpec && (time < f.fullUntil || f.hunger < 0.28f) && trickRoll < 22) {
                         triggerFishTrick(FishQuirk::BellyFloat, i);
                     } else if (trickRoll < 14) {
                         triggerFishTrick(FishQuirk::YawnStretch, i);
-                    } else if (loopSpec && f.hunger < 0.58f && trickRoll >= 14 && trickRoll < 28) {
-                        triggerFishTrick(FishQuirk::LoopRoll, i);
-                    } else if (chaseSpec && f.hunger < 0.68f && trickRoll >= 28 && trickRoll < 42) {
-                        triggerFishTrick(FishQuirk::TailChase, i);
-                    } else if (bubbleSpec && f.hunger < 0.68f && trickRoll >= 42 && trickRoll < 56) {
+                    } else if (acroSpec && f.hunger < 0.62f && tankTrickCooldown <= 0.0f &&
+                               trickRoll >= 14 && trickRoll < 34) {
+                        // Rotate organically among 5 distinct paradigms (up/down loop, left-right 3D twirl,
+                        // horizontal figure-8 ribbon, double dolphin arc, gentle tail-chase) — never repeating twice!
+                        static constexpr FishQuirk pool[5] = {
+                            FishQuirk::LoopRoll, FishQuirk::HorizontalTwirl, FishQuirk::FigureEight,
+                            FishQuirk::DolphinArc, FishQuirk::TailChase
+                        };
+                        const uint8_t count = chaseSpec ? 5u : 4u;
+                        uint8_t pick = uint8_t(random() % count);
+                        if (pick == lastAutoTrick) pick = uint8_t((pick + 1u + (random() % (count - 1u))) % count);
+                        lastAutoTrick = pick;
+                        if (triggerFishTrick(pool[pick], i)) {
+                            tankTrickCooldown = 9.0f + float(random() % 7);
+                        }
+                    } else if (bubbleSpec && f.hunger < 0.68f && trickRoll >= 34 && trickRoll < 48) {
                         triggerFishTrick(FishQuirk::ChaseOwnBubble, i);
                     } else if (f.species == 1) {
                         // Blue Tang "Dory moment" (or playful algae nibble on tall water plant tips)!
@@ -2770,36 +2791,108 @@ void Scene::step(float dt) {
                 desired = (f.vx >= 0.0f ? 1.0f : -1.0f) * 10.0f;
                 targetY = clampf(f.y - 3.0f, 46.0f, 182.0f);
             } else if (f.quirk == FishQuirk::LoopRoll) {
-                // True 360° underwater vertical loop-de-loop with trailing sparkle bubbles!
-                const float loopDur = 1.15f;
+                // v25.2 Smooth eased 360° vertical loop-de-loop: randomly Upward back-loop (0) OR Downward dive-loop (1)!
+                const float loopDur = 1.16f;
                 const float pLoop = clampf((loopDur - (f.quirkUntil - time)) / loopDur, 0.0f, 1.0f);
-                const float loopDir = f.facing >= 0.0f ? 1.0f : -1.0f;
-                const float theta = pLoop * 6.2831853f;
-                f.rollAngle = -loopDir * theta;
+                const float pEased = pLoop - 0.04f * sinf(pLoop * 6.2831853f) / 6.2831853f;
+                const float loopDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float vSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
+                const float theta = pEased * 6.2831853f;
+                f.rollAngle = -loopDir * vSign * theta;
                 const float lx = clampf(f.quirkAnchorX + sinf(theta) * 21.0f * loopDir, 22.0f, float(W - 22));
-                const float ly = clampf(f.quirkAnchorY - (1.0f - cosf(theta)) * 16.0f, 38.0f, 188.0f);
+                const float minY = std::max(38.0f, waterSurfaceYAt(lx) + 12.0f);
+                const float ly = clampf(f.quirkAnchorY - vSign * (1.0f - cosf(theta)) * 16.0f, minY, 188.0f);
                 f.x = lx;
                 f.y = ly;
-                desired = cosf(theta) * 26.0f * loopDir;
+                desired = cosf(theta) * 24.0f * loopDir;
                 targetY = ly;
-                if (fmodf(pLoop * 7.0f, 1.0f) < dt * 7.0f) {
-                    spawnTrailDot(f.x, f.y, -cosf(theta) * 6.0f * loopDir, -10.0f, (random() & 1) ? 2 : 1);
+                if (fmodf(pLoop * 6.0f, 1.0f) < dt * 6.0f) {
+                    spawnTrailDot(f.x, f.y, -cosf(theta) * 5.0f * loopDir, -10.0f, (random() & 1) ? 2 : 1);
                 }
             } else if (f.quirk == FishQuirk::TailChase) {
-                // Goofy tight 2-loop tail-chasing spin!
-                const float dur = 1.55f;
+                // v25.2 Gentler eased 1.6-loop tail-chasing whirl (randomly Upward or Downward)!
+                const float dur = 1.50f;
                 const float pSpin = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
-                const float spinDir = f.facing >= 0.0f ? 1.0f : -1.0f;
-                const float theta = pSpin * 12.56637f; // 2 full fast circles
-                f.rollAngle = -spinDir * theta;
-                const float sx = clampf(f.quirkAnchorX + sinf(theta) * 9.5f * spinDir, 22.0f, float(W - 22));
-                const float sy = clampf(f.quirkAnchorY - (1.0f - cosf(theta)) * 7.5f, 38.0f, 188.0f);
+                const float pEased = pSpin - 0.12f * sinf(pSpin * 6.2831853f) / 6.2831853f;
+                const float spinDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float vSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
+                const float theta = pEased * 10.0531f; // Playful 1.6 loops
+                f.rollAngle = -spinDir * vSign * theta;
+                const float sx = clampf(f.quirkAnchorX + sinf(theta) * 10.5f * spinDir, 22.0f, float(W - 22));
+                const float minY = std::max(38.0f, waterSurfaceYAt(sx) + 12.0f);
+                const float sy = clampf(f.quirkAnchorY - vSign * (1.0f - cosf(theta)) * 8.0f, minY, 188.0f);
                 f.x = sx;
                 f.y = sy;
-                desired = cosf(theta) * 28.0f * spinDir;
+                desired = cosf(theta) * 24.0f * spinDir;
                 targetY = sy;
-                if (fmodf(pSpin * 9.0f, 1.0f) < dt * 9.0f) {
-                    spawnTrailDot(f.x, f.y, -cosf(theta) * 5.0f * spinDir, -12.0f, 1);
+                if (fmodf(pSpin * 7.0f, 1.0f) < dt * 7.0f) {
+                    spawnTrailDot(f.x, f.y, -cosf(theta) * 4.5f * spinDir, -11.0f, 1);
+                }
+            } else if (f.quirk == FishQuirk::HorizontalTwirl) {
+                // v25.2 Graceful 3D Left-Right Horizontal Ballet Circle (CW front-pass OR CCW back-pass)!
+                const float dur = 1.65f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float pEased = p - 0.12f * sinf(p * 6.2831853f) / 6.2831853f;
+                const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float zSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
+                const float theta = pEased * 6.2831853f;
+                const float lx = clampf(f.quirkAnchorX + sinf(theta) * 24.0f * dir, 24.0f, float(W - 24));
+                const float minY = std::max(38.0f, waterSurfaceYAt(lx) + 12.0f);
+                const float ly = clampf(f.quirkAnchorY - sinf(theta * 2.0f) * 4.5f * zSign, minY, 186.0f);
+                f.x = lx;
+                f.y = ly;
+                f.z = clampf(f.trickAnchorZ + (1.0f - cosf(theta)) * 0.21f * zSign, 0.14f, 0.94f);
+                f.zTarget = f.z;
+                f.facing = cosf(theta) * dir;
+                f.rollAngle = sinf(theta) * 0.20f * dir * zSign;
+                desired = cosf(theta) * 24.0f * dir;
+                targetY = ly;
+                if (!f.quirkMidFired && p >= 0.50f) {
+                    f.quirkMidFired = true;
+                    spawnTrailDot(f.x, f.y - 3.0f, -dir * 4.0f, -12.0f, 2);
+                }
+            } else if (f.quirk == FishQuirk::FigureEight) {
+                // v25.2 Dreamy Horizontal Figure-8 '∞' Ribbon Waltz (up-first OR down-first)!
+                const float dur = 2.05f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float pEased = p - 0.10f * sinf(p * 6.2831853f) / 6.2831853f;
+                const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float vSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
+                const float theta = pEased * 6.2831853f;
+                const float lx = clampf(f.quirkAnchorX + sinf(theta) * 26.0f * dir, 24.0f, float(W - 24));
+                const float minY = std::max(40.0f, waterSurfaceYAt(lx) + 12.0f);
+                const float ly = clampf(f.quirkAnchorY - sinf(theta * 2.0f) * 11.5f * vSign, minY, 186.0f);
+                f.x = lx;
+                f.y = ly;
+                f.facing = cosf(theta) * dir;
+                f.rollAngle = -cosf(theta * 2.0f) * 0.24f * vSign * dir;
+                desired = cosf(theta) * 26.0f * dir;
+                targetY = ly;
+                if (fmodf(p * 6.0f, 1.0f) < dt * 6.0f) {
+                    spawnTrailDot(f.x, f.y, -cosf(theta) * 4.0f * dir, -10.0f, 1);
+                }
+            } else if (f.quirk == FishQuirk::DolphinArc) {
+                // v25.2 Cheerful Double Dolphin Wave-Hop (upward arches OR downward swoops)!
+                const float dur = 1.70f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float vSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
+                const float startX = clampf(f.quirkAnchorX - dir * 16.0f, 24.0f, float(W - 24));
+                const float lx = clampf(startX + p * 36.0f * dir, 22.0f, float(W - 22));
+                const float sWave = sinf(p * 6.2831853f);
+                const float minY = std::max(38.0f, waterSurfaceYAt(lx) + 12.0f);
+                const float ly = clampf(f.quirkAnchorY - vSign * fabsf(sWave) * 15.0f, minY, 188.0f);
+                const float slopeCos = cosf(p * 6.2831853f) * (sWave >= 0.0f ? 1.0f : -1.0f);
+                f.x = lx;
+                f.y = ly;
+                f.facing = dir;
+                f.rollAngle = -slopeCos * 0.36f * dir * vSign;
+                desired = 24.0f * dir;
+                targetY = ly;
+                if (!f.quirkMidFired && p >= 0.48f) {
+                    f.quirkMidFired = true;
+                    spawnTrailDot(f.x, f.y - 4.0f, -dir * 4.0f, -14.0f, 2);
+                    spawnTrailDot(f.x - dir * 5.0f, f.y - 2.0f, -dir * 3.0f, -11.0f, 1);
                 }
             } else if (f.quirk == FishQuirk::BellyFloat) {
                 // Happy full-belly upside-down daydream float with rosy blush, '^ ^' eyes & cute burp bubble!
@@ -3026,7 +3119,9 @@ void Scene::step(float dt) {
                 break;
             }
             if (f.quirk != FishQuirk::LoopRoll && f.quirk != FishQuirk::TailChase &&
-                f.quirk != FishQuirk::BellyFloat && fabsf(f.rollAngle) > 0.005f) {
+                f.quirk != FishQuirk::BellyFloat && f.quirk != FishQuirk::HorizontalTwirl &&
+                f.quirk != FishQuirk::FigureEight && f.quirk != FishQuirk::DolphinArc &&
+                fabsf(f.rollAngle) > 0.005f) {
                 const float rDecay = dt * 6.5f;
                 if (fabsf(f.rollAngle) <= rDecay) f.rollAngle = 0.0f;
                 else f.rollAngle -= copysignf(rDecay, f.rollAngle);
@@ -3486,7 +3581,8 @@ void Scene::step(float dt) {
 
         // Graceful 2.5D S-curve turnaround (~0.28s) with anti-jitter hysteresis + caudal tail-whip lag!
         const bool lockFacing = (f.quirk == FishQuirk::LoopRoll || f.quirk == FishQuirk::TailChase ||
-                                 f.quirk == FishQuirk::BellyFloat);
+                                 f.quirk == FishQuirk::BellyFloat || f.quirk == FishQuirk::HorizontalTwirl ||
+                                 f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc);
         const bool wantTurn = !lockFacing && (fabsf(f.vx) > 3.2f || (target && fabsf(target->x - f.x) > 6.0f && fabsf(f.vx) > 1.2f));
         if (wantTurn) {
             const float prevFacing = f.facing;

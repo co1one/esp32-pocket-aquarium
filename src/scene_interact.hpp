@@ -419,10 +419,7 @@ void Scene::triggerSnowglobe() {
         f.reactionUntil = std::max(f.reactionUntil, time + 4.5f);
         setFishMood(f, (i % 2 == 0) ? FishMood::Question : FishMood::Note, 2.6f);
         if (rollers < 2 && f.quirk == FishQuirk::None) {
-            f.quirk = FishQuirk::LoopRoll;
-            f.quirkUntil = time + 1.35f;
-            f.rollAngle = 0.0f;
-            f.quirkMidFired = false;
+            triggerFishTrick(rollers == 0 ? FishQuirk::LoopRoll : FishQuirk::HorizontalTwirl, i);
             ++rollers;
         }
     }
@@ -1101,24 +1098,69 @@ bool Scene::triggerFishTrick(FishQuirk trick, int fishIdx) {
     const float fDir = f.facing >= 0.0f ? 1.0f : -1.0f;
     f.quirkMidFired = false;
     switch (trick) {
-        case FishQuirk::LoopRoll:
+        case FishQuirk::LoopRoll: {
+            // Randomly choose Upward Back-Loop (0) or Downward Dive-Loop (1), respecting top/sand headroom!
+            const uint8_t dirVar = (f.y < 76.0f) ? 1u : (f.y > 148.0f ? 0u : uint8_t(random() & 1));
             f.quirk = FishQuirk::LoopRoll;
-            f.quirkUntil = time + 1.15f;
+            f.quirkUntil = time + 1.16f;
+            f.trickVariant = dirVar;
+            f.trickStartDir = fDir;
             f.quirkAnchorX = clampf(f.x, 42.0f, float(W - 42));
-            f.quirkAnchorY = clampf(f.y, 62.0f, 166.0f);
-            f.rollAngle = 0.02f * fDir;
+            f.quirkAnchorY = clampf(f.y, dirVar ? 48.0f : 66.0f, dirVar ? 148.0f : 168.0f);
+            f.rollAngle = (dirVar ? 0.02f : -0.02f) * fDir;
             f.reactionUntil = std::max(f.reactionUntil, time + 1.6f);
             setFishMood(f, FishMood::Note, 1.6f);
             spawnPopBurst(f.x, f.y - 6.0f, 0);
             return true;
-        case FishQuirk::TailChase:
+        }
+        case FishQuirk::TailChase: {
+            const uint8_t dirVar = (f.y < 64.0f) ? 1u : (f.y > 158.0f ? 0u : uint8_t(random() & 1));
             f.quirk = FishQuirk::TailChase;
-            f.quirkUntil = time + 1.55f;
+            f.quirkUntil = time + 1.50f;
+            f.trickVariant = dirVar;
+            f.trickStartDir = fDir;
             f.quirkAnchorX = clampf(f.x, 36.0f, float(W - 36));
             f.quirkAnchorY = clampf(f.y, 52.0f, 174.0f);
-            f.rollAngle = 0.02f * fDir;
+            f.rollAngle = (dirVar ? 0.02f : -0.02f) * fDir;
             setFishMood(f, FishMood::Note, 1.4f);
             return true;
+        }
+        case FishQuirk::HorizontalTwirl:
+            // Graceful 3D left-right horizontal ballet circle (CW front-first OR CCW back-first!)
+            f.quirk = FishQuirk::HorizontalTwirl;
+            f.quirkUntil = time + 1.65f;
+            f.trickVariant = uint8_t(random() & 1);
+            f.trickStartDir = fDir;
+            f.quirkAnchorX = clampf(f.x, 46.0f, float(W - 46));
+            f.quirkAnchorY = clampf(f.y, 50.0f, 174.0f);
+            f.trickAnchorZ = clampf(f.z, 0.28f, 0.78f);
+            f.rollAngle = 0.0f;
+            setFishMood(f, FishMood::Note, 1.65f);
+            return true;
+        case FishQuirk::FigureEight:
+            // Silky horizontal '∞' figure-eight ribbon waltz (up-first OR down-first!)
+            f.quirk = FishQuirk::FigureEight;
+            f.quirkUntil = time + 2.05f;
+            f.trickVariant = uint8_t(random() & 1);
+            f.trickStartDir = fDir;
+            f.quirkAnchorX = clampf(f.x, 48.0f, float(W - 48));
+            f.quirkAnchorY = clampf(f.y, 58.0f, 168.0f);
+            f.rollAngle = 0.0f;
+            setFishMood(f, FishMood::Note, 2.05f);
+            return true;
+        case FishQuirk::DolphinArc: {
+            // Playful double dolphin wave-hop (upward arches OR downward swoops!)
+            const uint8_t dirVar = (f.y < 64.0f) ? 1u : (f.y > 162.0f ? 0u : uint8_t(random() & 1));
+            f.quirk = FishQuirk::DolphinArc;
+            f.quirkUntil = time + 1.70f;
+            f.trickVariant = dirVar;
+            f.trickStartDir = fDir;
+            f.quirkAnchorX = clampf(f.x, 54.0f, float(W - 54));
+            f.quirkAnchorY = clampf(f.y, 52.0f, 174.0f);
+            f.rollAngle = 0.0f;
+            setFishMood(f, FishMood::Note, 1.70f);
+            return true;
+        }
         case FishQuirk::BellyFloat:
             f.quirk = FishQuirk::BellyFloat;
             f.quirkUntil = time + 2.10f;

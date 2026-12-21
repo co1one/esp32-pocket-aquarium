@@ -6326,4 +6326,104 @@ static void testV250LivingLiquidPhysics() {
     }
 }
 
-int main(){testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV252GracefulFishChoreography() {
+    using namespace aquarium;
+
+    // 1. LoopRoll smartly chooses Downward Dive-Loop near surface AND Upward Back-Loop near seabed!
+    {
+        Scene s(2520u);
+        s.setQuiet(false, true);
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].x = 140.0f; s.fish[0].y = 58.0f; s.fish[0].facing = 1.0f;
+        assert(s.triggerFishTrick(FishQuirk::LoopRoll, 0));
+        assert(s.fish[0].trickVariant == 1); // Near top -> downward dive-loop!
+        float maxY = s.fish[0].y;
+        for (int k = 0; k < 20; ++k) { s.step(0.05f); if (s.fish[0].y > maxY) maxY = s.fish[0].y; }
+        assert(maxY > 74.0f);
+        for (int k = 0; k < 15; ++k) s.step(0.05f);
+        assert(s.fish[0].quirk == FishQuirk::None && std::fabs(s.fish[0].rollAngle) < 0.05f);
+
+        s.fish[1].activity = FishActivity::Swim;
+        s.fish[1].x = 180.0f; s.fish[1].y = 166.0f; s.fish[1].facing = 1.0f;
+        assert(s.triggerFishTrick(FishQuirk::LoopRoll, 1));
+        assert(s.fish[1].trickVariant == 0); // Near seabed -> upward back-loop!
+        float minY = s.fish[1].y;
+        for (int k = 0; k < 20; ++k) { s.step(0.05f); if (s.fish[1].y < minY) minY = s.fish[1].y; }
+        assert(minY < 146.0f);
+    }
+
+    // 2. 3D Left-Right HorizontalTwirl, FigureEight Ribbon, and Double DolphinArc all animate & exit cleanly!
+    {
+        Scene s(2521u);
+        s.setQuiet(false, true);
+        s.fish[0].activity = FishActivity::Swim; s.fish[0].x = 150.0f; s.fish[0].y = 110.0f; s.fish[0].z = 0.52f; s.fish[0].facing = 1.0f;
+        assert(s.triggerFishTrick(FishQuirk::HorizontalTwirl, 0));
+        bool sawPosFace = false, sawNegFace = false;
+        float minZ = 1.0f, maxZ = 0.0f;
+        for (int k = 0; k < 36; ++k) {
+            s.step(0.05f);
+            if (s.fish[0].facing > 0.6f) sawPosFace = true;
+            if (s.fish[0].facing < -0.6f) sawNegFace = true;
+            if (s.fish[0].z < minZ) minZ = s.fish[0].z;
+            if (s.fish[0].z > maxZ) maxZ = s.fish[0].z;
+        }
+        assert(sawPosFace && sawNegFace && (maxZ - minZ) > 0.25f);
+        assert(s.fish[0].quirk == FishQuirk::None && std::fabs(s.fish[0].rollAngle) < 0.05f);
+
+        s.fish[1].activity = FishActivity::Swim; s.fish[1].x = 160.0f; s.fish[1].y = 112.0f; s.fish[1].facing = 1.0f;
+        assert(s.triggerFishTrick(FishQuirk::FigureEight, 1));
+        float f8MinY = 240.0f, f8MaxY = 0.0f;
+        bool f8Turned = false;
+        for (int k = 0; k < 44; ++k) {
+            s.step(0.05f);
+            if (s.fish[1].y < f8MinY) f8MinY = s.fish[1].y;
+            if (s.fish[1].y > f8MaxY) f8MaxY = s.fish[1].y;
+            if (s.fish[1].facing < -0.6f) f8Turned = true;
+        }
+        assert(f8Turned && f8MinY < 105.0f && f8MaxY > 119.0f);
+        assert(s.fish[1].quirk == FishQuirk::None);
+
+        s.fish[2].activity = FishActivity::Swim; s.fish[2].x = 140.0f; s.fish[2].y = 120.0f; s.fish[2].facing = 1.0f;
+        assert(s.triggerFishTrick(FishQuirk::DolphinArc, 2));
+        bool midBubbled = false;
+        for (int k = 0; k < 38; ++k) {
+            s.step(0.05f);
+            if (s.fish[2].quirkMidFired) midBubbled = true;
+        }
+        assert(midBubbled && s.fish[2].quirk == FishQuirk::None && std::fabs(s.fish[2].rollAngle) < 0.05f);
+    }
+
+    // 3. Natural Calm Frequency + Global Trick Cooldown + Multi-Paradigm Variety over 180s!
+    {
+        Scene s(2522u);
+        s.setQuiet(false, true);
+        for (int i = 0; i < s.activeFishCount; ++i) {
+            s.fish[i].species = uint8_t(i == 0 ? 0 : i == 1 ? 1 : i == 2 ? 3 : i == 3 ? 5 : i == 4 ? 19 : 20);
+            s.fish[i].hunger = 0.15f;
+        }
+        FishQuirk prevQ[8]{};
+        unsigned totalAcro = 0;
+        bool seenTypes[5]{};
+        for (int step = 0; step < 3600; ++step) { // 180 seconds @ 20Hz
+            s.step(0.05f);
+            for (int i = 0; i < s.activeFishCount; ++i) {
+                const FishQuirk q = s.fish[i].quirk;
+                if (q != prevQ[i]) {
+                    if (q == FishQuirk::LoopRoll) { ++totalAcro; seenTypes[0] = true; }
+                    else if (q == FishQuirk::HorizontalTwirl) { ++totalAcro; seenTypes[1] = true; }
+                    else if (q == FishQuirk::FigureEight) { ++totalAcro; seenTypes[2] = true; }
+                    else if (q == FishQuirk::DolphinArc) { ++totalAcro; seenTypes[3] = true; }
+                    else if (q == FishQuirk::TailChase) { ++totalAcro; seenTypes[4] = true; }
+                    prevQ[i] = q;
+                }
+            }
+        }
+        unsigned variety = 0;
+        for (bool b : seenTypes) if (b) ++variety;
+        // Over 3 full minutes (180s), spontaneous tricks stay calmly paced (3..18 total) with rich variety (>=3 distinct patterns)!
+        assert(totalAcro >= 3 && totalAcro <= 18);
+        assert(variety >= 3);
+    }
+}
+
+int main(){testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

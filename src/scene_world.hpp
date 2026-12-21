@@ -4438,7 +4438,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             EyeExpr eyeExpr = EyeExpr::Normal;
             const bool happyBliss = (time < f.petBlissUntil || time < f.giggleUntil || f.quirk == FishQuirk::HeadPet ||
                                      f.quirk == FishQuirk::BellyTickle || f.quirk == FishQuirk::LoopRoll ||
-                                     f.quirk == FishQuirk::BellyFloat);
+                                     f.quirk == FishQuirk::BellyFloat || f.quirk == FishQuirk::HorizontalTwirl ||
+                                     f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc);
             if (f.quirk == FishQuirk::YawnStretch) {
                 eyeExpr = EyeExpr::Sleepy;
             } else if (f.scareUntil > time || (isPuffer(f.species) && f.puff > 0.18f) ||
