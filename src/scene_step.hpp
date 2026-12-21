@@ -47,6 +47,7 @@ void Scene::rebaseTimeClock(float shift) {
         shiftUntil(f.camoUntil);
         shiftUntil(f.crownGlintUntil);
         shiftOptionalFuture(f.tailLookBackAt, 0.0f);
+        shiftOptionalFuture(f.morningYawnAt, 0.0f);
         wrapPhase(f.phase);
         wrapPhase(f.gaitPhase);
         wrapPhase(f.breathePhase);
@@ -1944,43 +1945,58 @@ void Scene::step(float dt) {
             pellet.owner = -1;
         }
     }
-    for (auto &pellet : food) {
-        if (!pellet.active || pellet.owner >= 0) continue;
-        float best = 90000;
-        for (int i = 0; i < activeFishCount; ++i) {
-            const auto &f = fish[i];
-            if (targets[i] || f.activity != FishActivity::Swim ||
-                time < f.fedUntil || time < f.fullUntil) continue;
-            const float dx = pellet.x - f.x, dy = pellet.y - f.y;
-            const auto &profile = species[f.species];
-            if (dx * dx + dy * dy > 30 * 30 &&
-                time - pellet.readyAt < profile.hesitation * (1 - .65f * f.hunger)) continue;
-            const float politePenalty = f.hunger < 0.22f ? 9000.0f : 0.0f;
-            // v17.0 3-star proud parents gently yield nearby pellets so their little baby/hatchling gets first nibble!
-            float sharePenalty = 0.0f;
-            if (affectionStars(f.species) >= 3 && f.hunger < 0.72f) {
-                bool babyNearPellet = false;
-                for (const auto &h : fry) {
-                    if (!h.active || h.graduating) continue;
-                    const float hdx = pellet.x - h.x, hdy = pellet.y - h.y;
-                    if (hdx * hdx + hdy * hdy <= 64.0f * 64.0f) { babyNearPellet = true; break; }
+    // v24.0 Two-Pass Smart Spatial Pellet Assignment:
+    // Pass 0 gives swimming fish first dibs on well-spaced pellets (>=30px from any already-claimed pellet)
+    // so fish naturally fan out across a sprinkled scatter instead of clumping noses; Pass 1 assigns remaining pellets!
+    for (int pass = 0; pass < 2; ++pass) {
+        for (auto &pellet : food) {
+            if (!pellet.active || pellet.owner >= 0) continue;
+            if (pass == 0) {
+                bool crowded = false;
+                for (int j = 0; j < activeFishCount; ++j) {
+                    if (!targets[j]) continue;
+                    const float cdx = pellet.x - targets[j]->x;
+                    const float cdy = pellet.y - targets[j]->y;
+                    if (cdx * cdx + cdy * cdy < 30.0f * 30.0f) { crowded = true; break; }
                 }
-                if (!babyNearPellet) {
-                    for (const auto &b : babies) {
-                        if (!b.active || b.parentIdx != uint8_t(i)) continue;
-                        const float bdx = pellet.x - b.x, bdy = pellet.y - b.y;
-                        if (bdx * bdx + bdy * bdy <= 54.0f * 54.0f) { babyNearPellet = true; break; }
+                if (crowded) continue;
+            }
+            float best = 90000;
+            for (int i = 0; i < activeFishCount; ++i) {
+                const auto &f = fish[i];
+                if (targets[i] || f.activity != FishActivity::Swim ||
+                    time < f.fedUntil || time < f.fullUntil) continue;
+                const float dx = pellet.x - f.x, dy = pellet.y - f.y;
+                const auto &profile = species[f.species];
+                if (dx * dx + dy * dy > 30 * 30 &&
+                    time - pellet.readyAt < profile.hesitation * (1 - .65f * f.hunger)) continue;
+                const float politePenalty = f.hunger < 0.22f ? 9000.0f : 0.0f;
+                // v17.0 3-star proud parents gently yield nearby pellets so their little baby/hatchling gets first nibble!
+                float sharePenalty = 0.0f;
+                if (affectionStars(f.species) >= 3 && f.hunger < 0.72f) {
+                    bool babyNearPellet = false;
+                    for (const auto &h : fry) {
+                        if (!h.active || h.graduating) continue;
+                        const float hdx = pellet.x - h.x, hdy = pellet.y - h.y;
+                        if (hdx * hdx + hdy * hdy <= 64.0f * 64.0f) { babyNearPellet = true; break; }
+                    }
+                    if (!babyNearPellet) {
+                        for (const auto &b : babies) {
+                            if (!b.active || b.parentIdx != uint8_t(i)) continue;
+                            const float bdx = pellet.x - b.x, bdy = pellet.y - b.y;
+                            if (bdx * bdx + bdy * bdy <= 54.0f * 54.0f) { babyNearPellet = true; break; }
+                        }
+                    }
+                    if (babyNearPellet) {
+                        sharePenalty = 16000.0f;
+                        if (fish[i].mood == FishMood::None) setFishMood(fish[i], FishMood::Heart, 1.4f);
                     }
                 }
-                if (babyNearPellet) {
-                    sharePenalty = 16000.0f;
-                    if (fish[i].mood == FishMood::None) setFishMood(fish[i], FishMood::Heart, 1.4f);
-                }
+                const float distance = dx * dx + dy * dy - f.hunger * 2200 + politePenalty + sharePenalty;
+                if (distance < best) { best = distance; pellet.owner = i; }
             }
-            const float distance = dx * dx + dy * dy - f.hunger * 2200 + politePenalty + sharePenalty;
-            if (distance < best) { best = distance; pellet.owner = i; }
+            if (pellet.owner >= 0) targets[pellet.owner] = &pellet;
         }
-        if (pellet.owner >= 0) targets[pellet.owner] = &pellet;
     }
 
     float avoidX[N]{}, avoidY[N]{};
@@ -2221,6 +2237,16 @@ void Scene::step(float dt) {
         const uint8_t stars = affectionStars(f.species);
         float targetY = profile.preferredDepth + 13 * sinf(time * .16f + i) + tiltY * 42;
         Food *target = targets[i];
+        // v24.0 Staggered Morning Wake-Up Yawn & Stretch Ritual (zero text, pure pet charm!)
+        if (f.morningYawnAt > 0.0f && time >= f.morningYawnAt) {
+            f.morningYawnAt = 0.0f;
+            if (!quiet && f.quirk == FishQuirk::None && !target && disturbance <= 0.05f) {
+                f.quirk = FishQuirk::YawnStretch;
+                f.quirkUntil = time + 1.45f;
+                f.quirkMidFired = false;
+                spawnTrailDot(f.x + (f.facing >= 0.0f ? 9.0f : -9.0f), f.y - 5.0f, 0.0f, -15.0f, 2);
+            }
+        }
         float cruise = (14 + i) * profile.speed * (1 - .36f * quietBlend)
                      * (1 - .38f * f.puff);
         if (time < f.fullUntil) cruise *= 0.68f; // Happy stuffed food-coma leisurely glide!

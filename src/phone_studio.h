@@ -230,7 +230,7 @@ input[type=text],input[type=time],select{width:100%;box-sizing:border-box;paddin
 label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:#2c7080;font-weight:700}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 6.1</h1>
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 6.2</h1>
 <p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8 · 存储：<b id="fs">-</b></p>
 <div class="pills" id="live"></div>
 <div class="pills" id="roster"></div>
@@ -245,6 +245,19 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <canvas id="jcv" width="680" height="820" style="display:none"></canvas>
 <div class="thumbs" id="gal"></div>
 <div class="msg" id="jmsg"></div>
+</div>
+<div class="card">
+<h2>🎛️ 远程亮度 / 音量 / 声景微调</h2>
+<p>亮度：<b id="blv">50%</b><input id="bsl" type="range" min="6" max="100" value="50" style="width:100%" oninput="document.getElementById('blv').textContent=this.value+'%'" onchange="sendCtrl({bright:this.value})"></p>
+<p style="margin-top:6px">音量：<b id="vlv">50%</b><input id="vsl" type="range" min="0" max="100" value="50" style="width:100%" oninput="document.getElementById('vlv').textContent=this.value+'%'" onchange="sendCtrl({vol:this.value})"></p>
+<div class="grid2" style="margin-top:8px">
+<button class="chip peach" id="mbtn" onclick="toggleMute()">🔊 有声</button>
+<select id="ambsel" style="margin-top:0;padding:6px" onchange="sendCtrl({amb:this.value})">
+<option value="0">🔇 声景：关闭</option><option value="1">🌊 深海暖流</option><option value="2">🌧 绵绵雨夜</option>
+<option value="3">🎵 水底八音盒</option><option value="4">🔮 水晶冥想钵</option><option value="5">📻 留声机</option>
+</select>
+</div>
+<div class="msg" id="cmsg"></div>
 </div>
 <div class="card">
 <h2>🎬 手机一键遥控展示台</h2>
@@ -306,7 +319,8 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 </select>
 <input id="aufile" type="file" accept="audio/*" style="margin-top:6px;font-size:12px">
 <button class="btn peach" onclick="uploadAudio()">转码并写入鱼缸存储</button>
-<button class="btn sub" onclick="clearAudio()">恢复当前槽位内置高音质默认音轨</button>
+<div class="pills" id="audel" style="margin-top:8px"></div>
+<button class="btn sub" onclick="clearAudio()">恢复当前下拉槽位默认音轨</button>
 <div class="msg" id="amsg"></div>
 </div>
 <div class="card">
@@ -394,6 +408,20 @@ async function refreshStatus(){
     const r=await fetch('/status');const j=await r.json();lastSt=j;
     const bm=j.bgmMask||0;
     for(let k=0;k<3;k++){const b=document.getElementById('cb'+k);if(b)b.textContent=(bm&(1<<k))?`💿 自定义曲${k+1} ✓`:`💿 自定义曲${k+1} (空)`;}
+    const ad=document.getElementById('audel');
+    if(ad){
+      ad.innerHTML='';
+      const addDel=(sl,lb)=>{const b=document.createElement('button');b.className='pill';b.style.cursor='pointer';b.textContent='✕ 删除'+lb;b.onclick=()=>delAu(sl,lb);ad.appendChild(b);};
+      if(bm&1)addDel('bgm','自定义曲1');
+      if(bm&2)addDel('bgm2','自定义曲2');
+      if(bm&4)addDel('bgm3','自定义曲3');
+      if(j.hasAlarm)addDel('alarm','自定义闹钟');
+      if(j.hasGreet)addDel('greet','迎主语音');
+    }
+    if(j.bright!==undefined){document.getElementById('bsl').value=j.bright;document.getElementById('blv').textContent=j.bright+'%';}
+    if(j.vol!==undefined){document.getElementById('vsl').value=j.vol;document.getElementById('vlv').textContent=j.vol+'%';}
+    if(j.muted!==undefined){const mb=document.getElementById('mbtn');mb.dataset.m=j.muted?1:0;mb.textContent=j.muted?'🔇 已静音 (点此恢复)':'🔊 有声 (点此静音)';}
+    if(j.amb!==undefined)document.getElementById('ambsel').value=String(j.amb);
     document.getElementById('nc').textContent=j.notes;
     document.getElementById('nmc').textContent=j.names;
     document.getElementById('gc').textContent=j.gallery||0;
@@ -513,6 +541,20 @@ async function uploadAudio(){
     m.textContent=r.ok?`🎉 已存入鱼缸存储 (${(adp.length/1024).toFixed(0)} KB)！退出小屋即可试听`:'写入失败(可能超出大小限制)';
     refreshStatus();
   }catch(e){m.textContent='解码或上传失败：'+e;}
+}
+async function sendCtrl(kv){
+  const m=document.getElementById('cmsg');
+  const body=Object.entries(kv).map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join('&');
+  try{const r=await fetch('/controls',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?'✨ 已同步至鱼缸！':'同步失败';refreshStatus();}catch(e){m.textContent='连接已断开';}
+}
+function toggleMute(){
+  const mb=document.getElementById('mbtn');
+  const next=(mb.dataset.m==='1')?0:1;
+  sendCtrl({muted:next});
+}
+async function delAu(slot,label){
+  const m=document.getElementById('amsg');
+  try{const r=await fetch('/audio_clear?slot='+slot,{method:'POST'});m.textContent=r.ok?`✨ 已删除${label}并恢复内置音轨！`:'删除失败';refreshStatus();}catch(e){m.textContent='连接已断开';}
 }
 async function clearAudio(){
   const slot=document.getElementById('auslot').value,m=document.getElementById('amsg');

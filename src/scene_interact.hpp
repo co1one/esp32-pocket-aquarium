@@ -4951,6 +4951,13 @@ void Scene::cycleAutoSleep() {
     else if (autoSleepMin == 15) autoSleepMin = 30;
     else autoSleepMin = 0;
 }
+void Scene::scheduleMorningYawns() {
+    unsigned rank = 0;
+    for (int i = 0; i < activeFishCount; ++i) {
+        fish[i].morningYawnAt = time + 0.45f + float(rank++) * 0.72f;
+    }
+}
+
 void Scene::setQuiet(bool enabled, bool immediate) {
     if (quiet != enabled && enabled) {
         // Switching Day -> Night: start at cozy night brightness (18%) and auto-silence unless user later unmutes.
@@ -4976,6 +4983,7 @@ void Scene::setQuiet(bool enabled, bool immediate) {
             muted = manualMuted;
             if (!muted && volumePercent == 0) volumePercent = savedVolume >= 10 ? savedVolume : DefaultVolume;
             performDayNightShift(false);
+            scheduleMorningYawns();
         }
         unsigned wakeRank = 0;
         for (int i = 0; i < activeFishCount; ++i) {

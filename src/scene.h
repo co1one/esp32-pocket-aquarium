@@ -238,6 +238,7 @@ struct Fish {
     float z = 0.52f;             // Continuous 3D depth in [0.0=far back .. 1.0=front glass]
     float zTarget = 0.52f;       // Smooth target 3D depth for organic weaving between foliage layers
     float nextZChange = 3.5f;    // Countdown until next gentle 3D depth cruise change
+    float morningYawnAt = 0.0f;  // v24.0 Staggered morning wake-up yawn & stretch ritual timestamp
 };
 struct Food {
     float x, y;
@@ -1142,6 +1143,7 @@ private:
     PureViewMode focusSavedPureView = PureViewMode::Off;
     AmbientMode focusSavedAmbMode = AmbientMode::Off;
     void restoreFocusImmersion();
+    void scheduleMorningYawns();
     float shortDoneUntil = -1.0f;
     // Shy shell-swapping mini hermit crab (patrols left-center sand x=58..136)
     struct HermitCrab {

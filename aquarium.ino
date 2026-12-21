@@ -1593,12 +1593,15 @@ static void performPhoneStudio() {
     const auto pwr = power.status();
     uint32_t weekFocus = 0;
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
-    char js[800];
+    char js[960];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V23.0\",\"cpu\":%lu,\"eco\":%d,\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
+             "{\"fw\":\"V24.0\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,\"roster\":[",
              static_cast<unsigned long>(currentCpuMhz), pwr.ecoMode ? 1 : 0,
+             unsigned(scene.brightness()), unsigned(scene.volume()), scene.isMuted() ? 1 : 0,
+             unsigned(scene.ambientMode()), audioStore.hasCustomAlarm() ? 1 : 0, audioStore.hasCustomGreet() ? 1 : 0,
              scene.customBottleNoteCount(), scene.customFishNameCount(),
              unsigned(polaroidGalleryCount), unsigned(scene.alarmHourValue()),
              unsigned(scene.alarmMinuteValue()), scene.isAlarmEnabled() ? 1 : 0,
@@ -1697,9 +1700,59 @@ static void performPhoneStudio() {
                   : slot == "bgm3"  ? aquarium::AudioFlashStore::CustomBgmPath3
                   : aquarium::AudioFlashStore::CustomBgmPath;
     audioStore.removeCustom(p);
+    if ((slot == "bgm" && jukeTrackIdx == 3u) ||
+        (slot == "bgm2" && jukeTrackIdx == 4u) ||
+        (slot == "bgm3" && jukeTrackIdx == 5u)) {
+      jukeTrackIdx = 0u;
+      if (progressReady) progressStore.putUChar("juke_tr", 0u);
+    }
     jukeLoaded = false;
     jukeAlarmLoaded = false;
     server.send(200, "text/plain", "CLEARED");
+  });
+  server.on("/controls", HTTP_POST, [&]() {
+    if (server.hasArg("bright")) {
+      const int b = std::max(6, std::min(100, int(server.arg("bright").toInt())));
+      if (scene.isQuiet()) scene.setModeBrightness(scene.dayBrightnessValue(), uint8_t(b));
+      else scene.setModeBrightness(uint8_t(b), scene.nightBrightnessValue());
+      lastManualBrightMs = millis();
+      hasManualBright = true;
+      smoothBrightness = float(scene.brightness());
+      appliedBrightness = scene.brightness();
+      appliedDuty10 = aquarium::perceptualBacklightDuty10Bit(smoothBrightness);
+      Set_Backlight_Fine(smoothBrightness);
+      if (progressReady) {
+        progressStore.putUChar("day_bright", scene.dayBrightnessValue());
+        progressStore.putUChar("night_bright", scene.nightBrightnessValue());
+      }
+    }
+    if (server.hasArg("muted")) {
+      scene.setMuted(server.arg("muted").toInt() != 0);
+      if (progressReady) progressStore.putBool("muted", scene.isManualMuted());
+    }
+    if (server.hasArg("vol")) {
+      const int v = std::max(0, std::min(100, int(server.arg("vol").toInt())));
+      scene.setVolume(uint8_t(v));
+      if (progressReady) {
+        progressStore.putBool("muted", scene.isManualMuted());
+        progressStore.putUChar("volume", scene.storedVolume());
+      }
+      if (!scene.isMuted() && scene.volume() > 0) audio.play(aquarium::SoundEvent::SurfaceKiss, 0.0f);
+    }
+    if (server.hasArg("amb")) {
+      const int a = server.arg("amb").toInt();
+      if (a >= 0 && a <= 5) {
+        scene.setAmbientMode(static_cast<aquarium::AmbientMode>(a));
+        if (progressReady) progressStore.putUChar("amb_mode", uint8_t(a));
+      }
+    }
+    audio.setMuted(scene.isMuted());
+    audio.setVolume(scene.volume());
+    audio.setAmbientMode(scene.ambientMode());
+    server.send(200, "text/plain", "OK");
+    Serial.printf("aquarium phone controls bright=%u vol=%u muted=%d amb=%u\n",
+                  unsigned(scene.brightness()), unsigned(scene.volume()),
+                  scene.isMuted() ? 1 : 0, unsigned(scene.ambientMode()));
   });
   server.on("/sync_time", HTTP_POST, [&]() {
     const int yy = server.arg("y").toInt();
@@ -2116,6 +2169,20 @@ static void pollImuCalibration() {
       }
       Serial.printf("forecast pushed min=%dC max=%dC rain=%d%%\n", tMin, tMax, rPct);
     }
+    return;
+  }
+  if (command == 'Q' || command == 'q') {
+    // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
+    const auto pwr = power.status();
+    Serial.printf(
+        "aquarium status {\"fw\":\"V24.0\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
+        "\"heap\":%u,\"psram\":%u}\n",
+        double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
+        pwr.usbPowered ? 1 : 0, pwr.ecoMode ? 1 : 0, unsigned(scene.brightness()), unsigned(scene.volume()),
+        scene.isMuted() ? 1 : 0, unsigned(scene.ambientMode()), int(scene.realTemperatureC()),
+        unsigned(scene.companionDays), static_cast<unsigned long>(scene.meals), unsigned(scene.fishCount()),
+        unsigned(ESP.getFreeHeap()), unsigned(ESP.getFreePsram()));
     return;
   }
   if (command == 'N') {

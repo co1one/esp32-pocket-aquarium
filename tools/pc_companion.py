@@ -6,17 +6,20 @@ Zero extra dependencies beyond Python stdlib + pyserial.
 What it does when your aquarium sits on your desk plugged into PC USB:
   1. --sync   : Syncs PC exact local date/time + live outdoor weather & daily high/low forecast
                 over USB (zero phone hotspot needed!).
-  2. --notify : Summons your favorite Messenger Fish to swim right up to the front glass,
+  2. --status : Queries live board telemetry over USB (FW, FPS, CPU MHz, LiPo V/%, USB/Eco,
+                brightness, volume, temperature, companion days, heap/PSRAM).
+  3. --notify : Summons your favorite Messenger Fish to swim right up to the front glass,
                 knock with ripples & chime, and display a gentle reminder tag.
-  3. --run    : Wraps ANY shell command (e.g. build, training, download); forwards live terminal
+  4. --run    : Wraps ANY shell command (e.g. build, training, download); forwards live terminal
                 output & exit code, and notifies the aquarium fish as soon as the job finishes!
-  4. --daemon : Hotplug-aware background companion — automatically syncs immediately whenever the
+  5. --daemon : Hotplug-aware background companion — automatically syncs immediately whenever the
                 aquarium is plugged into USB and refreshes clock & weather every hour.
-  5. --install-autostart / --uninstall-autostart :
+  6. --install-autostart / --uninstall-autostart :
                 Installs/removes a lightweight Linux systemd --user service so your desk
                 aquarium stays silently synced whenever plugged in.
 
 Examples:
+  /usr/bin/python3 tools/pc_companion.py --status
   /usr/bin/python3 tools/pc_companion.py --sync
   /usr/bin/python3 tools/pc_companion.py --notify "BUILD OK"
   /usr/bin/python3 tools/pc_companion.py --run "./build.sh"
@@ -141,6 +144,48 @@ def do_sync(port_path, skip_weather=False):
             print("  <-", r, flush=True)
 
 
+AMB_NAMES = ["Off", "OceanFlow", "RainNight", "MusicBox", "CrystalBowl", "Jukebox"]
+
+
+def parse_status_line(line):
+    marker = "aquarium status "
+    idx = line.find(marker)
+    if idx < 0:
+        return None
+    try:
+        return json.loads(line[idx + len(marker):].strip())
+    except Exception:
+        return None
+
+
+def do_status(port_path, as_json=False):
+    replies = send_commands(port_path, ["Q"])
+    data = None
+    for r in replies:
+        parsed = parse_status_line(r)
+        if parsed:
+            data = parsed
+            break
+    if not data:
+        print("Error: no status response received from aquarium.", file=sys.stderr)
+        sys.exit(3)
+    if as_json:
+        print(json.dumps(data, ensure_ascii=False))
+        return
+    pwr_str = f"USB ({data.get('pct', -1)}%)" if data.get("usb") else f"Battery {data.get('pct', -1)}% ({data.get('vbat', 0):.2f}V)"
+    if data.get("eco"):
+        pwr_str += " [ECO]"
+    amb_i = int(data.get("amb", 0))
+    amb_str = AMB_NAMES[amb_i] if 0 <= amb_i < len(AMB_NAMES) else str(amb_i)
+    snd_str = "Muted" if data.get("muted") else f"{data.get('vol', 0)}% ({amb_str})"
+    temp_v = data.get("temp", -99)
+    temp_str = f"{temp_v}C" if temp_v > -90 else "N/A"
+    print(f"Pocket Crayon Aquarium {data.get('fw', '?')} ({port_path})")
+    print(f"  Perf  : {data.get('fps', 0):.1f} FPS @ {data.get('cpu', 240)} MHz | Heap {data.get('heap', 0)//1024} KB | PSRAM {data.get('psram', 0)/1048576:.2f} MB")
+    print(f"  Power : {pwr_str} | Brightness {data.get('bright', 0)}% | Audio {snd_str}")
+    print(f"  Tank  : {data.get('fish', 0)} fish | Day {data.get('days', 1)} | {data.get('meals', 0)} meals | Outdoor {temp_str}")
+
+
 def do_notify(port_path, tag):
     clean = "".join(ch for ch in (tag or "") if 32 <= ord(ch) <= 126)[:15]
     replies = send_commands(port_path, [f"N{clean}"])
@@ -254,8 +299,10 @@ def run_daemon(explicit_port=None, interval=3600, no_weather=False):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Pocket Crayon Aquarium USB PC Companion (v23.0)")
+    ap = argparse.ArgumentParser(description="Pocket Crayon Aquarium USB PC Companion (v24.0)")
     ap.add_argument("--port", help="Explicit serial device path (auto-detected if omitted)")
+    ap.add_argument("--status", action="store_true", help="Query live hardware & ecosystem status over USB")
+    ap.add_argument("--json", action="store_true", help="Output --status as raw JSON")
     ap.add_argument("--sync", action="store_true", help="Sync PC clock + outdoor weather & daily forecast once")
     ap.add_argument("--no-weather", action="store_true", help="Sync clock only (offline)")
     ap.add_argument("--notify", nargs="?", const="", help="Summon Messenger Fish with optional short ASCII tag")
@@ -276,7 +323,7 @@ def main():
     if args.run:
         sys.exit(do_run_wrapper(args.run, explicit_port=args.port, custom_label=args.label))
 
-    if not (args.sync or args.notify is not None or args.daemon):
+    if not (args.status or args.sync or args.notify is not None or args.daemon):
         args.sync = True
 
     if args.daemon:
@@ -286,6 +333,8 @@ def main():
         if not port:
             print("Error: Aquarium USB serial port not found.", file=sys.stderr)
             sys.exit(2)
+        if args.status:
+            do_status(port, as_json=args.json)
         if args.sync:
             do_sync(port, skip_weather=args.no_weather)
         if args.notify is not None:

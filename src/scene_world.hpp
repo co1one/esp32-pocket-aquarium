@@ -3079,17 +3079,22 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         drawAsciiText(p, tx + 1, ty + 1, tLbl, sh, 1);
         drawAsciiText(p, tx, ty, tLbl, barCol, 1);
     }
-    // Minimal pure-battery bedside capsule on BigClock so users on battery can glance at remaining charge!
-    if (!scene.isUsbPoweredHint() && scene.batteryPercentHint() >= 0) {
-        const int pct = int(scene.batteryPercentHint());
-        char bTxt[8];
+    // Minimal bedside battery / active-charging capsule on BigClock (vanishes cleanly at 100% USB!)
+    const int batPctNow = int(scene.batteryPercentHint());
+    const bool chargingPill = scene.isUsbPoweredHint() && batPctNow >= 0 && batPctNow < 100;
+    const bool batteryPill = !scene.isUsbPoweredHint() && batPctNow >= 0;
+    if (batteryPill || chargingPill) {
+        const int pct = batPctNow;
+        char bTxt[10];
         snprintf(bTxt, sizeof(bTxt), "%d%%", pct);
-        const int bw = 16 + 4 + asciiTextWidth(bTxt, 1);
+        const int iconW = chargingPill ? 21 : 16;
+        const int bw = iconW + 4 + asciiTextWidth(bTxt, 1);
         const int bx = (W - bw) / 2;
         const int by = sty == BigClockStyle::AnalogDial
                      ? ((hasFocusBar || hasBreakBar) ? 189 : 173)
                      : ((hasFocusBar || hasBreakBar) ? (baseY + 78) : (baseY + 63));
-        const uint16_t bCol = pct <= 18 ? rgb(246, 128, 118)
+        const uint16_t bCol = chargingPill ? rgb(255, 226, 138)
+                            : pct <= 18 ? rgb(246, 128, 118)
                             : warmAmberNight ? rgb(255, 206, 134) : rgb(186, 244, 214);
         blendEllipse(p, W / 2, by + 3, bw / 2 + 8, 6, sh, 4);
         // Mini 14x7 translucent battery icon + terminal nub
@@ -3108,8 +3113,20 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         for (int y = by + 2; y <= by + 4; ++y) {
             for (int x = bx + 2; x < bx + 2 + fw; ++x) blendPixel(p[y * W + x], bCol, 12);
         }
-        drawAsciiText(p, bx + 19, by + 1, bTxt, sh, 1);
-        drawAsciiText(p, bx + 18, by, bTxt, bCol, 1);
+        if (chargingPill) {
+            // Subtle warm lightning spark next to battery nub while actively charging (<100%)
+            const int lx = bx + 17;
+            const uint16_t spark = rgb(255, 246, 188);
+            blendPixel(p[(by + 1) * W + (lx + 1)], spark, 14);
+            blendPixel(p[(by + 2) * W + lx], spark, 14);
+            blendPixel(p[(by + 3) * W + lx], spark, 14);
+            blendPixel(p[(by + 3) * W + (lx + 1)], spark, 14);
+            blendPixel(p[(by + 4) * W + (lx + 1)], spark, 14);
+            blendPixel(p[(by + 5) * W + lx], spark, 14);
+        }
+        const int tx = bx + iconW + 2;
+        drawAsciiText(p, tx + 1, by + 1, bTxt, sh, 1);
+        drawAsciiText(p, tx, by, bTxt, bCol, 1);
     }
 }
 
