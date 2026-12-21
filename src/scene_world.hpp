@@ -1724,9 +1724,9 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         (id == 0 || id == 1 || id == 3 || id == 5 || id == 6 || id == 7 || id == 9 || id == 12 || id == 13 || id == 18 || id == 19)) {
         const bool hovering = (swimEffort < 0.38f || napPose > 0.25f || reaction > 0.2f);
         const float pFreq = (id == 18) ? 6.8f : (hovering ? 5.2f : 2.6f);
-        const float flapFar = sinf(phase * pFreq + 1.55f);
+        const float flapFar = fastSin(phase * pFreq + 1.55f);
         const int fxFar = left + int((direction >= 0 ? 0.62f : 0.38f) * width) + direction * 2 - direction * int(flapFar * 1.4f);
-        const int fyFar = top + int(0.68f * height) + 2 + int(cosf(phase * pFreq + 1.55f) * 1.1f);
+        const int fyFar = top + int(0.68f * height) + 2 + int(fastCos(phase * pFreq + 1.55f) * 1.1f);
         if (fxFar >= 2 && fxFar < W - 2 && fyFar >= 28 && fyFar < H - 2) {
             const int rxF = (id == 7 || id == 5) ? 2 : 3;
             blendEllipse(p, fxFar, fyFar, rxF, 2, applyTint(ink, rMap, gMap, bMap), 7);
@@ -1741,7 +1741,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     const unsigned fogA16 = litOn ? static_cast<unsigned>(clampf((0.50f - lit->depthZ) * 10.5f, 0.0f, 5.2f)) : 0u;
     const float absFace = fabsf(facing);
     const float turnGlint = (litOn && absFace > 0.28f && absFace < 0.80f && lit->nightAmt < 0.72f)
-        ? sinf((absFace - 0.28f) / 0.52f * 3.1415926f) : 0.0f;
+        ? fastSin((absFace - 0.28f) / 0.52f * 3.1415926f) : 0.0f;
     const auto computeRowLighting = [&](float sv, uint32_t &mixColMul, unsigned &invMix16, bool &preserveInk) {
         if (!litOn) { invMix16 = 16u; mixColMul = 0x01004008u; preserveInk = false; return; }
         unsigned rimA = 0u;
@@ -1791,8 +1791,8 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     };
 
     const bool useRotatedOrCamo = (fabsf(effRoll) > 0.025f || camoAmt > 0.02f);
-    const float cosRoll = useRotatedOrCamo ? cosf(effRoll) : 1.0f;
-    const float sinRoll = useRotatedOrCamo ? sinf(effRoll) : 0.0f;
+    const float cosRoll = useRotatedOrCamo ? fastCos(effRoll) : 1.0f;
+    const float sinRoll = useRotatedOrCamo ? fastSin(effRoll) : 0.0f;
 
     if (useRotatedOrCamo) {
         // Exact 2D rotated & translucent camouflage sprite path (zero heap/stack overhead; active only during tricks/camo!).
@@ -1944,46 +1944,42 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
             bool rowKeepInk = false;
             computeRowLighting(sv, rowMixMul, rowInvMix, rowKeepInk);
             if (rigidRow) {
-                const int ci0 = isVeilFish ? 0 : pad;
-                const int ci1 = isVeilFish ? totalCols : (totalCols - pad);
-                int32_t bSxQ16 = startSxQ16 + sxStepQ16 * ci0;
                 const int xBase = left - pad;
-                if (rowInvMix < 16u) {
-                    for (int ci = ci0; ci < ci1; ++ci, bSxQ16 += sxStepQ16) {
-                        const int screenX = xBase + ci;
-                        if (unsigned(screenX) >= unsigned(W)) continue;
-                        const int sx = (bSxQ16 - int32_t(colTmpB[ci]) * 4096) >> 16;
-                        const int sy = baseSyInt - ((colTmpA[ci] + 8) >> 4);
-                        if (unsigned(sx) >= unsigned(srcW) || unsigned(sy) >= unsigned(srcH)) continue;
-                        const uint32_t packed = srcPix[sy * srcW + sx];
-                        if (packed >= 0x10000u) blendSrcPixelLit(dstRow[screenX], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk);
-                    }
-                } else if (!rMap) {
-                    for (int ci = ci0; ci < ci1; ++ci, bSxQ16 += sxStepQ16) {
-                        const int screenX = xBase + ci;
-                        if (unsigned(screenX) >= unsigned(W)) continue;
-                        const int sx = (bSxQ16 - int32_t(colTmpB[ci]) * 4096) >> 16;
-                        const int sy = baseSyInt - ((colTmpA[ci] + 8) >> 4);
-                        if (unsigned(sx) >= unsigned(srcW) || unsigned(sy) >= unsigned(srcH)) continue;
-                        const uint32_t packed = srcPix[sy * srcW + sx];
-                        if (packed < 0x10000u) continue;
-                        if ((packed & 0xF0000u) == 0xF0000u) { dstRow[screenX] = uint16_t(packed); continue; }
-                        const unsigned alpha = (packed >> 16) & 15u;
-                        const unsigned a16 = alpha + (alpha >> 3);
-                        const uint32_t s = packRgb565(uint16_t(packed));
-                        const uint32_t d = packRgb565(dstRow[screenX]);
-                        const uint32_t res = ((s * a16 + d * (16u - a16) + 0x01004008u) >> 4) & 0x07E0F81Fu;
-                        dstRow[screenX] = uint16_t(res | (res >> 16));
-                    }
-                } else {
-                    for (int ci = ci0; ci < ci1; ++ci, bSxQ16 += sxStepQ16) {
-                        const int screenX = xBase + ci;
-                        if (unsigned(screenX) >= unsigned(W)) continue;
-                        const int sx = (bSxQ16 - int32_t(colTmpB[ci]) * 4096) >> 16;
-                        const int sy = baseSyInt - ((colTmpA[ci] + 8) >> 4);
-                        if (unsigned(sx) >= unsigned(srcW) || unsigned(sy) >= unsigned(srcH)) continue;
-                        const uint32_t packed = srcPix[sy * srcW + sx];
-                        if (packed >= 0x10000u) blendSrcPixel(dstRow[screenX], packed, rMap, gMap, bMap);
+                const int ci0 = std::max(isVeilFish ? 0 : pad, -xBase);
+                const int ci1 = std::min(isVeilFish ? totalCols : (totalCols - pad), W - xBase);
+                if (ci0 < ci1) {
+                    int32_t bSxQ16 = startSxQ16 + sxStepQ16 * ci0;
+                    if (rowInvMix < 16u) {
+                        for (int ci = ci0; ci < ci1; ++ci, bSxQ16 += sxStepQ16) {
+                            const int sx = (bSxQ16 - int32_t(colTmpB[ci]) * 4096) >> 16;
+                            const int sy = baseSyInt - ((colTmpA[ci] + 8) >> 4);
+                            if (unsigned(sx) >= unsigned(srcW) || unsigned(sy) >= unsigned(srcH)) continue;
+                            const uint32_t packed = srcPix[sy * srcW + sx];
+                            if (packed >= 0x10000u) blendSrcPixelLit(dstRow[xBase + ci], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk);
+                        }
+                    } else if (!rMap) {
+                        for (int ci = ci0; ci < ci1; ++ci, bSxQ16 += sxStepQ16) {
+                            const int sx = (bSxQ16 - int32_t(colTmpB[ci]) * 4096) >> 16;
+                            const int sy = baseSyInt - ((colTmpA[ci] + 8) >> 4);
+                            if (unsigned(sx) >= unsigned(srcW) || unsigned(sy) >= unsigned(srcH)) continue;
+                            const uint32_t packed = srcPix[sy * srcW + sx];
+                            if (packed < 0x10000u) continue;
+                            if ((packed & 0xF0000u) == 0xF0000u) { dstRow[xBase + ci] = uint16_t(packed); continue; }
+                            const unsigned alpha = (packed >> 16) & 15u;
+                            const unsigned a16 = alpha + (alpha >> 3);
+                            const uint32_t s = packRgb565(uint16_t(packed));
+                            const uint32_t d = packRgb565(dstRow[xBase + ci]);
+                            const uint32_t res = ((s * a16 + d * (16u - a16) + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                            dstRow[xBase + ci] = uint16_t(res | (res >> 16));
+                        }
+                    } else {
+                        for (int ci = ci0; ci < ci1; ++ci, bSxQ16 += sxStepQ16) {
+                            const int sx = (bSxQ16 - int32_t(colTmpB[ci]) * 4096) >> 16;
+                            const int sy = baseSyInt - ((colTmpA[ci] + 8) >> 4);
+                            if (unsigned(sx) >= unsigned(srcW) || unsigned(sy) >= unsigned(srcH)) continue;
+                            const uint32_t packed = srcPix[sy * srcW + sx];
+                            if (packed >= 0x10000u) blendSrcPixel(dstRow[xBase + ci], packed, rMap, gMap, bMap);
+                        }
                     }
                 }
                 continue;
@@ -3123,17 +3119,18 @@ static AQ_IRAM void drawV4Sprite(uint16_t *p, const v4_sprites::Sprite &sp, int 
     if (!p || !sp.pixels) return;
     const int w = sp.width, h = sp.height;
     const int left = cx - w / 2, top = cy - h / 2;
+    const int dx0 = std::max(0, -left), dx1 = std::min(w, W - left);
+    if (dx0 >= dx1) return;
     const uint32_t tMul = tintMix16 ? (packRgb565(tintCol) * tintMix16 + 0x01004008u) : 0u;
     const unsigned tInv = 16u - tintMix16;
+    const int step = flipX ? -1 : 1;
+    const int sxStart = flipX ? (w - 1 - dx0) : dx0;
     for (int dy = 0; dy < h; ++dy) {
         const int sy = top + dy;
         if (sy < 26 || sy >= H) continue;
-        const int dx0 = std::max(0, -left), dx1 = std::min(w, W - left);
-        if (dx0 >= dx1) continue;
         const uint32_t *srcRow = sp.pixels + dy * w;
         uint16_t *dstRow = p + sy * W + left;
-        const int step = flipX ? -1 : 1;
-        int sx = flipX ? (w - 1 - dx0) : dx0;
+        int sx = sxStart;
         if (!rMap && tintMix16 == 0) {
             for (int dx = dx0; dx < dx1; ++dx, sx += step) {
                 const uint32_t packed = srcRow[sx];
@@ -3222,13 +3219,16 @@ static AQ_IRAM void drawV4SpriteAnchored(uint16_t *p, const v4_sprites::Sprite &
     const int dstH = std::max(4, h + squashY);
     const int top = bottomY - dstH;
     const float invH = 1.0f / float(std::max(1, dstH - 1));
+    const bool hasSway = (swayTip != 0.0f || waveAmp != 0.0f);
     for (int dy = 0; dy < dstH; ++dy) {
         const int sy = top + dy;
         if (sy < 20 || sy >= H || sy > maxBottomY) continue;
         const int srcY = std::min(h - 1, (dy * h) / dstH);
-        const float bend = 1.0f - float(dy) * invH; // 0 at root, 1 at top tip
-        const float quad = bend * bend;
-        const int rowShift = int(roundf(swayTip * quad + waveAmp * bend * fastSin(wavePhase + bend * 2.8f)));
+        int rowShift = 0;
+        if (hasSway) {
+            const float bend = 1.0f - float(dy) * invH; // 0 at root, 1 at top tip
+            rowShift = int(swayTip * bend * bend + waveAmp * bend * fastSin(wavePhase + bend * 2.8f) + 0.5f);
+        }
         const int left = cx - w / 2 + rowShift;
         const int dx0 = std::max(0, -left), dx1 = std::min(w, W - left);
         if (dx0 >= dx1) continue;
@@ -3496,27 +3496,37 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const float gR = tone == 1 ? 36.0f : (tone == 2 ? 82.0f : 74.0f);
         const float gG = tone == 1 ? 66.0f : (tone == 2 ? 44.0f : 50.0f);
         const float gB = tone == 1 ? 96.0f : (tone == 2 ? 68.0f : 24.0f);
-        // Seamless per-pixel smooth radial twilight-to-pearl bedside lamp gradient (ZERO banding steps!)
-        for (int y = 0; y < H; ++y) {
-            const float f = float(y) / float(H - 1);
+        // v21.0 4x Faster 2x2 Bayer Ordered-Dithered Radial Glow (19,200 vs 76,800 evals + velvet-smooth zero RGB565 banding!)
+        for (int y = 0; y < H; y += 2) {
+            const float f = float(y) * (1.0f / float(H - 1));
             const float baseR = (tone == 2 ? 12.0f : 8.0f) - f * 4.0f;
             const float baseG = 14.0f - f * 7.0f;
             const float baseB = (tone == 1 ? 32.0f : 28.0f) - f * 14.0f;
-            const float dy = float(y) - gy;
+            const float dy = float(y) + 0.5f - gy;
             const float dy2 = dy * dy * invRy2;
-            uint16_t *row = p + y * W;
-            for (int x = 0; x < W; ++x) {
-                const float dx = float(x) - gx;
+            uint16_t *row0 = p + y * W;
+            uint16_t *row1 = row0 + W;
+            for (int x = 0; x < W; x += 2) {
+                const float dx = float(x) + 0.5f - gx;
                 const float d2 = dx * dx * invRx2 + dy2;
-                float fall = 0.0f;
+                float rF = baseR, gF = baseG, bF = baseB;
                 if (d2 < 1.0f) {
                     const float u = 1.0f - d2;
-                    fall = u * u * glowAmp; // Smooth quartic Gaussian-like falloff
+                    const float fall = u * u * glowAmp;
+                    rF += gR * fall;
+                    gF += gG * fall;
+                    bF += gB * fall;
                 }
-                const uint8_t r = uint8_t(clampf(baseR + gR * fall, 0.0f, 255.0f));
-                const uint8_t g = uint8_t(clampf(baseG + gG * fall, 0.0f, 255.0f));
-                const uint8_t b = uint8_t(clampf(baseB + gB * fall, 0.0f, 255.0f));
-                row[x] = rgb(r, g, b);
+                const int ri = int(rF), gi = int(gF), bi = int(bF);
+                const auto dPx = [](int r, int g, int b, int d) -> uint16_t {
+                    return rgb(uint8_t(std::max(0, std::min(255, r + d))),
+                               uint8_t(std::max(0, std::min(255, g + (d >> 1)))),
+                               uint8_t(std::max(0, std::min(255, b + d))));
+                };
+                row0[x]     = dPx(ri, gi, bi, -3);
+                row0[x + 1] = dPx(ri, gi, bi,  2);
+                row1[x]     = dPx(ri, gi, bi,  1);
+                row1[x + 1] = dPx(ri, gi, bi, -2);
             }
         }
         const uint16_t innerCol = tone == 1 ? rgb(164, 232, 255)
@@ -3558,12 +3568,13 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const auto &tLbl = tone == 1 ? guide_text::bannerNightTone1
                              : tone == 2 ? guide_text::bannerNightTone2 : guide_text::bannerNightTone0;
             const int hx = (W - int(tLbl.w)) / 2;
-            blendEllipse(p, W / 2, 18, int(tLbl.w) / 2 + 12, 8, rgb(14, 22, 38), 10u);
+            blendEllipse(p, W / 2, 18, int(tLbl.w) / 2 + 11, 8, rgb(14, 22, 38), 10u);
             drawLabel(p, hx, 13, tLbl, coreCol);
-        } else if (boosted) {
+        } else if (boosted && (nightlightBoostUntil - time) < 6.1f && (nightlightBoostUntil - time) > 2.5f) {
+            // Brief whisper hint only for 3.5s on initial entry into Nightlight; tapping at 2 AM stays blissfully text-free!
             const auto &hLbl = guide_text::bannerNightlightHint;
             const int hx = (W - int(hLbl.w)) / 2;
-            blendEllipse(p, W / 2, 18, int(hLbl.w) / 2 + 12, 8, rgb(12, 20, 36), 8u);
+            blendEllipse(p, W / 2, 18, int(hLbl.w) / 2 + 11, 8, rgb(12, 20, 36), 8u);
             drawLabel(p, hx, 13, hLbl, coreCol);
         }
         if (includeHearts) drawHearts(p);

@@ -1,16 +1,41 @@
 #pragma once
+#include <cstring>
+#include <cstdlib>
+#include <cmath>
+#include <algorithm>
+#include "scene.h"
+#ifdef ARDUINO
 #include <Arduino.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <time.h>
-#include <cstring>
-#include <cstdlib>
-#include <cmath>
-#include "scene.h"
+#endif
 
 namespace aquarium {
+
+// Pure C++ 2-slot Dual Wi-Fi memory rotator: saving a new SSID promotes it to slot 1
+// and safely preserves the previous SSID in backup slot 2 (e.g., Home Wi-Fi + Mobile Hotspot)!
+inline void rotateDualWifiCredentials(char *primarySsid, size_t ssidCap, char *primaryPass, size_t passCap,
+                                      char *backupSsid, char *backupPass,
+                                      const char *newSsid, const char *newPass) {
+    if (!primarySsid || !primaryPass || !newSsid || !newSsid[0] || ssidCap < 2 || passCap < 2) return;
+    if (backupSsid && backupPass && primarySsid[0] && std::strcmp(primarySsid, newSsid) != 0) {
+        std::strncpy(backupSsid, primarySsid, ssidCap - 1);
+        backupSsid[ssidCap - 1] = '\0';
+        std::strncpy(backupPass, primaryPass, passCap - 1);
+        backupPass[passCap - 1] = '\0';
+    }
+    std::strncpy(primarySsid, newSsid, ssidCap - 1);
+    primarySsid[ssidCap - 1] = '\0';
+    if (newPass) {
+        std::strncpy(primaryPass, newPass, passCap - 1);
+        primaryPass[passCap - 1] = '\0';
+    } else {
+        primaryPass[0] = '\0';
+    }
+}
 
 struct NetSyncResult {
     bool connected = false;
@@ -39,6 +64,8 @@ inline bool parseJsonNumber(const char *json, const char *key, float &out) {
     out = v;
     return true;
 }
+
+#ifdef ARDUINO
 
 // One-shot zero-standby-power Wi-Fi sync: connects briefly, fetches NTP UTC+8 date/time +
 // real outdoor temperature & weather via IP geolocation + Open-Meteo, then turns Wi-Fi OFF!
@@ -162,14 +189,59 @@ inline NetSyncResult syncNtpAndWeather(const char *ssid, const char *pass,
     return res;
 }
 
-// On-demand SoftAP Captive Portal ("Aquarium-WiFi" at 192.168.4.1): lets the user configure Wi-Fi
-// right from their phone browser without a USB cable, then shuts AP & Wi-Fi completely OFF!
+// v21.0 Dual-Wi-Fi Auto-Fallback sync: tries Primary Wi-Fi first, seamlessly falls back to Backup Wi-Fi (e.g., Home + Hotspot)!
+inline NetSyncResult syncNtpAndWeatherDual(const char *primarySsid, const char *primaryPass,
+                                           const char *backupSsid, const char *backupPass,
+                                           void (*tickCb)() = nullptr, uint32_t timeoutMs = 9500,
+                                           volatile bool *cancelFlag = nullptr, bool *usedBackupOut = nullptr) {
+    if (usedBackupOut) *usedBackupOut = false;
+    NetSyncResult res{};
+    if (primarySsid && primarySsid[0]) {
+        res = syncNtpAndWeather(primarySsid, primaryPass, tickCb, timeoutMs, cancelFlag);
+    }
+    const bool cancelled = (cancelFlag && *cancelFlag);
+    if (!res.connected && !cancelled && backupSsid && backupSsid[0] &&
+        (!primarySsid || strcmp(backupSsid, primarySsid) != 0)) {
+        const uint32_t bTimeout = timeoutMs > 6500 ? 6500 : timeoutMs;
+        res = syncNtpAndWeather(backupSsid, backupPass, tickCb, bTimeout, cancelFlag);
+        if (res.connected && usedBackupOut) *usedBackupOut = true;
+    }
+    return res;
+}
+
+// On-demand SoftAP Captive Portal ("Aquarium-WiFi" at 192.168.4.1) with 1-tap nearby Wi-Fi scan picker!
 inline bool runWifiConfigPortal(char *outSsid, size_t ssidCap, char *outPass, size_t passCap,
                                 void (*tickCb)() = nullptr, bool (*cancelCb)() = nullptr,
-                                uint32_t timeoutMs = 180000) {
+                                uint32_t timeoutMs = 180000, const char *backupSsid = nullptr) {
     if (!outSsid || !outPass || ssidCap < 2 || passCap < 2) return false;
     WiFi.persistent(false);
     WiFi.disconnect(true, false);
+    // Quick pre-scan of nearby 2.4GHz networks (~1.2s) so user can 1-tap select SSID instead of typing!
+    struct ScannedNet { String ssid; int32_t rssi; };
+    ScannedNet nets[8]{};
+    int netCount = 0;
+    WiFi.mode(WIFI_STA);
+    if (tickCb) tickCb();
+    const int found = WiFi.scanNetworks(false, false, false, 160);
+    if (found > 0) {
+        for (int i = 0; i < found && netCount < 8; ++i) {
+            String s = WiFi.SSID(i);
+            s.trim();
+            if (s.length() == 0 || s.length() > 36) continue;
+            bool dup = false;
+            for (int j = 0; j < netCount; ++j) if (nets[j].ssid == s) { dup = true; break; }
+            if (dup) continue;
+            nets[netCount++] = {s, WiFi.RSSI(i)};
+        }
+        for (int a = 0; a < netCount; ++a) {
+            for (int b = a + 1; b < netCount; ++b) {
+                if (nets[b].rssi > nets[a].rssi) std::swap(nets[a], nets[b]);
+            }
+        }
+    }
+    WiFi.scanDelete();
+    if (tickCb) tickCb();
+
     WiFi.mode(WIFI_AP);
     if (!WiFi.softAP("Aquarium-WiFi")) {
         WiFi.mode(WIFI_OFF);
@@ -183,31 +255,61 @@ inline bool runWifiConfigPortal(char *outSsid, size_t ssidCap, char *outPass, si
 
     bool saved = false;
     String curSsid(outSsid);
+    String bakSsid(backupSsid ? backupSsid : "");
+    auto appendEsc = [](String &dst, const String &src) {
+        for (size_t i = 0; i < src.length(); ++i) {
+            char c = src[i];
+            if (c == '\'' || c == '"' || c == '<' || c == '>' || c == '&') continue;
+            dst += c;
+        }
+    };
     auto sendForm = [&]() {
         String html =
             "<!doctype html><html><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<title>电子鱼缸 Wi-Fi 配网</title>"
-            "<style>body{font-family:sans-serif;background:#e6f6f5;color:#272f4e;padding:24px;margin:0;}"
-            ".card{max-width:360px;margin:0 auto;background:#fffaf0;border:3px solid #272f4e;border-radius:18px;padding:20px;}"
-            "h2{margin:0 0 8px;text-align:center;}p{font-size:14px;color:#2c7080;text-align:center;margin:0 0 18px;}"
-            "label{display:block;font-weight:bold;margin:10px 0 4px;font-size:14px;}"
-            "input{width:100%;box-sizing:border-box;padding:10px 12px;border:2px solid #272f4e;border-radius:10px;font-size:16px;background:#fff;}"
-            "button{width:100%;margin-top:18px;padding:12px;border:2px solid #272f4e;border-radius:12px;background:#8eddc2;color:#272f4e;font-size:16px;font-weight:bold;}"
-            "</style></head><body><div class='card'><h2>🐟 电子鱼缸配网</h2>"
-            "<p>保存后将自动同步北京时间与实时室外天气，平时自动关闭 Wi-Fi 省电。</p>"
-            "<form method='POST' action='/save'>"
-            "<label>Wi-Fi / 热点名称 (SSID)</label>"
-            "<input name='s' maxlength='38' required placeholder='例如: cococo' value='";
-        for (size_t i = 0; i < curSsid.length(); ++i) {
-            char c = curSsid[i];
-            if (c == '\'' || c == '"' || c == '<' || c == '>') continue;
-            html += c;
+            "<title>口袋鱼缸 Wi-Fi 配网</title>"
+            "<style>body{font-family:sans-serif;background:#e6f6f5;color:#272f4e;padding:20px;margin:0;}"
+            ".card{max-width:360px;margin:0 auto;background:#fffaf0;border:2px solid #272f4e;border-radius:18px;padding:18px;}"
+            "h2{margin:0 0 6px;text-align:center;}p{font-size:13px;color:#2c7080;text-align:center;margin:0 0 12px;}"
+            ".nets{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;}"
+            ".chip{padding:6px 10px;border:1.5px solid #272f4e;border-radius:99px;background:#eaf8fa;font-size:12.5px;font-weight:bold;color:#272f4e;cursor:pointer;}"
+            "label{display:block;font-weight:bold;margin:8px 0 4px;font-size:13.5px;}"
+            "input{width:100%;box-sizing:border-box;padding:10px 12px;border:2px solid #272f4e;border-radius:10px;font-size:15px;background:#fff;}"
+            "button.go{width:100%;margin-top:16px;padding:12px;border:2px solid #272f4e;border-radius:12px;background:#8eddc2;color:#272f4e;font-size:15.5px;font-weight:bold;}"
+            ".bak{margin-top:10px;font-size:12px;color:#5a7c88;text-align:center;}"
+            "</style></head><body><div class='card'><h2>🐟 口袋鱼缸配网</h2>"
+            "<p>支持双 Wi-Fi 记忆，平时关闭无线零耗电</p>";
+        if (netCount > 0) {
+            html += "<div class='nets'>";
+            for (int i = 0; i < netCount; ++i) {
+                const char *bars = nets[i].rssi >= -62 ? "▂▄▆" : (nets[i].rssi >= -76 ? "▂▄" : "▂");
+                html += "<button type='button' class='chip' onclick=\"pick('";
+                appendEsc(html, nets[i].ssid);
+                html += "')\">";
+                html += bars;
+                html += " ";
+                appendEsc(html, nets[i].ssid);
+                html += "</button>";
+            }
+            html += "</div>";
         }
         html +=
+            "<form method='POST' action='/save'>"
+            "<label>Wi-Fi / 热点名称 (SSID)</label>"
+            "<input id='ssid' name='s' maxlength='38' required placeholder='轻点上方热点或手动输入' value='";
+        appendEsc(html, curSsid);
+        html +=
             "'><label>Wi-Fi 密码</label>"
-            "<input name='p' type='password' maxlength='64' placeholder='无密码可留空'>"
-            "<button type='submit'>保存并立即同步</button></form></div></body></html>";
+            "<input id='pw' name='p' type='password' maxlength='64' placeholder='无密码可留空'>"
+            "<button class='go' type='submit'>保存并立即同步</button></form>";
+        if (bakSsid.length() > 0) {
+            html += "<div class='bak'>已记住备用网络: ";
+            appendEsc(html, bakSsid);
+            html += "</div>";
+        }
+        html +=
+            "<script>function pick(s){document.getElementById('ssid').value=s;document.getElementById('pw').focus();}</script>"
+            "</div></body></html>";
         server.send(200, "text/html; charset=utf-8", html);
     };
 
@@ -261,4 +363,5 @@ inline bool runWifiConfigPortal(char *outSsid, size_t ssidCap, char *outPass, si
     return saved;
 }
 
+#endif // ARDUINO
 }

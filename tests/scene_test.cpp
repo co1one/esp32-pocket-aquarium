@@ -12,6 +12,7 @@
 #include "../src/phone_studio.h"
 #include "../src/mini_qr.h"
 #include "../src/audio_store.h"
+#include "../src/wifi_weather.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -5655,4 +5656,77 @@ static void testV200LtsCraftPerfection() {
     }
 }
 
-int main(){testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV210QuietLuxuryAndEndurance() {
+    using namespace aquarium;
+    std::vector<uint16_t> px(W * H, 0);
+
+    // 1. Dual Wi-Fi 2-Slot Credential Rotation (Home + Mobile Hotspot seamless auto-fallback memory!)
+    {
+        char pSsid[40] = "cococo", pPass[68] = "1234567890";
+        char bSsid[40] = "", bPass[68] = "";
+        rotateDualWifiCredentials(pSsid, sizeof(pSsid), pPass, sizeof(pPass), bSsid, bPass, "Home_WiFi", "homepass");
+        assert(std::strcmp(pSsid, "Home_WiFi") == 0 && std::strcmp(pPass, "homepass") == 0);
+        assert(std::strcmp(bSsid, "cococo") == 0 && std::strcmp(bPass, "1234567890") == 0);
+        // Updating password for the same primary SSID preserves backup slot intact!
+        rotateDualWifiCredentials(pSsid, sizeof(pSsid), pPass, sizeof(pPass), bSsid, bPass, "Home_WiFi", "newpass");
+        assert(std::strcmp(pSsid, "Home_WiFi") == 0 && std::strcmp(pPass, "newpass") == 0);
+        assert(std::strcmp(bSsid, "cococo") == 0 && std::strcmp(bPass, "1234567890") == 0);
+        // Adding a 3rd network rotates Home_WiFi into backup!
+        rotateDualWifiCredentials(pSsid, sizeof(pSsid), pPass, sizeof(pPass), bSsid, bPass, "Office_24G", "off123");
+        assert(std::strcmp(pSsid, "Office_24G") == 0 && std::strcmp(bSsid, "Home_WiFi") == 0);
+    }
+
+    // 2. 80 MHz Bedside Nightlight Battery Endurance Model + 4x Bayer-Dithered Radial Glow!
+    {
+        const uint16_t dayMin = estimateBatteryMinutes(80, 50.0f, false, false);
+        const uint16_t ecoMin = estimateBatteryMinutes(80, 35.0f, true, false);
+        const uint16_t nlMin  = estimateBatteryMinutes(80, 8.0f, false, true);
+        assert(ecoMin > dayMin && nlMin > dayMin * 2u);
+
+        Scene s(2101u);
+        s.applyClockMinutes(23 * 60 + 30, true);
+        s.setPureView(PureViewMode::Nightlight);
+        std::vector<uint16_t> f0(W * H, 0), f1(W * H, 0), f2(W * H, 0);
+        s.setNightlightColorTone(0); drawAquarium(f0.data(), s, nullptr);
+        s.setNightlightColorTone(1); drawAquarium(f1.data(), s, nullptr);
+        s.setNightlightColorTone(2); drawAquarium(f2.data(), s, nullptr);
+        assert(f0 != f1 && f1 != f2 && f0 != f2);
+    }
+
+    // 3. Quiet-Luxury Frosted Glass Micro-Pill Toast (silences chatty ambient clutter; keeps refined whispers!)
+    {
+        Scene s(2102u);
+        s.applyCalendarDate({2026, 12, 21});
+        s.applyClockMinutes(10 * 60 + 15, true);
+        std::vector<uint16_t> clean(W * H, 0), afterKnock(W * H, 0), withJuke(W * H, 0), withNightToast(W * H, 0);
+        drawAquarium(clean.data(), s, nullptr);
+        // Chatty ambient events (gentle knock, air stone cycle, lotus) do NOT spam text banners over water!
+        s.cycleAirStoneMode();
+        assert(s.airBannerActive());
+        drawAquarium(afterKnock.data(), s, nullptr);
+        // Top toast strip (y=39..57) remains pure unobstructed aquarium water!
+        bool stripIdentical = true;
+        for (int y = 40; y < 56; ++y) {
+            for (int x = 100; x < 220; ++x) {
+                if (clean[y * W + x] != afterKnock[y * W + x]) { stripIdentical = false; break; }
+            }
+        }
+        assert(stripIdentical);
+
+        // High-signal frosted-glass whisper (e.g. Jukebox track title) renders cleanly in day AND night!
+        s.showJukeboxTrackBanner(1, false);
+        drawAquarium(withJuke.data(), s, nullptr);
+        assert(withJuke != clean);
+
+        s.setQuiet(true, true);
+        s.applyOfflineEcoElapsed(180);
+        drawAquarium(withNightToast.data(), s, nullptr);
+        assert(withNightToast != withJuke);
+
+        HardwareDiagView dv{};
+        dv.fps = 35.8f; dv.customAudioCount = 3;
+        drawDiagnosticsCard(px.data(), dv, 1.5f);
+    }
+}
+
+int main(){testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

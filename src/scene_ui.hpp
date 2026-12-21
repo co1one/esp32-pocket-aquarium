@@ -924,439 +924,173 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         roundedCard(pixels, bx + 10, by + 20, bw - 20, 6, 3, rgb(218, 232, 232));
         const int fill = std::max(4, int((bw - 20) * clampf(power->shutdownHold, 0.0f, 1.0f)));
         roundedCard(pixels, bx + 10, by + 20, fill, 6, 3, rgb(242, 132, 118));
-    } else if (hideForPomo) {
-        // Keep the Clock/Pomodoro popup clean and unobstructed by floating scene banners!
-    } else if (power && !power->usbPowered && power->batteryPresent && power->percent >= 0 && power->percent <= 12 &&
-               fmodf(scene.time, 18.0f) < 7.0f) {
-        // v11.0 Critical Low-Battery Urgent Banner (<=12% pure battery!)
-        const int bw = guide_text::critBatWarn.w + 18, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        const bool blink = (int(scene.time * 4.0f) & 1) == 0;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(198, 42, 48));
-        roundedCard(pixels, bx, by, bw, bh, 8, blink ? rgb(255, 224, 218) : rgb(255, 240, 226));
-        drawLabel(pixels, bx + 9, by + (bh - guide_text::critBatWarn.h) / 2,
-                  guide_text::critBatWarn, rgb(186, 36, 44));
-    } else if (power && power->lowBattery && fmodf(scene.time, 30.0f) < 6.0f) {
-        const int bw = guide_text::lowBatWarn.w + 18, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 234, 226));
-        drawLabel(pixels, bx + 9, by + (bh - guide_text::lowBatWarn.h) / 2,
-                  guide_text::lowBatWarn, rgb(186, 56, 54));
-    } else if (scene.cacheClearedBannerActive()) {
-        const auto &cLbl = guide_text::bannerCacheCleared;
-        const int bw = cLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(212, 246, 232));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - cLbl.h) / 2, cLbl, rgb(39, 47, 78));
-    } else if (scene.randomizeBannerActive()) {
-        const auto &rLbl = guide_text::bannerRandomTank;
-        const int bw = rLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 206));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - rLbl.h) / 2, rLbl, rgb(39, 47, 78));
-    } else if (scene.dailyGoalBannerActive()) {
-        const auto &dgLbl = guide_text::dailyGoalDoneBanner;
-        const int bw = dgLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 198));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - dgLbl.h) / 2, dgLbl, rgb(39, 47, 78));
-    } else if (scene.badgeBannerActive()) {
-        const auto &bLbl = guide_text::badgeUnlockBanner;
-        const int bw = bLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(196, 134, 34));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 194));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - bLbl.h) / 2, bLbl, rgb(39, 47, 78));
-    } else if (scene.alarmWakeBannerActive()) {
-        const auto &wLbl = guide_text::bannerAlarmWake;
-        const int bw = wLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(232, 138, 64));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 206));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - wLbl.h) / 2, wLbl, rgb(39, 47, 78));
-    } else if (scene.hideSeekBannerActive()) {
-        const uint8_t hk = scene.hideSeekBannerKind();
-        const auto &hLbl = hk == 0 ? guide_text::bannerHideStart
-                         : hk == 1 ? guide_text::bannerHideFound
-                         : hk == 2 ? guide_text::bannerHideWin : guide_text::bannerHideOver;
-        const int bw = hLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, hk == 2 ? rgb(255, 244, 194) : rgb(216, 248, 238));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - hLbl.h) / 2, hLbl, rgb(39, 47, 78));
-    } else if (scene.hideSeekActive()) {
-        // Compact live Hide-and-Seek score & countdown pill: [★ 捉迷藏 2/4 · 14s]
-        char hsTxt[20];
-        snprintf(hsTxt, sizeof(hsTxt), "%u/%u %us", unsigned(scene.hideSeekFoundCount()),
-                 unsigned(scene.hideSeekTotalCount()), unsigned(ceilf(scene.hideSeekRemainingSec())));
-        const int tw = asciiTextWidth(hsTxt, 1);
-        const int bw = int(guide_text::lblHideSeek.w) + tw + 30;
-        const int bh = 22;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 9, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 7, rgb(255, 248, 224));
-        drawStarBadge(pixels, bx + 10, by + 11, true);
-        drawLabel(pixels, bx + 19, by + (bh - int(guide_text::lblHideSeek.h)) / 2, guide_text::lblHideSeek, rgb(39, 47, 78));
-        drawAsciiText(pixels, bx + 24 + int(guide_text::lblHideSeek.w), by + 7, hsTxt, rgb(44, 112, 128), 1);
-    } else if (scene.usbBannerActive()) {
-        if (scene.usbBannerIsCharging()) {
-            const auto &uLbl = guide_text::bannerUsbCharge;
-            const int bw = uLbl.w + 26, bh = 24;
-            const int bx = bannerX(bw), by = bannerY;
-            roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-            roundedCard(pixels, bx, by, bw, bh, 8, rgb(206, 248, 224));
-            drawStarBadge(pixels, bx + 11, by + 12, true);
-            drawLabel(pixels, bx + 20, by + (bh - uLbl.h) / 2, uLbl, rgb(39, 47, 78));
-        } else {
-            char estTxt[12];
-            const uint16_t em = scene.usbBannerEstMinutes();
-            if (em >= 60) snprintf(estTxt, sizeof(estTxt), "~%u.%uh", unsigned(em / 60), unsigned((em % 60) / 6));
-            else if (em > 0) snprintf(estTxt, sizeof(estTxt), "~%um", unsigned(em));
-            else snprintf(estTxt, sizeof(estTxt), "...");
-            const int tw = asciiTextWidth(estTxt, 1);
-            const auto &bLbl = guide_text::bannerBatUnplug;
-            const int bw = bLbl.w + tw + 24, bh = 24;
-            const int bx = bannerX(bw), by = bannerY;
-            roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-            roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 206));
-            drawLabel(pixels, bx + 9, by + (bh - bLbl.h) / 2, bLbl, rgb(39, 47, 78));
-            drawAsciiText(pixels, bx + 13 + int(bLbl.w), by + 8, estTxt, rgb(44, 112, 128), 1);
-        }
-    } else if (scene.pcNoticeBannerActive()) {
-        const auto &pLbl = guide_text::bannerPcNotice;
-        const char *tag = scene.pcNoticeTag();
-        const int tagW = (tag && tag[0]) ? (asciiTextWidth(tag, 1) + 8) : 0;
-        const int bw = std::min(W - 12, int(pLbl.w) + tagW + 26), bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(206, 238, 255));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - pLbl.h) / 2, pLbl, rgb(39, 47, 78));
-        if (tag && tag[0] && bx + 24 + int(pLbl.w) + tagW <= bx + bw) {
-            drawAsciiText(pixels, bx + 24 + int(pLbl.w), by + 8, tag, rgb(44, 112, 128), 1);
-        }
-    } else if (scene.jukeBannerActive()) {
-        const uint8_t jt = scene.jukeBannerTrack();
-        const auto &jLbl = jt == 0 ? guide_text::jukeBanner0
-                         : jt == 1 ? guide_text::jukeBanner1
-                         : jt == 2 ? guide_text::jukeBanner2
-                         : jt == 3 ? guide_text::jukeBannerCustom1
-                         : jt == 4 ? guide_text::jukeBannerCustom2
-                         : jt == 5 ? guide_text::jukeBannerCustom3 : guide_text::jukeBannerCustom;
-        const int bw = jLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 202));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - jLbl.h) / 2, jLbl, rgb(39, 47, 78));
-    } else if (scene.ringDiveBannerActive()) {
-        const auto &rLbl = guide_text::bannerRingDive;
-        const int bw = rLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(214, 248, 240));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - rLbl.h) / 2, rLbl, rgb(39, 47, 78));
-    } else if (scene.noseKissBannerActive()) {
-        const auto &kLbl = guide_text::bannerNoseKiss;
-        const int bw = kLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 232, 236));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - kLbl.h) / 2, kLbl, rgb(39, 47, 78));
-    } else if (scene.gentleKnockBannerActive()) {
-        const auto &gLbl = guide_text::bannerGentleKnock;
-        const int bw = gLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(224, 246, 255));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - gLbl.h) / 2, gLbl, rgb(39, 47, 78));
-    } else if (scene.lotusBannerActive()) {
-        const auto &lLbl = guide_text::bannerLotusPop;
-        const int bw = lLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 232, 242));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - lLbl.h) / 2, lLbl, rgb(39, 47, 78));
-    } else if (scene.awayDiaryBannerActive()) {
-        const uint8_t ak = scene.awayDiaryType();
-        const auto &aLbl = ak == 1 ? guide_text::bannerAwayEgg
-                         : ak == 2 ? guide_text::bannerAwayGrowth : guide_text::bannerAwayClean;
-        const int bw = aLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 214));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - aLbl.h) / 2, aLbl, rgb(39, 47, 78));
-    } else if (scene.ecoBannerActive()) {
-        const uint8_t ek = scene.ecoBannerType();
-        const auto &eLbl = ek == 1 ? guide_text::bannerEcoBloom
-                         : ek == 2 ? guide_text::bannerEcoTrim
-                         : ek == 3 ? guide_text::bannerEcoEggLay
-                         : ek == 4 ? guide_text::bannerEcoEggHatch
-                         : ek == 5 ? guide_text::bannerEcoFryGrad : guide_text::bannerEcoEggCare;
-        const uint16_t eBg = ek == 1 ? rgb(255, 238, 242)
-                           : ek == 2 ? rgb(212, 248, 220)
-                           : ek == 4 ? rgb(255, 244, 198)
-                           : ek == 5 ? rgb(255, 234, 194) : rgb(222, 248, 246);
-        const int bw = eLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, eBg);
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - eLbl.h) / 2, eLbl, rgb(39, 47, 78));
-    } else if (scene.snapSavedBannerActive()) {
-        const auto &sLbl = guide_text::bannerSnapSaved;
-        const int bw = sLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 204));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - sLbl.h) / 2, sLbl, rgb(39, 47, 78));
-    } else if (scene.breakDoneBannerActive()) {
-        const auto &bLbl = guide_text::bannerBreakDone;
-        const int bw = bLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(206, 248, 226));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - bLbl.h) / 2, bLbl, rgb(39, 47, 78));
-    } else if (scene.focusRewardBannerActive()) {
-        const auto &fLbl = guide_text::bannerFocusReward;
-        const int bw = fLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(216, 132, 42));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 194));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - fLbl.h) / 2, fLbl, rgb(39, 47, 78));
-    } else if (scene.favGreetBannerActive()) {
-        const auto &gLbl = guide_text::bannerFavGreet;
-        const int bw = gLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 232, 238));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - gLbl.h) / 2, gLbl, rgb(39, 47, 78));
-    } else if (scene.pearlMarbleBannerActive()) {
-        const auto &pLbl = guide_text::bannerPearlMarble;
-        const int bw = pLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(228, 248, 255));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - pLbl.h) / 2, pLbl, rgb(39, 47, 78));
-    } else if (scene.chimeConcertBannerActive()) {
-        const auto &cLbl = guide_text::bannerChimeConcert;
-        const int bw = cLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 236, 246));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - cLbl.h) / 2, cLbl, rgb(39, 47, 78));
-    } else if (scene.hourlyParadeBannerActive()) {
-        const auto &pLbl = guide_text::bannerParade;
-        const int bw = pLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 206));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - pLbl.h) / 2, pLbl, rgb(39, 47, 78));
-    } else if (scene.currentWaveBannerActive()) {
-        const auto &wLbl = guide_text::bannerCurrentWave;
-        const int bw = wLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(208, 248, 252));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - wLbl.h) / 2, wLbl, rgb(39, 47, 78));
-    } else if (scene.dailyFortuneBannerActive()) {
-        static const guide_text::Label *const fortunes[8] = {
-            &guide_text::fortune0, &guide_text::fortune1, &guide_text::fortune2, &guide_text::fortune3,
-            &guide_text::fortune4, &guide_text::fortune5, &guide_text::fortune6, &guide_text::fortune7,
+    } else if (!hideForPomo) {
+        // v21.0 Quiet-Luxury Frosted Glass Micro-Pill Toast: 19px translucent glass capsule + 1px hairline sheen + 2px jewel dot!
+        const bool darkGlass = scene.isQuiet() || scene.daylightLevel() < 0.45f;
+        const auto drawFrostedPill = [&](int bx, int by, int bw, int bh, uint16_t fillCol, uint16_t rimCol,
+                                         unsigned fillA, unsigned rimA) {
+            const int r = bh / 2;
+            for (int dy = 0; dy < bh; ++dy) {
+                const int yy = by + dy;
+                if (yy < 0 || yy >= H) continue;
+                int inset = 0;
+                if (dy < r) {
+                    const int d = r - dy;
+                    inset = r - int(sqrtf(float(r * r - d * d)) + 0.5f);
+                } else if (dy >= bh - r) {
+                    const int d = dy - (bh - 1 - r);
+                    inset = r - int(sqrtf(float(r * r - d * d)) + 0.5f);
+                }
+                const int x0 = std::max(0, bx + inset);
+                const int x1 = std::min(W - 1, bx + bw - 1 - inset);
+                if (x0 > x1) continue;
+                uint16_t *row = pixels + yy * W;
+                if (dy == 0 || dy == bh - 1) {
+                    blendSpanFast(row, x0, x1, packRgb565(rimCol) * rimA + 0x01004008u, 16u - rimA);
+                } else {
+                    blendPixel(row[x0], rimCol, rimA);
+                    if (x1 > x0) blendPixel(row[x1], rimCol, rimA);
+                    if (x1 - 1 >= x0 + 1) {
+                        const unsigned a = (dy == 1) ? std::min(15u, fillA + 1u) : fillA;
+                        blendSpanFast(row, x0 + 1, x1 - 1, packRgb565(fillCol) * a + 0x01004008u, 16u - a);
+                    }
+                }
+            }
         };
-        const auto &fLbl = *fortunes[scene.dailyFortuneIndex() % 8u];
-        const int bw = fLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(176, 98, 72));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 249, 232));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - fLbl.h) / 2, fLbl, rgb(64, 48, 42));
-    } else if (scene.paperBoatBannerActive()) {
-        const auto &bLbl = guide_text::bannerPaperBoat;
-        const int bw = bLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 248, 224));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - bLbl.h) / 2, bLbl, rgb(39, 47, 78));
-    } else if (scene.snailBannerActive()) {
-        const auto &sLbl = guide_text::bannerSnailClean;
-        const int bw = sLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(212, 248, 232));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - sLbl.h) / 2, sLbl, rgb(39, 47, 78));
-    } else if (scene.bestFriendsBannerActive()) {
-        const auto &fLbl = guide_text::bannerBestFriends;
-        const int bw = fLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 232, 238));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - fLbl.h) / 2, fLbl, rgb(39, 47, 78));
-    } else if (scene.airBannerActive()) {
-        const uint8_t am = scene.airBannerMode();
-        const auto &aLbl = am == 0 ? guide_text::bannerAirOff
-                         : am == 1 ? guide_text::bannerAirSoft : guide_text::bannerAirRich;
-        const int bw = aLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, am == 0 ? rgb(228, 238, 240) : rgb(206, 246, 250));
-        drawStarBadge(pixels, bx + 11, by + 12, am > 0);
-        drawLabel(pixels, bx + 20, by + (bh - aLbl.h) / 2, aLbl, rgb(39, 47, 78));
-    } else if (scene.studioSyncedBannerActive()) {
-        const auto &sLbl = guide_text::studioSyncedBanner;
-        const int bw = sLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(206, 246, 226));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - sLbl.h) / 2, sLbl, rgb(39, 47, 78));
-    } else if (scene.backupRestoredBannerActive()) {
-        const auto &rLbl = guide_text::backupRestoredBanner;
-        const int bw = rLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 242, 206));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - rLbl.h) / 2, rLbl, rgb(39, 47, 78));
-    } else if (scene.starWishBannerActive()) {
-        const auto &wLbl = guide_text::starWishBanner;
-        const int bw = wLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 204));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - wLbl.h) / 2, wLbl, rgb(39, 47, 78));
-    } else if (scene.chestBannerActive()) {
-        const auto &cLbl = guide_text::chestTreasureBanner;
-        const int bw = cLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 198));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - cLbl.h) / 2, cLbl, rgb(39, 47, 78));
-    } else if (scene.hermitBannerActive()) {
-        const auto &hLbl = guide_text::hermitSwapBanner;
-        const int bw = hLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 238, 244));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - hLbl.h) / 2, hLbl, rgb(39, 47, 78));
-    } else if (scene.sandTreasureBannerActive()) {
-        const auto &tLbl = guide_text::sandTreasureBanner;
-        const int bw = tLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 206));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - tLbl.h) / 2, tLbl, rgb(44, 112, 128));
-    } else if (scene.luckyPearlBannerActive()) {
-        const auto &pLbl = scene.luckyPearlKind() == 0 ? guide_text::pearlFortune0
-                         : scene.luckyPearlKind() == 1 ? guide_text::pearlFortune1
-                         : scene.luckyPearlKind() == 2 ? guide_text::pearlFortune2 : guide_text::pearlFortune3;
-        const int bw = pLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 242, 246));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - pLbl.h) / 2, pLbl, rgb(39, 47, 78));
-    } else if (scene.hydrateDoneBannerActive()) {
-        const int bw = guide_text::hydrateDone.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(206, 244, 250));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - guide_text::hydrateDone.h) / 2, guide_text::hydrateDone, rgb(39, 47, 78));
-    } else if (scene.shortTimerDoneBannerActive()) {
-        const int bw = guide_text::shortTimerDone.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 244, 206));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - guide_text::shortTimerDone.h) / 2, guide_text::shortTimerDone, rgb(39, 47, 78));
-    } else if (scene.pomodoroDoneBannerActive()) {
-        const int bw = guide_text::pomoDone.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 240, 224));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - guide_text::pomoDone.h) / 2, guide_text::pomoDone, rgb(39, 47, 78));
-    } else if (scene.musicBannerActive()) {
-        const int bw = guide_text::musicDone.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 246, 214));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - guide_text::musicDone.h) / 2, guide_text::musicDone, rgb(39, 47, 78));
-    } else if (scene.mistCleanBannerActive()) {
-        const int bw = guide_text::mistClean.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(216, 248, 242));
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - guide_text::mistClean.h) / 2, guide_text::mistClean, rgb(39, 47, 78));
-    } else if (scene.discoveryBannerActive()) {
-        const int bw = guide_text::badgeNew.w + 24, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 248, 218));
-        drawStarBadge(pixels, bx + 10, by + 12, true);
-        drawLabel(pixels, bx + 18, by + (bh - guide_text::badgeNew.h) / 2, guide_text::badgeNew, rgb(39, 47, 78));
-    } else if (scene.activeSyncBanner() != SyncBanner::None) {
-        const auto sb = scene.activeSyncBanner();
-        const auto &lbl = sb == SyncBanner::SyncOk ? guide_text::syncOkBanner
-                        : sb == SyncBanner::NeedWifi ? guide_text::syncNeedWifi : guide_text::syncFailBanner;
-        const uint16_t bgCol = sb == SyncBanner::SyncOk ? rgb(210, 246, 224) : rgb(255, 236, 218);
-        const int bw = lbl.w + 22, bh = 24;
-        const int bx = bannerX(bw), by = 39;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        roundedCard(pixels, bx, by, bw, bh, 8, bgCol);
-        drawLabel(pixels, bx + 11, by + (bh - lbl.h) / 2, lbl, rgb(39, 47, 78));
-    } else if (scene.greetingBannerActive()) {
-        const uint8_t gk = scene.greetingKind();
-        const auto &gLbl = gk == 0 ? guide_text::greetMorning
-                         : gk == 1 ? guide_text::greetNoon
-                         : gk == 2 ? guide_text::greetEvening
-                         : gk == 3 ? guide_text::greetNight
-                         : gk == 4 ? guide_text::greetReunion
-                         : gk == 5 ? guide_text::greetCold
-                         : gk == 6 ? guide_text::greetRain
-                         : gk == 7 ? guide_text::greetXmas
-                         : gk == 9 ? guide_text::greetUmbrella : guide_text::greetNewYear;
-        const int bw = gLbl.w + 26, bh = 24;
-        const int bx = bannerX(bw), by = bannerY;
-        roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
-        const uint16_t gBg = (gk == 7 || gk == 8) ? rgb(255, 238, 224)
-                           : (gk == 5 || gk == 6 || gk == 9) ? rgb(228, 246, 254) : rgb(255, 250, 234);
-        roundedCard(pixels, bx, by, bw, bh, 8, gBg);
-        drawStarBadge(pixels, bx + 11, by + 12, true);
-        drawLabel(pixels, bx + 20, by + (bh - gLbl.h) / 2, gLbl, rgb(39, 47, 78));
+        const auto drawToast = [&](const guide_text::Label &lbl, uint16_t dotCol, const char *extraAscii = nullptr,
+                                   bool urgent = false) {
+            const int extraW = (extraAscii && extraAscii[0]) ? (asciiTextWidth(extraAscii, 1) + 6) : 0;
+            const int bh = 19;
+            const int bw = std::min(W - 16, int(lbl.w) + extraW + 22);
+            const int bx = bannerX(bw);
+            const int by = bannerY;
+            const uint16_t bgCol = urgent ? (darkGlass ? rgb(78, 26, 32) : rgb(255, 232, 228))
+                                 : (darkGlass ? rgb(18, 32, 50) : rgb(252, 251, 246));
+            const uint16_t rimCol = urgent ? rgb(224, 96, 86)
+                                  : (darkGlass ? rgb(146, 206, 226) : rgb(134, 182, 194));
+            const uint16_t txtCol = urgent ? (darkGlass ? rgb(255, 214, 206) : rgb(176, 44, 44))
+                                  : (darkGlass ? rgb(238, 248, 254) : rgb(39, 52, 74));
+            const uint16_t subCol = darkGlass ? rgb(170, 220, 236) : rgb(58, 120, 134);
+            drawFrostedPill(bx, by, bw, bh, bgCol, rimCol, darkGlass ? 11u : 12u, darkGlass ? 6u : 7u);
+            ellipse(pixels, bx + 9, by + bh / 2, 2, 2, dotCol);
+            drawLabel(pixels, bx + 16, by + (bh - int(lbl.h)) / 2, lbl, txtCol);
+            if (extraAscii && extraAscii[0] && bx + 20 + int(lbl.w) + extraW - 6 <= bx + bw) {
+                drawAsciiText(pixels, bx + 20 + int(lbl.w), by + (bh - 7) / 2, extraAscii, subCol, 1);
+            }
+        };
+        const uint16_t dotGold  = rgb(244, 186, 68);
+        const uint16_t dotMint  = rgb(88, 204, 158);
+        const uint16_t dotCoral = rgb(242, 122, 108);
+        const uint16_t dotSky   = rgb(96, 186, 228);
+
+        if (power && !power->usbPowered && power->batteryPresent && power->percent >= 0 && power->percent <= 12 &&
+            fmodf(scene.time, 18.0f) < 6.0f) {
+            drawToast(guide_text::critBatWarn, rgb(232, 68, 68), nullptr, true);
+        } else if (power && power->lowBattery && fmodf(scene.time, 36.0f) < 4.5f) {
+            drawToast(guide_text::lowBatWarn, rgb(232, 104, 88), nullptr, true);
+        } else if (scene.cacheClearedBannerActive()) {
+            drawToast(guide_text::bannerCacheCleared, dotMint);
+        } else if (scene.randomizeBannerActive()) {
+            drawToast(guide_text::bannerRandomTank, dotGold);
+        } else if (scene.dailyGoalBannerActive()) {
+            drawToast(guide_text::dailyGoalDoneBanner, dotGold);
+        } else if (scene.badgeBannerActive()) {
+            drawToast(guide_text::badgeUnlockBanner, dotGold);
+        } else if (scene.alarmWakeBannerActive()) {
+            drawToast(guide_text::bannerAlarmWake, dotGold);
+        } else if (scene.hideSeekBannerActive()) {
+            const uint8_t hk = scene.hideSeekBannerKind();
+            const auto &hLbl = hk == 0 ? guide_text::bannerHideStart
+                             : hk == 1 ? guide_text::bannerHideFound
+                             : hk == 2 ? guide_text::bannerHideWin : guide_text::bannerHideOver;
+            drawToast(hLbl, hk == 2 ? dotGold : dotMint);
+        } else if (scene.hideSeekActive()) {
+            char hsTxt[20];
+            snprintf(hsTxt, sizeof(hsTxt), "%u/%u %us", unsigned(scene.hideSeekFoundCount()),
+                     unsigned(scene.hideSeekTotalCount()), unsigned(ceilf(scene.hideSeekRemainingSec())));
+            drawToast(guide_text::lblHideSeek, dotGold, hsTxt);
+        } else if (scene.usbBannerActive()) {
+            if (scene.usbBannerIsCharging()) {
+                drawToast(guide_text::bannerUsbCharge, dotMint);
+            } else {
+                char estTxt[12];
+                const uint16_t em = scene.usbBannerEstMinutes();
+                if (em >= 60) snprintf(estTxt, sizeof(estTxt), "~%u.%uh", unsigned(em / 60), unsigned((em % 60) / 6));
+                else if (em > 0) snprintf(estTxt, sizeof(estTxt), "~%um", unsigned(em));
+                else snprintf(estTxt, sizeof(estTxt), "...");
+                drawToast(guide_text::bannerBatUnplug, dotGold, estTxt);
+            }
+        } else if (scene.pcNoticeBannerActive()) {
+            drawToast(guide_text::bannerPcNotice, dotSky, scene.pcNoticeTag());
+        } else if (scene.jukeBannerActive()) {
+            const uint8_t jt = scene.jukeBannerTrack();
+            const auto &jLbl = jt == 0 ? guide_text::jukeBanner0
+                             : jt == 1 ? guide_text::jukeBanner1
+                             : jt == 2 ? guide_text::jukeBanner2
+                             : jt == 3 ? guide_text::jukeBannerCustom1
+                             : jt == 4 ? guide_text::jukeBannerCustom2
+                             : jt == 5 ? guide_text::jukeBannerCustom3 : guide_text::jukeBannerCustom;
+            drawToast(jLbl, dotGold);
+        } else if (scene.awayDiaryBannerActive()) {
+            const uint8_t ak = scene.awayDiaryType();
+            const auto &aLbl = ak == 1 ? guide_text::bannerAwayEgg
+                             : ak == 2 ? guide_text::bannerAwayGrowth : guide_text::bannerAwayClean;
+            drawToast(aLbl, dotGold);
+        } else if (scene.ecoBannerActive() &&
+                   (scene.ecoBannerType() == 3 || scene.ecoBannerType() == 4 || scene.ecoBannerType() == 5)) {
+            const uint8_t ek = scene.ecoBannerType();
+            const auto &eLbl = ek == 3 ? guide_text::bannerEcoEggLay
+                             : ek == 4 ? guide_text::bannerEcoEggHatch : guide_text::bannerEcoFryGrad;
+            drawToast(eLbl, ek == 4 ? dotGold : dotCoral);
+        } else if (scene.snapSavedBannerActive()) {
+            drawToast(guide_text::bannerSnapSaved, dotGold);
+        } else if (scene.breakDoneBannerActive()) {
+            drawToast(guide_text::bannerBreakDone, dotMint);
+        } else if (scene.focusRewardBannerActive()) {
+            drawToast(guide_text::bannerFocusReward, dotGold);
+        } else if (scene.dailyFortuneBannerActive()) {
+            static const guide_text::Label *const fortunes[8] = {
+                &guide_text::fortune0, &guide_text::fortune1, &guide_text::fortune2, &guide_text::fortune3,
+                &guide_text::fortune4, &guide_text::fortune5, &guide_text::fortune6, &guide_text::fortune7,
+            };
+            drawToast(*fortunes[scene.dailyFortuneIndex() % 8u], dotCoral);
+        } else if (scene.studioSyncedBannerActive()) {
+            drawToast(guide_text::studioSyncedBanner, dotMint);
+        } else if (scene.backupRestoredBannerActive()) {
+            drawToast(guide_text::backupRestoredBanner, dotGold);
+        } else if (scene.starWishBannerActive()) {
+            drawToast(guide_text::starWishBanner, dotGold);
+        } else if (scene.luckyPearlBannerActive()) {
+            const auto &pLbl = scene.luckyPearlKind() == 0 ? guide_text::pearlFortune0
+                             : scene.luckyPearlKind() == 1 ? guide_text::pearlFortune1
+                             : scene.luckyPearlKind() == 2 ? guide_text::pearlFortune2 : guide_text::pearlFortune3;
+            drawToast(pLbl, dotCoral);
+        } else if (scene.hydrateDoneBannerActive()) {
+            drawToast(guide_text::hydrateDone, dotSky);
+        } else if (scene.shortTimerDoneBannerActive()) {
+            drawToast(guide_text::shortTimerDone, dotGold);
+        } else if (scene.pomodoroDoneBannerActive()) {
+            drawToast(guide_text::pomoDone, dotGold);
+        } else if (scene.discoveryBannerActive()) {
+            drawToast(guide_text::badgeNew, dotGold);
+        } else if (scene.activeSyncBanner() != SyncBanner::None) {
+            const auto sb = scene.activeSyncBanner();
+            const auto &lbl = sb == SyncBanner::SyncOk ? guide_text::syncOkBanner
+                            : sb == SyncBanner::NeedWifi ? guide_text::syncNeedWifi : guide_text::syncFailBanner;
+            drawToast(lbl, sb == SyncBanner::SyncOk ? dotMint : dotCoral);
+        } else if (scene.greetingBannerActive()) {
+            const uint8_t gk = scene.greetingKind();
+            const auto &gLbl = gk == 0 ? guide_text::greetMorning
+                             : gk == 1 ? guide_text::greetNoon
+                             : gk == 2 ? guide_text::greetEvening
+                             : gk == 3 ? guide_text::greetNight
+                             : gk == 4 ? guide_text::greetReunion
+                             : gk == 5 ? guide_text::greetCold
+                             : gk == 6 ? guide_text::greetRain
+                             : gk == 7 ? guide_text::greetXmas
+                             : gk == 9 ? guide_text::greetUmbrella : guide_text::greetNewYear;
+            drawToast(gLbl, (gk == 5 || gk == 6 || gk == 9) ? dotSky : dotGold);
+        }
     }
 }
 
@@ -2952,7 +2686,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V20.0 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V21.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

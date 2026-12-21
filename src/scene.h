@@ -503,6 +503,7 @@ public:
     void cycleNightlightColorTone();
     bool nightlightToneBannerActive() const { return time < nightlightToneBannerUntil; }
     bool isLotusBlooming() const { return lotusBlooming; }
+    float daylightLevel() const { return daylight; }
     float lotusOpenFactor() const { return lotusOpenBlend; }
     uint16_t happyBurpCount() const { return happyBurps; }
     void bloomLotusNow();

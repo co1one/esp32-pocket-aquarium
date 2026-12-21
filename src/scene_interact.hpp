@@ -1518,7 +1518,7 @@ void Scene::triggerDailyGreeting() {
         else if (hour >= 17 && hour < 21) greetingSlot = 2; // Evening/Sunset
         else greetingSlot = 3;                              // Late Night
     }
-    greetingUntil = time + 4.2f;
+    greetingUntil = time + 2.8f;
 }
 
 void Scene::setLiveWeather(int8_t tempC, WeatherKind kind) {

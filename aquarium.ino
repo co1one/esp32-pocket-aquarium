@@ -4,6 +4,7 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <esp_random.h>
+#include <esp_task_wdt.h>
 #include "Display_ST7789.h"
 #include "Touch_CST3530.h"
 #include "src/scene.h"
@@ -175,6 +176,8 @@ static int savedLastClockMin = -1;
 static aquarium::CalendarDate rtcDate{};
 static char wifiSsid[40]{};
 static char wifiPass[68]{};
+static char wifiSsid2[40]{};
+static char wifiPass2[68]{};
 static bool pendingNetSync = false;
 static bool netSyncInteractive = true;
 static bool pendingWifiPortal = false;
@@ -191,8 +194,15 @@ static volatile bool bgNetSyncCancel = false;
 static aquarium::NetSyncResult bgNetSyncResult{};
 static char bgNetSsid[40]{};
 static char bgNetPass[68]{};
+static char bgNetSsid2[40]{};
+static char bgNetPass2[68]{};
 static uint32_t bgNetTimeoutMs = 7000;
 static volatile UBaseType_t bgNetMinStack = 0;
+static bool wdtActive = false;
+static uint8_t imuConsecFails = 0;
+static inline void feedWdt() {
+  if (wdtActive) esp_task_wdt_reset();
+}
 static uint32_t lastReportMs;
 static uint32_t totalFrames;
 static uint32_t sampleFrames;
@@ -290,16 +300,29 @@ static void deletePolaroidSlot(uint8_t newestSlot) {
   }
   Serial.printf("aquarium polaroid deleted remaining=%u\n", unsigned(polaroidGalleryCount));
 }
+static bool nightlightClock80 = false;
 static void enterSleepCpuClock() {
   if (!cpuSleepClocked) {
     setCpuFrequencyMhz(80); // Drop ESP32-S3 240MHz -> 80MHz while ScreenOff/Standby to extend pure-battery runtime!
     cpuSleepClocked = true;
+    nightlightClock80 = false;
+  }
+}
+static void setNightlightIdleClock(bool idle80) {
+  if (cpuSleepClocked) return;
+  if (idle80 && !nightlightClock80) {
+    setCpuFrequencyMhz(80); // 80 MHz in idle Bedside Nightlight (~35-45% lower power draw, zero audio/SPI glitch!)
+    nightlightClock80 = true;
+  } else if (!idle80 && nightlightClock80) {
+    setCpuFrequencyMhz(240);
+    nightlightClock80 = false;
   }
 }
 static void restoreActiveCpuClock() {
-  if (cpuSleepClocked) {
+  if (cpuSleepClocked || nightlightClock80) {
     setCpuFrequencyMhz(240);
     cpuSleepClocked = false;
+    nightlightClock80 = false;
   }
 }
 
@@ -944,6 +967,12 @@ static bool loadProgress() {
     wifiSsid[sizeof(wifiSsid) - 1] = '\0';
     strncpy(wifiPass, savedPass.c_str(), sizeof(wifiPass) - 1);
     wifiPass[sizeof(wifiPass) - 1] = '\0';
+    const String savedSsid2 = progressStore.getString("wifi_ssid2", "");
+    const String savedPass2 = progressStore.getString("wifi_pass2", "");
+    strncpy(wifiSsid2, savedSsid2.c_str(), sizeof(wifiSsid2) - 1);
+    wifiSsid2[sizeof(wifiSsid2) - 1] = '\0';
+    strncpy(wifiPass2, savedPass2.c_str(), sizeof(wifiPass2) - 1);
+    wifiPass2[sizeof(wifiPass2) - 1] = '\0';
     const int16_t savedSyncMin = progressStore.getShort("sync_min", -1);
     scene.setNetworkInfo(wifiSsid, savedSyncMin);
     aquarium::StatsRecord statsRec{};
@@ -1251,7 +1280,9 @@ static void applyNetworkSyncResult(const aquarium::NetSyncResult &res, bool inte
 }
 
 static void bgNetSyncTask(void *) {
-  const auto res = aquarium::syncNtpAndWeather(bgNetSsid, bgNetPass, nullptr, bgNetTimeoutMs, &bgNetSyncCancel);
+  bool usedBak = false;
+  const auto res = aquarium::syncNtpAndWeatherDual(bgNetSsid, bgNetPass, bgNetSsid2, bgNetPass2,
+                                                   nullptr, bgNetTimeoutMs, &bgNetSyncCancel, &usedBak);
   bgNetSyncResult = res;
   bgNetMinStack = uxTaskGetStackHighWaterMark(nullptr);
   bgNetSyncDone = true;
@@ -1260,12 +1291,17 @@ static void bgNetSyncTask(void *) {
 }
 
 static bool startBackgroundNetSync(uint32_t timeoutMs = 7000) {
-  if (bgNetSyncRunning || !wifiSsid[0]) return false;
+  if (bgNetSyncRunning || (!wifiSsid[0] && !wifiSsid2[0])) return false;
+  restoreActiveCpuClock();
   releaseHotSramCaches();
   strncpy(bgNetSsid, wifiSsid, sizeof(bgNetSsid) - 1);
   bgNetSsid[sizeof(bgNetSsid) - 1] = '\0';
   strncpy(bgNetPass, wifiPass, sizeof(bgNetPass) - 1);
   bgNetPass[sizeof(bgNetPass) - 1] = '\0';
+  strncpy(bgNetSsid2, wifiSsid2, sizeof(bgNetSsid2) - 1);
+  bgNetSsid2[sizeof(bgNetSsid2) - 1] = '\0';
+  strncpy(bgNetPass2, wifiPass2, sizeof(bgNetPass2) - 1);
+  bgNetPass2[sizeof(bgNetPass2) - 1] = '\0';
   bgNetTimeoutMs = timeoutMs;
   bgNetSyncCancel = false;
   bgNetSyncDone = false;
@@ -1310,7 +1346,7 @@ static void performNetworkSync() {
   pendingNetSync = false;
   netSyncInteractive = true;
   lastNetSyncMs = millis();
-  if (!wifiSsid[0]) {
+  if (!wifiSsid[0] && !wifiSsid2[0]) {
     if (interactive) {
       guide.close();
       scene.showSyncBanner(aquarium::SyncBanner::NeedWifi);
@@ -1319,7 +1355,9 @@ static void performNetworkSync() {
     }
     return;
   }
-  Serial.printf("aquarium net sync starting ssid=%s interactive=%d\n", wifiSsid, interactive ? 1 : 0);
+  restoreActiveCpuClock();
+  Serial.printf("aquarium net sync starting ssid=%s bak=%s interactive=%d\n",
+                wifiSsid, wifiSsid2[0] ? wifiSsid2 : "-", interactive ? 1 : 0);
   waitLcdIdle();
   audio.stop();
   releaseHotSramCaches();
@@ -1328,6 +1366,7 @@ static void performNetworkSync() {
   overlayTime = scene.time;
   lastOverlayMs = 0;
   const auto tickUi = []() {
+    feedWdt();
     const uint32_t now = millis();
     if (frame && (lastOverlayMs == 0 || now - lastOverlayMs >= 60)) {
       lastOverlayMs = now;
@@ -1337,7 +1376,7 @@ static void performNetworkSync() {
     }
   };
   if (interactive) tickUi();
-  void (*uiCb)() = interactive ? static_cast<void (*)()>(tickUi) : nullptr;
+  void (*uiCb)() = static_cast<void (*)()>(tickUi);
   aquarium::NetSyncResult res{};
   if (bgNetSyncRunning && !bgNetSyncCancel &&
       strcmp(bgNetSsid, wifiSsid) == 0 && strcmp(bgNetPass, wifiPass) == 0) {
@@ -1350,7 +1389,7 @@ static void performNetworkSync() {
     res = bgNetSyncResult;
   } else {
     cancelAndWaitBgNetSync(5000, uiCb);
-    res = aquarium::syncNtpAndWeather(wifiSsid, wifiPass, uiCb, interactive ? 10000 : 7500);
+    res = aquarium::syncNtpAndWeatherDual(wifiSsid, wifiPass, wifiSsid2, wifiPass2, uiCb, interactive ? 10000 : 7500);
   }
   audio.resume(scene.isMuted());
   audio.setVolume(scene.volume());
@@ -1363,6 +1402,7 @@ static void performNetworkSync() {
 
 static void performWifiPortal() {
   pendingWifiPortal = false;
+  restoreActiveCpuClock();
   Serial.println("aquarium starting SoftAP Wi-Fi portal: Aquarium-WiFi (192.168.4.1)");
   waitLcdIdle();
   audio.stop();
@@ -1375,6 +1415,7 @@ static void performWifiPortal() {
   lastPortalDrawMs = 0;
   portalAnim = scene.time;
   const auto tickPortal = []() {
+    feedWdt();
     const uint32_t now = millis();
     if (frame && (lastPortalDrawMs == 0 || now - lastPortalDrawMs >= 80)) {
       lastPortalDrawMs = now;
@@ -1392,18 +1433,26 @@ static void performWifiPortal() {
   };
   tickPortal();
   cancelAndWaitBgNetSync(5000, tickPortal);
-  const bool saved = aquarium::runWifiConfigPortal(wifiSsid, sizeof(wifiSsid), wifiPass, sizeof(wifiPass),
-                                                   tickPortal, checkCancel, 180000);
+  char newSsid[40]{};
+  char newPass[68]{};
+  strncpy(newSsid, wifiSsid, sizeof(newSsid) - 1);
+  const bool saved = aquarium::runWifiConfigPortal(newSsid, sizeof(newSsid), newPass, sizeof(newPass),
+                                                   tickPortal, checkCancel, 180000, wifiSsid2);
   audio.resume(scene.isMuted());
   audio.setVolume(scene.volume());
   audio.setAmbientMode(scene.ambientMode());
-  if (saved && wifiSsid[0]) {
+  if (saved && newSsid[0]) {
+    aquarium::rotateDualWifiCredentials(wifiSsid, sizeof(wifiSsid), wifiPass, sizeof(wifiPass),
+                                        wifiSsid2, wifiPass2, newSsid, newPass);
     if (progressReady) {
       progressStore.putString("wifi_ssid", wifiSsid);
       progressStore.putString("wifi_pass", wifiPass);
+      progressStore.putString("wifi_ssid2", wifiSsid2);
+      progressStore.putString("wifi_pass2", wifiPass2);
     }
     scene.setNetworkInfo(wifiSsid, -1);
-    Serial.printf("aquarium portal saved wifi ssid=%s (pass len=%u)\n", wifiSsid, unsigned(strlen(wifiPass)));
+    Serial.printf("aquarium portal saved wifi ssid=%s bak=%s (pass len=%u)\n",
+                  wifiSsid, wifiSsid2[0] ? wifiSsid2 : "-", unsigned(strlen(wifiPass)));
     pendingNetSync = true;
     netSyncInteractive = true;
   } else {
@@ -1442,8 +1491,9 @@ static void flushAllStateNow();
 
 static void performPhoneStudio() {
   pendingPhoneStudio = false;
-  Serial.println("aquarium starting on-demand Phone Wireless Studio 5.0");
-  while (audioBakerRunning) delay(10);
+  restoreActiveCpuClock();
+  Serial.println("aquarium starting on-demand Phone Wireless Studio 6.0");
+  while (audioBakerRunning) { feedWdt(); delay(10); }
   waitLcdIdle();
   audio.stop();
   releaseHotSramCaches();
@@ -1452,7 +1502,7 @@ static void performPhoneStudio() {
     uint8_t bmpRow[aquarium::W * 3];
     uint8_t noteBits[aquarium::Scene::BottleNoteBytes];
     uint8_t nameBits[aquarium::Scene::FishNameBytes];
-    char backupBuf[768];
+    char backupBuf[1024];
   };
   auto *scratch = static_cast<StudioScratch *>(heap_caps_malloc(sizeof(StudioScratch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!scratch) scratch = static_cast<StudioScratch *>(heap_caps_malloc(sizeof(StudioScratch), MALLOC_CAP_8BIT));
@@ -1472,30 +1522,34 @@ static void performPhoneStudio() {
   }
   cancelAndWaitBgNetSync(4000);
 
-  // Connect to saved home Wi-Fi (4.5s quick timeout) so phone stays on LAN, else fall back to zero-config AP!
+  // Connect to saved Primary (or Backup) Wi-Fi so phone stays on LAN, else fall back to zero-config AP!
   char urlBuf[40] = "192.168.4.1";
   char hintBuf[48] = "WIFI: AQUARIUM-28  PW: 12345678";
   bool usingAp = true;
-  if (wifiSsid[0]) {
+  auto tryStudioSta = [&](const char *ssid, const char *pass, uint32_t waitMs) -> bool {
+    if (!ssid || !ssid[0]) return false;
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
-    WiFi.begin(wifiSsid, wifiPass);
+    WiFi.begin(ssid, pass);
     const uint32_t t0 = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - t0 < 4500) {
+    while (WiFi.status() != WL_CONNECTED && millis() - t0 < waitMs) {
+      feedWdt();
       if (frame) {
         aquarium::drawPhoneStudioOverlay(frame, scene.time + (millis() - t0) * 0.001f, "CONNECTING...", "LAN WIFI");
         LCD_DrawLandscape(frame);
       }
       delay(60);
     }
-    if (WiFi.status() == WL_CONNECTED) {
-      usingAp = false;
-      const String ip = WiFi.localIP().toString();
-      snprintf(urlBuf, sizeof(urlBuf), "%s", ip.c_str());
-      snprintf(hintBuf, sizeof(hintBuf), "HTTP://%s", ip.c_str());
-    } else {
-      WiFi.disconnect(true, false);
-    }
+    return WiFi.status() == WL_CONNECTED;
+  };
+  if (tryStudioSta(wifiSsid, wifiPass, 4200) ||
+      (wifiSsid2[0] && strcmp(wifiSsid2, wifiSsid) != 0 && tryStudioSta(wifiSsid2, wifiPass2, 3600))) {
+    usingAp = false;
+    const String ip = WiFi.localIP().toString();
+    snprintf(urlBuf, sizeof(urlBuf), "%s", ip.c_str());
+    snprintf(hintBuf, sizeof(hintBuf), "HTTP://%s", ip.c_str());
+  } else {
+    WiFi.disconnect(true, false);
   }
   if (usingAp) {
     WiFi.mode(WIFI_AP);
@@ -1779,6 +1833,7 @@ static void performPhoneStudio() {
   uint32_t lastDrawMs = 0;
   float anim = scene.time;
   while (millis() - startMs < 180000UL) {
+    feedWdt();
     server.handleClient();
     const uint32_t now = millis();
     if (autoExitAtMs && int32_t(now - autoExitAtMs) >= 0) break;
@@ -2074,16 +2129,17 @@ static void pollImuCalibration() {
     char *sep = strchr(buf, '|');
     if (sep) {
       *sep = '\0';
-      strncpy(wifiSsid, buf, sizeof(wifiSsid) - 1);
-      wifiSsid[sizeof(wifiSsid) - 1] = '\0';
-      strncpy(wifiPass, sep + 1, sizeof(wifiPass) - 1);
-      wifiPass[sizeof(wifiPass) - 1] = '\0';
+      aquarium::rotateDualWifiCredentials(wifiSsid, sizeof(wifiSsid), wifiPass, sizeof(wifiPass),
+                                          wifiSsid2, wifiPass2, buf, sep + 1);
       if (progressReady) {
         progressStore.putString("wifi_ssid", wifiSsid);
         progressStore.putString("wifi_pass", wifiPass);
+        progressStore.putString("wifi_ssid2", wifiSsid2);
+        progressStore.putString("wifi_pass2", wifiPass2);
       }
       scene.setNetworkInfo(wifiSsid, -1);
-      Serial.printf("wifi config saved ssid=%s (pass len=%u)\n", wifiSsid, unsigned(strlen(wifiPass)));
+      Serial.printf("wifi config saved ssid=%s bak=%s (pass len=%u)\n",
+                    wifiSsid, wifiSsid2[0] ? wifiSsid2 : "-", unsigned(strlen(wifiPass)));
       if (wifiSsid[0]) { pendingNetSync = true; netSyncInteractive = true; }
     }
     return;
@@ -2422,11 +2478,19 @@ void setup() {
                 polaroidStore.isReady() ? 1 : 0, unsigned(polaroidGalleryCount),
                 touchReady ? "CST3530" : "unavailable", rtcMinutes,
                 restored ? "restored" : progressReady ? "default" : "unavailable");
+  // v21.0 7x24 Hardware Task Watchdog (15s timeout on loopTask -> automatic recovery from any rare bus hang!)
+  {
+    const esp_task_wdt_config_t wdtCfg = {15000, 0, true};
+    esp_err_t we = esp_task_wdt_reconfigure(&wdtCfg);
+    if (we == ESP_ERR_INVALID_STATE) we = esp_task_wdt_init(&wdtCfg);
+    if (we == ESP_OK && esp_task_wdt_add(nullptr) == ESP_OK) wdtActive = true;
+  }
   lastFrameUs = micros();
   lastReportMs = lastActivityMs = millis();
 }
 
 void loop() {
+  feedWdt();
   const uint32_t nowMs = millis();
   const auto powerEvent = power.update(nowMs);
   if (powerEvent == aquarium::PowerEvent::RequestShutdown) {
@@ -2610,8 +2674,25 @@ void loop() {
   saveProgressIfDue(nowMs);
   const uint32_t renderStart = micros();
   const float dt = elapsed / 1000000.0f;
-  if (imuReady && imu.sample6(ax, ay, az, gx, gy, gz)) {
-    ++imuSamples;
+  if (imuReady) {
+    if (imu.sample6(ax, ay, az, gx, gy, gz)) {
+      imuConsecFails = 0;
+      ++imuSamples;
+    } else {
+      if (++imuConsecFails >= 45) {
+        // v21.0 Automatic I2C bus recovery if a rare ESD glitch ever stalls QMI8658C/RTC I2C!
+        Wire.end();
+        delay(4);
+        Wire.begin(11, 10, 400000);
+        Wire.setTimeOut(10);
+        imuReady = imu.begin();
+        imuConsecFails = 0;
+        Serial.printf("aquarium i2c bus auto-recovered imu=%d\n", imuReady ? 1 : 0);
+      }
+      ax = ay = az = gx = gy = gz = 0.0f;
+    }
+  }
+  if (imuReady && imuConsecFails == 0) {
     if (motion.update(ax, ay, az, dt)) {
       scene.shake();
       ++shakeEvents;
@@ -2823,7 +2904,7 @@ void loop() {
   if (totalFrames >= 15) {
     if (lastUsbPowerState >= 0 && curUsb != lastUsbPowerState) {
       const uint16_t estMin = (!pwr.usbPowered && pwr.percent > 0)
-          ? aquarium::estimateBatteryMinutes(pwr.percent, float(scene.brightness()), lowBatEco) : 0;
+          ? aquarium::estimateBatteryMinutes(pwr.percent, float(scene.brightness()), lowBatEco, scene.isNightlightMode()) : 0;
       scene.onUsbPowerChanged(pwr.usbPowered, estMin);
       Serial.printf("aquarium usb_power_changed usb=%d est_min=%u\n", int(curUsb), unsigned(estMin));
     }
@@ -2884,7 +2965,7 @@ void loop() {
     dv.usbPowered = pwr.usbPowered;
     dv.ecoMode = lowBatEco;
     dv.estMinutes = (!pwr.usbPowered && pwr.percent > 0)
-        ? aquarium::estimateBatteryMinutes(pwr.percent, float(scene.brightness()), lowBatEco) : 0;
+        ? aquarium::estimateBatteryMinutes(pwr.percent, float(scene.brightness()), lowBatEco, scene.isNightlightMode()) : 0;
     dv.tiltX = motion.tiltX();
     dv.tiltY = motion.tiltY();
     dv.touchOk = touchReady;
@@ -2946,9 +3027,11 @@ void loop() {
   ++workHistogram[workMs < 100 ? workMs : 100];
   ++totalFrames;
   ++sampleFrames;
-  // Adaptive Eco-FPS pacing on pure battery: uncapped full speed on USB or active touch,
-  // silky ~30 FPS normal battery, calm ~22.7 FPS Eco mode (Core 1 sleeps between frames for +30-40% runtime!).
+  // Adaptive Eco-FPS pacing + v21.0 80 MHz hardware clock scaling in idle Bedside Nightlight!
   const bool recentAct = (nowMs - lastActivityMs < 4500UL) || dragGesture.captured() || uiFadeStep > 0;
+  const bool canNight80 = scene.isNightlightMode() && !recentAct && !guide.overlayOpen() &&
+                          !bgNetSyncRunning && !pendingNetSync && !pendingWifiPortal && !pendingPhoneStudio;
+  setNightlightIdleClock(canNight80);
   const uint16_t paceMs = aquarium::adaptiveFrameIntervalMs(pwr.usbPowered, lowBatEco, recentAct, scene.isNightlightMode());
   if (paceMs > 0 && workMs + 2 < paceMs) {
     vTaskDelay(pdMS_TO_TICKS(paceMs - workMs));
