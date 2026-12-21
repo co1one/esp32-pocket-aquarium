@@ -210,6 +210,7 @@ void Scene::unlockCharm(uint8_t charmIndex) {
     if (!(unlockedCharms & bit)) {
         unlockedCharms |= bit;
         wonderDirty = true;
+        unreadDiscovery = true;
     }
 }
 
@@ -2635,6 +2636,7 @@ void Scene::unlockHidden(unsigned hiddenIndex) {
     const unsigned sp = speciesForHiddenSlot(hiddenIndex);
     const bool firstTime = !(unlockedHidden & bit);
     unlockedHidden |= bit;
+    if (firstTime) unreadDiscovery = true;
     addAffection(sp, firstTime ? 25 : 6);
     discoverySpecies = static_cast<uint8_t>(sp);
     discoveryUntil = time + 3.8f;
@@ -3528,6 +3530,7 @@ bool Scene::spawnWonder(WonderType type) {
     ++wondersSeen;
     const unsigned wIdx = static_cast<unsigned>(type) - 1;
     if (wIdx < WonderKindCount) {
+        if (wonderCounts[wIdx] == 0) unreadDiscovery = true;
         if (wonderCounts[wIdx] < 99) ++wonderCounts[wIdx];
         wonderDirty = true;
         checkMilestoneBadges();
@@ -3647,6 +3650,7 @@ bool Scene::spawnLanternfish() {
     lantern.stayUntil = time + 24.0f;
     lantern.nextIn = 54.0f + float(random() % 34);
     ++wondersSeen;
+    if (wonderCounts[8] == 0) unreadDiscovery = true;
     if (wonderCounts[8] < 99) ++wonderCounts[8];
     wonderDirty = true;
     checkMilestoneBadges();
@@ -5889,6 +5893,8 @@ void Scene::endCharmDrag() {
     if (fabsf(c.y - CharmDefaultY) > 0.5f) {
         c.settling = true;
         c.fallVelocity = 0.0f;
+        c.flutterPhase = 0.0f;
+        c.bubbleCd = 0.08f;
     }
 }
 

@@ -228,7 +228,7 @@ int main(int argc, char **argv) {
 
         if (mouseHeld) touch(&mouse);
         const Uint8 *keys = SDL_GetKeyboardState(nullptr);
-        if (guide.opened()) scene.setTilt(0, 0);
+        if (guide.opened()) { scene.clearUnreadDiscovery(); scene.setTilt(0, 0); }
         else scene.setTilt(.5f * (keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT]),
                       .5f * (keys[SDL_SCANCODE_DOWN] - keys[SDL_SCANCODE_UP]));
         const Uint64 now = SDL_GetPerformanceCounter();

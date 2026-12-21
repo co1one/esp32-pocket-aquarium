@@ -137,7 +137,7 @@ static void drawQuietButton(uint16_t *p, bool quiet) {
     }
 }
 
-static void drawGuideButton(uint16_t *p) {
+static void drawGuideButton(uint16_t *p, bool hasDiscovery = false, float time = 0.0f) {
     // Unified 25x25 pastel crayon mini storybook at x=301, y=21 (matching exact 25x25 icon grid & 6px right margin).
     const int x = 301, y = 21;
     blendEllipse(p, x, y + 3, 12, 10, rgb(24, 52, 74), 3);
@@ -178,6 +178,15 @@ static void drawGuideButton(uint16_t *p) {
     rect(p, x + 6, y - 11, 3, 7, bookmark);
     rect(p, x + 6, y - 4, 1, 1, bookmark);
     rect(p, x + 8, y - 4, 1, 1, bookmark);
+    // v27.1 Zero-text subtle warm coral-gold discovery glint dot (clears as soon as Guide opens!)
+    if (hasDiscovery) {
+        const float pulse = 0.55f + 0.45f * fastSin(time * 4.2f);
+        const int dx = x + 10, dy = y - 10;
+        blendEllipse(p, dx, dy, 4, 4, rgb(255, 206, 128), std::max(2u, static_cast<unsigned>(pulse * 7.0f)));
+        ellipse(p, dx, dy, 3, 3, outline);
+        ellipse(p, dx, dy, 2, 2, rgb(250, 116, 98));
+        if (dx - 1 >= 0 && dy - 1 >= 0) p[(dy - 1) * W + (dx - 1)] = rgb(255, 250, 224);
+    }
 }
 
 static void drawSpeakerGlyph(uint16_t *p, int x, int y, bool muted, uint8_t vol,
@@ -885,7 +894,7 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
                              activePopup == FishGuide::Popup::Brightness || pressedBtn == FishGuide::PressedBtn::Bright);
         drawBatteryButton(pixels, power, scene.time);
         if (pressedBtn == FishGuide::PressedBtn::Battery) blendEllipse(pixels, 49, 21, 11, 11, rgb(255, 240, 172), 6);
-        drawGuideButton(pixels);
+        drawGuideButton(pixels, scene.hasUnreadDiscovery(), scene.time);
         drawQuietButton(pixels, scene.isQuiet());
         if (pressedBtn == FishGuide::PressedBtn::Quiet) blendEllipse(pixels, 270, 21, 11, 11, rgb(255, 246, 206), 6);
         drawMuteButton(pixels, scene.isMuted(), scene.volume(),
@@ -1942,17 +1951,30 @@ static void drawCharmShelfCard(uint16_t *p, float time, int x, const Scene *scen
     roundedCard(p, x + 10, 40, 300, 163, 12, ink);
     roundedCard(p, x + 12, 42, 296, 159, 10, cream);
 
-    // Top row: 3 sub-tab pills [伙伴] [造景] [挂件] + right [随机搭配] button!
+    // Top row: 3 sub-tab pills with live active counts [伙伴 2/4] [造景 2/4] [挂件 2/4] + right [随机搭配]!
     const guide_text::Label *subTabs[3] = {
         &guide_text::scnTabCritter, &guide_text::scnTabProp, &guide_text::scnTabCharm
     };
+    const uint8_t pm = scene ? scene->propMask() : Scene::AllSeabedPropsMask;
+    const uint8_t cm = scene ? scene->equippedCharms() : 0u;
+    auto pop4 = [](uint8_t m) -> unsigned {
+        unsigned c = 0;
+        for (int b = 0; b < 4; ++b) c += ((m >> b) & 1u);
+        return c;
+    };
+    const unsigned tabCnts[3] = {pop4(pm & 0x0Fu), pop4((pm >> 4) & 0x0Fu), pop4(cm & 0x0Fu)};
     for (int t = 0; t < 3; ++t) {
         const int tx = x + 16 + t * 65;
         const bool isAct = (t == int(tab));
         roundedCard(p, tx, 45, 61, 21, 7, isAct ? rgb(46, 146, 124) : ink);
         roundedCard(p, tx + 2, 47, 57, 17, 5, isAct ? mint : rgb(236, 244, 244));
-        drawLabel(p, tx + 2 + (57 - int(subTabs[t]->w)) / 2,
-                  47 + (17 - int(subTabs[t]->h)) / 2, *subTabs[t], isAct ? ink : tealSub);
+        char cBuf[6];
+        snprintf(cBuf, sizeof(cBuf), "%u/4", tabCnts[t]);
+        const int cw = asciiTextWidth(cBuf, 1);
+        const int totW = int(subTabs[t]->w) + 3 + cw;
+        const int sx = tx + 2 + std::max(1, (57 - totW) / 2);
+        drawLabel(p, sx, 47 + (17 - int(subTabs[t]->h)) / 2, *subTabs[t], isAct ? ink : tealSub);
+        drawAsciiText(p, sx + int(subTabs[t]->w) + 3, 52, cBuf, isAct ? greenAct : dimInk, 1);
     }
     roundedCard(p, x + 220, 45, 84, 21, 7, ink);
     roundedCard(p, x + 222, 47, 80, 17, 5, goldFill);
@@ -2827,7 +2849,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V27.0 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V27.1 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

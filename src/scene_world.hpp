@@ -5294,6 +5294,27 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
         }
     }
+    // v27.1 Dreamy Nighttime Bioluminescent Star-Sand (5 delicate breathing twilight sand grains — zero shadows!)
+    if (night > 0.45f) {
+        static constexpr int starSandX[5] = {44, 108, 164, 228, 282};
+        static constexpr int starSandY[5] = {224, 218, 232, 221, 230};
+        const float nFade = clampf((night - 0.45f) / 0.35f, 0.0f, 1.0f);
+        for (int s = 0; s < 5; ++s) {
+            const float wave = 0.5f + 0.5f * fastSin(ambientTime * (0.95f + float(s % 3) * 0.28f) + float(s) * 1.47f);
+            const float glow = wave * wave * nFade;
+            if (glow < 0.14f) continue;
+            const int sx = starSandX[s] + fgSandPx;
+            const int sy = starSandY[s];
+            if (sx < 4 || sx >= W - 4 || sy < 208 || sy >= H - 2) continue;
+            const bool aqua = (s & 1) == 0;
+            const uint16_t haloCol = aqua ? rgb(144, 232, 252) : rgb(255, 226, 152);
+            const uint16_t coreCol = aqua ? rgb(232, 254, 255) : rgb(255, 252, 226);
+            const unsigned ha = std::max(1u, static_cast<unsigned>(glow * 4.5f));
+            const unsigned ca = std::max(3u, static_cast<unsigned>(glow * 13.0f));
+            blendEllipse(p, sx, sy, 2, 1, haloCol, ha);
+            blendPixel(p[sy * W + sx], coreCol, ca);
+        }
+    }
     // v10.0 Night-Only Bioluminescent Sand Ripples & Footprints (glowing cyan-teal on seabed!)
     if (night > 0.35f) {
         const uint16_t bioOuter = rgb(58, 224, 246);
@@ -5480,27 +5501,34 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         if (!isCharmEquipped(uint8_t(ci))) continue;
         const auto &c = charms[ci];
         const bool animNow = (c.animAge >= 0.0f);
-        const int hopY = (animNow && (ci == 0 || ci == 1))
+        const bool glintNow = (time < c.glintUntil);
+        const int bounceY = c.settleBounce > 0.01f ? -int(fastSin(c.settleBounce * 3.1415926f) * 3.6f) : 0;
+        const int hopY = ((animNow && (ci == 0 || ci == 1))
             ? -int(sinf(clampf(c.animAge / 0.80f, 0.0f, 1.0f) * 3.14159f) * (ci == 0 ? 10.0f : 6.0f))
-            : 0;
+            : 0) + bounceY;
         const int snowLiftY = (zeroGLift > 0.01f && draggedCharmIdx != ci)
             ? -int(zeroGLift * (22.0f + float(ci) * 3.5f) + fastSin(time * 4.5f + float(ci) * 1.4f) * 3.0f * zeroGLift)
             : 0;
+        const int tiltWob = (!c.settling && draggedCharmIdx != ci && fabsf(tiltX) > 0.34f && (ci == 0 || ci == 3))
+            ? int(roundf(fastSin(time * 12.0f + float(ci)) * 1.2f)) : 0;
         const int wobX = (animNow && ci == 3)
             ? int(sinf(c.animAge * 24.0f) * 2.5f * clampf(1.0f - c.animAge / 0.8f, 0.0f, 1.0f))
             : (animNow && ci == 0 ? int(sinf(c.animAge * 16.0f) * 2.0f) : 0)
-            + ((zeroGLift > 0.01f && draggedCharmIdx != ci) ? int(fastSin(time * 3.2f + float(ci) * 1.1f) * 6.0f * zeroGLift) : 0);
+            + ((zeroGLift > 0.01f && draggedCharmIdx != ci) ? int(fastSin(time * 3.2f + float(ci) * 1.1f) * 6.0f * zeroGLift) : 0)
+            + tiltWob;
         const int chX = int(c.x + 0.5f) + fgSandPx + wobX;
         const int chY = int(c.y + 0.5f) + hopY + snowLiftY;
         if (ci < 3) {
             const uint16_t glowCol = (animNow && ci == 2) ? rgb(156, 246, 178)
                                    : (animNow && ci == 1) ? rgb(255, 198, 224)
                                    : rgb(255, 246, 198);
-            const unsigned glowA = animNow ? 7u : (2u + unsigned(2.0f * (0.5f + 0.5f * sinf(ambientTime * 2.5f + float(ci)))));
-            blendEllipse(p, chX, chY, animNow ? 13 : 8, animNow ? 13 : 8, glowCol, glowA);
+            const unsigned glowA = animNow ? 7u : glintNow ? 6u
+                                 : (2u + unsigned(2.0f * (0.5f + 0.5f * sinf(ambientTime * 2.5f + float(ci)))));
+            blendEllipse(p, chX, chY, (animNow || glintNow) ? 13 : 8, (animNow || glintNow) ? 13 : 8, glowCol, glowA);
             drawBottleCharm(p, chX, chY, uint8_t(ci), 16, 1, fRed, fGreen, fBlue);
         } else {
-            blendEllipse(p, chX, chY - 4, animNow ? 13 : 9, animNow ? 15 : 11, rgb(255, 242, 184), animNow ? 6 : 2);
+            blendEllipse(p, chX, chY - 4, (animNow || glintNow) ? 13 : 9, (animNow || glintNow) ? 15 : 11,
+                         rgb(255, 242, 184), animNow ? 6 : glintNow ? 5 : 2);
             drawWonderSprite(p, wonder_sprites::bottle, chX, chY - 5, false, 16, 0, 0, 0, 0, 0, fRed, fGreen, fBlue);
             if (animNow) {
                 const int floatY = std::max(24, chY - 22 - int(c.animAge * 9.0f));

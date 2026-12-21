@@ -135,6 +135,10 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(snail.frontStayUntil, -1.0f);
     shiftUntil(waveGreetUntil, -1.0f);
     shiftUntil(waveWindowStart, -10.0f);
+    for (auto &c : charms) {
+        shiftUntil(c.glintUntil, -1.0f);
+        wrapPhase(c.flutterPhase);
+    }
     wrapPhase(snail.wavePhase);
     shiftUntil(boat.bannerUntil, -1.0f);
     wrapPhase(boat.phase);
@@ -284,10 +288,55 @@ void Scene::step(float dt) {
     settleProp(anemoneSettling, anemoneX, anemoneY, anemoneFallVelocity, AnemoneDefaultY, 170.0f, 3.3f);
     settleProp(crabSettling, crabX, crabY, crabFallVelocity, float(CrabBottomY), 150.0f, 3.4f);
     for (int ci = 0; ci < SeabedCharmCount; ++ci) {
-        if (isCharmEquipped(uint8_t(ci))) {
-            settleProp(charms[ci].settling, charms[ci].x, charms[ci].y, charms[ci].fallVelocity, CharmDefaultY, 165.0f, 3.2f);
-        } else {
-            charms[ci].settling = false;
+        auto &c = charms[ci];
+        if (!isCharmEquipped(uint8_t(ci))) {
+            c.settling = false;
+            c.settleBounce = 0.0f;
+            continue;
+        }
+        if (c.settleBounce > 0.0f) c.settleBounce = std::max(0.0f, c.settleBounce - dt * 2.8f);
+        if (c.settling) {
+            // v27.1 Silky underwater S-curve flutter drop + rising micro-bubble trail + soft cushion bounce on sand!
+            const float acc = c.y < CharmDefaultY ? 165.0f : -120.0f;
+            c.fallVelocity += (acc - c.fallVelocity * 3.2f) * dt;
+            c.y += c.fallVelocity * dt;
+            c.flutterPhase += dt * 5.8f;
+            c.x = clampf(c.x + (fastCos(c.flutterPhase) * 14.0f + tiltX * 18.0f) * dt, 24.0f, float(W - 24));
+            c.bubbleCd -= dt;
+            if (c.bubbleCd <= 0.0f && c.y < CharmDefaultY - 12.0f) {
+                c.bubbleCd = 0.24f;
+                spawnTrailDot(c.x + fastSin(c.flutterPhase) * 3.0f, c.y - 5.0f,
+                              -fastCos(c.flutterPhase) * 4.0f, -15.0f, 1);
+            }
+            const bool crossed = (c.y <= CharmDefaultY && c.fallVelocity < 0.0f) ||
+                                 (c.y >= CharmDefaultY && c.fallVelocity > 0.0f);
+            if (crossed || fabsf(c.y - CharmDefaultY) < 0.5f) {
+                c.y = CharmDefaultY;
+                c.fallVelocity = 0.0f;
+                c.settling = false;
+                c.settleBounce = 1.0f;
+                emitSound(SoundEvent::SandDrop);
+                spawnSandBurst(c.x, c.y, 3, 14.0f);
+                spawnTrailDot(c.x - 8.0f, c.y - 4.0f, -8.0f, -12.0f, 2);
+                spawnTrailDot(c.x + 8.0f, c.y - 4.0f, 8.0f, -12.0f, 2);
+            }
+        } else if (draggedCharmIdx != ci && fabsf(tiltX) > 0.34f && (ci == 0 || ci == 3) && c.animAge < 0.0f) {
+            // Steep glass-bowl tilt gently slides/rolls Starfish & Mini Drift Bottle downhill!
+            c.x = clampf(c.x + tiltX * 22.0f * dt, 26.0f, float(W - 26));
+        }
+    }
+    // Gentle 24px anti-overlap repulsion between settled placed charms so they always stay airy & distinct!
+    for (int a = 0; a < SeabedCharmCount; ++a) {
+        if (!isCharmEquipped(uint8_t(a)) || charms[a].settling || draggedCharmIdx == a || charms[a].animAge >= 0.0f) continue;
+        for (int b = a + 1; b < SeabedCharmCount; ++b) {
+            if (!isCharmEquipped(uint8_t(b)) || charms[b].settling || draggedCharmIdx == b || charms[b].animAge >= 0.0f) continue;
+            const float dx = charms[b].x - charms[a].x;
+            if (fabsf(dx) < 24.0f) {
+                const float pushDir = dx >= 0.0f ? 1.0f : -1.0f;
+                const float stepPx = 18.0f * dt;
+                charms[a].x = clampf(charms[a].x - pushDir * stepPx, 26.0f, float(W - 26));
+                charms[b].x = clampf(charms[b].x + pushDir * stepPx, 26.0f, float(W - 26));
+            }
         }
     }
     // Strict invariant: NEVER show a cave-peeking head unless that exact fish is still Hidden inside the cave!
@@ -1161,6 +1210,28 @@ void Scene::step(float dt) {
                 ++surfers;
             }
             if (surfers > 0) waveSurfCooldown = 8.5f;
+        }
+        // (4) v27.1 Curious swimming fish gently peeking at a placed seabed souvenir charm (zero text!)
+        charmInspectCooldown = std::max(0.0f, charmInspectCooldown - dt);
+        if (!quiet && equippedCharmsMask != 0 && charmInspectCooldown <= 0.0f) {
+            bool peeked = false;
+            for (int ci = 0; ci < SeabedCharmCount && !peeked; ++ci) {
+                if (!isCharmEquipped(uint8_t(ci)) || charms[ci].settling || draggedCharmIdx == ci) continue;
+                for (int i = 0; i < activeFishCount; ++i) {
+                    auto &f = fish[i];
+                    if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None) continue;
+                    if (f.y > 152.0f && fabsf(f.x - charms[ci].x) < 28.0f) {
+                        charmInspectCooldown = 19.0f;
+                        charms[ci].glintUntil = time + 1.45f;
+                        f.vx *= 0.42f;
+                        setFishMood(f, (ci & 1) ? FishMood::Heart : FishMood::Question, 1.7f);
+                        addAffection(f.species, 1);
+                        spawnTrailDot(charms[ci].x, charms[ci].y - 10.0f, 0.0f, -15.0f, 2);
+                        peeked = true;
+                        break;
+                    }
+                }
+            }
         }
         // (d) Wall-Crawling Golden Snail x Glass-Peeking Fish curious greeting!
         snailFishCooldown = std::max(0.0f, snailFishCooldown - dt);

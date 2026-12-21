@@ -934,6 +934,7 @@ static void pollTouch() {
     }
   }
   if (wasOpen != guide.opened() || oldPage != guide.page()) {
+    if (!wasOpen && guide.opened()) scene.clearUnreadDiscovery();
     Serial.printf("guide open=%d species=%u\n", guide.opened(), guide.page() + 1);
   }
   if (oldPage != guide.page() && progressReady) {
@@ -1299,6 +1300,7 @@ static void applyNetworkSyncResult(const aquarium::NetSyncResult &res, bool inte
     savedLastClockMin = rtcMinutes;
     if (progressReady) progressStore.putShort("last_min", static_cast<int16_t>(rtcMinutes));
     scene.applyCalendarDate(rtcDate);
+    audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
     scene.applyClockMinutes(rtcMinutes, false);
     Serial.printf("aquarium ntp synced %04u-%02u-%02u %02u:%02u:%02u ok=%d days=%u\n",
                   unsigned(res.year), unsigned(res.month), unsigned(res.day),
@@ -1635,7 +1637,7 @@ static void performPhoneStudio() {
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
     char js[960];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V27.0\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V27.1\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,\"roster\":[",
@@ -1807,6 +1809,7 @@ static void performPhoneStudio() {
       rtcDate = {uint16_t(yy), uint8_t(mo), uint8_t(dd)};
       rtcMinutes = hh * 60 + mi;
       scene.applyCalendarDate(rtcDate);
+      audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
       scene.applyClockMinutes(rtcMinutes, false);
       syncedPhoneClock = true;
       server.send(200, "text/plain", "SYNCED");
@@ -1995,7 +1998,14 @@ static void performPhoneStudio() {
   } else if (remoteCmd == "boat") {
     scene.spawnPaperBoat();
   } else if (remoteCmd == "snail") {
+    scene.setPropMask(uint8_t(scene.propMask() | aquarium::Scene::PropSnail), true);
     scene.summonSnailToWall(0);
+  } else if (remoteCmd == "snailfront") {
+    scene.setPropMask(uint8_t(scene.propMask() | aquarium::Scene::PropSnail), true);
+    scene.summonSnailToFrontGlass();
+  } else if (remoteCmd == "randscenery") {
+    scene.randomizeSceneryOnly(true);
+    audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
   } else if (remoteCmd == "bloom") {
     scene.bloomPlantNow(0);
   } else if (remoteCmd == "eggs") {
@@ -2153,6 +2163,7 @@ static void pollImuCalibration() {
       rtcDate = {uint16_t(yy), uint8_t(mo), uint8_t(dd)};
       rtcMinutes = hh * 60 + mm;
       scene.applyCalendarDate(rtcDate);
+      audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
       scene.applyClockMinutes(rtcMinutes, false);
       Serial.printf("rtc date synced %04d-%02d-%02d %02d:%02d ok=%d days=%u quiet=%d\n",
                     yy, mo, dd, hh, mm, ok, unsigned(scene.companionDays), scene.isQuiet());
@@ -2217,7 +2228,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V27.0\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V27.1\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
@@ -2356,6 +2367,7 @@ static void updateDaylight(bool initialSync) {
     rtcDate = {};
   }
   scene.applyCalendarDate(rtcDate);
+  audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
   scene.applyClockMinutes(rtcMinutes, initialSync);
   if (initialSync) scene.triggerDailyGreeting();
   lastClockMs = millis();

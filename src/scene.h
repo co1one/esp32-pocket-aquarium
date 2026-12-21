@@ -447,6 +447,9 @@ public:
     bool isCharmUnlocked(uint8_t charmIndex) const;
     bool isCharmEquipped(uint8_t charmIndex) const;
     uint8_t equippedCharms() const { return equippedCharmsMask; }
+    bool hasUnreadDiscovery() const { return unreadDiscovery; }
+    void markUnreadDiscovery() { unreadDiscovery = true; }
+    void clearUnreadDiscovery() { unreadDiscovery = false; }
     void setEquippedCharmsMask(uint8_t mask, bool markDirty = true);
     bool equipCharm(uint8_t charmSlot); // Legacy: 0=clear all, 1..4=select single charm
     bool toggleCharm(uint8_t charmIndex); // v27.0 Multi-charm toggle (0..3): tap placed charm to remove, unplaced to drop in!
@@ -1151,18 +1154,24 @@ private:
         float animAge = -1.0f;
         int8_t rollDir = 1;
         FishMood bottleMood = FishMood::Heart;
+        float flutterPhase = 0.0f;
+        float settleBounce = 0.0f;
+        float bubbleCd = 0.0f;
+        float glintUntil = 0.0f;
     };
     CharmSlot charms[SeabedCharmCount]{
-        {112.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart},
-        {146.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart},
-        {212.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart},
-        {258.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart},
+        {112.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart, 0.0f, 0.0f, 0.0f, 0.0f},
+        {146.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart, 1.4f, 0.0f, 0.0f, 0.0f},
+        {212.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart, 2.8f, 0.0f, 0.0f, 0.0f},
+        {258.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart, 4.1f, 0.0f, 0.0f, 0.0f},
     };
     int8_t draggedCharmIdx = -1;
     uint8_t lastFocusCharm = 0;
     int charmDragOffsetX = 0, charmDragOffsetY = 0;
+    float charmInspectCooldown = 9.0f;
     uint8_t seabedPropMask = AllSeabedPropsMask;
     bool dailySceneryRotate = true;
+    bool unreadDiscovery = false;
     int charmIndexAtTouch(float x, float y) const;
     uint8_t activeCharmFocusIdx() const {
         if (draggedCharmIdx >= 0 && draggedCharmIdx < SeabedCharmCount) return uint8_t(draggedCharmIdx);
