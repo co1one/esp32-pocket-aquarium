@@ -5976,8 +5976,8 @@ void Scene::bloomLotusNow() {
     lotusWobble = 0.85f;
     lotusOpenBlend = (!quiet && daylight >= 0.45f) ? 1.0f : 0.0f;
     lotusNextCheck = 120.0f;
-    const float lx = clampf(266.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
-    const float ly = 41.0f + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
+    const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
+    const float ly = 45.0f + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
     rippleX = clampf(lx, 24.0f, float(W - 24));
     rippleY = clampf(ly + 2.0f, 32.0f, 58.0f);
     rippleTime = 0.45f;
@@ -5985,8 +5985,8 @@ void Scene::bloomLotusNow() {
 
 bool Scene::tapLotus(float x, float y) {
     if (!lotusBlooming) return false;
-    const float lx = clampf(266.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
-    const float ly = 41.0f + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
+    const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
+    const float ly = 45.0f + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
     if (fabsf(x - lx) > 24.0f || fabsf(y - (ly - 1.0f)) > 20.0f) return false;
     lotusWobble = 1.0f;
     rippleX = lx;

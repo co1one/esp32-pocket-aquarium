@@ -3433,7 +3433,8 @@ static void drawShootingStar(uint16_t *p, float sx, float sy, float vx, float vy
 }
 
 static void drawSeasonDecorations(uint16_t *p, uint8_t season, float ambientTime, float slosh, float night,
-                                  const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr) {
+                                  const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr,
+                                  bool skipRightSummerPad = false) {
     if (season == 255) return;
     if (season == 0) {
         // Spring (Mar-May): tender crayon duckweed leaves bobbing gently along the surface!
@@ -3453,12 +3454,13 @@ static void drawSeasonDecorations(uint16_t *p, uint8_t season, float ambientTime
         }
     } else if (season == 1) {
         // Summer (Jun-Aug): hand-painted storybook crayon floating Water Lily Pads with blooming pink lotus!
-        const int xs[2] = {76, 266};
+        const int xs[2] = {76, 262};
         for (int i = 0; i < 2; ++i) {
+            if (i == 1 && skipRightSummerPad) continue;
             const int lx = xs[i] + int(fastSin(ambientTime * 0.9f + i * 2.3f) * 5.0f + slosh * 0.45f);
-            const int ly = 41 + int(fastSin(ambientTime * 2.0f + i * 1.7f) * 1.2f);
-            blendEllipse(p, lx, ly + 4, 14, 3, rgb(28, 68, 86), 4);
-            drawV4SpriteAnchored(p, v4_sprites::lilypad_lotus, lx, ly + 5, i == 0, rMap, gMap, bMap);
+            const int ly = 45 + int(fastSin(ambientTime * 2.0f + i * 1.7f) * 1.2f);
+            blendEllipse(p, lx, ly + 6, 14, 3, rgb(28, 68, 86), 4);
+            drawV4SpriteAnchored(p, v4_sprites::lilypad_lotus, lx, ly + 6, i == 0, rMap, gMap, bMap);
         }
     } else if (season == 2) {
         // Autumn (Sep-Nov): 3 warm amber-crimson drifting maple leaves spinning softly underwater!
@@ -3660,41 +3662,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
         }
     };
-    // Helper: bake static flat-pose background accents (far reef dunes, 3D interior box seams, ultra-clear glass edges, cloudy veil) into bgCache!
+    // Helper: bake static flat-pose background accents (cloudy veil + golden horizon) into bgCache!
     const auto drawStaticGlassAccents = [&](uint16_t *dst) {
-        const uint16_t seamHi = night > 0.45f ? rgb(126, 184, 218) : rgb(228, 252, 255);
-        const uint16_t seamSh = night > 0.45f ? rgb(24, 46, 82) : sceneColor(74, 144, 174);
-        const unsigned hiA = night > 0.45f ? 2u : 3u;
-        const int backL = 26, backR = W - 27, backFloorY = 197;
-        for (int y = 34; y < backFloorY; ++y) {
-            const unsigned ya = (y < 48) ? std::max(1u, hiA * unsigned(y - 34) / 14u) : hiA;
-            blendPixel(dst[y * W + backL], seamHi, ya);
-            if (y >= 44) blendPixel(dst[y * W + backL - 1], seamSh, 1u);
-            blendPixel(dst[y * W + backR], seamHi, ya);
-            if (y >= 44) blendPixel(dst[y * W + backR + 1], seamSh, 1u);
-        }
-        const int floorSpan = (H - 1) - backFloorY;
-        for (int dy = 0; dy <= floorSpan; ++dy) {
-            const int sy = backFloorY + dy;
-            if (sy >= H) break;
-            const int lx = backL - (backL * dy) / floorSpan;
-            const int rx = backR + ((W - 1 - backR) * dy) / floorSpan;
-            blendPixel(dst[sy * W + lx], seamHi, 2u);
-            blendPixel(dst[sy * W + rx], seamHi, 2u);
-        }
-        const uint16_t glassLeft = night > 0.5f ? rgb(146, 198, 224) : rgb(232, 252, 255);
-        const uint16_t glassRight = night > 0.5f ? rgb(118, 178, 206) : rgb(198, 244, 242);
-        const unsigned e0 = night > 0.5f ? 3u : 6u;
-        const unsigned e1 = night > 0.5f ? 2u : 3u;
-        for (int y = 26; y < H; ++y) {
-            uint16_t *row = dst + y * W;
-            blendPixel(row[0], glassLeft, e0);
-            blendPixel(row[1], glassLeft, e1);
-            blendPixel(row[2], glassLeft, 1u);
-            blendPixel(row[W - 1], glassRight, e0 > 1 ? e0 - 1 : 1);
-            blendPixel(row[W - 2], glassRight, e1);
-            blendPixel(row[W - 3], glassRight, 1u);
-        }
         if (tankTheme == TankTheme::Sunlit && daylight > 0.35f && !quiet && liveWeather == WeatherKind::Cloudy) {
             const uint32_t ovPack = packRgb565(rgb(206, 224, 234));
             const uint32_t ov2 = ovPack * 2u + 0x01004008u;
@@ -3945,32 +3914,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 if (sy < 120 || sy >= 200 || sx < 2 || sx >= W - 3) continue;
                 const int hw = f > 0.72f ? 1 : 2;
                 blendSpanFast(p + sy * W, sx - hw, sx + hw, packRgb565(farKelpCol) * 2u + 0x01004008u, 14u);
-            }
-        }
-        // Subtle 3D Glass Tank Interior Back-Corner Perspective Seams (creates instant Looking-Glass 3D box depth when tilting!)
-        // 3D Glass Tank Interior Perspective Box (already pre-baked into bgCache when resting flat!).
-        if (!flatReefBake) {
-            const int backL = std::max(8, std::min(56, 26 + farPx));
-            const int backR = std::max(W - 57, std::min(W - 9, W - 27 + farPx));
-            const int backFloorY = std::max(186, std::min(206, 197 + farPy));
-            const uint16_t seamHi = night > 0.45f ? rgb(126, 184, 218) : rgb(228, 252, 255);
-            const uint16_t seamSh = night > 0.45f ? rgb(24, 46, 82) : sceneColor(74, 144, 174);
-            const unsigned hiA = night > 0.45f ? 2u : 3u;
-            for (int y = 34; y < backFloorY; ++y) {
-                const unsigned ya = (y < 48) ? std::max(1u, hiA * unsigned(y - 34) / 14u) : hiA;
-                blendPixel(p[y * W + backL], seamHi, ya);
-                if (backL > 1 && y >= 44) blendPixel(p[y * W + backL - 1], seamSh, 1u);
-                blendPixel(p[y * W + backR], seamHi, ya);
-                if (backR < W - 2 && y >= 44) blendPixel(p[y * W + backR + 1], seamSh, 1u);
-            }
-            const int floorSpan = std::max(1, (H - 1) - backFloorY);
-            for (int dy = 0; dy <= floorSpan; ++dy) {
-                const int sy = backFloorY + dy;
-                if (sy >= H) break;
-                const int lx = backL - (backL * dy) / floorSpan;
-                const int rx = backR + ((W - 1 - backR) * dy) / floorSpan;
-                if (lx >= 0 && lx < W) blendPixel(p[sy * W + lx], seamHi, 2u);
-                if (rx >= 0 && rx < W) blendPixel(p[sy * W + rx], seamHi, 2u);
             }
         }
     }
@@ -5766,52 +5709,64 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                          star.vx, star.vy, frac);
     }
     // Four-Season floating water surface & corner micro-decorations!
-    drawSeasonDecorations(p, currentSeason(), ambientTime, slosh, night, pRed, pGreen, pBlue);
-    // v19.0/v20.0 Blooming Water-Surface Mini Pink-White Crayon Lotus (opens in sunlit day, folds into cute bud at dusk/night!)
+    drawSeasonDecorations(p, currentSeason(), ambientTime, slosh, night, pRed, pGreen, pBlue, lotusBlooming);
+    // v24.1 Hand-Painted Storybook Floating Water Lily (uses crisp crayon lilypad_lotus sprite in day, sleek pointed bud at night!)
     if (lotusBlooming) {
-        const float openF = clampf(lotusBloomAge * 0.7f, 0.45f, 1.0f) * (0.25f + 0.75f * lotusOpenBlend);
-        const int lx = int(clampf(266.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28)));
-        const int ly = 41 + int(fastSin(ambientTime * 2.0f + 1.7f) * 1.2f) + int(fastSin(time * 16.0f) * lotusWobble * 2.0f);
-        const uint16_t inkL = night > 0.45f ? rgb(30, 44, 68) : rgb(39, 47, 78);
-        const uint16_t padDark = night > 0.45f ? rgb(66, 128, 96) : rgb(92, 186, 114);
-        const uint16_t padLite = night > 0.45f ? rgb(98, 166, 126) : rgb(148, 224, 146);
-        const uint16_t petOuter = night > 0.45f ? rgb(206, 122, 152) : rgb(255, 156, 188);
-        const uint16_t petMid   = night > 0.45f ? rgb(228, 162, 186) : rgb(255, 202, 222);
-        const uint16_t petCore  = night > 0.45f ? rgb(240, 224, 232) : rgb(255, 248, 250);
-        const uint16_t stamen   = rgb(255, 218, 94);
-        // Outside Summer, draw a cozy little floating crayon lilypad directly under the blooming lotus!
-        if (currentSeason() != 1) {
-            blendEllipse(p, lx, ly + 6, 14, 3, rgb(28, 68, 86), 4u);
-            ellipse(p, lx, ly + 4, 13, 4, inkL);
-            ellipse(p, lx, ly + 4, 11, 3, padDark);
-            ellipse(p, lx - 2, ly + 3, 7, 2, padLite);
-            blendEllipse(p, lx + 9, ly + 4, 2, 1, rgb(92, 178, 198), 10u);
-        }
-        // Subtle water surface reflection glow under the petals
-        blendEllipse(p, lx, ly + 3, std::max(4, int(9.0f * openF)), 2, petMid, 5u);
-        if (lotusOpenBlend < 0.35f) {
-            // Dusk / Night Sleeping Lotus Bud: plump upright blushing teardrop nestled serenely on the lilypad!
-            ellipse(p, lx, ly - 3, 5, 6, inkL);
-            ellipse(p, lx, ly - 3, 4, 5, petOuter);
-            ellipse(p, lx, ly - 4, 2, 4, petCore);
-            if (lx >= 1 && lx < W - 1 && ly >= 7) p[(ly - 6) * W + lx] = rgb(255, 246, 250);
+        const int lx = int(clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28)));
+        const int ly = 45 + int(fastSin(ambientTime * 2.0f + 1.7f) * 1.2f) + int(fastSin(time * 16.0f) * lotusWobble * 2.0f);
+        // Gentle water shadow & translucent pink reflection under the floating pad
+        blendEllipse(p, lx, ly + 6, 14, 3, rgb(28, 68, 86), 4u);
+        if (lotusOpenBlend >= 0.35f) {
+            blendEllipse(p, lx + 3, ly + 7, 9, 2, night > 0.45f ? rgb(216, 142, 174) : rgb(255, 194, 218), 4u);
+            drawV4SpriteAnchored(p, v4_sprites::lilypad_lotus, lx, ly + 6, false, pRed, pGreen, pBlue);
+            // Tiny sunlit golden pollen glint hovering gently above the blooming lotus heart
+            const int gx = lx + 4 + int(fastSin(time * 2.4f) * 2.0f);
+            const int gy = ly - 7 - int(fastSin(time * 3.1f) * 1.2f);
+            if (gx >= 2 && gx < W - 2 && gy >= 28 && gy < H - 2) {
+                blendPixel(p[gy * W + gx], rgb(255, 250, 206), 13u);
+                blendPixel(p[gy * W + (gx - 1)], rgb(255, 224, 152), 7u);
+                blendPixel(p[gy * W + (gx + 1)], rgb(255, 224, 152), 7u);
+            }
         } else {
-            const int sp = std::max(3, int(6.0f * openF));
-            // Outer wide pink petals (left + right) with crisp crayon outlines
-            ellipse(p, lx - sp, ly, 6, 3, inkL);
-            ellipse(p, lx + sp, ly, 6, 3, inkL);
-            ellipse(p, lx - sp, ly, 5, 2, petOuter);
-            ellipse(p, lx + sp, ly, 5, 2, petOuter);
-            // Mid blush petals angled upward
-            ellipse(p, lx - sp / 2 - 1, ly - 3, 4, 4, inkL);
-            ellipse(p, lx + sp / 2 + 1, ly - 3, 4, 4, inkL);
-            ellipse(p, lx - sp / 2 - 1, ly - 3, 3, 3, petMid);
-            ellipse(p, lx + sp / 2 + 1, ly - 3, 3, 3, petMid);
-            // Center upright creamy-white petal + warm golden stamen heart!
-            ellipse(p, lx, ly - 5, 4, 5, inkL);
-            ellipse(p, lx, ly - 5, 3, 4, petCore);
-            ellipse(p, lx, ly - 2, 3, 2, stamen);
-            if (lx >= 1 && lx < W - 1 && ly >= 6) p[(ly - 3) * W + lx] = rgb(255, 252, 224);
+            // Dusk / Night Sleeping Lotus Bud: soft storybook emerald notched lilypad + tender folded blush-pink bud!
+            const uint16_t padEdge = rgb(44, 96, 76);
+            const uint16_t padDark = rgb(62, 134, 94);
+            const uint16_t padLite = rgb(104, 182, 126);
+            const uint16_t budEdge = rgb(148, 86, 118);
+            const uint16_t budDeep = rgb(212, 122, 158);
+            const uint16_t budMid  = rgb(238, 166, 194);
+            const uint16_t budTip  = rgb(252, 232, 240);
+            // Soft-outlined notched green lilypad (matches daytime hand-painted pad silhouette!)
+            ellipse(p, lx, ly + 3, 13, 3, padEdge);
+            ellipse(p, lx, ly + 3, 12, 2, padDark);
+            ellipse(p, lx - 3, ly + 2, 6, 1, padLite);
+            // V-notch cut on left side of lilypad
+            for (int dy = -1; dy <= 1; ++dy) {
+                const int nx = lx - 10 + std::abs(dy) * 2;
+                blendPixel(p[(ly + 3 + dy) * W + nx], rgb(30, 74, 114), 14u);
+                if (nx + 1 < W) blendPixel(p[(ly + 3 + dy) * W + (nx + 1)], rgb(30, 74, 114), 12u);
+            }
+            // Tender folded lotus bud (smooth shaded blush petals with gentle rose-mauve rim, zero harsh black outline!)
+            const int bx = lx + 3;
+            static constexpr int8_t budHalfW[7] = {0, 1, 2, 3, 3, 2, 1};
+            for (int r = 0; r < 7; ++r) {
+                const int py = ly - 5 + r;
+                if (py < 26 || py >= H) continue;
+                const int hw = budHalfW[r];
+                if (bx - hw - 1 >= 0) blendPixel(p[py * W + (bx - hw - 1)], budEdge, 12u);
+                if (bx + hw + 1 < W) blendPixel(p[py * W + (bx + hw + 1)], budEdge, 12u);
+                for (int dx = -hw; dx <= hw; ++dx) {
+                    const uint16_t col = (r <= 1) ? budTip
+                                       : (dx < 0 && r <= 4) ? budMid
+                                       : (dx == 0 && r == 2) ? budTip : budDeep;
+                    p[py * W + (bx + dx)] = col;
+                }
+            }
+            if (ly - 6 >= 26) blendPixel(p[(ly - 6) * W + bx], budEdge, 11u);
+            // Tiny green sepal cradle hugging the bottom of the folded petals
+            for (int dx = -3; dx <= 3; ++dx) {
+                if (bx + dx >= 0 && bx + dx < W) p[(ly + 2) * W + (bx + dx)] = (std::abs(dx) >= 2) ? padLite : padDark;
+            }
         }
     }
     // Seasonal / Real-Date Holiday & Live-Weather underwater micro-decorations!
@@ -6016,28 +5971,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
         }
     }
-    // Miniature Ultra-Clear Glass Tank Wall Refraction Rims & Tilt-Responsive Specular Glint (edges pre-baked in bgCache when flat!).
+    // Tilt-Responsive Soft Glass Specular Glint (removed vertical side-edge lines for seamless open-water edges!)
     {
-        const uint16_t glassLeft = night > 0.5f ? rgb(146, 198, 224) : rgb(232, 252, 255);
-        const uint16_t glassRight = night > 0.5f ? rgb(118, 178, 206) : rgb(198, 244, 242);
-        const unsigned e0 = night > 0.5f ? 3u : 6u;
-        const unsigned e1 = night > 0.5f ? 2u : 3u;
-        const unsigned e2 = 1u;
-        if (!flatReefBake) {
-            for (int y = 26; y < H; ++y) {
-                uint16_t *row = p + y * W;
-                blendPixel(row[0], glassLeft, e0);
-                blendPixel(row[1], glassLeft, e1);
-                blendPixel(row[2], glassLeft, e2);
-                blendPixel(row[W - 1], glassRight, e0 > 1 ? e0 - 1 : 1);
-                blendPixel(row[W - 2], glassRight, e1);
-                blendPixel(row[W - 3], glassRight, e2);
-            }
-        }
-        // Subtle bottom ultra-clear glass edge sheen
-        const uint32_t botPack = packRgb565(glassRight);
-        blendSpanFast(p + (H - 1) * W, 3, W - 4, botPack * e1 + 0x01004008u, 16u - e1);
-        blendSpanFast(p + (H - 2) * W, 3, W - 4, botPack * 1u + 0x01004008u, 15u);
         // Silky studio twin-hairline glass specular glint gliding smoothly across the front glass as the board tilts!
         const float tiltMag = fabsf(parallaxX);
         if ((daylight > 0.42f && !quiet) || tiltMag > 0.14f) {
