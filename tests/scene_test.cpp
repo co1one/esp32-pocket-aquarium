@@ -6500,4 +6500,64 @@ static void testV260Living3DDiorama() {
     }
 }
 
-int main(){testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV261SantaHatHeadAndChinanago() {
+    using namespace aquarium;
+    // 1. Verify slender 16x28 Chinanago sprites are fully opaque at neck & head (no keyed-out cream body!)
+    assert(v4_sprites::eel_spotted.width == 16 && v4_sprites::eel_spotted.height == 28);
+    assert(v4_sprites::eel_striped.width == 16 && v4_sprites::eel_striped.height == 28);
+    assert((v4_sprites::eel_spotted.pixels[14 * 16 + 7] >> 16) == 0xFu);
+    assert((v4_sprites::eel_striped.pixels[14 * 16 + 7] >> 16) == 0xFu);
+
+    // 2. Verify Christmas Santa hat perches directly on the fish's HEAD (tracks facing Left vs Right!)
+    // Use Sea Turtle (#17, hatU=0.82) whose head sits far forward from its shell center!
+    auto countSantaRed = [](const std::vector<uint16_t> &px, int x0, int x1, int y0, int y1) {
+        int hits = 0;
+        for (int y = std::max(0, y0); y <= std::min(H - 1, y1); ++y) {
+            for (int x = std::max(0, x0); x <= std::min(W - 1, x1); ++x) {
+                const uint16_t c = px[y * W + x];
+                const int r = ((c >> 11) & 31) * 255 / 31;
+                const int g = ((c >> 5) & 63) * 255 / 63;
+                const int b = (c & 31) * 255 / 31;
+                if (r > 180 && g < 85 && b < 85) ++hits;
+            }
+        }
+        return hits;
+    };
+
+    Scene s(2610u);
+    s.applyCalendarDate({2026, 12, 21}); // Christmas week!
+    assert(s.currentHoliday() == HolidayKind::Christmas);
+    s.setQuiet(false, true);
+    s.activeFishCount = 1;
+    s.fish[0].species = 17; // Sea Turtle
+    s.fish[0].x = 160.0f; s.fish[0].y = 110.0f;
+    s.fish[0].z = 0.72f; s.fish[0].zTarget = 0.72f;
+    s.fish[0].vx = 18.0f; s.fish[0].vy = 0.0f;
+    s.fish[0].facing = 1.0f;
+    s.fish[0].rollAngle = 0.0f;
+    s.fish[0].activity = FishActivity::Swim;
+    s.addAffection(17, 100);
+    assert(s.affectionStars(17) >= 3);
+    std::vector<uint16_t> pxR(W * H, 0), pxL(W * H, 0);
+    s.draw(pxR.data());
+    // Facing right: Santa hat crimson velvet must sit on the RIGHT (head) side (x > 165), NOT left of center!
+    const int redRightWhenFacingR = countSantaRed(pxR, 165, 190, 82, 104);
+    const int redLeftWhenFacingR  = countSantaRed(pxR, 130, 155, 82, 104);
+    assert(redRightWhenFacingR >= 16 && redLeftWhenFacingR == 0);
+
+    // Flip fish to face LEFT -> Santa hat moves smoothly onto the LEFT (head) side (x < 155)!
+    s.fish[0].vx = -18.0f;
+    s.fish[0].facing = -1.0f;
+    s.draw(pxL.data());
+    const int redLeftWhenFacingL  = countSantaRed(pxL, 130, 155, 82, 104);
+    const int redRightWhenFacingL = countSantaRed(pxL, 165, 190, 82, 104);
+    assert(redLeftWhenFacingL >= 16 && redRightWhenFacingL == 0);
+
+    // 3. Fish Guide 3-star preview renders head-perched Santa hat cleanly during Christmas week!
+    std::vector<uint16_t> guidePx(W * H, 0);
+    drawFishGuide(guidePx.data(), 17, 1.0f, -999, &s, 0.0f, -1, 3);
+    // Preview turtle centered at x=236, facing right -> head-perched Santa hat sits on right side of preview (x > 246)!
+    assert(countSantaRed(guidePx, 246, 276, 52, 82) >= 16);
+}
+
+int main(){testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

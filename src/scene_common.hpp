@@ -98,4 +98,31 @@ constexpr Species species[TotalSpeciesCount] = {
     {rgb(246,250,255), rgb(186,216,238), rgb(255,212,216), 20,12, .78f, 88,  0.08f, 0.30f, 0.30f, 0.66f, 0.49f, 0.00f, 0.00f, 0.85f, 0.56f, rgb(248,250,246), 0.15f, 1.25f}, // 20 Baby Beluga (foodie!)
     {rgb(186,226,252), rgb(248,148,144), rgb(232,218,255), 14,15, .64f, 78,  0.18f, 0.15f, 0.40f, 0.85f, 0.32f, 0.00f, 0.00f, 0.96f, 0.44f, rgb(164,218,242), 0.28f, 0.82f}, // 21 Ice Leafy Seadragon (tiny)
 };
+// v26.1 Calibrated forehead-crown anchors (hatU, hatV in right-facing sprite coords) so Santa hats,
+// crowns, bows, pirate hats & sprouts perch directly on every fish's HEAD instead of its back/body!
+struct HatAnchor { float hatU, hatV; };
+constexpr HatAnchor speciesHatAnchors[TotalSpeciesCount] = {
+    {0.72f, 0.20f}, //  0 Goldfish
+    {0.74f, 0.11f}, //  1 Blue Tang
+    {0.75f, 0.29f}, //  2 Betta
+    {0.77f, 0.22f}, //  3 Clownfish
+    {0.75f, 0.21f}, //  4 Pearl Gourami
+    {0.80f, 0.34f}, //  5 Guppy
+    {0.72f, 0.21f}, //  6 Congo Puffer
+    {0.77f, 0.28f}, //  7 Neon Tetra
+    {0.74f, 0.27f}, //  8 Angelfish
+    {0.71f, 0.14f}, //  9 Discus
+    {0.62f, 0.07f}, // 10 Seahorse
+    {0.74f, 0.22f}, // 11 Lionfish
+    {0.71f, 0.16f}, // 12 Golden Puffer
+    {0.72f, 0.19f}, // 13 Coral Puffer
+    {0.50f, 0.05f}, // 14 Starlight Jelly
+    {0.68f, 0.14f}, // 15 Sakura Axolotl
+    {0.56f, 0.06f}, // 16 Coral Octopus
+    {0.82f, 0.12f}, // 17 Sea Turtle
+    {0.70f, 0.14f}, // 18 Yellow Boxfish
+    {0.74f, 0.25f}, // 19 Tancho Koi
+    {0.68f, 0.07f}, // 20 Baby Beluga
+    {0.79f, 0.14f}, // 21 Ice Leafy Seadragon
+};
 }

@@ -1572,13 +1572,15 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
         ? clampf(previewReact * 0.9f, 0.0f, 1.0f) : 0.0f;
     const float hopPreview = previewReact > 1.15f ? (1.6f - previewReact) / 0.45f : 0.0f;
     const int prevY = 88 + int(sinf(time * 2.2f) * 2.5f);
+    const float prevPhase = time * (previewReact > 0 ? 6.5f : 3.0f);
     drawFish(p, page, x + 236, prevY, 1, 1.44f,
-             time * (previewReact > 0 ? 6.5f : 3.0f), false, puffPreview,
+             prevPhase, false, puffPreview,
              previewReact > 0 ? previewReact + 1.0f : 0.0f, 0.0f, 0.0f, hopPreview);
     if (stars >= 3 && scene) {
-        const int hatOff = int(fish_sprites::sprites[page].displayHeight * 0.72f) + 5;
-        drawFishHat(p, x + 236, std::max(44, prevY - hatOff), scene->speciesHat(page),
-                    scene->currentHoliday() == HolidayKind::Christmas);
+        int hatX = x + 236, hatY = prevY - 16;
+        computeFishHatAnchor(uint8_t(page), x + 236, prevY, 1.44f, prevPhase, puffPreview, 1.0f, 0.0f, hopPreview, hatX, hatY);
+        drawFishHat(p, hatX, std::max(46, hatY), scene->speciesHat(page),
+                    scene->currentHoliday() == HolidayKind::Christmas, false);
     }
     // Custom pet nickname ribbon tag neatly centered under the preview fish when assigned from Phone Studio 2.0!
     if (scene) {
@@ -1653,7 +1655,9 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
                              : hStyle == 4 ? rgb(232, 238, 240) : rgb(255, 234, 156);
         roundedCard(p, x + 96, 79, 66, 17, 7, ink);
         roundedCard(p, x + 98, 80, 62, 15, 5, hFill);
-        drawFishHat(p, x + 108, 88, hStyle, scene && scene->currentHoliday() == HolidayKind::Christmas);
+        const bool isXmasHat = (hStyle == 0 && scene && scene->currentHoliday() == HolidayKind::Christmas);
+        drawFishHat(p, x + (isXmasHat ? 110 : 108), isXmasHat ? 90 : 88, hStyle,
+                    scene && scene->currentHoliday() == HolidayKind::Christmas, false);
         const int lx = (hStyle == 4) ? (x + 98 + (62 - int(hLbl.w)) / 2) : (x + 118);
         drawLabel(p, lx, 80 + (15 - int(hLbl.h)) / 2, hLbl, ink);
     }
@@ -2722,7 +2726,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V26.0 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V26.1 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

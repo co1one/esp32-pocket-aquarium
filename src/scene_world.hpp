@@ -2580,30 +2580,39 @@ static void drawMiniCrown(uint16_t *p, int cx, int cy) {
     }
 }
 
-static void drawMiniSantaHat(uint16_t *p, int cx, int cy) {
-    static constexpr const char *hat[8] = {
-        "....ooo....",
-        "...o##lo...",
-        "..o###l#oo.",
-        "..o####o*wo",
-        ".o#####o*wo",
-        "owwwwwwwwoo",
-        "owwwwwwwwo.",
-        ".oooooooo..",
+static void drawMiniSantaHat(uint16_t *p, int cx, int cy, bool flipLeft = false) {
+    // v26.1 Plush curved-cone 15x11 storybook crayon Santa hat with trailing snow pom-pom & scalloped fur cuff!
+    // Base faces RIGHT (drooping velvet cone & plump pom-pom trail gracefully LEFT behind the swimming fish);
+    // flipLeft=true mirrors horizontally when the fish swims LEFT!
+    static constexpr const char *hat[11] = {
+        "......oooo.....",
+        "....oo#ll#o....",
+        "...o##l###lo...",
+        "..o##r####l#o..",
+        ".oo#oo#####l#o.",
+        "o*wwo.or####r#o",
+        "o*wso.o####rr#o",
+        ".ooo.o*w*w*w*wo",
+        "....owwwwwwwwwo",
+        "....oswswswswso",
+        ".....ooooooooo.",
     };
-    const int left = cx - 5, top = cy - 5;
-    for (int r = 0; r < 8; ++r) {
+    const int top = cy - 8;
+    for (int r = 0; r < 11; ++r) {
         const int py = top + r;
         if (py < 0 || py >= H) continue;
-        for (int c = 0; c < 11; ++c) {
-            const int px = left + c;
-            if (px < 0 || px >= W) continue;
+        for (int c = 0; c < 15; ++c) {
             const char ch = hat[r][c];
             if (ch == '.') continue;
-            const uint16_t col = ch == 'o' ? rgb(46, 38, 66)
-                               : ch == 'w' ? rgb(255, 250, 240)
-                               : ch == '*' ? rgb(255, 255, 252)
-                               : ch == 'l' ? rgb(252, 118, 112) : rgb(228, 60, 68);
+            // Fur cuff spans cols 4..14 (center col 9), so col 9 aligns directly over forehead cx!
+            const int px = cx + (flipLeft ? (9 - c) : (c - 9));
+            if (px < 0 || px >= W) continue;
+            const uint16_t col = ch == 'o' ? rgb(52, 34, 58)
+                               : ch == '*' ? rgb(255, 255, 255)
+                               : ch == 'w' ? rgb(254, 248, 238)
+                               : ch == 's' ? rgb(216, 210, 224)
+                               : ch == 'l' ? rgb(255, 118, 108)
+                               : ch == 'r' ? rgb(172, 24, 42) : rgb(228, 44, 56);
             p[py * W + px] = col;
         }
     }
@@ -2686,13 +2695,46 @@ static void drawMiniSprout(uint16_t *p, int cx, int cy) {
     }
 }
 
-static void drawFishHat(uint16_t *p, int cx, int cy, uint8_t style, bool isChristmas) {
+static void drawFishHat(uint16_t *p, int cx, int cy, uint8_t style, bool isChristmas, bool flipLeft = false) {
     if (style == 4) return; // None
     if (style == 1) drawMiniPinkBow(p, cx, cy);
     else if (style == 2) drawMiniPirateHat(p, cx, cy);
     else if (style == 3) drawMiniSprout(p, cx, cy);
-    else if (isChristmas) drawMiniSantaHat(p, cx, cy);
+    else if (isChristmas) drawMiniSantaHat(p, cx, cy, flipLeft);
     else drawMiniCrown(p, cx, cy);
+}
+
+// v26.1 Computes the exact forehead-crown pixel where a fish wears its Santa hat / crown / bow,
+// tracking species head geometry, turnaround foreshortening, bobbing, puffing & swim pitch!
+static void computeFishHatAnchor(uint8_t spId, int x, int y, float size, float phase,
+                                 float puff, float facing, float smoothPitch, float hop,
+                                 int &outX, int &outY) {
+    if (spId >= TotalSpeciesCount) { outX = x; outY = y - 10; return; }
+    const auto &sprite = fish_sprites::sprites[spId];
+    const auto &anc = speciesHatAnchors[spId];
+    const int dir = facing >= 0.0f ? 1 : -1;
+    const float af = fastSin(clampf(fabsf(facing), 0.0f, 1.0f) * 1.5707963f);
+    const float turnScaleX = (spId == 14) ? (0.76f + 0.24f * af) : (0.34f + 0.66f * af);
+    const float turnPlumpY = (spId == 14) ? 1.0f : (1.0f + 0.085f * (1.0f - af));
+    const int turnDipY = (spId == 14) ? 0 : int((1.0f - af) * 2.6f);
+    const float puffAmt = isPuffer(spId) ? clampf(puff, 0.0f, 1.55f) : 0.0f;
+    const float hopStretch = hop > 0.01f ? fastSin(hop * 3.14159f) * 0.16f : 0.0f;
+    const float wF = float(sprite.width) * float(sprite.displayHeight) * size *
+                     (1.0f + 0.94f * puffAmt) * (1.0f - hopStretch * 0.6f) * turnScaleX / float(sprite.height);
+    const float hF = float(sprite.displayHeight) * size *
+                     (1.0f + 0.94f * puffAmt) * turnPlumpY * (1.0f + hopStretch);
+    const int swimBob = spId == 14 ? int(fastSin(phase * 1.38f) * 2.8f)
+                      : spId == 16 ? int(fastSin(phase * 0.90f) * 2.4f)
+                      : spId == 21 ? int(fastSin(phase * 0.95f) * 1.9f)
+                      : spId == 10 ? int(fastSin(phase * 1.25f) * 1.8f)
+                      : spId == 18 ? int(fastSin(phase * 1.35f) * 1.2f) : 0;
+    const float rawPitch = (smoothPitch < 50.0f) ? smoothPitch : 0.0f;
+    const float du = anc.hatU - 0.5f;
+    const float localX = du * wF * float(dir);
+    const float pitchY = (spId == 14) ? 0.0f : (du * rawPitch * wF);
+    outX = x + int(roundf(localX));
+    outY = std::max(9, y - int(hopStretch * 16.0f) + swimBob + turnDipY +
+                       int(roundf((anc.hatV - 0.5f) * hF + pitchY)) - 1);
 }
 
 static void drawStarBadge(uint16_t *p, int cx, int cy, bool filled) {
@@ -4530,15 +4572,18 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                                     (isPuffer(f.species) ? (1.0f + 0.94f * clampf(f.puff, 0.0f, 1.55f)) : 1.0f));
             if (f.activity == FishActivity::Swim && affectionStars(f.species) >= 3 && size > 0.72f && fabsf(f.rollAngle) < 0.45f) {
                 const uint8_t hatStyle = speciesHat(f.species);
-                const int cy = std::max(8, y - hScaled / 2 - 4 + int(sinf(time * 3.0f + i) * 1.2f));
-                drawFishHat(p, x, cy, hatStyle, currentHoliday() == HolidayKind::Christmas);
+                const float effFace = fabsf(f.facing) > 0.001f ? f.facing : (f.vx >= 0 ? 1.0f : -1.0f);
+                const bool hatFlipLeft = effFace < 0.0f;
+                int hatX = x, hatY = y;
+                computeFishHatAnchor(f.species, x, y, size, f.phase, f.puff, effFace, f.smoothPitch, hop, hatX, hatY);
+                drawFishHat(p, hatX, hatY, hatStyle, currentHoliday() == HolidayKind::Christmas, hatFlipLeft);
                 if (hatStyle != 4 && time < f.crownGlintUntil) {
                     const float gPhase = sinf((f.crownGlintUntil - time) * 14.0f);
                     if (gPhase > -0.2f) {
-                        const int gx = x + 4, gy = std::max(6, cy - 3);
+                        const int gx = hatX + (hatFlipLeft ? -4 : 4), gy = std::max(6, hatY - 4);
                         const uint16_t gw = rgb(255, 255, 232);
                         const uint16_t gg = rgb(255, 224, 96);
-                        p[gy * W + gx] = gw;
+                        if (gx >= 0 && gx < W && gy >= 0 && gy < H) p[gy * W + gx] = gw;
                         if (gx > 1 && gx < W - 2 && gy > 1 && gy < H - 2) {
                             p[gy * W + gx - 1] = p[gy * W + gx + 1] = gg;
                             p[(gy - 1) * W + gx] = p[(gy + 1) * W + gx] = gg;
@@ -5261,11 +5306,11 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         drawV4SpriteAnchored(p, v4_sprites::anemone, ax, ay + 4, false, pRed, pGreen, pBlue,
                              swayTip, 1.8f, ambientTime * 2.2f, H, squashY);
     }
-    // v25.1 Adorable chubby mochi Garden Eels peeking upright out of sand burrows with gentle shy lean!
+    // v26.1 Slender storybook crayon Chinanago (Spotted & Striped Garden Eels) swaying gracefully from sandy burrows!
     for (int ei = 0; ei < GardenEelCount; ++ei) {
         const auto &e = eels[ei];
         const int bx = int(e.x) + fgSandPx, by = int(e.y);
-        blendEllipse(p, bx, by + 1, 6, 2, sceneColor(134, 112, 86), 9);
+        blendEllipse(p, bx, by + 1, 5, 2, sceneColor(132, 110, 84), 9);
         const bool nibbling = time < e.nibbleUntil;
         const float nibAmt = nibbling ? fastSin(clampf((e.nibbleUntil - time) / 0.95f, 0.0f, 1.0f) * 3.14159f) : 0.0f;
         const int h = int((e.maxH + nibAmt * 3.5f) * (1.0f - e.retract) + 0.5f);
@@ -5274,14 +5319,14 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                                        : clampf(e.look, -1.0f, 1.0f);
         const bool flipLeft = lookAmt < 0.0f;
         const auto &eelSp = e.style ? v4_sprites::eel_striped : v4_sprites::eel_spotted;
-        // Smoothly slide the chubby mochi eel sprite up from its burrow hole at y=by (strictly clipped at maxBottomY=by)!
+        // Smoothly slide the slender Chinanago sprite up from its burrow hole at y=by (strictly clipped at maxBottomY=by)!
         const int visibleH = std::min(int(eelSp.height), h + 4);
         const int eelBottomY = by + (int(eelSp.height) - visibleH);
-        const float swayTip = lookAmt * 1.4f + tiltX * 2.8f;
+        const float swayTip = lookAmt * 1.55f + tiltX * 2.6f;
         drawV4SpriteAnchored(p, eelSp, bx, eelBottomY, flipLeft, pRed, pGreen, pBlue,
-                             swayTip, 0.75f, e.phase, by);
+                             swayTip, 0.85f, e.phase, by);
         // Subtle cozy sand rim right over the burrow lip so the eel looks genuinely tucked in sand!
-        blendEllipse(p, bx, by + 1, 5, 1, sceneColor(246, 224, 178), 11);
+        blendEllipse(p, bx, by + 1, 4, 1, sceneColor(246, 224, 178), 10);
     }
     // v11.0 Daytime Underwater Caustics Light Net shimmering across the seabed sand (zero-overhead SWAR spans!)
     if (night < 0.55f) {
