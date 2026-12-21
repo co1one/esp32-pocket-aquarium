@@ -772,6 +772,7 @@ public:
     bool focusRewardBannerActive() const { return time < focusRewardBannerUntil; }
     uint8_t favoriteSpecies() const;
     bool greetOwnerOnWake();
+    void prepareNaturalWake(float awaySeconds);
     bool favGreetBannerActive() const { return time < favGreetBannerUntil; }
     void triggerInstantSnap();
     bool snapSavedBannerActive() const { return time < snapSavedBannerUntil; }

@@ -6882,4 +6882,72 @@ static void testV280CraftGoldFinale() {
     }
 }
 
-int main(){testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV281InstantWakeNaturalSync() {
+    using namespace aquarium;
+
+    // 1. Short sleep (<30s): does NOT jump fish positions or alter state!
+    {
+        Scene s(2810u);
+        s.applyCalendarDate(CalendarDate{2026, 12, 21});
+        s.applyClockMinutes(14 * 60, true);
+        const float x0 = s.fish[0].x;
+        const float t0 = s.time;
+        s.prepareNaturalWake(10.0f);
+        assert(std::fabs(s.fish[0].x - x0) < 0.001f);
+        assert(std::fabs(s.time - t0) < 0.001f);
+    }
+
+    // 2. Medium sleep (60s across day->night): immediately snaps daylight/night blend for Frame 1 without moving fish!
+    {
+        Scene s(2811u);
+        s.applyCalendarDate(CalendarDate{2026, 12, 21});
+        s.applyClockMinutes(14 * 60, true);
+        assert(!s.isQuiet() && s.daylightLevel() > 0.9f);
+        s.applyClockMinutes(22 * 60, false); // Switch to night!
+        assert(s.isQuiet());
+        const float x0 = s.fish[0].x;
+        s.prepareNaturalWake(60.0f);
+        assert(s.daylightLevel() <= 0.01f); // Snapped to night immediately before Frame 1!
+        assert(std::fabs(s.fish[0].x - x0) < 0.001f); // <3 min sleep keeps fish calm!
+    }
+
+    // 3. Long sleep (3 hours across night->morning): snaps sunlit morning, naturally repositions fish,
+    //    preserves Away Diary banner, never bursts audio, never steals egg hatching (>94%) or wonders!
+    {
+        Scene s(2812u);
+        s.applyCalendarDate(CalendarDate{2026, 12, 21});
+        s.applyClockMinutes(5 * 60, true); // 05:00 night
+        assert(s.isQuiet());
+        assert(s.spawnEggClutch(0));
+        assert(s.eggClutchActive());
+        const float x0 = s.fish[0].x;
+        const float y0 = s.fish[0].y;
+        while (s.popSoundEvent() != SoundEvent::None) {}
+
+        s.applyClockMinutes(8 * 60 + 30, false); // Woke up 3.5h later at 08:30 sunny morning!
+        assert(!s.isQuiet() && s.awayDiaryBannerActive());
+        s.prepareNaturalWake(3.5f * 3600.0f);
+
+        assert(s.daylightLevel() >= 0.85f); // Crisp morning palette right on Frame 1!
+        assert(s.awayDiaryBannerActive());  // Away diary preserved for full viewing window!
+        assert(s.activeWonder() == WonderType::None); // Never steals a rare wonder off-screen!
+        assert(s.eggClutchActive() && s.eggIncubationProgress() <= 0.941f); // Egg waits for owner!
+        assert(s.popSoundEvent() == SoundEvent::None); // Zero buffered sound bursts on wake!
+        float moved = 0.0f;
+        for (unsigned i = 0; i < s.fishCount(); ++i) {
+            if (i == 0) moved = std::hypot(s.fish[0].x - x0, s.fish[0].y - y0);
+        }
+        assert(moved > 5.0f); // Fish naturally swam to new living positions!
+    }
+
+    // 4. Active Pomodoro protection: never fast-forwards a running focus timer on wake!
+    {
+        Scene s(2813u);
+        s.startPomodoro(25);
+        const uint16_t remBefore = s.pomodoroRemainingSec();
+        s.prepareNaturalWake(600.0f);
+        assert(s.pomodoroRemainingSec() == remBefore);
+    }
+}
+
+int main(){testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

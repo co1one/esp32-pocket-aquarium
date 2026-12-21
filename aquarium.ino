@@ -1647,7 +1647,7 @@ static void performPhoneStudio() {
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
     char js[960];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V28.0\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V28.1\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,\"roster\":[",
@@ -2238,7 +2238,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V28.0\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V28.1\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
@@ -2536,6 +2536,7 @@ static void executeSafeShutdown(const char *reason) {
   // 4. Release BAT_Control (GPIO7=LOW). Cuts power on pure battery; enters UsbStandby on USB!
   Serial.println("aquarium releasing BAT_Control=LOW (pure battery cuts power; USB enters standby)");
   Serial.flush();
+  screenOffSinceMs = millis();
   power.releasePowerHold();
   Serial.println("aquarium still powered -> USB standby (press Key_BAT to wake)");
 }
@@ -2683,6 +2684,49 @@ void setup() {
   lastReportMs = lastActivityMs = millis();
 }
 
+static void wakeScreenCleanly(const char *reason, bool fromUsbStandby, uint32_t nowMs) {
+  Serial.printf("aquarium screen ON (%s)\n", reason);
+  flipSlept = false;
+  motion.consumeDoubleKnock();
+  motion.consumeGentleKnock();
+  restoreActiveCpuClock();
+  lastActivityMs = nowMs;
+  waitLcdIdle();
+  if (fromUsbStandby) power.wakeFromUsbStandby();
+  else power.setMode(aquarium::PowerMode::Active);
+  LCD_Sleep(false);
+  // v28.1 Instant RTC clock/day-night/offline-eco sync + natural living catch-up BEFORE Frame 1 draws!
+  const float awaySec = screenOffSinceMs ? float(nowMs - screenOffSinceMs) / 1000.0f : 0.0f;
+  screenOffSinceMs = 0;
+  updateDaylight(false);
+  scene.prepareNaturalWake(awaySec);
+  if (!guide.overlayOpen()) scene.greetOwnerOnWake();
+  const auto pwr = power.status();
+  scene.setPowerHint(pwr.percent, pwr.usbPowered, pwr.ecoMode);
+  if (frame) {
+    if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened(), guide.sceneryTab());
+    else if (guide.settingsOpened()) aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac(), guide.touchShutdownHold());
+    else aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup());
+    LCD_DrawLandscape(frame);
+  }
+  uint8_t wakeBright = scene.brightness();
+  if (!scene.isNightlightMode() && scene.isAutoDimEnabled() && !scene.isCurtainActive() && rtcMinutes >= 0 &&
+      (!hasManualBright || nowMs - lastManualBrightMs >= 1800000UL)) {
+    wakeBright = aquarium::autoDimTargetBrightness(rtcMinutes, scene.dayBrightnessValue(), scene.nightBrightnessValue());
+  }
+  if (pwr.ecoMode && wakeBright > 50) wakeBright = 50;
+  fadeBacklight(0, wakeBright, 320);
+  audio.setMuted(scene.isMuted());
+  audio.setAmbientMode(scene.ambientMode());
+  audio.setTheme(scene.theme());
+  audio.setNightAmbience(scene.isQuiet() || scene.isLateNightAwake());
+  audio.setLateNightSoft(aquarium::isLateNightEarCareHour(rtcMinutes));
+  audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
+  audio.resume(scene.isMuted());
+  audio.setVolume(scene.volume());
+  lastFrameUs = micros();
+}
+
 void loop() {
   feedWdt();
   const uint32_t nowMs = millis();
@@ -2694,21 +2738,7 @@ void loop() {
     return;
   }
   if (powerEvent == aquarium::PowerEvent::WakeFromStandby) {
-    Serial.println("aquarium waking from USB standby");
-    restoreActiveCpuClock();
-    waitLcdIdle();
-    lastActivityMs = nowMs;
-    power.wakeFromUsbStandby();
-    LCD_Sleep(false);
-    const auto pwr = power.status();
-    if (frame) {
-      aquarium::drawAquarium(frame, scene, &pwr);
-      LCD_DrawLandscape(frame);
-    }
-    fadeBacklight(0, scene.brightness(), 320);
-    audio.resume(scene.isMuted());
-    audio.setVolume(scene.volume());
-    lastFrameUs = micros();
+    wakeScreenCleanly("USB standby wake", true, nowMs);
     return;
   }
   if (powerEvent == aquarium::PowerEvent::ToggleScreen) {
@@ -2727,23 +2757,8 @@ void loop() {
       LCD_Sleep(true);
       enterSleepCpuClock();
     } else if (power.currentMode() == aquarium::PowerMode::ScreenOff) {
-      Serial.println("aquarium screen ON (short press)");
-      flipSlept = false;
-      restoreActiveCpuClock();
-      waitLcdIdle();
-      power.setMode(aquarium::PowerMode::Active);
-      LCD_Sleep(false);
-      if (!guide.overlayOpen()) scene.greetOwnerOnWake();
-      const auto pwr = power.status();
-      if (frame) {
-        if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened(), guide.sceneryTab());
-        else if (guide.settingsOpened()) aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac());
-        else aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup());
-        LCD_DrawLandscape(frame);
-      }
-      fadeBacklight(0, scene.brightness(), 320);
-      audio.resume(scene.isMuted());
-      audio.setVolume(scene.volume());
+      wakeScreenCleanly("short press", false, nowMs);
+      return;
     }
     lastFrameUs = micros();
     return;
@@ -2761,6 +2776,9 @@ void loop() {
         scene.step(0.05f);
         if (scene.sunriseWakeNeeded()) {
           Serial.println("aquarium screen ON (bedside sunrise wake-up alarm!)");
+          const float awaySec = screenOffSinceMs ? float(nowMs - screenOffSinceMs) / 1000.0f : 0.0f;
+          screenOffSinceMs = 0;
+          scene.prepareNaturalWake(awaySec);
           flipSlept = false;
           restoreActiveCpuClock();
           lastActivityMs = nowMs;
@@ -2773,6 +2791,8 @@ void loop() {
           audio.setVolume(scene.isManualMuted() ? 0 : std::max<uint8_t>(scene.storedVolume(), 48));
           audio.setAmbientMode(scene.ambientMode());
           audio.setTheme(scene.theme());
+          audio.setNightAmbience(scene.isQuiet() || scene.isLateNightAwake());
+          audio.setLateNightSoft(aquarium::isLateNightEarCareHour(rtcMinutes));
           audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
           lastFrameUs = micros();
           return;
@@ -2788,27 +2808,7 @@ void loop() {
                                   (nowMs - screenOffSinceMs >= 1200UL) &&
                                   motion.consumeDoubleKnock();
         if (flipWakeNow || knockWakeNow) {
-          Serial.println(flipWakeNow ? "aquarium screen ON (flip wake)" : "aquarium screen ON (double-knock wake)");
-          flipSlept = false;
-          motion.consumeDoubleKnock();
-          motion.consumeGentleKnock();
-          restoreActiveCpuClock();
-          lastActivityMs = nowMs;
-          waitLcdIdle();
-          power.setMode(aquarium::PowerMode::Active);
-          LCD_Sleep(false);
-          if (!guide.overlayOpen()) scene.greetOwnerOnWake();
-          const auto pwr = power.status();
-          if (frame) {
-            if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened(), guide.sceneryTab());
-            else if (guide.settingsOpened()) aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac());
-            else aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup());
-            LCD_DrawLandscape(frame);
-          }
-          fadeBacklight(0, scene.brightness(), 320);
-          audio.resume(scene.isMuted());
-          audio.setVolume(scene.volume());
-          lastFrameUs = micros();
+          wakeScreenCleanly(flipWakeNow ? "flip wake" : "double-knock wake", false, nowMs);
           return;
         }
       }

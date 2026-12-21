@@ -1,4 +1,4 @@
-# 口袋蜡笔鱼缸 · Pocket Crayon Aquarium (`v28.0 Craft Gold Finale`)
+# 口袋蜡笔鱼缸 · Pocket Crayon Aquarium (`v28.1 Instant Wake & Craft Gold`)
 
 基于 **Waveshare ESP32-S3-Touch-LCD-2.8 V2** 打造的独立手绘蜡笔绘本风桌面微生态鱼缸、治愈系桌搭时钟与床头微光伴睡伴侣。上电约 **0.74 秒**展示绘本风冷启动小金鱼进度卡并平滑直入活水鱼缸，全双核零卡顿运行 **32–35 FPS**，拥有温润无刺耳高频的水底声学、静音 1.5s 自动断电零底噪 I2S 功放门控、10-bit 人眼 Gamma 丝滑背光、纯电池智能 `80/160 MHz` 降频、息屏双敲亮屏、手持自然回正水平面、四时段自然海窗色温，以及 22 种统一手绘萌宠、9 大深海奇遇、四季水底风物、水面粉白小睡莲、自平衡水草开花与水晶露珠鱼卵孵化微生态、3 色床头呼吸珍珠夜灯、板载 9.9 MB FFat 3 槽自定义留声机、12 张永久拍立得相册、「手机无线小屋 6.3」与 USB 一键无损实机截屏。
 
@@ -6,14 +6,14 @@
 
 ## 核心亮点与实测指标
 
-| 指标 | 实测表现（`v28.0-craft-gold-finale`） |
+| 指标 | 实测表现（`v28.1-instant-wake-sync`） |
 | --- | --- |
 | 实机稳态帧率 | **32–35 FPS**（Core 1 SWAR 渲染 + Core 0 80MHz SPI2 GDMA Ping-Pong 双缓冲异步推屏 + 6 轴 IMU 同步采样；纯电池闲置自动降频至 **160 MHz**，大时钟/省电/夜灯降至 **80 MHz**） |
 | 启动速度与观感 | 上电后立显**绘本风小金鱼进度条（`35% → 62% → 90%`）**并以 10-bit Gamma 柔光过渡至实景，全程仅 **`~742 ms`**（零黑屏干等、零亮度阶梯） |
 | 空间占用 | App Flash `2.49 MB / 3.15 MB (79%)` · 静态 DRAM `68.5 KB (20%)` · 空闲 PSRAM `5.08 MB` |
 | 板载 FFat 存储（`9.9 MB`） | 永久存储 **12 张拍立得真机合影** + **7 首物理建模 IMA-ADPCM 音轨** + **3 槽用户自定义歌单自动连播（40 ms 零爆音淡入淡出 + 断电续播记忆）** |
 | 温润声学 & 零底噪硬件 | 重调毡槌木质马林巴/丝绒水底竖琴 + ±7% 有机微变音高水泡与纯正吮食（`160 ms` 防叠音）+ 翻页轻水滴触觉音 + 留声机内置 3 曲与晨钟温润二次母带重制 + 深夜 `23:00–06:30` 护耳柔化 + 静默 1.5s 自动关闭 I2S 门控 |
-| 7×24 长期运行稳健性 | 15 秒 ESP32-S3 硬件看门狗 + I2C 异常自动复健 + 全量 NVS 自动/关机双保险落盘 + 每 24 小时时钟原子平移 + **68 组 ASan/UBSan 主机单测全绿** |
+| 7×24 长期运行稳健性 | 15 秒 ESP32-S3 硬件看门狗 + I2C 异常自动复健 + 全量 NVS 自动/关机双保险落盘 + 每 24 小时时钟原子平移 + 亮屏首帧瞬时 RTC 昼夜同步与活态自然补进 + **69 组 ASan/UBSan 主机单测全绿** |
 | 电池、手持与双 Wi-Fi | 13 点锂电曲线 + USB/5V 墙充智能识别 + 8 px 掌缘防误触 + 息屏双敲亮屏 + **±68 px 端玻璃鱼缸倾斜水面物理** + 手持 4.2s 自然回正水平面；配网周边热点一键扫描与**主/备双 Wi-Fi 自动回退**（常态严格 `WIFI_OFF`） |
 
 ---
@@ -133,7 +133,7 @@ aquarium/
 │   ├── progress_state.h    # 全量版本兼容 NVS 存档编解码（Progress/Collection/Wonder/Stats/Layout/Scenery/Eco/FocusWeek）
 │   ├── wifi_weather.h      # 按需 Wi-Fi NTP 对时、Open-Meteo 实况天气与温差/降雨预报、Captive Portal 配网
 │   └── *_sprite_data.h / guide_text.h   # 预打包 RGB565 蜡笔精灵与中文字库位图
-├── tests/scene_test.cpp    # 68 组主机 ASan/UBSan 单元测试（含 30 天时钟浸泡与全功能回归）
+├── tests/scene_test.cpp    # 69 组主机 ASan/UBSan 单元测试（含 30 天时钟浸泡与全功能回归）
 ├── simulator/              # SDL2 桌面实时模拟器
 └── tools/                  # 精灵、背景、中文字库生成脚本与 USB 电脑桌面伴侣（pc_companion.py）
 ```
@@ -144,7 +144,7 @@ aquarium/
 
 ### 日常命令
 ```sh
-./test.sh       # 运行全部 68 组主机 ASan/UBSan 单元测试 + SDL2 无窗口冒烟测试
+./test.sh       # 运行全部 69 组主机 ASan/UBSan 单元测试 + SDL2 无窗口冒烟测试
 ./build.sh      # 使用 Arduino CLI (ESP32 Core 3.0.7-cn) 编译固件至 ./build/
 ./simulate.sh   # 启动 SDL2 桌面实时模拟器（鼠标互动、方向键倾斜、M 晃动、N 昼夜、1-7 预览奇遇、空格暂停）
 ./preview.sh    # 导出离线原尺寸 PNG 预览图集

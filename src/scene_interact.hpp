@@ -4257,6 +4257,56 @@ bool Scene::greetOwnerOnWake() {
     return true;
 }
 
+void Scene::prepareNaturalWake(float awaySeconds) {
+    if (!isfinite(awaySeconds) || awaySeconds < 0.0f) return;
+    // v28.1 Snap sky/night/lotus blend immediately after >=30s sleep so Frame 1 on wake never flashes stale colors!
+    if (awaySeconds >= 30.0f) {
+        quietBlend = quiet ? 1.0f : 0.0f;
+        daylight = daylightTarget;
+        warmGlow = warmGlowTarget;
+        lotusOpenBlend = (!quiet && daylight > 0.35f) ? 1.0f : 0.0f;
+    }
+    // After >=3 min sleep (when no timed session/game/wonder/alarm is mid-flight), silently fast-forward
+    // 32..68 swim ticks (<0.8 ms CPU) so fish, snail & crabs appear naturally in motion rather than frozen!
+    if (awaySeconds < 180.0f || pomoRemaining > 0.0f || pomoBreakRemaining > 0.0f ||
+        hideSeek.active || alarmRinging || wonder.type != WonderType::None) {
+        return;
+    }
+    const float oldTime = time;
+    const float savedNextWonder = nextWonderIn;
+    const float savedVisitorCd = visitorCooldown;
+    const bool hadEgg = eggs.active;
+    const float savedEggProg = eggs.progress;
+    const float savedAwayDiaryUntil = awayDiaryUntil;
+    const uint8_t savedSoundHead = soundHead;
+    const uint8_t savedSoundTail = soundTail;
+    float savedMorningYawn[N]{};
+    for (int i = 0; i < activeFishCount; ++i) {
+        if (fish[i].morningYawnAt > oldTime) {
+            savedMorningYawn[i] = fish[i].morningYawnAt;
+            fish[i].morningYawnAt = 0.0f; // Pause morning yawn ritual until user actually sees the screen!
+        }
+    }
+    const int steps = std::min(68, std::max(32, int(awaySeconds / 15.0f)));
+    for (int i = 0; i < steps; ++i) {
+        if (wonder.type == WonderType::None && nextWonderIn < 18.0f) nextWonderIn = 18.0f;
+        if (!visitor.active && visitorCooldown < 24.0f) visitorCooldown = 24.0f;
+        step(0.12f);
+        if (hadEgg && eggs.active && savedEggProg <= 0.94f && eggs.progress > 0.94f) {
+            eggs.progress = 0.94f; // Always let owner witness egg hatching live!
+        }
+    }
+    const float simDt = time - oldTime;
+    if (wonder.type == WonderType::None) nextWonderIn = savedNextWonder;
+    if (!visitor.active) visitorCooldown = savedVisitorCd;
+    if (savedAwayDiaryUntil > oldTime) awayDiaryUntil = savedAwayDiaryUntil + simDt;
+    for (int i = 0; i < activeFishCount; ++i) {
+        if (savedMorningYawn[i] > oldTime) fish[i].morningYawnAt = savedMorningYawn[i] + simDt;
+    }
+    soundHead = savedSoundHead;
+    soundTail = savedSoundTail;
+}
+
 void Scene::triggerInstantSnap() {
     photoShutterAt = -1.0f;
     photoFrameAge = 0.0f;
