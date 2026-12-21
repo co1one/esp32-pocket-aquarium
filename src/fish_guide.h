@@ -65,8 +65,14 @@ public:
     void closePopup() { popup = Popup::None; popupTimer = 0; }
     void openPopup(Popup p) {
         if (open || settingsOpen) return;
+        if (p != Popup::None && p != popup) popupAnim = 0.0f;
         popup = p;
         popupTimer = p == Popup::None ? 0.0f : PopupDuration;
+    }
+    float popupEase() const {
+        const float t = popupAnim < 0.0f ? 0.0f : (popupAnim > 1.0f ? 1.0f : popupAnim);
+        const float inv = 1.0f - t;
+        return 1.0f - inv * inv * inv;
     }
     void setPage(unsigned page) {
         selected = page % GuidePageCount;
@@ -90,11 +96,14 @@ public:
             clearConfirmTimer -= dt;
             if (clearConfirmTimer <= 0.0f) resetClearCacheConfirm();
         }
-        if (popup != Popup::None && !held && dt > 0) {
-            popupTimer -= dt;
-            if (popupTimer <= 0.0f) {
-                popup = Popup::None;
-                popupTimer = 0.0f;
+        if (popup != Popup::None && dt > 0) {
+            if (popupAnim < 1.0f) popupAnim = std::min(1.0f, popupAnim + dt / 0.115f);
+            if (!held) {
+                popupTimer -= dt;
+                if (popupTimer <= 0.0f) {
+                    popup = Popup::None;
+                    popupTimer = 0.0f;
+                }
             }
         }
         if (!open || dragging || dt <= 0) return;
@@ -175,7 +184,9 @@ public:
             if (brightPress) {
                 brightPress = false;
                 if (!moved) {
-                    popup = (popup == Popup::Brightness) ? Popup::None : Popup::Brightness;
+                    const Popup nextP = (popup == Popup::Brightness) ? Popup::None : Popup::Brightness;
+                    if (nextP != Popup::None && nextP != popup) popupAnim = 0.0f;
+                    popup = nextP;
                     popupTimer = popup == Popup::None ? 0.0f : PopupDuration;
                 }
                 return Action::None;
@@ -183,7 +194,9 @@ public:
             if (soundPress) {
                 soundPress = false;
                 if (!moved && !soundLongSent) {
-                    popup = (popup == Popup::Volume) ? Popup::None : Popup::Volume;
+                    const Popup nextP = (popup == Popup::Volume) ? Popup::None : Popup::Volume;
+                    if (nextP != Popup::None && nextP != popup) popupAnim = 0.0f;
+                    popup = nextP;
                     popupTimer = popup == Popup::None ? 0.0f : PopupDuration;
                 }
                 return Action::None;
@@ -200,7 +213,9 @@ public:
             if (clockPress) {
                 clockPress = false;
                 if (!moved) {
-                    popup = (popup == Popup::Pomodoro) ? Popup::None : Popup::Pomodoro;
+                    const Popup nextP = (popup == Popup::Pomodoro) ? Popup::None : Popup::Pomodoro;
+                    if (nextP != Popup::None && nextP != popup) popupAnim = 0.0f;
+                    popup = nextP;
                     popupTimer = popup == Popup::None ? 0.0f : PopupDuration * 1.5f;
                 }
                 return Action::None;
@@ -450,6 +465,7 @@ private:
     uint8_t charmSlot = 0;
     int8_t wonderSlot = -1;
     float popupTimer = 0.0f;
+    float popupAnim = 1.0f;
     float sliderVal = 0.5f;
     float visual = 0, dragFrom = 0, previewReact = 0;
     bool dragging = false, moved = false;
@@ -701,7 +717,8 @@ private:
 void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power = nullptr,
                   FishGuide::Popup activePopup = FishGuide::Popup::None,
                   FishGuide::PressedBtn pressedBtn = FishGuide::PressedBtn::None,
-                  float pinchCharge = 0.0f, int pinchX = 0, int pinchY = 0, bool pinchActive = false);
+                  float pinchCharge = 0.0f, int pinchX = 0, int pinchY = 0, bool pinchActive = false,
+                  float popupEase = 1.0f);
 void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -999,
                    const Scene *scene = nullptr, float previewReact = 0, int8_t selectedWonder = -1,
                    uint8_t albumCount = 0, bool gridOpen = false);

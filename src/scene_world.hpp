@@ -3434,16 +3434,21 @@ static void drawShootingStar(uint16_t *p, float sx, float sy, float vx, float vy
 
 static void drawSeasonDecorations(uint16_t *p, uint8_t season, float ambientTime, float slosh, float night,
                                   const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr,
-                                  bool skipRightSummerPad = false) {
+                                  bool skipRightSummerPad = false, float tiltY = 0.0f) {
     if (season == 255) return;
+    auto surfYAt = [&](float x) {
+        const float baseY = clampf(11.0f + tiltY * 16.0f + fabsf(slosh) * 0.24f, 4.0f, 38.0f);
+        const float slope = (1.0f - 2.0f * clampf(x, 0.0f, float(W - 1)) / float(W - 1)) * slosh;
+        return clampf(baseY + slope, 2.0f, 96.0f);
+    };
     if (season == 0) {
-        // Spring (Mar-May): tender crayon duckweed leaves bobbing gently along the surface!
+        // Spring (Mar-May): tender crayon duckweed leaves bobbing gently along the tilted water surface!
         const uint16_t ink = night > 0.45f ? rgb(34, 58, 66) : rgb(48, 86, 72);
         const uint16_t leaf = night > 0.45f ? rgb(86, 152, 118) : rgb(126, 214, 128);
         const uint16_t leafHi = night > 0.45f ? rgb(126, 186, 148) : rgb(198, 248, 166);
         for (int i = 0; i < 5; ++i) {
             const int dx = 42 + i * 58 + int(fastSin(ambientTime * 1.1f + i * 1.8f) * 6.0f + slosh * 0.4f);
-            const int dy = 29 + int(fastSin(ambientTime * 2.2f + i * 1.3f) * 1.2f);
+            const int dy = std::max(29, int(surfYAt(float(dx)) + 2.0f)) + int(fastSin(ambientTime * 2.2f + i * 1.3f) * 1.2f);
             if (dx >= 8 && dx < W - 8) {
                 blendEllipse(p, dx + 1, dy + 2, 5, 2, rgb(32, 72, 88), 3);
                 ellipse(p, dx, dy, 5, 2, ink);
@@ -3453,12 +3458,12 @@ static void drawSeasonDecorations(uint16_t *p, uint8_t season, float ambientTime
             }
         }
     } else if (season == 1) {
-        // Summer (Jun-Aug): hand-painted storybook crayon floating Water Lily Pads with blooming pink lotus!
+        // Summer (Jun-Aug): hand-painted storybook crayon floating Water Lily Pads riding the tilted waterline!
         const int xs[2] = {76, 262};
         for (int i = 0; i < 2; ++i) {
             if (i == 1 && skipRightSummerPad) continue;
             const int lx = xs[i] + int(fastSin(ambientTime * 0.9f + i * 2.3f) * 5.0f + slosh * 0.45f);
-            const int ly = 45 + int(fastSin(ambientTime * 2.0f + i * 1.7f) * 1.2f);
+            const int ly = std::max(45, int(surfYAt(float(lx)) + 6.0f)) + int(fastSin(ambientTime * 2.0f + i * 1.7f) * 1.2f);
             blendEllipse(p, lx, ly + 6, 14, 3, rgb(28, 68, 86), 4);
             drawV4SpriteAnchored(p, v4_sprites::lilypad_lotus, lx, ly + 6, i == 0, rMap, gMap, bMap);
         }
@@ -4441,7 +4446,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 eyeExpr = EyeExpr::Surprised;
             } else if (f.quirk == FishQuirk::ChaseOwnBubble || laserActive()) {
                 eyeExpr = EyeExpr::Starry;
-            } else if (happyBliss || reactionRem > 0.35f || fedRem > 0.0f ||
+            } else if (happyBliss || chewRem > 0.0f || reactionRem > 0.35f || fedRem > 0.0f ||
                        (showMood && (f.mood == FishMood::Heart || f.mood == FishMood::Note))) {
                 eyeExpr = EyeExpr::Happy;
             } else if (starSighting && !quiet && f.quirk != FishQuirk::SulkyPout) {
@@ -4456,7 +4461,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const float giggleRem = std::max(0.0f, f.giggleUntil - time);
             const float camoRem = std::max(0.0f, f.camoUntil - time);
             const float camoAmt = camoRem > 0.0f ? clampf(std::min(camoRem * 2.5f, (2.6f - camoRem) * 4.0f), 0.0f, 1.0f) : 0.0f;
-            const bool rosyBlush = happyBliss || time < f.fullUntil || time < f.socialUntil;
+            const bool rosyBlush = happyBliss || chewRem > 0.0f || time < f.fullUntil || time < f.socialUntil;
             const float stretchAmt = (f.quirk == FishQuirk::YawnStretch)
                 ? sinf(clampf((0.95f - (f.quirkUntil - time)) / 0.95f, 0.0f, 1.0f) * 3.1415926f)
                 : 0.0f;
@@ -5305,6 +5310,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const unsigned aIn = std::max(1u, static_cast<unsigned>(fade * 9.0f));
             blendEllipse(p, sx, sy, rx, ry, puffOut, aOut);
             blendEllipse(p, sx, sy - 1, std::max(1, rx / 2), std::max(1, ry / 2), puffIn, aIn);
+            if (fade > 0.28f && sx >= 2 && sx < W - 2 && sy >= 184 && sy < H - 2) {
+                blendPixel(p[(sy - 1) * W + sx], puffIn, std::min(15u, aIn + 3u));
+            }
         }
     }
     // Cute baby sand crab patrolling the sunny foreground sand bed (draggable & flutters softly down!).
@@ -5709,11 +5717,12 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                          star.vx, star.vy, frac);
     }
     // Four-Season floating water surface & corner micro-decorations!
-    drawSeasonDecorations(p, currentSeason(), ambientTime, slosh, night, pRed, pGreen, pBlue, lotusBlooming);
+    drawSeasonDecorations(p, currentSeason(), ambientTime, slosh, night, pRed, pGreen, pBlue, lotusBlooming, tiltY);
     // v24.1 Hand-Painted Storybook Floating Water Lily (uses crisp crayon lilypad_lotus sprite in day, sleek pointed bud at night!)
     if (lotusBlooming) {
         const int lx = int(clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28)));
-        const int ly = 45 + int(fastSin(ambientTime * 2.0f + 1.7f) * 1.2f) + int(fastSin(time * 16.0f) * lotusWobble * 2.0f);
+        const float lotusSurfY = waterSurfaceYAt(float(lx));
+        const int ly = int(std::max(45.0f, lotusSurfY + 6.0f) + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f + fastSin(time * 16.0f) * lotusWobble * 2.0f);
         // Gentle water shadow & translucent pink reflection under the floating pad
         blendEllipse(p, lx, ly + 6, 14, 3, rgb(28, 68, 86), 4u);
         if (lotusOpenBlend >= 0.35f) {
@@ -6125,18 +6134,19 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const bool tiltedOrSloshing = fabsf(slosh) > 0.45f || fabsf(tiltX) > 0.03f || fabsf(tiltY) > 0.08f || disturbance > 0.02f;
         const bool windySurf = (liveWeather == WeatherKind::Windy && !quiet);
         const bool rainSurf = (wonder.type == WonderType::RainRainbow && wonder.stage == 0) || liveWeather == WeatherKind::Rain;
-        const float baseY = clampf(11.0f + tiltY * 13.0f, 4.0f, 22.0f);
-        const uint16_t airTint = night > 0.45f ? rgb(20, 36, 70) : sceneColor(232, 249, 255);
+        const float baseY = clampf(11.0f + tiltY * 16.0f + fabsf(slosh) * 0.24f, 4.0f, 38.0f);
+        const uint16_t airTint = night > 0.45f ? rgb(14, 28, 58) : sceneColor(238, 251, 255);
         const uint16_t backCol = night > 0.45f ? rgb(124, 178, 224) : sceneColor(178, 242, 246);
         const uint16_t foam = night > 0.45f ? rgb(196, 232, 250)
                             : isHotWeatherActive() ? rgb(208, 255, 248)
-                            : warm > 0.30f ? rgb(255, 238, 212) : sceneColor(232, 253, 250);
+                            : warm > 0.30f ? rgb(255, 238, 212) : sceneColor(236, 254, 252);
         const uint16_t crest = night > 0.45f ? rgb(118, 176, 216)
                              : isHotWeatherActive() ? rgb(138, 246, 236) : sceneColor(168, 238, 244);
-        const unsigned airA = tiltedOrSloshing ? (night > 0.45f ? 7u : 5u) : (night > 0.45f ? 2u : 1u);
-        const unsigned backA = tiltedOrSloshing ? 6u : 4u;
-        const unsigned foamA = tiltedOrSloshing ? 13u : (windySurf || rainSurf ? 10u : 8u);
-        const unsigned crestA = tiltedOrSloshing ? 8u : (windySurf || rainSurf ? 6u : 4u);
+        const unsigned airA = tiltedOrSloshing ? (night > 0.45f ? 10u : 8u) : (night > 0.45f ? 2u : 1u);
+        const unsigned backA = tiltedOrSloshing ? 7u : 4u;
+        const unsigned foamA = tiltedOrSloshing ? 14u : (windySurf || rainSurf ? 10u : 8u);
+        const unsigned crestA = tiltedOrSloshing ? 10u : (windySurf || rainSurf ? 6u : 4u);
+        const unsigned refractA = tiltedOrSloshing ? 4u : 2u;
         const uint32_t airPack = packRgb565(airTint) * airA + 0x01004008u;
         const unsigned airInv = 16u - airA;
         const uint32_t backPack = packRgb565(backCol) * backA + 0x01004008u;
@@ -6145,9 +6155,10 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const unsigned foamInv = 16u - foamA;
         const uint32_t crestPack = packRgb565(crest) * crestA + 0x01004008u;
         const unsigned crestInv = 16u - crestA;
-        const uint32_t refractPack = packRgb565(crest) * 2u + 0x01004008u;
+        const uint32_t refractPack = packRgb565(crest) * refractA + 0x01004008u;
+        const unsigned refractInv = 16u - refractA;
         const float waveAmp = 1.15f + (windySurf ? 2.35f : 0.0f) + (rainSurf ? 1.10f : 0.0f)
-                            + disturbance * 3.4f + std::min(1.8f, fabsf(sloshVelocity) * 0.045f);
+                            + disturbance * 3.4f + std::min(2.6f, fabsf(sloshVelocity) * 0.055f);
         // v12.0 Rainy Distant Sky-Flash gentle upper-water shimmer (soft double-pulse, never jarring!)
         if (stormFlashAge >= 0.0f && stormFlashAge < 0.48f) {
             const float p0 = stormFlashAge < 0.14f ? fastSin((stormFlashAge / 0.14f) * 3.14159f) : 0.0f;
@@ -6183,13 +6194,13 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const float fx = float(x);
             const float waveF = (fastSin(fx * 0.048f - waterWavePhase) + 0.42f * fastSin(fx * 0.095f + waterWavePhase * 1.35f)) * waveAmp;
             const float waveB = fastSin(fx * 0.042f + waterWavePhase * 0.72f + 1.4f) * (waveAmp * 0.75f);
-            const int sy = std::max(2, std::min(38, int(baseY + slope + waveF + 0.5f)));
-            const int syBack = std::max(1, std::min(sy - 1, int(baseY - 2.2f + slope * 0.88f + waveB + 0.5f)));
+            const int sy = std::max(2, std::min(96, int(baseY + slope + waveF + 0.5f)));
+            const int syBack = std::max(1, std::min(sy - 1, int(baseY - 2.6f + slope * 0.88f + waveB + 0.5f)));
             syArr[ci] = static_cast<uint8_t>(sy);
             syBackArr[ci] = static_cast<uint8_t>(syBack);
             if (sy > maxSy) maxSy = sy;
         }
-        const int snellH = 3 + int(clampf(tiltY * 4.0f, 0.0f, 3.0f));
+        const int snellH = 3 + int(clampf(tiltY * 4.0f + fabsf(slosh) * 0.04f, 0.0f, 4.0f));
         const int maxY = std::min(H - 1, maxSy + 2 + snellH);
         const uint32_t snell2 = packRgb565(foam) * 2u + 0x01004008u;
         const uint32_t snell1 = packRgb565(foam) * 1u + 0x01004008u;
@@ -6228,7 +6239,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 else if (zone == 2) blendSpanFast(row, x0, x1, backPack, backInv);
                 else if (zone == 3) blendSpanFast(row, x0, x1, foamPack, foamInv);
                 else if (zone == 4) blendSpanFast(row, x0, x1, crestPack, crestInv);
-                else if (zone == 5) blendSpanFast(row, x0, x1, refractPack, 14u);
+                else if (zone == 5) blendSpanFast(row, x0, x1, refractPack, refractInv);
                 else if (zone == 6) blendSpanFast(row, x0, x1, snell2, 14u);
                 else if (zone == 7) blendSpanFast(row, x0, x1, snell1, 15u);
             }
@@ -6239,7 +6250,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const int bx = int(boat.x + 0.5f);
             const int rockY = int(fastSin(boat.phase * 1.4f) * (1.2f + boat.rock * 2.8f));
             const int hopOff = int(boat.hopY + 0.5f);
-            const int baseBy = std::max(42, int(syArr[bci]) + 15 + rockY);
+            const int baseBy = std::min(128, std::max(42, int(syArr[bci]) + 4 + rockY));
             const int by = std::max(26, baseBy - hopOff);
             const uint32_t bRefPack = packRgb565(foam) * 6u + 0x01004008u;
             const int wakeW = 14 + (hopOff > 2 ? 4 : 0);

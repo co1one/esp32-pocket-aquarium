@@ -42,27 +42,33 @@ public:
         if (ev == SoundEvent::None || muted || volumePercent == 0) return;
         pendingPan = std::max(-1.0f, std::min(1.0f, pan));
         switch (ev) {
-            case SoundEvent::TapWater:
-                // Soft warm water-drop "bloop"
-                addVoice(410.0f, 760.0f, 0.068f, 0.30f, Wave::Sine, 0.0f, 0.0f);
+            case SoundEvent::TapWater: {
+                // Soft warm water-drop "bloop" with +-7% organic pitch life
+                const float p = nextOrganicPitch();
+                addVoice(410.0f * p, 760.0f * p, 0.068f, 0.30f, Wave::Sine, 0.0f, 0.0f);
                 break;
+            }
             case SoundEvent::ScatterFood:
                 // 3 gentle twinkling pellet drops
                 addVoice(520.0f, 790.0f, 0.055f, 0.24f, Wave::Sine, 0.0f, 0.00f);
                 addVoice(640.0f, 940.0f, 0.055f, 0.22f, Wave::Sine, 0.0f, 0.048f);
                 addVoice(760.0f, 1120.0f, 0.060f, 0.20f, Wave::Sine, 0.0f, 0.096f);
                 break;
-            case SoundEvent::FeedEat:
-                // v21.1 Soft organic underwater nibble-bloop (ZERO harsh ding-dong!) with 160ms anti-overlap guard!
+            case SoundEvent::FeedEat: {
+                // v21.1 Soft organic underwater nibble-bloop with 160ms anti-overlap guard + v25.0 +-7% organic pitch!
                 if (feedEatCooldown > 0) break;
                 feedEatCooldown = SampleRate * 160u / 1000u;
-                addVoice(280.0f, 520.0f, 0.056f, 0.19f, Wave::Sine, 0.0f, 0.00f);
-                addVoice(370.0f, 580.0f, 0.050f, 0.13f, Wave::Sine, 0.0f, 0.048f);
+                const float p = nextOrganicPitch();
+                addVoice(280.0f * p, 520.0f * p, 0.056f, 0.19f, Wave::Sine, 0.0f, 0.00f);
+                addVoice(370.0f * p, 580.0f * p, 0.050f, 0.13f, Wave::Sine, 0.0f, 0.048f);
                 break;
-            case SoundEvent::BubblePop:
-                // Pure juicy round underwater bubble "boop!" (removed shrill 1.7kHz metallic sparkle!)
-                addVoice(330.0f, 960.0f, 0.048f, 0.30f, Wave::Sine, 0.0f, 0.0f);
+            }
+            case SoundEvent::BubblePop: {
+                // Pure juicy round underwater bubble "boop!" with +-7% natural size/pitch variation
+                const float p = nextOrganicPitch();
+                addVoice(330.0f * p, 960.0f * p, 0.048f, 0.30f, Wave::Sine, 0.0f, 0.0f);
                 break;
+            }
             case SoundEvent::PufferPuff:
                 // Comical chubby rising elastic "puji~"
                 addVoice(210.0f, 470.0f, 0.135f, 0.34f, Wave::SoftTri, 0.0f, 0.0f);
@@ -211,10 +217,12 @@ public:
                 addVoice(329.63f, 340.0f, 0.18f, 0.16f, Wave::Bell, 0.0f, 0.00f);
                 addVoice(440.00f, 440.0f, 0.26f, 0.17f, Wave::Bell, 0.0f, 0.14f);
                 break;
-            case SoundEvent::SurfaceKiss:
-                // Whisper-soft tiny water-surface 'boop' droplet!
-                addVoice(420.0f, 740.0f, 0.046f, 0.13f, Wave::Sine, 0.0f, 0.00f);
+            case SoundEvent::SurfaceKiss: {
+                // Whisper-soft tiny water-surface 'boop' droplet with +-7% organic pitch
+                const float p = nextOrganicPitch();
+                addVoice(420.0f * p, 740.0f * p, 0.046f, 0.13f, Wave::Sine, 0.0f, 0.00f);
                 break;
+            }
             case SoundEvent::BlueTears:
                 // Warm crystalline night-ocean bioluminescence chime B4 -> E5 -> G#5!
                 addVoice(493.88f, 493.88f, 0.24f, 0.14f, Wave::Bell, 0.0f, 0.00f);
@@ -260,10 +268,12 @@ public:
                 addVoice(380.0f, 180.0f, 0.085f, 0.19f, Wave::NoiseWater, 0.0f, 0.00f);
                 addVoice(310.0f, 220.0f, 0.095f, 0.18f, Wave::Sine, 0.0f, 0.02f);
                 break;
-            case SoundEvent::KeepyBoop:
-                // Soft elastic bubble boop ("咚啵!") when fish nose-bounces a play bubble
-                addVoice(310.0f, 580.0f, 0.072f, 0.20f, Wave::Sine, 0.0f, 0.00f);
+            case SoundEvent::KeepyBoop: {
+                // Soft elastic bubble boop ("咚啵!") with +-7% playful pitch variation
+                const float p = nextOrganicPitch();
+                addVoice(310.0f * p, 580.0f * p, 0.072f, 0.20f, Wave::Sine, 0.0f, 0.00f);
                 break;
+            }
             case SoundEvent::ShutterClick:
                 // Soft mechanical camera shutter ("咔嚓") + mellow wooden note
                 addVoice(980.0f, 360.0f, 0.028f, 0.22f, Wave::NoiseWater, 0.0f, 0.00f);
@@ -829,6 +839,12 @@ private:
     TankTheme audioTheme = TankTheme::Sunlit;
     bool nightAmbience = false;
     bool lateNightSoft = false;
+
+    float nextOrganicPitch() {
+        noiseState = noiseState * 1664525u + 1013904223u;
+        const float u = float((noiseState >> 16) & 0xFFFFu) / 65535.0f;
+        return 0.93f + u * 0.14f;
+    }
 
     void addVoice(float f0, float f1, float durSec, float amp, Wave wave, float tremHz, float delaySec) {
         Voice *slot = nullptr;

@@ -235,7 +235,8 @@ int main(int argc, char **argv) {
         } else if (guide.settingsOpened()) {
             aquarium::drawSettingsMenu(pixels.data(), scene, simPower, guide.settingsTab(), editClockMin);
         } else {
-            aquarium::drawAquarium(pixels.data(), scene, &simPower, guide.activePopup(), guide.pressedButton());
+            aquarium::drawAquarium(pixels.data(), scene, &simPower, guide.activePopup(), guide.pressedButton(),
+                                   0.0f, 0, 0, false, guide.popupEase());
         }
 
         SDL_UpdateTexture(texture, nullptr, pixels.data(), aquarium::W * sizeof(uint16_t));

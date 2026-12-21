@@ -218,6 +218,7 @@ void Scene::step(float dt) {
             caveFallVelocity = 0;
             caveSettling = false;
             emitSound(SoundEvent::SandDrop);
+            spawnSandBurst(float(caveX), float(caveY + 18), 4, 20.0f);
             spawnTrailDot(float(caveX - 18), float(caveY + 18), -10.0f, -12.0f, 3);
             spawnTrailDot(float(caveX + 18), float(caveY + 18), 10.0f, -12.0f, 2);
         }
@@ -235,6 +236,7 @@ void Scene::step(float dt) {
             waterPlantFallVelocity[plant] = 0;
             waterPlantSettling[plant] = false;
             emitSound(SoundEvent::SandDrop);
+            spawnSandBurst(float(waterPlantX[plant]), float(waterPlantY[plant]), 2, 12.0f);
             spawnTrailDot(float(waterPlantX[plant]), float(waterPlantY[plant] - 4), 0.0f, -12.0f, 2);
         }
     }
@@ -253,6 +255,7 @@ void Scene::step(float dt) {
             grassFallVelocity[patch] = 0;
             grassSettling[patch] = false;
             emitSound(SoundEvent::SandDrop);
+            spawnSandBurst(float(grassX[patch]), float(grassY[patch] + 10), 3, 14.0f);
             spawnTrailDot(float(grassX[patch] - 10), float(grassY[patch] + 10), -8.0f, -12.0f, 2);
             spawnTrailDot(float(grassX[patch] + 10), float(grassY[patch] + 10), 8.0f, -12.0f, 2);
         }
@@ -269,6 +272,7 @@ void Scene::step(float dt) {
             vel = 0.0f;
             settling = false;
             emitSound(SoundEvent::SandDrop);
+            spawnSandBurst(px, py, 3, 14.0f);
             spawnTrailDot(px - 8.0f, py - 4.0f, -8.0f, -12.0f, 2);
             spawnTrailDot(px + 8.0f, py - 4.0f, 8.0f, -12.0f, 2);
         }
@@ -301,9 +305,9 @@ void Scene::step(float dt) {
     disturbance = std::max(0.0f, disturbance - dt * .88f);
     const float windBoost = liveWeather == WeatherKind::Windy ? 1.85f : 1.0f;
     waterWavePhase += dt * (2.6f * windBoost + disturbance * 4.5f);
-    // Real gravity-driven damped water-surface tilt & wave slosh + 6-axis gyro liquid inertia feedforward!
-    const float targetSlosh = clampf(38.0f * tiltX + 14.0f * gyroFeedX, -26.0f, 26.0f);
-    sloshVelocity += (38.0f * (targetSlosh - slosh) - 5.2f * sloshVelocity + 68.0f * gyroFeedX) * dt;
+    // v25.0 Dramatic glass-bowl gravity-driven waterline tilt & wave slosh + 6-axis gyro liquid inertia!
+    const float targetSlosh = clampf(108.0f * tiltX + 30.0f * gyroFeedX, -68.0f, 68.0f);
+    sloshVelocity += (34.0f * (targetSlosh - slosh) - 4.4f * sloshVelocity + 96.0f * gyroFeedX) * dt;
     slosh += sloshVelocity * dt;
     // Smooth IMU 3D Parallax Window offset (strictly 0 at rest so flat touch & pixels remain untouched!).
     const float targetPx = clampf(tiltX * 1.15f + gyroFeedX * 0.28f, -1.0f, 1.0f);
@@ -498,10 +502,26 @@ void Scene::step(float dt) {
     }
     for (int wp = 0; wp < GrassCount; ++wp) {
         plantNourish[wp] = std::max(0.0f, plantNourish[wp] - dt * 0.65f);
-        grassFishBrush[wp] *= std::max(0.0f, 1.0f - dt * 3.6f);
-        waterPlantFishBrush[wp] *= std::max(0.0f, 1.0f - dt * 3.2f);
+        // v25.0 Real damped harmonic spring foliage: organic whip & gentle counter-sway rebound!
+        grassFishBrushVel[wp] += (-26.0f * grassFishBrush[wp] - 5.2f * grassFishBrushVel[wp]) * dt;
+        grassFishBrush[wp] = clampf(grassFishBrush[wp] + grassFishBrushVel[wp] * dt, -14.0f, 14.0f);
+        if (fabsf(grassFishBrush[wp]) < 0.01f && fabsf(grassFishBrushVel[wp]) < 0.02f) {
+            grassFishBrush[wp] = 0.0f;
+            grassFishBrushVel[wp] = 0.0f;
+        }
+        waterPlantFishBrushVel[wp] += (-20.0f * waterPlantFishBrush[wp] - 4.4f * waterPlantFishBrushVel[wp]) * dt;
+        waterPlantFishBrush[wp] = clampf(waterPlantFishBrush[wp] + waterPlantFishBrushVel[wp] * dt, -16.0f, 16.0f);
+        if (fabsf(waterPlantFishBrush[wp]) < 0.01f && fabsf(waterPlantFishBrushVel[wp]) < 0.02f) {
+            waterPlantFishBrush[wp] = 0.0f;
+            waterPlantFishBrushVel[wp] = 0.0f;
+        }
     }
-    anemoneFishBrush *= std::max(0.0f, 1.0f - dt * 4.0f);
+    anemoneFishBrushVel += (-30.0f * anemoneFishBrush - 6.0f * anemoneFishBrushVel) * dt;
+    anemoneFishBrush = clampf(anemoneFishBrush + anemoneFishBrushVel * dt, -8.0f, 8.0f);
+    if (fabsf(anemoneFishBrush) < 0.01f && fabsf(anemoneFishBrushVel) < 0.02f) {
+        anemoneFishBrush = 0.0f;
+        anemoneFishBrushVel = 0.0f;
+    }
     for (auto &mr : miniRipples) {
         if (!mr.active) continue;
         mr.age += dt;
@@ -545,6 +565,7 @@ void Scene::step(float dt) {
             chestSettling = false;
             chestFallVelocity = 0.0f;
             emitSound(SoundEvent::SandDrop);
+            spawnSandBurst(chestX, chestY + 2.0f, 4, 18.0f);
             spawnTrailDot(chestX - 8.0f, chestY + 2.0f, -12.0f, -10.0f, 2);
             spawnTrailDot(chestX + 8.0f, chestY + 2.0f, 12.0f, -10.0f, 2);
         }
@@ -580,6 +601,7 @@ void Scene::step(float dt) {
             airStoneSettling = false;
             airStoneFallVelocity = 0.0f;
             emitSound(SoundEvent::SandDrop);
+            spawnSandBurst(airStoneX, airStoneY + 1.0f, 3, 14.0f);
             spawnTrailDot(airStoneX - 7.0f, airStoneY + 1.0f, -10.0f, -9.0f, 2);
             spawnTrailDot(airStoneX + 7.0f, airStoneY + 1.0f, 10.0f, -9.0f, 2);
         }
@@ -940,7 +962,8 @@ void Scene::step(float dt) {
                 }
             }
             for (int pIdx = 0; pIdx < GrassCount; ++pIdx) {
-                grassFishBrush[pIdx] = clampf(grassFishBrush[pIdx] + push * 16.0f * dt, -8.0f, 8.0f);
+                grassFishBrushVel[pIdx] = clampf(grassFishBrushVel[pIdx] + push * 46.0f * dt, -48.0f, 48.0f);
+                grassFishBrush[pIdx] = clampf(grassFishBrush[pIdx] + push * 10.0f * dt, -10.0f, 10.0f);
             }
         }
         if (paradeTimer > 0.0f) {
@@ -1271,7 +1294,7 @@ void Scene::step(float dt) {
         for (auto &sp : sandPuffs) {
             if (!sp.active) continue;
             sp.age += dt;
-            sp.x = clampf(sp.x + (sp.vx + sloshVelocity * 0.04f) * dt, 8.0f, float(W - 8));
+            sp.x = clampf(sp.x + (sp.vx + sloshVelocity * 0.08f) * dt, 8.0f, float(W - 8));
             sp.y = clampf(sp.y + sp.vy * dt, 186.0f, 236.0f);
             sp.vx *= (1.0f - std::min(0.45f, dt * 1.6f));
             sp.vy += 15.0f * dt;
@@ -2350,7 +2373,7 @@ void Scene::step(float dt) {
                 const float eatenX = target->x, eatenY = target->y;
                 target->active = false;
                 f.fedUntil = time + .78f;
-                f.chewUntil = time + .86f;
+                f.chewUntil = time + 1.05f;
                 f.chompPulse = 0.28f;
                 f.eatOpen = 0.0f;
                 ++meals;
@@ -3339,12 +3362,20 @@ void Scene::step(float dt) {
         f.vx += (desired - f.vx) * clampf(dt * (1.5f + disturbance * 4), 0, 1);
         f.vy += (clampf((targetY - f.y) * .8f + clampf(avoidY[i], -28, 28) * yield, -36, 36) - f.vy) * clampf(dt * 2, 0, 1);
         f.x = clampf(f.x + f.vx * dt, 18, 302);
-        f.y = clampf(f.y + f.vy * dt, 35, 195);
-        // v10.0 High-speed tail wake micro-bubbles & 100-affection 3★ warm-gold stardust (v10Rng isolated!)
+        const float minFishY = std::max(35.0f, waterSurfaceYAt(f.x) + 12.0f);
+        f.y = clampf(f.y + f.vy * dt, minFishY, 195.0f);
+        if (f.y <= minFishY + 0.5f && f.vy < 0.0f) f.vy *= -0.35f;
+        // v10.0 High-speed tail wake micro-bubbles & v25.0 low-skim golden sand tail puffs!
         if ((f.vx * f.vx + f.vy * f.vy) > 46.0f * 46.0f) {
             v10Rng = v10Rng * 1664525u + 1013904223u;
             if (((v10Rng >> 16) % 11u) == 0u) {
                 spawnTrailDot(f.x - faceSign * 10.0f, f.y + 1.0f, -faceSign * 5.0f, -15.0f, 1);
+            }
+        }
+        if (f.y > 178.0f && fabsf(f.vx) > 26.0f) {
+            v13Rng = v13Rng * 1664525u + 1013904223u;
+            if (((v13Rng >> 16) % 9u) == 0u) {
+                spawnSandPuff(f.x - faceSign * 10.0f, 224.0f, -faceSign * 13.0f, -13.0f);
             }
         }
         if (f.species < TotalSpeciesCount && affection[f.species] >= 100u) {
@@ -3382,18 +3413,33 @@ void Scene::step(float dt) {
         const float zRate = (time < f.glassPeekUntil || f.quirk == FishQuirk::PlantWeave || f.quirk == FishQuirk::HeadPet) ? 2.4f : 1.05f;
         f.z = clampf(f.z + (f.zTarget - f.z) * std::min(1.0f, dt * zRate), 0.0f, 1.0f);
 
-        // Real Foliage Physics: swimming fish gently part & sway seagrass, ribbon kelp, and sea anemone as they brush past!
+        // v25.0 Spring-Damped Foliage Physics + Brushed-Leaf Oxygen Micro-Bubbles!
         if (fabsf(f.vx) > 4.0f) {
             for (int gp = 0; gp < GrassCount; ++gp) {
                 if (fabsf(f.x - float(grassX[gp])) < 28.0f && f.y > grassY[gp] - 46.0f) {
-                    grassFishBrush[gp] = clampf(grassFishBrush[gp] + f.vx * dt * 1.65f, -11.0f, 11.0f);
+                    grassFishBrushVel[gp] = clampf(grassFishBrushVel[gp] + f.vx * dt * 11.5f, -52.0f, 52.0f);
+                    grassFishBrush[gp] = clampf(grassFishBrush[gp] + f.vx * dt * 0.95f, -13.0f, 13.0f);
+                    if (fabsf(f.vx) > 22.0f) {
+                        v13Rng = v13Rng * 1664525u + 1013904223u;
+                        if (((v13Rng >> 16) % 18u) == 0u) {
+                            spawnTrailDot(float(grassX[gp]) + f.vx * 0.12f, grassY[gp] - 24.0f, f.vx * 0.14f, -15.0f, 1);
+                        }
+                    }
                 }
                 if (fabsf(f.x - float(waterPlantX[gp])) < 22.0f && f.y > waterPlantY[gp] - 96.0f) {
-                    waterPlantFishBrush[gp] = clampf(waterPlantFishBrush[gp] + f.vx * dt * 1.85f, -13.0f, 13.0f);
+                    waterPlantFishBrushVel[gp] = clampf(waterPlantFishBrushVel[gp] + f.vx * dt * 12.5f, -56.0f, 56.0f);
+                    waterPlantFishBrush[gp] = clampf(waterPlantFishBrush[gp] + f.vx * dt * 1.05f, -15.0f, 15.0f);
+                    if (fabsf(f.vx) > 22.0f) {
+                        v13Rng = v13Rng * 1664525u + 1013904223u;
+                        if (((v13Rng >> 16) % 20u) == 0u) {
+                            spawnTrailDot(float(waterPlantX[gp]) + f.vx * 0.10f, f.y - 6.0f, f.vx * 0.12f, -16.0f, 1);
+                        }
+                    }
                 }
             }
             if (fabsf(f.x - anemoneX) < 24.0f && f.y > anemoneY - 38.0f) {
-                anemoneFishBrush = clampf(anemoneFishBrush + f.vx * dt * 1.40f, -6.5f, 6.5f);
+                anemoneFishBrushVel = clampf(anemoneFishBrushVel + f.vx * dt * 9.5f, -36.0f, 36.0f);
+                anemoneFishBrush = clampf(anemoneFishBrush + f.vx * dt * 0.85f, -7.5f, 7.5f);
             }
         }
 
@@ -3950,7 +3996,8 @@ void Scene::stepLivingEcosystem(float dt) {
             if (grazed) {
                 pe.growth = std::max(0.28f, pe.growth - 0.055f);
                 pe.grazeCd = 95.0f;
-                grassFishBrush[p] = clampf(grassFishBrush[p] + (p ? -4.5f : 4.5f), -9.0f, 9.0f);
+                grassFishBrushVel[p] = clampf(grassFishBrushVel[p] + (p ? -24.0f : 24.0f), -42.0f, 42.0f);
+                grassFishBrush[p] = clampf(grassFishBrush[p] + (p ? -3.2f : 3.2f), -10.0f, 10.0f);
                 spawnPollenMote(tx, ty + 6.0f, p ? -8.0f : 8.0f, -6.0f, true, 0);
                 ecoDirty = true;
             }

@@ -872,6 +872,7 @@ bool Scene::tapGardenEels(float x, float y) {
         eels[ei].pendingRelocate = true;
         eels[ei].targetX = clampf(newBase + float(ei - 1) * 9.0f, 36.0f, float(W - 36));
         spawnTrailDot(eels[ei].x, eels[ei].y - 4.0f, float(ei - 1) * 6.0f, -13.0f, 2);
+        spawnSandPuff(eels[ei].x, eels[ei].y - 1.0f, float(ei - 1) * 9.0f, -15.0f);
     }
     nextEelRelocateAt = time + 26.0f + float(random() % 18);
     rippleX = eels[1].x;
@@ -4178,6 +4179,17 @@ void Scene::spawnSandPuff(float x, float y, float vx, float vy) {
     *slot = {true, clampf(x, 12.0f, float(W - 12)), clampf(y, 206.0f, 236.0f), vx, vy, rr, 0.0f};
 }
 
+void Scene::spawnSandBurst(float x, float y, int count, float spreadVx) {
+    const int n = std::max(1, std::min(6, count));
+    for (int k = 0; k < n; ++k) {
+        const float frac = (n == 1) ? 0.0f : (float(k) / float(n - 1) * 2.0f - 1.0f);
+        v13Rng = v13Rng * 1664525u + 1013904223u;
+        const float jitX = (float((v13Rng >> 16) % 11u) - 5.0f) * 0.7f;
+        const float vy = -11.5f - float((v13Rng >> 20) % 7u);
+        spawnSandPuff(x + frac * 11.0f + jitX, y, frac * spreadVx + jitX * 0.6f, vy);
+    }
+}
+
 unsigned Scene::activeSandPuffs() const {
     unsigned n = 0;
     for (const auto &sp : sandPuffs) if (sp.active) ++n;
@@ -5623,7 +5635,8 @@ bool Scene::trimLushPlantAt(float x, float y, float vx) {
                 const float lvx = clampf(vx * 0.25f, -24.0f, 24.0f) + float((k - 1) * 9);
                 spawnPollenMote(tx + float((k - 1) * 7), ty + 4.0f, lvx, -7.0f - float(k * 2), true, 0);
             }
-            grassFishBrush[p] = clampf(vx * 0.14f, -10.0f, 10.0f);
+            grassFishBrushVel[p] = clampf(vx * 0.65f, -44.0f, 44.0f);
+            grassFishBrush[p] = clampf(vx * 0.12f, -10.0f, 10.0f);
             emitSoundAt(SoundEvent::LeafTrim, tx);
             ecoBannerKind = 2;
             ecoBannerUntil = time + 2.8f;
@@ -5977,16 +5990,16 @@ void Scene::bloomLotusNow() {
     lotusOpenBlend = (!quiet && daylight >= 0.45f) ? 1.0f : 0.0f;
     lotusNextCheck = 120.0f;
     const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
-    const float ly = 45.0f + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
+    const float ly = std::max(45.0f, waterSurfaceYAt(lx) + 6.0f) + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
     rippleX = clampf(lx, 24.0f, float(W - 24));
-    rippleY = clampf(ly + 2.0f, 32.0f, 58.0f);
+    rippleY = clampf(ly + 2.0f, 32.0f, 108.0f);
     rippleTime = 0.45f;
 }
 
 bool Scene::tapLotus(float x, float y) {
     if (!lotusBlooming) return false;
     const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
-    const float ly = 45.0f + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
+    const float ly = std::max(45.0f, waterSurfaceYAt(lx) + 6.0f) + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
     if (fabsf(x - lx) > 24.0f || fabsf(y - (ly - 1.0f)) > 20.0f) return false;
     lotusWobble = 1.0f;
     rippleX = lx;

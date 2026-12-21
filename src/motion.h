@@ -100,13 +100,13 @@ public:
         //    - Double-Knock (two 0.135..0.315g taps within 0.11..0.46s): playful rally!
         //    - Gentle Single-Knock (one crisp 0.135..0.315g tap followed by calm >= 0.46s): summons curious fish gently!
         const float d2 = dx * dx + dy * dy + dz * dz;
-        // v22.0 Handheld Auto-Leveling Natural Horizon:
-        // Keeps crisp tilt/slosh physics during active gestures (>3.2s), then gently re-levels
-        // the resting horizon if held steadily at a comfortable handheld viewing angle!
+        // v25.0 Handheld Auto-Leveling Natural Horizon:
+        // Keeps dramatic glass-bowl tilt/slosh alive during active gestures (>4.2s), then smoothly
+        // re-levels the resting horizon if held steadily at a comfortable handheld viewing angle!
         if (!faceDownLatched && invertTimer <= 0.02f && d2 < 0.035f * 0.035f) {
             holdStillTimer = std::fmin(10.0f, holdStillTimer + dt);
-            if (holdStillTimer > 3.2f) {
-                const float driftW = std::fmin(1.0f, 0.42f * dt);
+            if (holdStillTimer > 4.2f) {
+                const float driftW = std::fmin(1.0f, 0.48f * dt);
                 neutralX += (gravityX - neutralX) * driftW;
                 neutralY += (gravityY - neutralY) * driftW;
             }

@@ -612,7 +612,7 @@ static void drawBubbleClock(uint16_t *p, const Scene &scene, bool popupActive, b
     }
 }
 
-static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
+static void drawPomodoroPopup(uint16_t *p, const Scene &scene, int dyOff = 0) {
     const uint16_t ink = rgb(39, 47, 78);
     const uint16_t cream = rgb(255, 250, 236);
     const uint16_t peach = rgb(255, 214, 194);
@@ -622,20 +622,20 @@ static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
     const uint16_t aquaBar = rgb(214, 242, 246);
     const uint16_t tealSub = rgb(44, 112, 128);
     // Cute crayon pointer up to top-center hub pill!
-    triangle(p, {152, 33}, {145, 41}, {159, 41}, ink);
-    roundedCard(p, 76, 40, 168, 180, 10, ink);
-    roundedCard(p, 78, 42, 164, 176, 8, cream);
-    triangle(p, {152, 36}, {147, 43}, {157, 43}, cream);
+    triangle(p, {152, 33 + dyOff}, {145, 41 + dyOff}, {159, 41 + dyOff}, ink);
+    roundedCard(p, 76, 40 + dyOff, 168, 180, 10, ink);
+    roundedCard(p, 78, 42 + dyOff, 164, 176, 8, cream);
+    triangle(p, {152, 36 + dyOff}, {147, 43 + dyOff}, {157, 43 + dyOff}, cream);
 
     // Top live status strip: Date + Time + Real Weather & Temperature!
-    roundedCard(p, 84, 46, 152, 19, 6, aquaBar);
+    roundedCard(p, 84, 46 + dyOff, 152, 19, 6, aquaBar);
     const int mins = scene.currentClockMinutes();
     const auto date = scene.calendarDate();
     char dtBuf[24];
     if (mins >= 0 && date.valid()) snprintf(dtBuf, sizeof(dtBuf), "%02u/%02u %02d:%02d", unsigned(date.month), unsigned(date.day), mins / 60, mins % 60);
     else if (mins >= 0) snprintf(dtBuf, sizeof(dtBuf), "%02d:%02d", mins / 60, mins % 60);
     else snprintf(dtBuf, sizeof(dtBuf), "--:--");
-    drawAsciiText(p, 90, 52, dtBuf, ink, 1);
+    drawAsciiText(p, 90, 52 + dyOff, dtBuf, ink, 1);
 
     if (scene.hasRealTemp()) {
         const WeatherKind wk = scene.liveWeatherKind();
@@ -652,10 +652,10 @@ static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
             const int tW = asciiTextWidth(tBuf, 1);
             int rx = std::max(160, 232 - (iconW + tW));
             if (wk != WeatherKind::Unknown) {
-                drawWeatherIcon(p, rx + 4, 55, wk, scene.isQuiet(), aquaBar);
+                drawWeatherIcon(p, rx + 4, 55 + dyOff, wk, scene.isQuiet(), aquaBar);
                 rx += 11;
             }
-            drawAsciiText(p, rx, 52, tBuf, tealSub, 1);
+            drawAsciiText(p, rx, 52 + dyOff, tBuf, tealSub, 1);
         } else {
             char tBuf[8];
             snprintf(tBuf, sizeof(tBuf), "%d*", int(scene.realTemperatureC()));
@@ -663,14 +663,14 @@ static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
             const int rightW = iconW + tW + 3 + int(wxLbl.w);
             int rx = 232 - rightW;
             if (wk != WeatherKind::Unknown) {
-                drawWeatherIcon(p, rx + 4, 55, wk, scene.isQuiet(), aquaBar);
+                drawWeatherIcon(p, rx + 4, 55 + dyOff, wk, scene.isQuiet(), aquaBar);
                 rx += 11;
             }
-            drawAsciiText(p, rx, 52, tBuf, tealSub, 1);
-            drawLabel(p, rx + tW + 3, 46 + (19 - int(wxLbl.h)) / 2, wxLbl, ink);
+            drawAsciiText(p, rx, 52 + dyOff, tBuf, tealSub, 1);
+            drawLabel(p, rx + tW + 3, 46 + dyOff + (19 - int(wxLbl.h)) / 2, wxLbl, ink);
         }
     } else {
-        drawLabel(p, 232 - int(guide_text::wxUnset.w), 46 + (19 - int(guide_text::wxUnset.h)) / 2,
+        drawLabel(p, 232 - int(guide_text::wxUnset.w), 46 + dyOff + (19 - int(guide_text::wxUnset.h)) / 2,
                   guide_text::wxUnset, tealSub);
     }
 
@@ -684,9 +684,9 @@ static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
     const uint16_t cols[3] = {shortM ? rgb(255, 240, 178) : rgb(196, 238, 242), mint, peach};
     for (int i = 0; i < 3; ++i) {
         const int bx = 84 + i * 52;
-        roundedCard(p, bx, 68, 48, 26, 7, ink);
-        roundedCard(p, bx + 2, 70, 44, 22, 5, cols[i]);
-        drawLabel(p, bx + 2 + (44 - presets[i]->w) / 2, 70 + (22 - presets[i]->h) / 2, *presets[i], ink);
+        roundedCard(p, bx, 68 + dyOff, 48, 26, 7, ink);
+        roundedCard(p, bx + 2, 70 + dyOff, 44, 22, 5, cols[i]);
+        drawLabel(p, bx + 2 + (44 - presets[i]->w) / 2, 70 + dyOff + (22 - presets[i]->h) / 2, *presets[i], ink);
     }
 
     // Row 2 (y=100..125): [结束计时] when active OR [泡茶短时 / 番茄专注] mode toggle when idle + [纯净画框 / 退出纯净]
@@ -697,87 +697,87 @@ static void drawPomodoroPopup(uint16_t *p, const Scene &scene) {
                         : (shortM ? guide_text::btnFocusMode : guide_text::btnShortMode);
     const uint16_t leftBg = anyTimerActive ? coral
                           : (shortM ? rgb(196, 238, 242) : rgb(255, 240, 186));
-    roundedCard(p, 84, 100, 72, 25, 7, ink);
-    roundedCard(p, 86, 102, 68, 21, 5, leftBg);
-    drawLabel(p, 86 + (68 - leftLbl.w) / 2, 102 + (21 - leftLbl.h) / 2, leftLbl, ink);
-    roundedCard(p, 164, 100, 72, 25, 7, ink);
-    roundedCard(p, 166, 102, 68, 21, 5, pureOn ? peach : sky);
-    drawLabel(p, 166 + (68 - pvLbl.w) / 2, 102 + (21 - pvLbl.h) / 2, pvLbl, ink);
+    roundedCard(p, 84, 100 + dyOff, 72, 25, 7, ink);
+    roundedCard(p, 86, 102 + dyOff, 68, 21, 5, leftBg);
+    drawLabel(p, 86 + (68 - leftLbl.w) / 2, 102 + dyOff + (21 - leftLbl.h) / 2, leftLbl, ink);
+    roundedCard(p, 164, 100 + dyOff, 72, 25, 7, ink);
+    roundedCard(p, 166, 102 + dyOff, 68, 21, 5, pureOn ? peach : sky);
+    drawLabel(p, 166 + (68 - pvLbl.w) / 2, 102 + dyOff + (21 - pvLbl.h) / 2, pvLbl, ink);
 
     // Row 3 (y=131..156): [刷新天气] (left) + [手机配网] (right)
-    roundedCard(p, 84, 131, 72, 25, 7, ink);
-    roundedCard(p, 86, 133, 68, 21, 5, rgb(186, 232, 248));
-    drawLabel(p, 86 + (68 - guide_text::btnRefreshWx.w) / 2, 133 + (21 - guide_text::btnRefreshWx.h) / 2,
+    roundedCard(p, 84, 131 + dyOff, 72, 25, 7, ink);
+    roundedCard(p, 86, 133 + dyOff, 68, 21, 5, rgb(186, 232, 248));
+    drawLabel(p, 86 + (68 - guide_text::btnRefreshWx.w) / 2, 133 + dyOff + (21 - guide_text::btnRefreshWx.h) / 2,
               guide_text::btnRefreshWx, ink);
-    roundedCard(p, 164, 131, 72, 25, 7, ink);
-    roundedCard(p, 166, 133, 68, 21, 5, mint);
-    drawLabel(p, 166 + (68 - guide_text::btnWifiPortal.w) / 2, 133 + (21 - guide_text::btnWifiPortal.h) / 2,
+    roundedCard(p, 164, 131 + dyOff, 72, 25, 7, ink);
+    roundedCard(p, 166, 133 + dyOff, 68, 21, 5, mint);
+    drawLabel(p, 166 + (68 - guide_text::btnWifiPortal.w) / 2, 133 + dyOff + (21 - guide_text::btnWifiPortal.h) / 2,
               guide_text::btnWifiPortal, ink);
 
     // Row 4 (y=162..187): [激光逗鱼] (left) + [呼吸放松] (right)
-    roundedCard(p, 84, 162, 72, 25, 7, ink);
-    roundedCard(p, 86, 164, 68, 21, 5, scene.laserActive() ? coral : rgb(255, 216, 224));
-    drawLabel(p, 86 + (68 - guide_text::btnLaser.w) / 2, 164 + (21 - guide_text::btnLaser.h) / 2,
+    roundedCard(p, 84, 162 + dyOff, 72, 25, 7, ink);
+    roundedCard(p, 86, 164 + dyOff, 68, 21, 5, scene.laserActive() ? coral : rgb(255, 216, 224));
+    drawLabel(p, 86 + (68 - guide_text::btnLaser.w) / 2, 164 + dyOff + (21 - guide_text::btnLaser.h) / 2,
               guide_text::btnLaser, ink);
-    roundedCard(p, 164, 162, 72, 25, 7, ink);
-    roundedCard(p, 166, 164, 68, 21, 5, scene.breathingActive() ? mint : rgb(218, 226, 252));
-    drawLabel(p, 166 + (68 - guide_text::btnBreath.w) / 2, 164 + (21 - guide_text::btnBreath.h) / 2,
+    roundedCard(p, 164, 162 + dyOff, 72, 25, 7, ink);
+    roundedCard(p, 166, 164 + dyOff, 68, 21, 5, scene.breathingActive() ? mint : rgb(218, 226, 252));
+    drawLabel(p, 166 + (68 - guide_text::btnBreath.w) / 2, 164 + dyOff + (21 - guide_text::btnBreath.h) / 2,
               guide_text::btnBreath, ink);
 
     // Row 5 (y=191..214): One-Tap Instant Polaroid Snap into 12-photo permanent FFat album!
-    roundedCard(p, 84, 191, 152, 23, 7, ink);
-    roundedCard(p, 86, 193, 148, 19, 5, rgb(255, 238, 184));
+    roundedCard(p, 84, 191 + dyOff, 152, 23, 7, ink);
+    roundedCard(p, 86, 193 + dyOff, 148, 19, 5, rgb(255, 238, 184));
     const int snapTotW = 14 + 4 + int(guide_text::btnInstantSnap.w);
     const int snapX = 86 + (148 - snapTotW) / 2;
-    roundedCard(p, snapX, 198, 13, 9, 2, ink);
-    roundedCard(p, snapX + 1, 199, 11, 7, 1, rgb(186, 234, 246));
-    rect(p, snapX + 4, 196, 5, 2, ink);
-    ellipse(p, snapX + 6, 202, 2, 2, ink);
-    ellipse(p, snapX + 6, 202, 1, 1, cream);
-    drawLabel(p, snapX + 17, 193 + (19 - int(guide_text::btnInstantSnap.h)) / 2,
+    roundedCard(p, snapX, 198 + dyOff, 13, 9, 2, ink);
+    roundedCard(p, snapX + 1, 199 + dyOff, 11, 7, 1, rgb(186, 234, 246));
+    rect(p, snapX + 4, 196 + dyOff, 5, 2, ink);
+    ellipse(p, snapX + 6, 202 + dyOff, 2, 2, ink);
+    ellipse(p, snapX + 6, 202 + dyOff, 1, 1, cream);
+    drawLabel(p, snapX + 17, 193 + dyOff + (19 - int(guide_text::btnInstantSnap.h)) / 2,
               guide_text::btnInstantSnap, ink);
 }
 
-static void drawBrightnessPopup(uint16_t *p, const Scene &scene) {
+static void drawBrightnessPopup(uint16_t *p, const Scene &scene, int dyOff = 0) {
     const uint16_t ink = rgb(39, 47, 78);
     const uint16_t card = rgb(255, 250, 236);
     const uint16_t trackBg = rgb(226, 235, 236);
     const uint16_t fill = scene.isQuiet() ? rgb(132, 196, 238) : rgb(255, 212, 104);
     // Small crayon pointer connecting visually up to the brightness button at x=18.
-    triangle(p, {18, 34}, {11, 42}, {25, 42}, ink);
-    roundedCard(p, 4, 40, 34, 164, 10, ink);
-    roundedCard(p, 6, 42, 30, 160, 8, card);
-    triangle(p, {18, 37}, {13, 43}, {23, 43}, card);
+    triangle(p, {18, 34 + dyOff}, {11, 42 + dyOff}, {25, 42 + dyOff}, ink);
+    roundedCard(p, 4, 40 + dyOff, 34, 164, 10, ink);
+    roundedCard(p, 6, 42 + dyOff, 30, 160, 8, card);
+    triangle(p, {18, 37 + dyOff}, {13, 43 + dyOff}, {23, 43 + dyOff}, card);
     // Vertical recessed capsule track (y=50..172, knob travel 54..168).
-    const int tx = 15, ty = 50, tw = 12, th = 122;
+    const int tx = 15, ty = 50 + dyOff, tw = 12, th = 122;
     roundedCard(p, tx - 1, ty - 1, tw + 2, th + 2, 6, ink);
     roundedCard(p, tx, ty, tw, th, 5, trackBg);
     const float norm = scene.brightnessNormalized();
     const int fillH = std::max(8, int((th - 2) * norm + 0.5f));
     roundedCard(p, tx + 1, ty + th - 1 - fillH, tw - 2, fillH, 4, fill);
-    const int knobY = int(168.0f - norm * 114.0f + 0.5f);
+    const int knobY = int(168.0f - norm * 114.0f + 0.5f) + dyOff;
     ellipse(p, tx + tw / 2, knobY, 7, 7, ink);
     ellipse(p, tx + tw / 2, knobY, 5, 5, rgb(255, 253, 244));
     // Centered live percentage readout at bottom of popup.
     char buf[8];
     const int len = snprintf(buf, sizeof(buf), "%u%%", unsigned(scene.brightness()));
     const int textW = std::max(0, len * 6 - 1);
-    drawAsciiText(p, 6 + (30 - textW) / 2, 184, buf, ink, 1);
+    drawAsciiText(p, 6 + (30 - textW) / 2, 184 + dyOff, buf, ink, 1);
 }
 
-static void drawVolumePopup(uint16_t *p, const Scene &scene) {
+static void drawVolumePopup(uint16_t *p, const Scene &scene, int dyOff = 0) {
     const uint16_t ink = rgb(39, 47, 78);
     const uint16_t card = rgb(255, 250, 236);
     const uint16_t trackBg = rgb(226, 235, 236);
     const bool muted = scene.isMuted() || scene.volume() == 0;
     const uint16_t fill = muted ? rgb(198, 210, 214) : rgb(114, 212, 186);
     // Small crayon pointer connecting visually up to the speaker button at x=239.
-    triangle(p, {239, 34}, {232, 42}, {246, 42}, ink);
-    roundedCard(p, 216, 40, 46, 184, 10, ink);
-    roundedCard(p, 218, 42, 42, 180, 8, card);
-    triangle(p, {239, 37}, {234, 43}, {244, 43}, card);
+    triangle(p, {239, 34 + dyOff}, {232, 42 + dyOff}, {246, 42 + dyOff}, ink);
+    roundedCard(p, 216, 40 + dyOff, 46, 184, 10, ink);
+    roundedCard(p, 218, 42 + dyOff, 42, 180, 8, card);
+    triangle(p, {239, 37 + dyOff}, {234, 43 + dyOff}, {244, 43 + dyOff}, card);
     // Vertical volume capsule track (y=48..146, knob travel 52..142).
-    const int tx = 233, ty = 48, tw = 12, th = 98;
+    const int tx = 233, ty = 48 + dyOff, tw = 12, th = 98;
     roundedCard(p, tx - 1, ty - 1, tw + 2, th + 2, 6, ink);
     roundedCard(p, tx, ty, tw, th, 5, trackBg);
     const float norm = scene.volumeNormalized();
@@ -785,16 +785,16 @@ static void drawVolumePopup(uint16_t *p, const Scene &scene) {
         const int fillH = std::max(8, int((th - 2) * norm + 0.5f));
         roundedCard(p, tx + 1, ty + th - 1 - fillH, tw - 2, fillH, 4, fill);
     }
-    const int knobY = int(142.0f - norm * 90.0f + 0.5f);
+    const int knobY = int(142.0f - norm * 90.0f + 0.5f) + dyOff;
     ellipse(p, tx + tw / 2, knobY, 7, 7, ink);
     ellipse(p, tx + tw / 2, knobY, 5, 5, rgb(255, 253, 244));
     // Centered live volume percentage readout.
     char buf[8];
     const int len = snprintf(buf, sizeof(buf), "%u%%", unsigned(scene.volume()));
     const int textW = std::max(0, len * 6 - 1);
-    drawAsciiText(p, 218 + (42 - textW) / 2, 151, buf, muted ? rgb(156, 166, 174) : ink, 1);
+    drawAsciiText(p, 218 + (42 - textW) / 2, 151 + dyOff, buf, muted ? rgb(156, 166, 174) : ink, 1);
     // Dedicated 1-tap Mute / Unmute button!
-    const int mx = 239, my = 174;
+    const int mx = 239, my = 174 + dyOff;
     const uint16_t mFill = muted ? rgb(252, 210, 204) : rgb(186, 238, 218);
     const uint16_t mAccent = muted ? rgb(224, 92, 86) : rgb(52, 144, 156);
     ellipse(p, mx, my, 11, 11, ink);
@@ -812,21 +812,21 @@ static void drawVolumePopup(uint16_t *p, const Scene &scene) {
                           : am == AmbientMode::RainNight ? rgb(186, 210, 246)
                           : am == AmbientMode::CrystalBowl ? rgb(214, 222, 255)
                           : am == AmbientMode::Jukebox ? rgb(255, 234, 172) : rgb(255, 224, 178);
-    roundedCard(p, 221, 192, 36, 24, 7, ink);
-    roundedCard(p, 223, 194, 32, 20, 5, amFill);
-    drawLabel(p, 223 + (32 - int(amLbl.w)) / 2, 194 + (20 - int(amLbl.h)) / 2, amLbl, ink);
+    roundedCard(p, 221, 192 + dyOff, 36, 24, 7, ink);
+    roundedCard(p, 223, 194 + dyOff, 32, 20, 5, amFill);
+    drawLabel(p, 223 + (32 - int(amLbl.w)) / 2, 194 + dyOff + (20 - int(amLbl.h)) / 2, amLbl, ink);
     // v16.0 Quick Next-Track button right next to Jukebox pill!
     if (am == AmbientMode::Jukebox) {
-        roundedCard(p, 178, 192, 38, 24, 7, ink);
-        roundedCard(p, 180, 194, 34, 20, 5, rgb(186, 244, 218));
+        roundedCard(p, 178, 192 + dyOff, 38, 24, 7, ink);
+        roundedCard(p, 180, 194 + dyOff, 34, 20, 5, rgb(186, 244, 218));
         drawLabel(p, 180 + (34 - int(guide_text::btnNextTrack.w)) / 2,
-                  194 + (20 - int(guide_text::btnNextTrack.h)) / 2, guide_text::btnNextTrack, ink);
+                  194 + dyOff + (20 - int(guide_text::btnNextTrack.h)) / 2, guide_text::btnNextTrack, ink);
     }
 }
 
 void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power,
                   FishGuide::Popup activePopup, FishGuide::PressedBtn pressedBtn,
-                  float pinchCharge, int pinchX, int pinchY, bool pinchActive) {
+                  float pinchCharge, int pinchX, int pinchY, bool pinchActive, float popupEase) {
     scene.draw(pixels, false);
     // Crisp contracting warm-gold scatter-food charge ring (110..340ms), transitioning into gentle pinch-sprinkle shimmer!
     if ((pinchCharge > 0.01f || pinchActive) && activePopup == FishGuide::Popup::None &&
@@ -875,6 +875,11 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
     const bool showHud = scene.hudVisible()
         || activePopup == FishGuide::Popup::Brightness
         || activePopup == FishGuide::Popup::Volume;
+    scene.drawHearts(pixels);
+    const int popDy = -int((1.0f - clampf(popupEase, 0.0f, 1.0f)) * 14.0f + 0.5f);
+    if (activePopup == FishGuide::Popup::Brightness) drawBrightnessPopup(pixels, scene, popDy);
+    else if (activePopup == FishGuide::Popup::Volume) drawVolumePopup(pixels, scene, popDy);
+    else if (activePopup == FishGuide::Popup::Pomodoro) drawPomodoroPopup(pixels, scene, popDy);
     if (showHud) {
         drawBrightnessButton(pixels, scene.isQuiet(),
                              activePopup == FishGuide::Popup::Brightness || pressedBtn == FishGuide::PressedBtn::Bright);
@@ -890,10 +895,6 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         drawBubbleClock(pixels, scene, activePopup == FishGuide::Popup::Pomodoro,
                         pressedBtn == FishGuide::PressedBtn::Clock);
     }
-    scene.drawHearts(pixels);
-    if (activePopup == FishGuide::Popup::Brightness) drawBrightnessPopup(pixels, scene);
-    else if (activePopup == FishGuide::Popup::Volume) drawVolumePopup(pixels, scene);
-    else if (activePopup == FishGuide::Popup::Pomodoro) drawPomodoroPopup(pixels, scene);
     const auto bannerX = [&](int bw) {
         if (activePopup == FishGuide::Popup::Volume) return std::max(4, std::min(210 - bw, (W - bw) / 2));
         if (activePopup == FishGuide::Popup::Brightness) return std::max(46, std::min(W - bw - 4, (W - bw) / 2));
@@ -2686,7 +2687,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V24.1 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V25.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

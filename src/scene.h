@@ -361,6 +361,13 @@ public:
     bool tankHasHungryFish() const;
     unsigned crownedFishCount() const;
     float surfaceTiltSlosh() const { return slosh; }
+    float waterSurfaceYAt(float x) const {
+        auto cl = [](float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); };
+        const float absSlosh = slosh < 0.0f ? -slosh : slosh;
+        const float baseY = cl(11.0f + tiltY * 16.0f + absSlosh * 0.24f, 4.0f, 38.0f);
+        const float slope = (1.0f - 2.0f * cl(x, 0.0f, float(W - 1)) / float(W - 1)) * slosh;
+        return cl(baseY + slope, 2.0f, 96.0f);
+    }
     float parallaxOffsetX() const { return parallaxX; }
     float parallaxOffsetY() const { return parallaxY; }
     static float fishDepthScale(float z) { return 0.74f + 0.44f * (z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z)); }
@@ -730,6 +737,7 @@ public:
     int8_t deepSchoolDir() const { return school.dir; }
     void startleDeepSchool(float fromX = 160.0f);
     void spawnSandPuff(float x, float y = 228.0f, float vx = 0.0f, float vy = -14.0f);
+    void spawnSandBurst(float x, float y = 228.0f, int count = 3, float spreadVx = 14.0f);
     unsigned activeSandPuffs() const;
     bool tapHermit(float x, float y);
     bool hermitHiding() const { return time < hermit.hideUntil; }
@@ -1106,8 +1114,11 @@ private:
     float crabStreakResetAt = 0.0f;
     float plantNourish[GrassPatchCount]{};
     float grassFishBrush[GrassPatchCount]{};
+    float grassFishBrushVel[GrassPatchCount]{};
     float waterPlantFishBrush[GrassPatchCount]{};
+    float waterPlantFishBrushVel[GrassPatchCount]{};
     float anemoneFishBrush = 0.0f;
+    float anemoneFishBrushVel = 0.0f;
     struct MiniRipple { float x = 0, y = 0, age = 0; bool active = false; };
     MiniRipple miniRipples[4]{};
     struct BioGlow { float x = 0, y = 0, vx = 0, vy = 0, age = 0; bool active = false; };
@@ -1449,7 +1460,7 @@ private:
         float x = 0.0f, y = 228.0f, vx = 0.0f, vy = -14.0f;
         float r = 3.0f, age = 0.0f;
     };
-    SandPuff sandPuffs[14]{};
+    SandPuff sandPuffs[20]{};
     uint32_t v13Rng = 0x132026D1u;
     // v15.0 Self-balancing closed-loop plant growth/bloom + Egg->Hatchling Fry lifecycle (isolated v15Rng!)
     struct PlantEco {
