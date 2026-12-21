@@ -3765,7 +3765,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                    std::min(255, int(blue * bScale)));
     };
     const int farPx = int(parallaxX * 9.5f);
-    const int farPy = int(parallaxY * 3.0f);
+    const int farPy = int(parallaxY * 6.5f);
     const uint16_t farReefCol = tankTheme == TankTheme::Sakura ? sceneColor(142, 146, 186)
                               : tankTheme == TankTheme::Aurora ? sceneColor(62, 118, 154)
                               : tankTheme == TankTheme::Amber  ? sceneColor(164, 124, 98)
@@ -4355,7 +4355,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     const int fgGrassPx = int(parallaxX * -5.8f);
     const int fgSandPx = int(parallaxX * -7.8f);
     const int ultraFgPx = int(parallaxX * -13.0f);
-    const int ultraFgPy = int(parallaxY * -4.2f);
+    const int ultraFgPy = int(parallaxY * -8.5f);
     const float sunPhase3D = clockMin >= 0 ? clampf((float(clockMin) - 360.0f) / 780.0f, 0.0f, 1.0f) : 0.45f;
     const float sunSlant3D = (0.5f - sunPhase3D) * 56.0f;
     const uint16_t fogCol3D = tankTheme == TankTheme::Sakura
@@ -4492,7 +4492,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 continue;
             }
             const int fPx = (f.activity == FishActivity::Swim) ? int((0.5f - f.z) * parallaxX * 15.5f) : midBackPx;
-            const int fPy = (f.activity == FishActivity::Swim) ? int((0.5f - f.z) * parallaxY * 6.0f) : 0;
+            const int fPy = (f.activity == FishActivity::Swim) ? int((0.5f - f.z) * parallaxY * 11.5f) : 0;
             const int x = int(f.x + f.edgeOffset) + fPx;
             const int y = int(f.y) + fPy;
             const bool atCave = inCave(f.activity) && f.x > caveX - 30 && fabsf(f.y - caveY) < 14;
@@ -4749,7 +4749,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         for (int m = 0; m < moteCount; ++m) {
             const float mz = (m % 3 == 0) ? 0.20f : ((m % 3 == 1) ? 0.55f : 0.86f);
             const int mPx = int((0.5f - mz) * parallaxX * 15.5f);
-            const int mPy = int((0.5f - mz) * parallaxY * 6.0f);
+            const int mPy = int((0.5f - mz) * parallaxY * 10.0f);
             const int mx = (17 + m * 29 + mPx + int(fastSin(ambientTime * (0.28f + (m % 4) * 0.07f) + m * 1.7f) * 10.0f + slosh * (0.18f + mz * 0.25f)) + W * 2) % (W - 12) + 6;
             const int my = 34 + ((m * 37 + int(fmodf(ambientTime * (2.2f + (m % 3) * 0.9f), 156.0f))) % 156) + mPy;
             if (my < 30 || my >= 198) continue;
@@ -5330,7 +5330,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         if (!h.active) continue;
         const auto *hfc = getFastFish(h.species);
         const int hPx = int((0.5f - h.z) * parallaxX * 15.0f);
-        const int hPy = int((0.5f - h.z) * parallaxY * 5.0f);
+        const int hPy = int((0.5f - h.z) * parallaxY * 9.0f);
         const int hx = int(h.x + 0.5f) + hPx;
         const int hy = int(h.y + 0.5f) + hPy;
         const float hScale = 0.40f + h.growth * 0.18f;
@@ -6141,7 +6141,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const auto *nick = fishNicknameForSpecies(nf.species);
         if (nick && nf.activity == FishActivity::Swim) {
             const int fPx = int((0.5f - nf.z) * parallaxX * 15.5f);
-            const int fPy = int((0.5f - nf.z) * parallaxY * 6.0f);
+            const int fPy = int((0.5f - nf.z) * parallaxY * 10.5f);
             const int tw = nick->width > 0 ? int(nick->width) : asciiTextWidth(nick->asciiFallback, 1);
             const int pw = std::max(34, std::min(100, tw + 12));
             const int ph = 18;
@@ -6259,10 +6259,10 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     }
     // 3D Translucent Gravity-Driven Waterline Ribbon (tilts like real water in a glass bowl, dual-harmonic waves + refraction band)!
     {
-        const bool tiltedOrSloshing = fabsf(slosh) > 0.45f || fabsf(tiltX) > 0.03f || fabsf(tiltY) > 0.08f || disturbance > 0.02f;
+        const bool tiltedOrSloshing = fabsf(slosh) > 0.45f || fabsf(pitchSlosh) > 0.45f || fabsf(tiltX) > 0.03f || fabsf(tiltY) > 0.06f || disturbance > 0.02f;
         const bool windySurf = (liveWeather == WeatherKind::Windy && !quiet);
         const bool rainSurf = (wonder.type == WonderType::RainRainbow && wonder.stage == 0) || liveWeather == WeatherKind::Rain;
-        const float baseY = clampf(11.0f + tiltY * 16.0f + fabsf(slosh) * 0.24f, 4.0f, 38.0f);
+        const float baseY = clampf(11.0f + pitchSlosh + fabsf(slosh) * 0.24f, 4.0f, 56.0f);
         const uint16_t airTint = night > 0.45f ? rgb(14, 28, 58) : sceneColor(238, 251, 255);
         const uint16_t backCol = night > 0.45f ? rgb(124, 178, 224) : sceneColor(178, 242, 246);
         const uint16_t foam = night > 0.45f ? rgb(196, 232, 250)
@@ -6286,7 +6286,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const uint32_t refractPack = packRgb565(crest) * refractA + 0x01004008u;
         const unsigned refractInv = 16u - refractA;
         const float waveAmp = 1.15f + (windySurf ? 2.35f : 0.0f) + (rainSurf ? 1.10f : 0.0f)
-                            + disturbance * 3.4f + std::min(2.6f, fabsf(sloshVelocity) * 0.055f);
+                            + disturbance * 3.4f + std::min(2.6f, fabsf(sloshVelocity) * 0.055f)
+                            + std::min(2.2f, fabsf(pitchSloshVelocity) * 0.055f);
         // v12.0 Rainy Distant Sky-Flash gentle upper-water shimmer (soft double-pulse, never jarring!)
         if (stormFlashAge >= 0.0f && stormFlashAge < 0.48f) {
             const float p0 = stormFlashAge < 0.14f ? fastSin((stormFlashAge / 0.14f) * 3.14159f) : 0.0f;
@@ -6313,22 +6314,25 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 if (x0 <= x1 && gy >= 2 && gy < 42) blendSpanFast(p + gy * W, x0, x1, gustPack, 11u);
             }
         }
-        // Row-major Waterline + Snell's Window ceiling renderer (contiguous cache-friendly spans -> 3x faster!).
+        // Row-major Waterline + 3D Perspective Water-Surface Plane + Snell's Window ceiling renderer!
+        // Leaning top backward (pitchSlosh > 0) opens up a wide shimmering 3D water surface plane you look down onto;
+        // leaning top forward (pitchSlosh < 0) surges water to the top rim & expands glowing Snell's ceiling reflections!
         uint8_t syArr[160], syBackArr[160];
         int maxSy = 2;
+        const float surfPlaneDepth = clampf(2.6f + std::max(0.0f, pitchSlosh) * 0.44f, 1.4f, 20.0f);
         for (int ci = 0; ci < 160; ++ci) {
             const int x = ci * 2;
             const float slope = (1.0f - 2.0f * float(x) / float(W - 1)) * slosh;
             const float fx = float(x);
             const float waveF = (fastSin(fx * 0.048f - waterWavePhase) + 0.42f * fastSin(fx * 0.095f + waterWavePhase * 1.35f)) * waveAmp;
             const float waveB = fastSin(fx * 0.042f + waterWavePhase * 0.72f + 1.4f) * (waveAmp * 0.75f);
-            const int sy = std::max(2, std::min(96, int(baseY + slope + waveF + 0.5f)));
-            const int syBack = std::max(1, std::min(sy - 1, int(baseY - 2.6f + slope * 0.88f + waveB + 0.5f)));
+            const int sy = std::max(2, std::min(108, int(baseY + slope + waveF + 0.5f)));
+            const int syBack = std::max(1, std::min(sy - 1, int(baseY - surfPlaneDepth + slope * 0.85f + waveB + 0.5f)));
             syArr[ci] = static_cast<uint8_t>(sy);
             syBackArr[ci] = static_cast<uint8_t>(syBack);
             if (sy > maxSy) maxSy = sy;
         }
-        const int snellH = 3 + int(clampf(tiltY * 4.0f + fabsf(slosh) * 0.04f, 0.0f, 4.0f));
+        const int snellH = 3 + int(clampf(std::max(0.0f, -pitchSlosh) * 0.72f + fabsf(slosh) * 0.04f, 0.0f, 11.0f));
         const int maxY = std::min(H - 1, maxSy + 2 + snellH);
         const uint32_t snell2 = packRgb565(foam) * 2u + 0x01004008u;
         const uint32_t snell1 = packRgb565(foam) * 1u + 0x01004008u;
@@ -6370,6 +6374,20 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 else if (zone == 5) blendSpanFast(row, x0, x1, refractPack, refractInv);
                 else if (zone == 6) blendSpanFast(row, x0, x1, snell2, 14u);
                 else if (zone == 7) blendSpanFast(row, x0, x1, snell1, 15u);
+            }
+        }
+        // Shimmering perspective water-surface ripple highlights when leaning backward opens up the top 3D water plane!
+        if (surfPlaneDepth > 5.5f) {
+            const uint32_t planeGlint = packRgb565(foam) * 5u + 0x01004008u;
+            for (int r = 0; r < 6; ++r) {
+                const int gx = (24 + r * 52 + int(fastSin(ambientTime * 1.1f + float(r) * 1.9f) * 14.0f + slosh * 0.35f) + W) % (W - 26) + 8;
+                const int gci = std::max(0, std::min(159, gx >> 1));
+                const int spanD = int(syArr[gci]) - int(syBackArr[gci]);
+                if (spanD >= 5) {
+                    const int gy = int(syBackArr[gci]) + 1 + ((r * 3 + 1) % (spanD - 2));
+                    const int gl = 10 + (r % 3) * 5;
+                    if (gy >= 1 && gy < H) blendSpanFast(p + gy * W, gx, std::min(W - 2, gx + gl), planeGlint, 11u);
+                }
             }
         }
         // v29.1 True Waterline-Riding Surface Floaters (coupled pixel-for-pixel to syArr + tilted liquid slope + meniscus seam!)
@@ -6429,9 +6447,11 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const uint16_t iceRim  = night > 0.45f ? rgb(228, 248, 255) : rgb(255, 255, 255);
             const uint16_t iceSub  = night > 0.45f ? rgb(78, 156, 206)  : rgb(138, 218, 244);
             const bool xmasSparkle = (currentHoliday() == HolidayKind::Christmas || currentHoliday() == HolidayKind::NewYear);
-            static constexpr int wfBaseX[3] = {64, 174, 268};
-            static constexpr int wfHalfW[3] = {10, 7, 9};
+            static constexpr int wfBaseX[3] = {54, 178, 272};
+            static constexpr int wfHalfW[3] = {9, 7, 9};
             for (int i = 0; i < 3; ++i) {
+                // Keep Aurora's centerpiece rounded flat-topped Arctic ice floe cleanly unobstructed!
+                if (tankTheme == TankTheme::Aurora && i == 1) continue;
                 const int wx = int(clampf(float(wfBaseX[i]) + fastSin(ambientTime * 0.48f + float(i) * 2.2f) * 10.0f + slosh * 0.55f, 18.0f, float(W - 18)));
                 const int wci = std::max(0, std::min(159, wx >> 1));
                 const int wy = int(syArr[wci]);
@@ -6636,32 +6656,32 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 p[dy * W + dx + dir * 4] = rgb(255, 255, 255);
             }
         }
-        // (E) v8.0/v29.1 Aurora Glacier Iceberg: rides syArr with 2D slope tilt + translucent submerged underwater iceberg keel!
+        // (E) v8.0/v29.2 Aurora Flat-Topped Arctic Ice Floe Slab: rides syArr with 2D slope tilt + translucent cyan ice keel!
         if (tankTheme == TankTheme::Aurora) {
-            const float iceX = clampf(118.0f + fastSin(ambientTime * 0.24f) * 26.0f + slosh * 0.9f, 70.0f, 206.0f);
+            const float iceX = clampf(142.0f + fastSin(ambientTime * 0.24f) * 26.0f + slosh * 0.9f, 76.0f, 214.0f);
             const int ici = std::max(0, std::min(159, int(iceX * 0.5f)));
             const int ix = int(iceX + 0.5f);
             const int surfY = int(syArr[ici]);
-            const int iy = std::max(7, surfY - 2 + int(fastSin(ambientTime * 1.9f) * 1.0f));
-            // Translucent faceted cyan-teal submerged iceberg base ("tip of the iceberg" underwater mass!)
+            const int iy = std::max(7, surfY - 2 + int(fastSin(ambientTime * 1.9f) * 0.9f));
+            // Wide translucent faceted cyan-teal submerged underwater ice shelf beneath the flat-topped Arctic floe!
             const uint16_t keelOuter = night > 0.45f ? rgb(56, 152, 198)  : rgb(104, 212, 238);
             const uint16_t keelCore  = night > 0.45f ? rgb(98, 196, 232)  : rgb(166, 238, 252);
             const uint16_t keelShade = night > 0.45f ? rgb(34, 108, 156)  : rgb(68, 174, 212);
-            for (int r = 1; r <= 14; ++r) {
+            for (int r = 1; r <= 12; ++r) {
                 const int py = surfY + r;
                 if (py < 0 || py >= H) continue;
-                const int hw = std::max(2, 15 - (r * 13) / 14);
-                const int shift = int(fastSin(float(r) * 0.35f + waterWavePhase * 0.6f) * 0.8f - waterSlopeAngle * float(r) * 0.7f);
+                const int hw = std::max(4, 19 - (r * 13) / 12);
+                const int shift = int(fastSin(float(r) * 0.35f + waterWavePhase * 0.6f) * 0.7f - waterSlopeAngle * float(r) * 0.7f);
                 const int x0 = std::max(1, ix + shift - hw);
                 const int x1 = std::min(W - 2, ix + shift + hw);
-                const unsigned a = static_cast<unsigned>(clampf(8.5f - float(r) * 0.48f, 2.0f, 8.0f));
+                const unsigned a = static_cast<unsigned>(clampf(8.5f - float(r) * 0.52f, 2.0f, 8.0f));
                 const int midX = ix + shift - hw / 4;
                 if (x0 <= midX) blendSpanFast(p + py * W, x0, midX, packRgb565(keelCore) * a + 0x01004008u, 16u - a);
-                if (midX + 1 <= x1) blendSpanFast(p + py * W, midX + 1, x1, packRgb565(r > 7 ? keelShade : keelOuter) * a + 0x01004008u, 16u - a);
+                if (midX + 1 <= x1) blendSpanFast(p + py * W, midX + 1, x1, packRgb565(r > 6 ? keelShade : keelOuter) * a + 0x01004008u, 16u - a);
             }
             drawV4SpriteSurface(p, v4_sprites::theme_ice_floe, ix, iy, waterSlopeAngle * 0.72f, false, fRed, fGreen, fBlue);
-            // Crisp icy foam collar right across the waterline seam
-            drawWaterlineMeniscus(p, syArr, ix, 16, foam, 11u, 1);
+            // Crisp icy foam collar wrapping right along the wide waterline seam
+            drawWaterlineMeniscus(p, syArr, ix, 20, foam, 11u, 1);
         }
         // (F) v18.0/v29.1 Autumn Floating Crayon 5-Point Red Maple & Fan-Shaped Golden Ginkgo Leaves riding syArr!
         for (const auto &lf : autumnLeaves) {

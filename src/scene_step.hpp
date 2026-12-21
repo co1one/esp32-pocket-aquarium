@@ -369,9 +369,18 @@ void Scene::step(float dt) {
     const float targetSlosh = clampf(108.0f * tiltX + 30.0f * gyroFeedX, -68.0f, 68.0f);
     sloshVelocity += (34.0f * (targetSlosh - slosh) - 4.4f * sloshVelocity + 96.0f * gyroFeedX) * dt;
     slosh += sloshVelocity * dt;
+    // v29.2 Forward/backward spring-damper liquid pitch surge (nodding top back opens 3D water plane; forward surges ceiling!)
+    const float targetPitchSlosh = clampf(44.0f * tiltY + 14.0f * gyroFeedY, -18.0f, 44.0f);
+    pitchSloshVelocity += (30.0f * (targetPitchSlosh - pitchSlosh) - 4.6f * pitchSloshVelocity + 52.0f * gyroFeedY) * dt;
+    pitchSlosh += pitchSloshVelocity * dt;
+    if (fabsf(tiltY) < 0.001f && fabsf(gyroFeedY) < 0.001f &&
+        fabsf(pitchSlosh) < 0.04f && fabsf(pitchSloshVelocity) < 0.04f) {
+        pitchSlosh = 0.0f;
+        pitchSloshVelocity = 0.0f;
+    }
     // Smooth IMU 3D Parallax Window offset (strictly 0 at rest so flat touch & pixels remain untouched!).
     const float targetPx = clampf(tiltX * 1.15f + gyroFeedX * 0.28f, -1.0f, 1.0f);
-    const float targetPy = clampf(tiltY * 1.05f + gyroFeedY * 0.22f, -1.0f, 1.0f);
+    const float targetPy = clampf(tiltY * 1.25f + gyroFeedY * 0.28f, -1.0f, 1.0f);
     parallaxX += (targetPx - parallaxX) * std::min(1.0f, dt * 6.0f);
     parallaxY += (targetPy - parallaxY) * std::min(1.0f, dt * 6.0f);
     if (fabsf(tiltX) < 0.001f && fabsf(gyroFeedX) < 0.001f && fabsf(parallaxX) < 0.002f) parallaxX = 0.0f;
@@ -2471,6 +2480,10 @@ void Scene::step(float dt) {
             f.starveTimer = std::max(0.0f, f.starveTimer - dt * 2.0f);
         }
         const uint8_t stars = affectionStars(f.species);
+        // Gentle 3D depth buoyancy shift on forward/backward tilt (forward tilt draws fish slightly nearer front glass!)
+        if (f.activity == FishActivity::Swim && fabsf(tiltY) > 0.14f && f.quirk == FishQuirk::None) {
+            f.zTarget = clampf(f.zTarget - tiltY * 0.10f * dt, 0.16f, 0.90f);
+        }
         float targetY = profile.preferredDepth + 13 * sinf(time * .16f + i) + tiltY * 42;
         Food *target = targets[i];
         // v24.0 Staggered Morning Wake-Up Yawn & Stretch Ritual (zero text, pure pet charm!)

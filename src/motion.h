@@ -41,7 +41,7 @@ public:
         if (!ready) {
             gravityX = neutralX = x;
             gravityY = neutralY = y;
-            gravityZ = z;
+            gravityZ = neutralZ = z;
             ready = true;
             return false;
         }
@@ -109,6 +109,7 @@ public:
                 const float driftW = std::fmin(1.0f, 0.48f * dt);
                 neutralX += (gravityX - neutralX) * driftW;
                 neutralY += (gravityY - neutralY) * driftW;
+                neutralZ += (gravityZ - neutralZ) * driftW;
             }
         } else {
             holdStillTimer = 0.0f;
@@ -270,9 +271,15 @@ public:
         const float restDown = ScreenAxes::project(axes.down, neutralX, neutralY);
         if (!upright(restRight, restDown)) return current(down - restDown);
 
-        // Roll redistributes in-plane gravity without changing its magnitude.
-        const float pitch = std::hypot(right, down) - std::hypot(restRight, restDown);
-        return current(restDown < 0 ? -pitch : pitch);
+        // v29.2 True signed forward/backward 3D pitch in the (inPlaneMag, Z) vertical plane:
+        // linear in sin(deltaPitch), strictly 0 under pure left/right roll, works at any resting viewing angle!
+        // Leaning top BACKWARD (face-up, gravityZ < neutralZ) -> positive tiltY (waterline drops, opens top surface).
+        // Leaning top FORWARD (face-down, gravityZ > neutralZ) -> negative tiltY (water surges up front glass).
+        const float planeMag = std::hypot(right, down);
+        const float restMag = std::hypot(restRight, restDown);
+        const float norm = std::fmax(0.001f, std::hypot(restMag, neutralZ));
+        const float pitch = (planeMag * neutralZ - gravityZ * restMag) / norm;
+        return current(pitch);
     }
 
     bool setAxes(ScreenAxes value) {
@@ -306,7 +313,7 @@ private:
                              displacement);
     }
 
-    float neutralX = 0, neutralY = 0;
+    float neutralX = 0, neutralY = 0, neutralZ = 0;
     float holdStillTimer = 0.0f;
     bool ready = false;
     float gravityX = 0, gravityY = 0, gravityZ = 0, cooldown = 0;

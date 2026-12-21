@@ -383,12 +383,13 @@ public:
     bool tankHasHungryFish() const;
     unsigned crownedFishCount() const;
     float surfaceTiltSlosh() const { return slosh; }
+    float surfacePitchSlosh() const { return pitchSlosh; }
     float waterSurfaceYAt(float x) const {
         auto cl = [](float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); };
         const float absSlosh = slosh < 0.0f ? -slosh : slosh;
-        const float baseY = cl(11.0f + tiltY * 16.0f + absSlosh * 0.24f, 4.0f, 38.0f);
+        const float baseY = cl(11.0f + pitchSlosh + absSlosh * 0.24f, 4.0f, 56.0f);
         const float slope = (1.0f - 2.0f * cl(x, 0.0f, float(W - 1)) / float(W - 1)) * slosh;
-        return cl(baseY + slope, 2.0f, 96.0f);
+        return cl(baseY + slope, 2.0f, 108.0f);
     }
     float parallaxOffsetX() const { return parallaxX; }
     float parallaxOffsetY() const { return parallaxY; }
@@ -1315,6 +1316,7 @@ private:
     float tiltX = 0, tiltY = 0, disturbance = 0;
     float parallaxX = 0.0f, parallaxY = 0.0f; // Smooth IMU 3D parallax window offset in [-1..+1]
     float slosh = 0, sloshVelocity = 0;
+    float pitchSlosh = 0, pitchSloshVelocity = 0;
     float rippleX = 0, rippleY = 0, rippleTime = 0;
     float rallyX = 0, rallyY = 0, rallyUntil = 0;
     float daylight = 1, daylightTarget = 1;
