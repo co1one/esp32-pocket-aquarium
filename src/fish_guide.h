@@ -247,7 +247,9 @@ public:
                 popupTimer = 0.0f;
                 return Action::None;
             }
-            if (waterPress && !waterStir && !pinchSent &&
+            // v22.1 Handheld 8px left/right bezel palm-edge tap rejection (never blocks top bar, drags, or swipes!)
+            const bool inPalmBezel = (start.x < 8 || start.x > W - 8);
+            if (waterPress && !waterStir && !pinchSent && !inPalmBezel &&
                 std::abs(end.x - start.x) < 16 && std::abs(end.y - start.y) < 16) return Action::Single;
             return Action::None;
         }
@@ -291,9 +293,10 @@ public:
                     visual = dragFrom - float(dx) / W;
                 }
             }
-            // Continuous Pinch-Sprinkle Feeding:
+            // Continuous Pinch-Sprinkle Feeding (also guarded against accidental palm rests on extreme 8px bezel!):
             // Hold still 340ms -> first pinch (3 pellets); keep holding -> every 350ms sprinkles 2 pellets right under fingertip!
-            if (waterPress && !nightlightActive && !waterStir && !pinchSent && nowMs - startedMs >= 340) {
+            if (waterPress && !nightlightActive && !waterStir && !pinchSent &&
+                start.x >= 8 && start.x <= W - 8 && nowMs - startedMs >= 340) {
                 pinchSent = true;
                 lastPinchTickMs = nowMs;
                 return Action::Pinch;

@@ -51,6 +51,7 @@ public:
     void setAmbientEnabled(bool enabled) { desiredAmbientMode = enabled ? (desiredAmbientMode == AmbientMode::Off ? AmbientMode::OceanFlow : desiredAmbientMode) : AmbientMode::Off; }
     void setAmbientMode(AmbientMode mode) { desiredAmbientMode = mode; }
     void setNightAmbience(bool night) { desiredNight = night; }
+    void setLateNightSoft(bool soft) { desiredLateNightSoft = soft; }
     void setRainLevel(float level) { desiredRain = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
     void setWhalePresence(float level) { desiredWhale = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
     void setAirStoneLevel(uint8_t level) { desiredAirStone = level > 2 ? 2 : level; }
@@ -144,6 +145,7 @@ private:
     volatile AmbientMode desiredAmbientMode = AmbientMode::OceanFlow;
     volatile TankTheme desiredTheme = TankTheme::Sunlit;
     volatile bool desiredNight = false;
+    volatile bool desiredLateNightSoft = false;
     volatile float desiredRain = 0.0f;
     volatile float desiredWhale = 0.0f;
     volatile uint8_t desiredAirStone = 0;
@@ -175,6 +177,7 @@ private:
             synth.setAmbientMode(desiredAmbientMode);
             synth.setTheme(desiredTheme);
             synth.setNightAmbience(desiredNight);
+            synth.setLateNightSoft(desiredLateNightSoft);
             synth.setRainLevel(desiredRain);
             synth.setWhalePresence(desiredWhale);
             synth.setAirStoneLevel(desiredAirStone);

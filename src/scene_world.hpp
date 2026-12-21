@@ -3688,38 +3688,44 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
         }
         if (warm > 0.12f) {
-            const uint32_t sunsetPack = packRgb565(rgb(255, 206, 174));
-            const unsigned ga = static_cast<unsigned>(clampf(warm * 3.5f, 1.0f, 4.0f));
+            const bool dawnTint = !quiet && isMorningDawnPhase(clockMin);
+            const uint32_t horizonPack = packRgb565(dawnTint ? rgb(255, 244, 206) : rgb(255, 206, 174));
+            const unsigned ga = static_cast<unsigned>(clampf(warm * (dawnTint ? 3.0f : 3.5f), 1.0f, 4.0f));
             for (int y = 0; y < 68; ++y) {
                 const unsigned ra = (y > 38) ? std::max(1u, ga * (68 - y) / 30) : ga;
-                blendSpanFast(dst + y * W, 0, W - 1, sunsetPack * ra + 0x01004008u, 16u - ra);
+                blendSpanFast(dst + y * W, 0, W - 1, horizonPack * ra + 0x01004008u, 16u - ra);
             }
         }
     };
+    const bool isDawnPhase = !quiet && warm > 0.04f && isMorningDawnPhase(clockMin);
     const bool tintActive = night > 0.004f || warm > 0.004f || tankTheme != TankTheme::Sunlit;
     const uint8_t wxKey = static_cast<uint8_t>(liveWeather);
     uint8_t redMap[32], greenMap[64], blueMap[32];
     uint8_t fishRedMap[32], fishGreenMap[64], fishBlueMap[32];
     const bool flatReefBake = (bgCache != nullptr && farPx == 0 && farPy == 0);
     if (tintActive) {
-        const float rScale = (1.0f - .68f * night) * (1.0f + .20f * warm) * thR;
-        const float gScale = (1.0f - .52f * night) * (1.0f - .04f * warm) * thG;
-        const float bScale = (1.0f - .28f * night) * (1.0f - .24f * warm) * thB;
-        const float rBoost = 3.2f * warm + thRAdd * (1.0f - 0.55f * night);
-        const float bBoost = thBAdd * (1.0f - 0.35f * night);
+        // v22.1 4-Phase Sea-Window Color Temperature:
+        // Morning Dawn (06:00-08:30) -> fresh airy champagne-gold mist; Evening Sunset (16:30-19:00) -> warm peach-coral glow!
+        const float rScale = (1.0f - .68f * night) * (1.0f + (isDawnPhase ? .11f : .20f) * warm) * thR;
+        const float gScale = (1.0f - .52f * night) * (1.0f + (isDawnPhase ? .06f : -.04f) * warm) * thG;
+        const float bScale = (1.0f - .28f * night) * (1.0f - (isDawnPhase ? .05f : .24f) * warm) * thB;
+        const float rBoost = (isDawnPhase ? 1.8f : 3.2f) * warm + thRAdd * (1.0f - 0.55f * night);
+        const float gBoost = (isDawnPhase ? 2.4f : 1.5f) * warm;
+        const float bBoost = (isDawnPhase ? 0.6f * warm : 0.0f) + thBAdd * (1.0f - 0.35f * night);
         for (int i = 0; i < 32; ++i) {
             redMap[i] = static_cast<uint8_t>(std::min(31.0f, i * rScale + rBoost + .5f));
             blueMap[i] = static_cast<uint8_t>(std::min(31.0f, i * bScale + bBoost + .5f));
-            fishRedMap[i] = static_cast<uint8_t>(std::min(31.0f, i * (1.0f - .34f * night) * (1.0f + .10f * warm) + .5f));
-            fishBlueMap[i] = static_cast<uint8_t>(std::min(31.0f, i * (1.0f - .12f * night) * (1.0f - .10f * warm) + .5f));
+            fishRedMap[i] = static_cast<uint8_t>(std::min(31.0f, i * (1.0f - .34f * night) * (1.0f + (isDawnPhase ? .06f : .10f) * warm) + .5f));
+            fishBlueMap[i] = static_cast<uint8_t>(std::min(31.0f, i * (1.0f - .12f * night) * (1.0f - (isDawnPhase ? .03f : .10f) * warm) + .5f));
         }
         for (int i = 0; i < 64; ++i) {
-            greenMap[i] = static_cast<uint8_t>(std::min(63.0f, i * gScale + 1.5f * warm + .5f));
-            fishGreenMap[i] = static_cast<uint8_t>(std::min(63.0f, i * (1.0f - .24f * night) + .5f));
+            greenMap[i] = static_cast<uint8_t>(std::min(63.0f, i * gScale + gBoost + .5f));
+            fishGreenMap[i] = static_cast<uint8_t>(std::min(63.0f, i * (1.0f - .24f * night) * (1.0f + (isDawnPhase ? .03f : 0.0f) * warm) + .5f));
         }
         if (bgCache) {
             if (fabsf(night - cachedNight) > 0.004f || fabsf(warm - cachedWarm) > 0.004f ||
-                cachedTheme != themeId || cachedReefBaked != flatReefBake || cachedWeather != wxKey) {
+                cachedDawn != isDawnPhase || cachedTheme != themeId ||
+                cachedReefBaked != flatReefBake || cachedWeather != wxKey) {
                 for (int i = 0; i < W * H; ++i) {
                     const uint16_t source = background_sprite::pixels[i];
                     bgCache[i] = uint16_t((redMap[(source >> 11) & 31] << 11) |
@@ -3731,6 +3737,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 }
                 cachedNight = night;
                 cachedWarm = warm;
+                cachedDawn = isDawnPhase;
                 cachedTheme = themeId;
                 cachedReefBaked = flatReefBake;
                 cachedWeather = wxKey;
@@ -4047,13 +4054,13 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     const uint8_t *fRed = fishTintActive ? fishRedMap : nullptr;
     const uint8_t *fGreen = fishTintActive ? fishGreenMap : nullptr;
     const uint8_t *fBlue = fishTintActive ? fishBlueMap : nullptr;
-    // Soft golden-coral sunset horizon shimmer across the upper water during golden hour (pre-baked into bgCache when flat!).
+    // Soft horizon shimmer across the upper water during morning dawn or golden sunset (pre-baked into bgCache when flat!).
     if (warm > 0.12f && !flatReefBake) {
-        const uint32_t sunsetPack = packRgb565(rgb(255, 206, 174));
-        const unsigned ga = static_cast<unsigned>(clampf(warm * 3.5f, 1.0f, 4.0f));
+        const uint32_t horizonPack = packRgb565(isDawnPhase ? rgb(255, 244, 206) : rgb(255, 206, 174));
+        const unsigned ga = static_cast<unsigned>(clampf(warm * (isDawnPhase ? 3.0f : 3.5f), 1.0f, 4.0f));
         for (int y = 0; y < 68; ++y) {
             const unsigned ra = (y > 38) ? std::max(1u, ga * (68 - y) / 30) : ga;
-            blendSpanFast(p + y * W, 0, W - 1, sunsetPack * ra + 0x01004008u, 16u - ra);
+            blendSpanFast(p + y * W, 0, W - 1, horizonPack * ra + 0x01004008u, 16u - ra);
         }
     }
     // Dynamic undulating seabed sunlight caustic light-ribbon net across the warm sandy floor!

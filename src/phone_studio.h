@@ -230,7 +230,7 @@ input[type=text],input[type=time],select{width:100%;box-sizing:border-box;paddin
 label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:#2c7080;font-weight:700}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 6.0</h1>
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 6.1</h1>
 <p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8 · 存储：<b id="fs">-</b></p>
 <div class="pills" id="live"></div>
 <div class="pills" id="roster"></div>
@@ -400,7 +400,8 @@ async function refreshStatus(){
     if(j.fsTot>0)document.getElementById('fs').textContent=(j.fsUsed/1024).toFixed(1)+'/'+(j.fsTot/1024).toFixed(1)+'MB';
     const lv=document.getElementById('live');lv.innerHTML='';
     const addP=(t,cls='')=>{const s=document.createElement('span');s.className='pill '+cls;s.textContent=t;lv.appendChild(s);};
-    if(j.usb!==undefined)addP(j.usb?`⚡ USB供电 ${j.batPct>=0?j.batPct+'%':''}`:`🔋 电量 ${j.batPct}% (${(j.vbat||0).toFixed(2)}V)`);
+    if(j.usb!==undefined)addP(j.usb?(j.batPct>=0&&j.batPct<100?`⚡ 充电中 ${j.batPct}%`:`⚡ USB供电 ${j.batPct>=0?j.batPct+'%':''}`):`🔋 电池 ${j.batPct}% (${(j.vbat||0).toFixed(2)}V)${j.eco?' 省电':''}`);
+    if(j.fw)addP(`💎 ${j.fw}${j.cpu?' · '+j.cpu+'MHz':''}`);
     if(j.temp!==undefined&&j.temp>-90)addP(`🌡️ ${j.temp}°C`);
     if(j.fps!==undefined)addP(`✨ ${Number(j.fps).toFixed(1)} FPS`);
     if(j.days!==undefined)addP(`📅 陪伴 ${j.days} 天 · 投喂 ${j.meals||0} 次`);

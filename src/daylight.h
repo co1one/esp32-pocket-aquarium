@@ -52,6 +52,21 @@ inline SkyAtmosphere skyForClock(int minutes) {
     return {1.0f - 0.45f * t, sunsetArc, false};
 }
 
+// v22.1 True 4-phase sea-window discriminator: Morning Dawn (06:00-09:00) gets airy champagne-gold mist
+// instead of evening coral-red sunset!
+inline bool isMorningDawnPhase(int minutes) {
+    if (minutes < 0) return false;
+    const int m = ((minutes % 1440) + 1440) % 1440;
+    return m >= 360 && m < 540;
+}
+
+// v22.1 Late-night ear-care window (23:00-06:30): softens accidental nightstand interaction SFX by ~26%!
+inline bool isLateNightEarCareHour(int minutes) {
+    if (minutes < 0) return false;
+    const int m = ((minutes % 1440) + 1440) % 1440;
+    return m >= 1380 || m < 390;
+}
+
 struct CalendarDate {
     uint16_t year = 0; // e.g. 2026; 0 = unset/invalid
     uint8_t month = 0; // 1..12

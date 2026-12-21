@@ -23,6 +23,8 @@ public:
     void setAmbientMode(AmbientMode mode) { ambientMode = mode; }
     AmbientMode getAmbientMode() const { return ambientMode; }
     void setNightAmbience(bool night) { nightAmbience = night; }
+    void setLateNightSoft(bool soft) { lateNightSoft = soft; }
+    bool isLateNightSoft() const { return lateNightSoft; }
     void setRainLevel(float level) { rainTarget = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
     float rainLevel() const { return rainTarget; }
     void setWhalePresence(float level) { whaleTarget = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
@@ -730,11 +732,12 @@ public:
                         const float t = fmodf(v.tremoloHz * float(v.sampleIndex) * (1.0f / float(SampleRate)), 1.0f);
                         sample *= 0.65f + 0.35f * fastSin(6.2831853f * t);
                     }
-                    // Click-free smooth attack (first 12%) and smooth release.
-                    const float attack = progress < 0.12f ? (progress / 0.12f) : 1.0f;
+                    // Click-free smooth attack (12% normal, 18% pillow-soft in late-night ear-care) and smooth release.
+                    const float atkSpan = lateNightSoft ? 0.18f : 0.12f;
+                    const float attack = progress < atkSpan ? (progress / atkSpan) : 1.0f;
                     const float rem = 1.0f - progress;
                     const float env = attack * rem * rem;
-                    const float voiceSoft = nightAmbience ? 0.65f : 1.0f;
+                    const float voiceSoft = (nightAmbience ? 0.65f : 1.0f) * (lateNightSoft ? 0.74f : 1.0f);
                     const float vOut = sample * env * v.amp * voiceSoft;
                     const float panShift = v.pan * 0.36f;
                     mixL += vOut * (1.0f - panShift);
@@ -825,6 +828,7 @@ private:
     AmbientMode ambientMode = AmbientMode::Off;
     TankTheme audioTheme = TankTheme::Sunlit;
     bool nightAmbience = false;
+    bool lateNightSoft = false;
 
     void addVoice(float f0, float f1, float durSec, float amp, Wave wave, float tremHz, float delaySec) {
         Voice *slot = nullptr;

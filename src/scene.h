@@ -836,7 +836,7 @@ public:
     EcoPreset currentEcoPreset() const { return ecoPreset; }
     bool snowActive() const;
     bool lanternActive() const;
-    void setBackgroundCache(uint16_t *buffer) { bgCache = buffer; cachedNight = -1.0f; cachedWarm = -1.0f; cachedTheme = 255; }
+    void setBackgroundCache(uint16_t *buffer) { bgCache = buffer; cachedNight = -1.0f; cachedWarm = -1.0f; cachedDawn = false; cachedTheme = 255; }
     void setQuiet(bool enabled, bool immediate = false);
     bool isQuiet() const { return quiet; }
     void setMuted(bool enabled);
@@ -1243,6 +1243,7 @@ private:
     uint16_t *bgCache = nullptr;
     mutable float cachedNight = -1.0f;
     mutable float cachedWarm = -1.0f;
+    mutable bool cachedDawn = false;
     mutable uint8_t cachedTheme = 255;
     struct CachedSprite { uint8_t w = 0, h = 0; const uint32_t *pixels = nullptr; };
     struct TrimmedProp {

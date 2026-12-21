@@ -5919,4 +5919,88 @@ static void testV220TactileEnduranceCraft() {
     }
 }
 
-int main(){testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV221GoldMasterFinale() {
+    using namespace aquarium;
+
+    // 1. True 4-Phase Circadian Sea-Window Color Temperature (Morning Dawn champagne-mint vs Evening Sunset coral-peach!)
+    {
+        assert(isMorningDawnPhase(6 * 60 + 30));
+        assert(isMorningDawnPhase(8 * 60 + 15));
+        assert(!isMorningDawnPhase(12 * 60));
+        assert(!isMorningDawnPhase(17 * 60 + 30));
+        assert(!isMorningDawnPhase(22 * 60));
+
+        Scene s(2210u);
+        std::vector<uint16_t> cache(W * H, 0), fDawn(W * H, 0), fNoon(W * H, 0), fSunset(W * H, 0);
+        s.setBackgroundCache(cache.data());
+        s.applyClockMinutes(6 * 60 + 45, true);
+        s.draw(fDawn.data());
+        s.applyClockMinutes(12 * 60, true);
+        s.draw(fNoon.data());
+        s.applyClockMinutes(17 * 60 + 45, true);
+        s.draw(fSunset.data());
+        // Dawn, Noon, and Sunset must all render distinct sea-window palettes cleanly through bgCache!
+        assert(fDawn != fNoon && fSunset != fNoon && fDawn != fSunset);
+    }
+
+    // 2. Late-Night Ear-Care Soft Attenuation (23:00-06:30 -> ~26% softer pillow-gentle nightstand SFX!)
+    {
+        assert(isLateNightEarCareHour(23 * 60));
+        assert(isLateNightEarCareHour(2 * 60 + 30));
+        assert(isLateNightEarCareHour(6 * 60 + 29));
+        assert(!isLateNightEarCareHour(6 * 60 + 30));
+        assert(!isLateNightEarCareHour(14 * 60));
+        assert(!isLateNightEarCareHour(22 * 60 + 59));
+
+        AudioSynth norm, soft;
+        norm.setVolume(80); soft.setVolume(80);
+        norm.setNightAmbience(true); soft.setNightAmbience(true);
+        norm.setLateNightSoft(false); soft.setLateNightSoft(true);
+        norm.trigger(SoundEvent::TapWater, 0.0f);
+        soft.trigger(SoundEvent::TapWater, 0.0f);
+        std::vector<int16_t> bn(2048 * 2, 0), bs(2048 * 2, 0);
+        norm.renderStereo(bn.data(), 2048);
+        soft.renderStereo(bs.data(), 2048);
+        int peakN = 0, peakS = 0;
+        for (size_t i = 0; i < 2048; ++i) {
+            if (std::abs(bn[i * 2]) > peakN) peakN = std::abs(bn[i * 2]);
+            if (std::abs(bs[i * 2]) > peakS) peakS = std::abs(bs[i * 2]);
+        }
+        assert(peakS > 150 && peakS < (peakN * 85) / 100);
+    }
+
+    // 3. Handheld 8px Bezel Edge-Palm Tap & Pinch Rejection (while keeping normal water taps & top bar 100% responsive!)
+    {
+        FishGuide g;
+        TouchPoint leftBezel{4, 120}, rightBezel{316, 120}, centerWater{160, 120}, brightBtn{18, 21};
+        // Brief brush on left bezel -> ignored (no accidental food!)
+        assert(g.sample(&leftBezel, 100) == FishGuide::Action::None);
+        assert(g.sample(nullptr, 130) == FishGuide::Action::None);
+        assert(g.sample(nullptr, 160) == FishGuide::Action::None);
+        assert(g.sample(nullptr, 190) == FishGuide::Action::None);
+        // Sustained palm rest on right bezel -> must NOT trigger Pinch food sprinkle!
+        assert(g.sample(&rightBezel, 300) == FishGuide::Action::None);
+        assert(g.sample(&rightBezel, 700) == FishGuide::Action::None);
+        assert(g.sample(nullptr, 730) == FishGuide::Action::None);
+        assert(g.sample(nullptr, 760) == FishGuide::Action::None);
+        assert(g.sample(nullptr, 790) == FishGuide::Action::None);
+        // Normal center water tap -> emits Action::Single cleanly!
+        assert(g.sample(&centerWater, 900) == FishGuide::Action::None);
+        g.sample(nullptr, 930);
+        g.sample(nullptr, 960);
+        assert(g.sample(nullptr, 990) == FishGuide::Action::Single);
+        // Top-bar Brightness button (x=18) unaffected!
+        g.sample(&brightBtn, 1100);
+        g.sample(nullptr, 1130);
+        g.sample(nullptr, 1160);
+        g.sample(nullptr, 1190);
+        assert(g.activePopup() == FishGuide::Popup::Brightness);
+
+        std::vector<uint16_t> px(W * H, 0);
+        HardwareDiagView dv{};
+        dv.fps = 34.8f; dv.customAudioCount = 3;
+        drawDiagnosticsCard(px.data(), dv, 1.5f);
+    }
+}
+
+int main(){testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
