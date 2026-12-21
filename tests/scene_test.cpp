@@ -5729,4 +5729,84 @@ static void testV210QuietLuxuryAndEndurance() {
     }
 }
 
-int main(){testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV211WarmLiquidAcoustics() {
+    using namespace aquarium;
+
+    // 1. FeedEat 160ms anti-overlap guard + warm pure-liquid timbre (no harsh 4kHz chime stacking!)
+    {
+        AudioSynth s1, s2;
+        s1.setVolume(80); s2.setVolume(80);
+        s1.trigger(SoundEvent::FeedEat, 0.0f);
+        s2.trigger(SoundEvent::FeedEat, 0.0f);
+        s2.trigger(SoundEvent::FeedEat, 0.2f); // Rapid duplicate within 160ms must be gated!
+        std::vector<int16_t> b1(2048 * 2, 0), b2(2048 * 2, 0);
+        s1.renderStereo(b1.data(), 2048);
+        s2.renderStereo(b2.data(), 2048);
+        assert(b1 == b2);
+        int peak = 0;
+        double diffSum = 0.0, absSum = 0.0;
+        for (size_t i = 1; i < 2048; ++i) {
+            const int v = std::abs(b1[i * 2]);
+            if (v > peak) peak = v;
+            absSum += double(v);
+            diffSum += double(std::abs(int(b1[i * 2]) - int(b1[(i - 1) * 2])));
+        }
+        // Pure liquid nibble (~280-580Hz) has smooth sample-to-sample derivative (normalized roughness < 0.25)
+        assert(peak > 300 && peak < 18000);
+        assert(absSum > 1.0 && (diffSum / absSum) < 0.25);
+        // After 160ms (>3528 samples), a fresh FeedEat triggers normally again!
+        std::vector<int16_t> pad(2048 * 2, 0), b3(1024 * 2, 0);
+        s1.renderStereo(pad.data(), 2048); // total 4096 samples elapsed (>185ms)
+        s1.trigger(SoundEvent::FeedEat, 0.0f);
+        s1.renderStereo(b3.data(), 1024);
+        int peak2 = 0;
+        for (int16_t v : b3) if (std::abs(v) > peak2) peak2 = std::abs(v);
+        assert(peak2 > 300);
+    }
+
+    // 2. Warm Wave::Bell (Day Marimba vs Night Celeste) + Gentle Speaker Low-Pass Shaper!
+    {
+        AudioSynth dayS, nightS;
+        dayS.setVolume(80); nightS.setVolume(80);
+        dayS.setNightAmbience(false); nightS.setNightAmbience(true);
+        dayS.trigger(SoundEvent::ChimeBell, 0.0f);
+        nightS.trigger(SoundEvent::ChimeBell, 0.0f);
+        std::vector<int16_t> bd(4096 * 2, 0), bn(4096 * 2, 0);
+        dayS.renderStereo(bd.data(), 4096);
+        nightS.renderStereo(bn.data(), 4096);
+        int diffSamples = 0, dayPeak = 0, nightPeak = 0;
+        double dayDiff = 0.0, dayAbs = 0.0;
+        for (size_t i = 1; i < 4096; ++i) {
+            if (std::abs(bd[i * 2]) > dayPeak) dayPeak = std::abs(bd[i * 2]);
+            if (std::abs(bn[i * 2]) > nightPeak) nightPeak = std::abs(bn[i * 2]);
+            if (std::abs(int(bd[i * 2]) - int(bn[i * 2])) > 20) ++diffSamples;
+            dayAbs += double(std::abs(bd[i * 2]));
+            dayDiff += double(std::abs(int(bd[i * 2]) - int(bd[(i - 1) * 2])));
+        }
+        // Distinct warm timbres, bounded non-clipping, mellow high-frequency rolloff (roughness < 0.30)!
+        assert(dayPeak > 400 && dayPeak < 22000);
+        assert(nightPeak > 250 && nightPeak < dayPeak);
+        assert(diffSamples > 400);
+        assert(dayAbs > 1.0 && (dayDiff / dayAbs) < 0.30);
+    }
+
+    // 3. Autonomous background idle tank stays acoustically serene (no unprompted MusicNote / FishHappy chime spam!)
+    {
+        Scene s(2110u);
+        s.setQuiet(false, true);
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        int unpromptedDings = 0;
+        for (int k = 0; k < 2400; ++k) { // 2 full minutes of autonomous living aquarium
+            s.step(0.05f);
+            for (SoundEvent ev = s.popSoundEvent(); ev != SoundEvent::None; ev = s.popSoundEvent()) {
+                if (ev == SoundEvent::FishHappy || ev == SoundEvent::BloomChime ||
+                    (ev >= SoundEvent::MusicNote0 && ev <= SoundEvent::MusicNote7)) {
+                    ++unpromptedDings;
+                }
+            }
+        }
+        assert(unpromptedDings == 0);
+    }
+}
+
+int main(){testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

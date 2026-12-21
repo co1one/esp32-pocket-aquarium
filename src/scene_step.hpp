@@ -449,7 +449,7 @@ void Scene::step(float dt) {
                             }
                             completeDailyGoal(DailyPlay);
                         } else {
-                            emitSound(b.keepyHits == 1 ? SoundEvent::KeepyBoop : SoundEvent::MusicNote2);
+                            emitSound(SoundEvent::KeepyBoop);
                         }
                         break;
                     }
@@ -708,7 +708,7 @@ void Scene::step(float dt) {
                     if (snail.mistCleaned >= 0.42f) {
                         snail.mistCleaned = 0.0f;
                         snail.cleanBannerUntil = time + 3.2f;
-                        emitSound(SoundEvent::FishHappy);
+                        emitSound(SoundEvent::SurfaceKiss);
                         spawnHeart(snail.x + (snail.surface == 0 ? 10.0f : -10.0f), snail.y - 6.0f);
                     }
                 }
@@ -1027,19 +1027,17 @@ void Scene::step(float dt) {
                     pearl.y = 229.0f;
                     if (pearl.vy > 36.0f) {
                         pearl.vy = -pearl.vy * 0.36f;
-                        emitSoundAt(SoundEvent::MusicNote1, pearl.x);
+                        emitSoundAt(SoundEvent::TapWater, pearl.x);
                     } else {
                         pearl.vy = 0.0f;
                     }
                 }
             }
-            auto bouncePearl = [&](float newVx, float noteIdx) {
+            auto bouncePearl = [&](float newVx, float) {
                 pearl.vx = newVx;
                 pearl.vy = std::min(pearl.vy, -34.0f);
                 ++pearlBounces;
-                const SoundEvent ev = noteIdx < 1.0f ? SoundEvent::MusicNote1
-                                    : (noteIdx < 2.0f ? SoundEvent::MusicNote2 : SoundEvent::MusicNote3);
-                emitSoundAt(ev, pearl.x);
+                emitSoundAt(SoundEvent::TapWater, pearl.x);
                 spawnTrailDot(pearl.x, pearl.y - 4.0f, -newVx * 0.14f, -16.0f, 2);
             };
             if (pearl.x < 18.0f) {
@@ -1280,7 +1278,7 @@ void Scene::step(float dt) {
                 hermit.inspectUntil = -1.0f;
                 hermit.danceUntil = time + 2.8f;
                 hermitBannerUntil = time + 3.2f;
-                emitSound(SoundEvent::MusicNote3);
+                emitSound(SoundEvent::BubblePop);
                 spawnPopBurst(hermit.x, hermit.y - 10.0f, hermit.shellStyle);
                 spawnHeart(hermit.x, hermit.y - 16.0f);
             }
@@ -2326,7 +2324,6 @@ void Scene::step(float dt) {
                             f.reactionUntil = std::max(f.reactionUntil, time + 1.4f);
                             setFishMood(f, FishMood::Note, 1.5f);
                             addAffection(f.species, 1);
-                            emitSoundAt(SoundEvent::FishHappy, f.x);
                             rival.scareUntil = std::max(rival.scareUntil, time + 0.48f);
                             setFishMood(rival, FishMood::Question, 1.6f);
                             const float rDir = rival.facing >= 0.0f ? 1.0f : -1.0f;
@@ -2806,7 +2803,7 @@ void Scene::step(float dt) {
                         addAffection(f.species, 3);
                         spawnPopBurst(f.quirkAnchorX, f.quirkAnchorY, uint8_t(ringDives % 3u));
                         spawnHeart(f.quirkAnchorX, std::max(36.0f, f.quirkAnchorY - 12.0f));
-                        emitSoundAt(static_cast<SoundEvent>(uint8_t(SoundEvent::MusicNote0) + (ringDives % 5u)), f.quirkAnchorX);
+                        emitSoundAt(SoundEvent::BubblePop, f.quirkAnchorX);
                     }
                 } else {
                     // Graceful celebratory glide out the far side of the ring!
@@ -2849,7 +2846,7 @@ void Scene::step(float dt) {
                     spawnPopBurst((f.x + runner.x) * 0.5f, (f.y + runner.y) * 0.5f, 0);
                     setFishMood(f, FishMood::Note, 1.5f);
                     setFishMood(runner, FishMood::Surprised, 0.7f);
-                    emitSound(SoundEvent::FishHappy);
+                    emitSound(SoundEvent::SurfaceKiss);
                 }
             } else if (f.quirk == FishQuirk::Squabble && f.buddyIndex >= 0 && f.buddyIndex < activeFishCount &&
                        fish[f.buddyIndex].activity == FishActivity::Swim) {
@@ -3723,7 +3720,6 @@ void Scene::stepSocialTheater(float dt) {
                     spawnHeart((a.x + b.x) * 0.5f, std::min(a.y, b.y) - 10.0f);
                     addAffection(a.species, 2);
                     addAffection(b.species, 2);
-                    emitSound(SoundEvent::FishHappy);
                     ++socialMoments;
                     socialCooldown = 16.0f + float(random() % 10);
                     break;
@@ -3860,7 +3856,7 @@ void Scene::stepLivingEcosystem(float dt) {
                 float tx = 0, ty = 0;
                 plantTipPos(p, tx, ty);
                 spawnTrailDot(tx, ty - 3.0f, 0.0f, -13.0f, 2);
-                if (!quiet) emitSoundAt(SoundEvent::BloomChime, tx);
+                if (!quiet) emitSoundAt(SoundEvent::SurfaceKiss, tx);
                 ecoBannerKind = 1;
                 ecoBannerUntil = time + 2.8f;
                 ecoDirty = true;
@@ -4247,13 +4243,11 @@ void Scene::stepLivingEcosystem(float dt) {
             crabPause = std::max(crabPause, 1.4f);
             crabDir = (crabX >= snail.x) ? 1.0f : -1.0f;
             spawnHeart((snail.x + crabX) * 0.5f, 214.0f);
-            emitSoundAt(SoundEvent::MusicNote1, snail.x);
         } else if (!hermitSleeping && time >= hermit.hideUntil && fabsf(snail.x - hermit.x) <= 22.0f) {
             snailCrabGreetCd = 10.0f;
             hermit.danceUntil = std::max(hermit.danceUntil, time + 1.6f);
             hermit.vx = (hermit.x >= snail.x) ? fabsf(hermit.vx) : -fabsf(hermit.vx);
             spawnHeart((snail.x + hermit.x) * 0.5f, 214.0f);
-            emitSoundAt(SoundEvent::MusicNote2, snail.x);
         }
     }
 
@@ -4289,7 +4283,7 @@ void Scene::stepLivingEcosystem(float dt) {
                     addAffection(fb.species, 2);
                     ++noseKisses;
                     noseKissBannerUntil = time + 3.0f;
-                    emitSoundAt(SoundEvent::FishHappy, mx);
+                    emitSoundAt(SoundEvent::SurfaceKiss, mx);
                 } else {
                     // Playful Bubble Pass: fish A blows a shimmering play-bubble toward fish B to nose-boop!
                     const float dir = dx >= 0.0f ? 1.0f : -1.0f;
