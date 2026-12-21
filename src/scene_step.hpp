@@ -1426,6 +1426,23 @@ void Scene::step(float dt) {
             }
             if (peekers > 0) chestPeekCooldown = 7.5f;
         }
+        // (8) v29.8 Rainy-Day Playful Fish Surface-Peck Micro-Theater: curious fed fish rises to kiss falling rain ripples!
+        rainPeckCooldown = std::max(0.0f, rainPeckCooldown - dt);
+        const bool rainingNow = (liveWeather == WeatherKind::Rain) || (wonder.type == WonderType::RainRainbow && wonder.stage == 0);
+        if (rainingNow && !quiet && !stirring && rainPeckCooldown <= 0.0f) {
+            for (int i = 0; i < activeFishCount; ++i) {
+                auto &f = fish[i];
+                if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None || f.hunger >= 0.72f) continue;
+                if (f.y < 112.0f) {
+                    v13Rng = v13Rng * 1664525u + 1013904223u;
+                    rainPeckCooldown = 20.0f + float((v13Rng >> 16) % 10u);
+                    if (triggerFishTrick(((v13Rng >> 24) & 1u) ? FishQuirk::SpyHop : FishQuirk::TailSplash, i)) {
+                        setFishMood(f, FishMood::Note, 2.0f);
+                    }
+                    break;
+                }
+            }
+        }
         // (d) Wall-Crawling Golden Snail x Glass-Peeking Fish curious greeting!
         snailFishCooldown = std::max(0.0f, snailFishCooldown - dt);
         if (propEnabled(PropSnail) && (snail.surface == 0 || snail.surface == 2) && !snailTucked() && !snail.falling && snailFishCooldown <= 0.0f) {

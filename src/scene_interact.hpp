@@ -468,14 +468,24 @@ bool Scene::tapCave(float x, float y) {
         if (fish[i].activity == FishActivity::Hidden) { resident = i; break; }
     }
     if (resident >= 0) {
+        const bool alreadyPeeking = (time < cavePeekUntil && cavePeekFishIdx == int8_t(resident));
         cavePeekFishIdx = int8_t(resident);
         cavePeekSpecies = fish[resident].species;
         cavePeekUntil = time + 2.8f;
         // Keep this resident tucked inside the cave until it finishes peeking so it can NEVER clone itself!
         fish[resident].wakeTime = std::max(fish[resident].wakeTime, cavePeekUntil + 0.35f);
-        addAffection(cavePeekSpecies, 2);
+        addAffection(cavePeekSpecies, alreadyPeeking ? 3 : 2);
+        if (alreadyPeeking) {
+            spawnHeart(float(caveX - 4), float(caveY - 10));
+            emitSoundAt(SoundEvent::FishHappy, float(caveX));
+        }
     } else {
-        // Even if empty, gently invite the nearest swimming fish to drift over curiously!
+        // Even if empty, gently invite the nearest swimming fish to drift over curiously (+ hearth ember puff in cold weather!)
+        if (isColdWeatherActive()) {
+            spawnTrailDot(float(caveX - 2), float(caveY + 6), -5.0f, -15.0f, 3);
+            spawnTrailDot(float(caveX + 3), float(caveY + 4),  4.0f, -18.0f, 3);
+            spawnTrailDot(float(caveX),     float(caveY + 2),  0.0f, -21.0f, 1);
+        }
         rallyX = float(caveX - 28);
         rallyY = float(caveY - 12);
         rallyUntil = time + 2.2f;

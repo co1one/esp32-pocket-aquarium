@@ -1555,6 +1555,7 @@ private:
     float clamSpontBubbleCooldown = 36.0f;
     float crabPearlBatCd = 0.0f;
     float chestPeekCooldown = 14.0f;
+    float rainPeckCooldown = 18.0f;
     struct BioSand { bool active = false; float x = 0, y = 224.0f, age = 0.0f, r = 6.5f; };
     BioSand bioSand[18]{};
     float bioSandStepCd = 0.0f;
