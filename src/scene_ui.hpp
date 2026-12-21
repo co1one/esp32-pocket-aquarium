@@ -1657,16 +1657,18 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
         const auto &hLbl = hStyle == 1 ? guide_text::hatBow
                          : hStyle == 2 ? guide_text::hatPirate
                          : hStyle == 3 ? guide_text::hatSprout
-                         : hStyle == 4 ? guide_text::hatNone : guide_text::hatCrown;
+                         : hStyle == 4 ? guide_text::hatNone
+                         : hStyle == 5 ? guide_text::hatSanta : guide_text::hatCrown;
         const uint16_t hFill = hStyle == 1 ? rgb(255, 214, 232)
                              : hStyle == 2 ? rgb(214, 224, 246)
                              : hStyle == 3 ? rgb(198, 242, 198)
-                             : hStyle == 4 ? rgb(232, 238, 240) : rgb(255, 234, 156);
+                             : hStyle == 4 ? rgb(232, 238, 240)
+                             : hStyle == 5 ? rgb(255, 214, 216) : rgb(255, 234, 156);
         roundedCard(p, x + 96, 79, 66, 17, 7, ink);
         roundedCard(p, x + 98, 80, 62, 15, 5, hFill);
-        const bool isXmasHat = (hStyle == 0 && scene && scene->currentHoliday() == HolidayKind::Christmas);
-        drawFishHat(p, x + (isXmasHat ? 110 : 108), isXmasHat ? 90 : 88, hStyle,
-                    scene && scene->currentHoliday() == HolidayKind::Christmas, false);
+        const bool isXmas = scene && scene->currentHoliday() == HolidayKind::Christmas;
+        const bool isSantaHat = (hStyle == 5) || (hStyle == 0 && isXmas);
+        drawFishHat(p, x + (isSantaHat ? 109 : 107), isSantaHat ? 90 : 89, hStyle, isXmas, false);
         const int lx = (hStyle == 4) ? (x + 98 + (62 - int(hLbl.w)) / 2) : (x + 118);
         drawLabel(p, lx, 80 + (15 - int(hLbl.h)) / 2, hLbl, ink);
     }
@@ -2849,7 +2851,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V27.1 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V28.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

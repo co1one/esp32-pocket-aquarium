@@ -1994,10 +1994,20 @@ void Scene::cycleEcoPreset() {
 
 void Scene::resetDefaultLayout() {
     applySceneryLayout(260, 36, 208, 103, 293, 148.0f, 74.0f, 112.0f);
+    static constexpr float defaultCharmX[SeabedCharmCount] = {112.0f, 146.0f, 212.0f, 258.0f};
+    for (unsigned i = 0; i < SeabedCharmCount; ++i) {
+        charms[i].x = defaultCharmX[i];
+        charms[i].y = CharmDefaultY;
+        charms[i].fallVelocity = 0.0f;
+        charms[i].settling = false;
+        charms[i].settleBounce = 0.0f;
+    }
+    draggedCharmIdx = -1;
     chestX = 296.0f; chestY = 222.0f; chestDragged = chestSettling = false; chestFallVelocity = 0.0f;
     airStoneX = AirStoneDefaultX; airStoneY = AirStoneDefaultY; airStoneDragged = airStoneSettling = false; airStoneFallVelocity = 0.0f;
     triggerGardenEelRelocate();
     layoutDirty = true;
+    sceneryDirty = true;
     emitSound(SoundEvent::TapWater);
 }
 

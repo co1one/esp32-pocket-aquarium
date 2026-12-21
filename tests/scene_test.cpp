@@ -6794,4 +6794,92 @@ static void testV271CraftGlintPolish() {
     }
 }
 
-int main(){testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV280CraftGoldFinale() {
+    using namespace aquarium;
+    std::vector<uint16_t> fb0(W * H, 0), fb1(W * H, 0), fb2(W * H, 0);
+
+    // 1. HatStyleCount == 6 (style 4 kept as None for 100% NVS compat, style 5 = permanent year-round Santa Hat!)
+    {
+        static_assert(Scene::HatStyleCount == 6, "HatStyleCount must include permanent Santa hat at index 5");
+        Scene s(2801u);
+        s.applyCalendarDate(CalendarDate{2026, 7, 15}); // Summer non-Christmas date!
+        assert(s.currentHoliday() == HolidayKind::None);
+        s.activeFishCount = 1;
+        s.fish[0].species = 0;
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].x = 160.0f; s.fish[0].y = 115.0f; s.fish[0].facing = 1.0f; s.fish[0].rollAngle = 0.0f;
+        s.affection[0] = 100;
+        assert(s.speciesHat(0) == 0);
+        for (uint8_t expect = 1; expect <= 5; ++expect) assert(s.cycleSpeciesHat(0) == expect);
+        assert(s.cycleSpeciesHat(0) == 0); // Wraps cleanly after 5!
+
+        // Render None (4) vs Crown (0) vs Permanent Santa (5) on non-Christmas date — all distinct!
+        s.setSpeciesHat(0, 4); s.draw(fb0.data());
+        s.setSpeciesHat(0, 0); s.draw(fb1.data());
+        s.setSpeciesHat(0, 5); s.draw(fb2.data());
+        int diffCrown = 0, diffSanta = 0, diffCrownVsSanta = 0;
+        for (int i = 0; i < W * H; ++i) {
+            if (fb0[i] != fb1[i]) ++diffCrown;
+            if (fb0[i] != fb2[i]) ++diffSanta;
+            if (fb1[i] != fb2[i]) ++diffCrownVsSanta;
+        }
+        assert(diffCrown >= 40 && diffSanta >= 55 && diffCrownVsSanta >= 45);
+
+        // Render all 6 hat styles cleanly in Fish Guide wardrobe pill & both facing directions for Pirate Hat (2)
+        for (uint8_t st = 0; st < Scene::HatStyleCount; ++st) {
+            s.setSpeciesHat(0, st);
+            drawFishGuide(fb0.data(), 0, 1.5f, -999, &s, 0.0f, -1, 0, false, 0);
+        }
+        s.setSpeciesHat(0, 2);
+        s.fish[0].facing = 1.0f; s.draw(fb1.data());
+        s.fish[0].facing = -1.0f; s.draw(fb2.data());
+        int pirateFlipDiff = 0;
+        for (int i = 0; i < W * H; ++i) if (fb1[i] != fb2[i]) ++pirateFlipDiff;
+        assert(pirateFlipDiff >= 40);
+    }
+
+    // 2. Desk BigClock Minimal Date + Weekday ("12/21 MON") across all 4 clock styles!
+    {
+        Scene s(2802u);
+        s.setPureView(PureViewMode::BigClock);
+        s.applyClockMinutes(15 * 60 + 20, true);
+        s.setLiveWeather(18, WeatherKind::Clear);
+        s.applyCalendarDate(CalendarDate{2026, 12, 21}); // Monday
+        drawAquarium(fb0.data(), s);
+        s.applyCalendarDate(CalendarDate{2026, 12, 22}); // Tuesday
+        drawAquarium(fb1.data(), s);
+        int subRowDiff = 0;
+        for (int y = 110; y < 170; ++y) {
+            for (int x = 70; x < 250; ++x) {
+                if (fb0[y * W + x] != fb1[y * W + x]) ++subRowDiff;
+            }
+        }
+        assert(subRowDiff >= 15);
+        for (uint8_t cs = 0; cs < 4; ++cs) {
+            s.setBigClockStyle(static_cast<BigClockStyle>(cs));
+            drawAquarium(fb2.data(), s);
+        }
+    }
+
+    // 3. resetDefaultLayout() restores ALL 4 multi-charm slots & sets sceneryDirty!
+    {
+        Scene s(2803u);
+        for (uint8_t i = 0; i < SeabedCharmCount; ++i) {
+            s.unlockCharm(i);
+            s.setCharmItemX(i, 50.0f + 10.0f * float(i));
+        }
+        s.setEquippedCharmsMask(0x0Fu, false);
+        assert(s.beginCharmDrag(50, 224));
+        s.dragCharmTo(80, 120);
+        s.sceneryDirty = false;
+        s.resetDefaultLayout();
+        assert(s.sceneryDirty);
+        static constexpr float expectX[4] = {112.0f, 146.0f, 212.0f, 258.0f};
+        for (uint8_t i = 0; i < SeabedCharmCount; ++i) {
+            assert(std::fabs(s.charmItemX(i) - expectX[i]) < 0.5f);
+            assert(std::fabs(s.charmItemY(i) - 224.0f) < 0.5f);
+        }
+    }
+}
+
+int main(){testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

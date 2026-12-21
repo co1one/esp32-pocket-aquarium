@@ -276,6 +276,7 @@ label('hatBow', '蝴蝶结', 11);
 label('hatPirate', '海盗帽', 11);
 label('hatSprout', '小绿芽', 11);
 label('hatNone', '无饰品', 11);
+label('hatSanta', '圣诞帽', 11);
 label('btnLaser', '激光逗鱼', 11);
 label('btnBreath', '呼吸放松', 11);
 label('breathInhale', '吸气', 13);

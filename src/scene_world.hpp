@@ -2557,25 +2557,32 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
 }
 
 static void drawMiniCrown(uint16_t *p, int cx, int cy) {
-    static constexpr const char *crown[7] = {
-        ".o...o...o.",
-        "o#o.o#o.o#o",
-        "o##o###o##o",
-        "o####*####o",
-        "o#########o",
-        ".ooooooooo.",
-        "...........",
+    // v28.0 Plush storybook crayon 13x8 Royal Jewel Crown with pearled peaks, ruby & sapphire gems!
+    static constexpr const char *crown[8] = {
+        ".oo..ooo..oo.",
+        "o*o.o#*#o.o*o",
+        "o#loo###ool#o",
+        "o##l#####l##o",
+        "o#b##r*r##b#o",
+        "o#b##rrr##b#o",
+        "odddddddddddo",
+        ".ooooooooooo.",
     };
-    const int left = cx - 5, top = cy - 3;
-    for (int r = 0; r < 6; ++r) {
+    const int left = cx - 6, top = cy - 5;
+    for (int r = 0; r < 8; ++r) {
         const int py = top + r;
         if (py < 0 || py >= H) continue;
-        for (int c = 0; c < 11; ++c) {
+        for (int c = 0; c < 13; ++c) {
             const int px = left + c;
             if (px < 0 || px >= W) continue;
             const char ch = crown[r][c];
             if (ch == '.') continue;
-            p[py * W + px] = ch == 'o' ? rgb(39, 47, 78) : ch == '*' ? rgb(255, 248, 226) : rgb(255, 214, 96);
+            p[py * W + px] = ch == 'o' ? rgb(54, 42, 68)
+                           : ch == '*' ? rgb(255, 254, 242)
+                           : ch == 'l' ? rgb(255, 244, 148)
+                           : ch == 'd' ? rgb(214, 146, 38)
+                           : ch == 'r' ? rgb(238, 68, 94)
+                           : ch == 'b' ? rgb(78, 208, 236) : rgb(252, 202, 68);
         }
     }
 }
@@ -2619,88 +2626,101 @@ static void drawMiniSantaHat(uint16_t *p, int cx, int cy, bool flipLeft = false)
 }
 
 static void drawMiniPinkBow(uint16_t *p, int cx, int cy) {
-    static constexpr const char *bow[6] = {
-        ".ooo...ooo.",
-        "o##lo.ol##o",
-        "o###o*o###o",
-        "o##lo.ol##o",
-        ".ooo...ooo.",
-        "...........",
+    // v28.0 Plush Silk 15x8 Pink Bow with pastel highlights, rose fold shading, pearl knot & twin ribbon tails!
+    static constexpr const char *bow[8] = {
+        "..ooo.....ooo..",
+        ".o#lloo.ooll#o.",
+        "o###l#ooo#l###o",
+        "o##dd#o*o#dd##o",
+        ".o###ooooo###o.",
+        "..ooo#o.o#ooo..",
+        "....o#o.o#o....",
+        ".....o...o.....",
     };
-    const int left = cx - 5, top = cy - 3;
-    for (int r = 0; r < 5; ++r) {
+    const int left = cx - 7, top = cy - 5;
+    for (int r = 0; r < 8; ++r) {
         const int py = top + r;
         if (py < 0 || py >= H) continue;
-        for (int c = 0; c < 11; ++c) {
+        for (int c = 0; c < 15; ++c) {
             const int px = left + c;
             if (px < 0 || px >= W) continue;
             const char ch = bow[r][c];
             if (ch == '.') continue;
-            p[py * W + px] = ch == 'o' ? rgb(46, 38, 66)
-                           : ch == '*' ? rgb(255, 246, 224)
-                           : ch == 'l' ? rgb(255, 198, 222) : rgb(250, 128, 174);
+            p[py * W + px] = ch == 'o' ? rgb(64, 38, 68)
+                           : ch == '*' ? rgb(255, 250, 242)
+                           : ch == 'l' ? rgb(255, 204, 228)
+                           : ch == 'd' ? rgb(206, 74, 130) : rgb(248, 124, 174);
         }
     }
 }
 
-static void drawMiniPirateHat(uint16_t *p, int cx, int cy) {
-    static constexpr const char *hat[7] = {
-        "...ooooo...",
-        "..o#####o..",
-        ".o###*###o.",
-        "o##*#*#*##o",
-        "ogggggggggo",
-        ".ooooooooo.",
-        "...........",
+static void drawMiniPirateHat(uint16_t *p, int cx, int cy, bool flipLeft = false) {
+    // v28.0 Captain Tricorne 15x8 Pirate Hat with burnished gold trim, ivory emblem & trailing crimson feather plume!
+    static constexpr const char *hat[8] = {
+        ".oo..ooooo.....",
+        "ofrooo###ooo...",
+        ".ofr##*#*##oo..",
+        "..oo###*####o..",
+        ".o####*#*####o.",
+        "o#############o",
+        "oggggglglgggggo",
+        ".ooooooooooooo.",
     };
-    const int left = cx - 5, top = cy - 4;
-    for (int r = 0; r < 6; ++r) {
+    const int top = cy - 5;
+    for (int r = 0; r < 8; ++r) {
         const int py = top + r;
         if (py < 0 || py >= H) continue;
-        for (int c = 0; c < 11; ++c) {
-            const int px = left + c;
-            if (px < 0 || px >= W) continue;
+        for (int c = 0; c < 15; ++c) {
             const char ch = hat[r][c];
             if (ch == '.') continue;
-            p[py * W + px] = ch == 'o' ? rgb(26, 30, 48)
-                           : ch == '*' ? rgb(252, 248, 236)
-                           : ch == 'g' ? rgb(246, 204, 86) : rgb(56, 62, 92);
+            const int px = cx + (flipLeft ? (7 - c) : (c - 7));
+            if (px < 0 || px >= W) continue;
+            p[py * W + px] = ch == 'o' ? rgb(28, 32, 52)
+                           : ch == '*' ? rgb(254, 250, 238)
+                           : ch == 'g' ? rgb(244, 196, 74)
+                           : ch == 'l' ? rgb(255, 242, 164)
+                           : ch == 'f' ? rgb(238, 72, 78)
+                           : ch == 'r' ? rgb(178, 34, 48) : rgb(58, 64, 96);
         }
     }
 }
 
 static void drawMiniSprout(uint16_t *p, int cx, int cy) {
-    static constexpr const char *sp[7] = {
-        ".ooo...ooo.",
-        "o#l#o.o#l#o",
-        "o###o.o###o",
-        ".ooo.o.ooo.",
-        "....oso....",
-        "....oso....",
-        ".....o.....",
+    // v28.0 Dewdrop Twin-Leaf 13x8 Baby Sprout with sunlit lime sheen, morning dewdrop & dainty curved stem!
+    static constexpr const char *sp[8] = {
+        ".oooo...oooo.",
+        "o*ll#o.o#ll#o",
+        "o###l#o#l###o",
+        ".o##ddoddd#o.",
+        "..ooooosooo..",
+        ".....oso.....",
+        ".....oso.....",
+        "......o......",
     };
-    const int left = cx - 5, top = cy - 5;
-    for (int r = 0; r < 7; ++r) {
+    const int left = cx - 6, top = cy - 5;
+    for (int r = 0; r < 8; ++r) {
         const int py = top + r;
         if (py < 0 || py >= H) continue;
-        for (int c = 0; c < 11; ++c) {
+        for (int c = 0; c < 13; ++c) {
             const int px = left + c;
             if (px < 0 || px >= W) continue;
             const char ch = sp[r][c];
             if (ch == '.') continue;
-            p[py * W + px] = ch == 'o' ? rgb(38, 62, 54)
-                           : ch == 'l' ? rgb(198, 246, 148)
-                           : ch == 's' ? rgb(98, 178, 92) : rgb(116, 212, 114);
+            p[py * W + px] = ch == 'o' ? rgb(36, 64, 54)
+                           : ch == '*' ? rgb(255, 255, 255)
+                           : ch == 'l' ? rgb(198, 248, 136)
+                           : ch == 'd' ? rgb(68, 162, 88)
+                           : ch == 's' ? rgb(94, 178, 92) : rgb(110, 210, 114);
         }
     }
 }
 
 static void drawFishHat(uint16_t *p, int cx, int cy, uint8_t style, bool isChristmas, bool flipLeft = false) {
-    if (style == 4) return; // None
+    if (style == 4) return; // None (kept at index 4 for 100% NVS save compatibility!)
     if (style == 1) drawMiniPinkBow(p, cx, cy);
-    else if (style == 2) drawMiniPirateHat(p, cx, cy);
+    else if (style == 2) drawMiniPirateHat(p, cx, cy, flipLeft);
     else if (style == 3) drawMiniSprout(p, cx, cy);
-    else if (isChristmas) drawMiniSantaHat(p, cx, cy, flipLeft);
+    else if (style == 5 || (style == 0 && isChristmas)) drawMiniSantaHat(p, cx, cy, flipLeft);
     else drawMiniCrown(p, cx, cy);
 }
 
@@ -3056,12 +3076,21 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         drawBigRoundedDigit(p, x0 + 98, baseY + driftY, d3, fg, sh, fgA, shA);
     }
 
-    // Floating translucent sub-row: [Date]  [WeatherIcon] [Temp] cleanly centered!
+    // Floating translucent sub-row: [Date + Weekday]  [WeatherIcon] [Temp] cleanly centered!
     const auto date = scene.calendarDate();
     const bool hasTemp = scene.hasRealTemp();
     const WeatherKind wk = scene.liveWeatherKind();
-    char dateBuf[12]{}, tempBuf[24]{};
-    if (date.valid()) snprintf(dateBuf, sizeof(dateBuf), "%02u/%02u", unsigned(date.month), unsigned(date.day));
+    char dateBuf[16]{}, tempBuf[24]{};
+    if (date.valid()) {
+        // Sakamoto weekday calculation (0=SUN..6=SAT) for clean minimalist "12/21 MON" desk clock badge!
+        static constexpr uint8_t kSakamoto[12] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+        static constexpr const char *kWeekday[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+        int sy = int(date.year);
+        if (date.month < 3) --sy;
+        const int wIdx = (sy + sy / 4 - sy / 100 + sy / 400 + int(kSakamoto[date.month - 1]) + int(date.day)) % 7;
+        snprintf(dateBuf, sizeof(dateBuf), "%02u/%02u %s", unsigned(date.month), unsigned(date.day),
+                 kWeekday[(wIdx + 7) % 7]);
+    }
     if (hasTemp) {
         if (scene.hasDailyTempRange()) {
             snprintf(tempBuf, sizeof(tempBuf), "%d* %d~%d*",

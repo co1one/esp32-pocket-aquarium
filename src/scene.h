@@ -803,7 +803,7 @@ public:
     bool starWishBannerActive() const { return time < starWishBannerUntil; }
     uint8_t currentSeason() const; // 0=Spring, 1=Summer, 2=Autumn, 3=Winter, 255=unset
     // Stage 3: 3-Star Hat Wardrobe, Underwater Laser Dot Toy, 4-7-8 Breathing Guide Halo!
-    static constexpr uint8_t HatStyleCount = 5; // 0=Crown/Xmas, 1=PinkBow, 2=Pirate, 3=Sprout, 4=None
+    static constexpr uint8_t HatStyleCount = 6; // 0=Crown(auto-Xmas), 1=PinkBow, 2=Pirate, 3=Sprout, 4=None, 5=Santa(year-round!)
     uint8_t speciesHat(unsigned sp) const { return sp < TotalSpeciesCount ? speciesHats[sp] : 0; }
     void setSpeciesHat(unsigned sp, uint8_t style);
     uint8_t cycleSpeciesHat(unsigned sp);

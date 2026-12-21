@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
 """
-Pocket Crayon Aquarium — USB PC Desktop Companion (v23.0)
-Zero extra dependencies beyond Python stdlib + pyserial.
+Pocket Crayon Aquarium — USB PC Desktop Companion (v28.0)
+Zero extra dependencies beyond Python stdlib + pyserial (optional Pillow for PNG screenshots).
 
 What it does when your aquarium sits on your desk plugged into PC USB:
   1. --sync   : Syncs PC exact local date/time + live outdoor weather & daily high/low forecast
                 over USB (zero phone hotspot needed!).
   2. --status : Queries live board telemetry over USB (FW, FPS, CPU MHz, LiPo V/%, USB/Eco,
                 brightness, volume, temperature, companion days, heap/PSRAM).
-  3. --notify : Summons your favorite Messenger Fish to swim right up to the front glass,
+  3. --shot   : Captures a lossless 320x240 live hardware framebuffer screenshot over USB!
+  4. --notify : Summons your favorite Messenger Fish to swim right up to the front glass,
                 knock with ripples & chime, and display a gentle reminder tag.
-  4. --run    : Wraps ANY shell command (e.g. build, training, download); forwards live terminal
+  5. --run    : Wraps ANY shell command (e.g. build, training, download); forwards live terminal
                 output & exit code, and notifies the aquarium fish as soon as the job finishes!
-  5. --daemon : Hotplug-aware background companion — automatically syncs immediately whenever the
+  6. --daemon : Hotplug-aware background companion — automatically syncs immediately whenever the
                 aquarium is plugged into USB and refreshes clock & weather every hour.
-  6. --install-autostart / --uninstall-autostart :
+  7. --install-autostart / --uninstall-autostart :
                 Installs/removes a lightweight Linux systemd --user service so your desk
                 aquarium stays silently synced whenever plugged in.
 
 Examples:
   /usr/bin/python3 tools/pc_companion.py --status
+  /usr/bin/python3 tools/pc_companion.py --shot tank.png
   /usr/bin/python3 tools/pc_companion.py --sync
   /usr/bin/python3 tools/pc_companion.py --notify "BUILD OK"
   /usr/bin/python3 tools/pc_companion.py --run "./build.sh"
@@ -32,6 +34,7 @@ import datetime
 import glob
 import json
 import os
+import struct
 import subprocess
 import sys
 import time
@@ -186,6 +189,66 @@ def do_status(port_path, as_json=False):
     print(f"  Tank  : {data.get('fish', 0)} fish | Day {data.get('days', 1)} | {data.get('meals', 0)} meals | Outdoor {temp_str}")
 
 
+def do_screenshot(port_path, out_path):
+    """Capture a lossless 320x240 RGB565 live framebuffer screenshot from the ESP32-S3 over USB."""
+    if serial is None:
+        raise RuntimeError("pyserial not found. Try running with /usr/bin/python3.")
+    with serial.Serial(port_path, 115200, timeout=0.5) as ser:
+        time.sleep(0.15)
+        ser.reset_input_buffer()
+        ser.write(b"P\n")
+        ser.flush()
+        w = h = 0
+        t_head = time.monotonic()
+        while time.monotonic() - t_head < 4.0:
+            line = ser.readline().decode("ascii", "ignore").strip()
+            if line.startswith("AQUA_SHOT "):
+                parts = line.split()
+                if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
+                    w, h = int(parts[1]), int(parts[2])
+                    break
+            elif line == "AQUA_SHOT_ERR":
+                raise RuntimeError("Aquarium reported no active framebuffer available.")
+        if w <= 0 or h <= 0 or w > 640 or h > 480:
+            raise RuntimeError("Timed out waiting for AQUA_SHOT header from aquarium.")
+        need = w * h * 2
+        buf = bytearray()
+        t_body = time.monotonic()
+        while len(buf) < need and (time.monotonic() - t_body) < 8.0:
+            chunk = ser.read(min(4096, need - len(buf)))
+            if chunk:
+                buf.extend(chunk)
+        if len(buf) != need:
+            raise RuntimeError(f"Incomplete framebuffer capture ({len(buf)}/{need} bytes).")
+    # Decode native little-endian RGB565 into packed 24-bit RGB
+    pixels = struct.unpack(f"<{w * h}H", buf)
+    rgb = bytearray(w * h * 3)
+    j = 0
+    for c in pixels:
+        rgb[j] = ((c >> 11) & 31) * 255 // 31
+        rgb[j + 1] = ((c >> 5) & 63) * 255 // 63
+        rgb[j + 2] = (c & 31) * 255 // 31
+        j += 3
+    parent = os.path.dirname(os.path.abspath(out_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    saved_path = out_path
+    if out_path.lower().endswith(".ppm"):
+        with open(out_path, "wb") as f:
+            f.write(f"P6\n{w} {h}\n255\n".encode("ascii"))
+            f.write(rgb)
+    else:
+        try:
+            from PIL import Image
+            Image.frombytes("RGB", (w, h), bytes(rgb)).save(out_path)
+        except ImportError:
+            saved_path = os.path.splitext(out_path)[0] + ".ppm"
+            with open(saved_path, "wb") as f:
+                f.write(f"P6\n{w} {h}\n255\n".encode("ascii"))
+                f.write(rgb)
+    print(f"[pc_companion] captured live {w}x{h} screenshot -> {saved_path}", flush=True)
+
+
 def do_notify(port_path, tag):
     clean = "".join(ch for ch in (tag or "") if 32 <= ord(ch) <= 126)[:15]
     replies = send_commands(port_path, [f"N{clean}"])
@@ -299,10 +362,11 @@ def run_daemon(explicit_port=None, interval=3600, no_weather=False):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Pocket Crayon Aquarium USB PC Companion (v24.0)")
+    ap = argparse.ArgumentParser(description="Pocket Crayon Aquarium USB PC Companion (v28.0)")
     ap.add_argument("--port", help="Explicit serial device path (auto-detected if omitted)")
     ap.add_argument("--status", action="store_true", help="Query live hardware & ecosystem status over USB")
     ap.add_argument("--json", action="store_true", help="Output --status as raw JSON")
+    ap.add_argument("--shot", metavar="OUT_PNG", help="Capture lossless 320x240 live hardware screenshot to PNG/PPM")
     ap.add_argument("--sync", action="store_true", help="Sync PC clock + outdoor weather & daily forecast once")
     ap.add_argument("--no-weather", action="store_true", help="Sync clock only (offline)")
     ap.add_argument("--notify", nargs="?", const="", help="Summon Messenger Fish with optional short ASCII tag")
@@ -323,7 +387,7 @@ def main():
     if args.run:
         sys.exit(do_run_wrapper(args.run, explicit_port=args.port, custom_label=args.label))
 
-    if not (args.status or args.sync or args.notify is not None or args.daemon):
+    if not (args.status or args.shot or args.sync or args.notify is not None or args.daemon):
         args.sync = True
 
     if args.daemon:
@@ -335,6 +399,8 @@ def main():
             sys.exit(2)
         if args.status:
             do_status(port, as_json=args.json)
+        if args.shot:
+            do_screenshot(port, args.shot)
         if args.sync:
             do_sync(port, skip_weather=args.no_weather)
         if args.notify is not None:

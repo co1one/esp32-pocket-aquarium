@@ -456,6 +456,9 @@ static void pollTouch() {
   const bool wasOpen = guide.opened();
   const bool wasSettings = guide.settingsOpened();
   const unsigned oldPage = guide.page();
+  const uint8_t oldScnTab = guide.sceneryTab();
+  const uint8_t oldSetTab = guide.settingsTab();
+  const bool oldGrid = guide.guideGridOpened();
   const bool wasCapturingShelter = dragGesture.captured();
   const uint32_t nowMs = millis();
   if (dragGesture.sample(scene, pressed ? &location : nullptr, !guide.overlayOpen(), nowMs)) {
@@ -936,6 +939,13 @@ static void pollTouch() {
   if (wasOpen != guide.opened() || oldPage != guide.page()) {
     if (!wasOpen && guide.opened()) scene.clearUnreadDiscovery();
     Serial.printf("guide open=%d species=%u\n", guide.opened(), guide.page() + 1);
+  }
+  const bool uiTabChanged = (wasOpen != guide.opened()) || (wasSettings != guide.settingsOpened()) ||
+                            (oldPage != guide.page()) || (oldScnTab != guide.sceneryTab()) ||
+                            (oldSetTab != guide.settingsTab()) || (oldGrid != guide.guideGridOpened());
+  if (uiTabChanged && action == Action::None && !scene.isMuted() && scene.volume() > 0) {
+    // v28.0 Ultra-soft water-droplet tactile click when flipping Guide/Settings pages & tabs!
+    audio.play(aquarium::SoundEvent::SurfaceKiss, 0.0f);
   }
   if (oldPage != guide.page() && progressReady) {
     const bool saved = progressStore.putUInt("guide_page", guide.page()) == sizeof(uint32_t);
@@ -1637,7 +1647,7 @@ static void performPhoneStudio() {
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
     char js[960];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V27.1\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V28.0\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,\"roster\":[",
@@ -2228,7 +2238,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V27.1\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V28.0\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
@@ -2236,6 +2246,35 @@ static void pollImuCalibration() {
         scene.isMuted() ? 1 : 0, unsigned(scene.ambientMode()), int(scene.realTemperatureC()),
         unsigned(scene.companionDays), static_cast<unsigned long>(scene.meals), unsigned(scene.fishCount()),
         unsigned(ESP.getFreeHeap()), unsigned(ESP.getFreePsram()));
+    return;
+  }
+  if (command == 'P') {
+    // v28.0 Lossless Live Framebuffer Screenshot over USB ("P" -> AQUA_SHOT 320 240 + 153600 LE RGB565 bytes)
+    waitLcdIdle();
+    const uint16_t *shotSrc = (lcdAsyncReady && frameZeroCopySwap && presentFrame) ? presentFrame : frame;
+    if (!shotSrc) {
+      Serial.println("AQUA_SHOT_ERR");
+      return;
+    }
+    Serial.printf("AQUA_SHOT %d %d\n", aquarium::W, aquarium::H);
+    Serial.flush();
+    const uint8_t *raw = reinterpret_cast<const uint8_t *>(shotSrc);
+    const size_t totalBytes = size_t(aquarium::W) * size_t(aquarium::H) * sizeof(uint16_t);
+    size_t sent = 0;
+    const uint32_t tStart = millis();
+    while (sent < totalBytes && (millis() - tStart) < 6000UL) {
+      const size_t chunk = std::min<size_t>(512u, totalBytes - sent);
+      const size_t w = Serial.write(raw + sent, chunk);
+      if (w > 0) {
+        sent += w;
+      } else {
+        delay(1);
+      }
+      esp_task_wdt_reset();
+    }
+    Serial.flush();
+    Serial.print("\nAQUA_SHOT_END\n");
+    Serial.flush();
     return;
   }
   if (command == 'N') {
