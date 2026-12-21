@@ -236,6 +236,10 @@ int main(int argc, char **argv) {
         last = now;
         const float dt = std::min(elapsed, .1f);
         guide.step(dt);
+        if (!guide.overlayOpen() && (guide.pinchChargeProgress() > 0.08f || guide.pinchSprinkling())) {
+            const auto tp = guide.touchPosition();
+            scene.anticipateFeed(tp.x, tp.y);
+        }
         if (!paused) scene.step(dt);
         if (shutdownPreview >= 0.0f) {
             shutdownPreview += dt * 0.62f;

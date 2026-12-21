@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Pocket Crayon Aquarium — USB PC Desktop Companion (v28.0)
-Zero extra dependencies beyond Python stdlib + pyserial (optional Pillow for PNG screenshots).
+Pocket Crayon Aquarium — USB PC Desktop Companion (v28.3)
+Zero extra dependencies beyond Python stdlib + pyserial (optional Pillow for PNG/GIF capture).
 
 What it does when your aquarium sits on your desk plugged into PC USB:
   1. --sync   : Syncs PC exact local date/time + live outdoor weather & daily high/low forecast
@@ -9,19 +9,21 @@ What it does when your aquarium sits on your desk plugged into PC USB:
   2. --status : Queries live board telemetry over USB (FW, FPS, CPU MHz, LiPo V/%, USB/Eco,
                 brightness, volume, temperature, companion days, heap/PSRAM).
   3. --shot   : Captures a lossless 320x240 live hardware framebuffer screenshot over USB!
-  4. --notify : Summons your favorite Messenger Fish to swim right up to the front glass,
+  4. --gif    : Records a multi-frame lossless animated GIF directly from the live hardware!
+  5. --notify : Summons your favorite Messenger Fish to swim right up to the front glass,
                 knock with ripples & chime, and display a gentle reminder tag.
-  5. --run    : Wraps ANY shell command (e.g. build, training, download); forwards live terminal
+  6. --run    : Wraps ANY shell command (e.g. build, training, download); forwards live terminal
                 output & exit code, and notifies the aquarium fish as soon as the job finishes!
-  6. --daemon : Hotplug-aware background companion — automatically syncs immediately whenever the
+  7. --daemon : Hotplug-aware background companion — automatically syncs immediately whenever the
                 aquarium is plugged into USB and refreshes clock & weather every hour.
-  7. --install-autostart / --uninstall-autostart :
+  8. --install-autostart / --uninstall-autostart :
                 Installs/removes a lightweight Linux systemd --user service so your desk
                 aquarium stays silently synced whenever plugged in.
 
 Examples:
   /usr/bin/python3 tools/pc_companion.py --status
   /usr/bin/python3 tools/pc_companion.py --shot tank.png
+  /usr/bin/python3 tools/pc_companion.py --gif aquarium.gif --frames 20
   /usr/bin/python3 tools/pc_companion.py --sync
   /usr/bin/python3 tools/pc_companion.py --notify "BUILD OK"
   /usr/bin/python3 tools/pc_companion.py --run "./build.sh"
@@ -189,38 +191,35 @@ def do_status(port_path, as_json=False):
     print(f"  Tank  : {data.get('fish', 0)} fish | Day {data.get('days', 1)} | {data.get('meals', 0)} meals | Outdoor {temp_str}")
 
 
-def do_screenshot(port_path, out_path):
-    """Capture a lossless 320x240 RGB565 live framebuffer screenshot from the ESP32-S3 over USB."""
-    if serial is None:
-        raise RuntimeError("pyserial not found. Try running with /usr/bin/python3.")
-    with serial.Serial(port_path, 115200, timeout=0.5) as ser:
-        time.sleep(0.15)
-        ser.reset_input_buffer()
-        ser.write(b"P\n")
-        ser.flush()
-        w = h = 0
-        t_head = time.monotonic()
-        while time.monotonic() - t_head < 4.0:
-            line = ser.readline().decode("ascii", "ignore").strip()
-            if line.startswith("AQUA_SHOT "):
-                parts = line.split()
-                if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
-                    w, h = int(parts[1]), int(parts[2])
-                    break
-            elif line == "AQUA_SHOT_ERR":
-                raise RuntimeError("Aquarium reported no active framebuffer available.")
-        if w <= 0 or h <= 0 or w > 640 or h > 480:
-            raise RuntimeError("Timed out waiting for AQUA_SHOT header from aquarium.")
-        need = w * h * 2
-        buf = bytearray()
-        t_body = time.monotonic()
-        while len(buf) < need and (time.monotonic() - t_body) < 8.0:
-            chunk = ser.read(min(4096, need - len(buf)))
-            if chunk:
-                buf.extend(chunk)
-        if len(buf) != need:
-            raise RuntimeError(f"Incomplete framebuffer capture ({len(buf)}/{need} bytes).")
-    # Decode native little-endian RGB565 into packed 24-bit RGB
+def _capture_frame_rgb(ser):
+    """Request one lossless RGB565 frame on an already-open serial handle and return (w, h, rgb_bytes)."""
+    ser.reset_input_buffer()
+    ser.write(b"P\n")
+    ser.flush()
+    w = h = 0
+    t_head = time.monotonic()
+    while time.monotonic() - t_head < 4.0:
+        line = ser.readline().decode("ascii", "ignore").strip()
+        if line.startswith("AQUA_SHOT "):
+            parts = line.split()
+            if len(parts) >= 3 and parts[1].isdigit() and parts[2].isdigit():
+                w, h = int(parts[1]), int(parts[2])
+                break
+        elif line == "AQUA_SHOT_ERR":
+            raise RuntimeError("Aquarium reported no active framebuffer available.")
+    if w <= 0 or h <= 0 or w > 640 or h > 480:
+        raise RuntimeError("Timed out waiting for AQUA_SHOT header from aquarium.")
+    need = w * h * 2
+    buf = bytearray()
+    t_body = time.monotonic()
+    while len(buf) < need and (time.monotonic() - t_body) < 8.0:
+        chunk = ser.read(min(4096, need - len(buf)))
+        if chunk:
+            buf.extend(chunk)
+    if len(buf) != need:
+        raise RuntimeError(f"Incomplete framebuffer capture ({len(buf)}/{need} bytes).")
+    # Drain trailing AQUA_SHOT_END line cleanly so consecutive captures stay synchronized
+    ser.readline()
     pixels = struct.unpack(f"<{w * h}H", buf)
     rgb = bytearray(w * h * 3)
     j = 0
@@ -229,6 +228,16 @@ def do_screenshot(port_path, out_path):
         rgb[j + 1] = ((c >> 5) & 63) * 255 // 63
         rgb[j + 2] = (c & 31) * 255 // 31
         j += 3
+    return w, h, bytes(rgb)
+
+
+def do_screenshot(port_path, out_path):
+    """Capture a lossless 320x240 RGB565 live framebuffer screenshot from the ESP32-S3 over USB."""
+    if serial is None:
+        raise RuntimeError("pyserial not found. Try running with /usr/bin/python3.")
+    with serial.Serial(port_path, 115200, timeout=0.5) as ser:
+        time.sleep(0.15)
+        w, h, rgb = _capture_frame_rgb(ser)
     parent = os.path.dirname(os.path.abspath(out_path))
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -240,13 +249,48 @@ def do_screenshot(port_path, out_path):
     else:
         try:
             from PIL import Image
-            Image.frombytes("RGB", (w, h), bytes(rgb)).save(out_path)
+            Image.frombytes("RGB", (w, h), rgb).save(out_path)
         except ImportError:
             saved_path = os.path.splitext(out_path)[0] + ".ppm"
             with open(saved_path, "wb") as f:
                 f.write(f"P6\n{w} {h}\n255\n".encode("ascii"))
                 f.write(rgb)
     print(f"[pc_companion] captured live {w}x{h} screenshot -> {saved_path}", flush=True)
+
+
+def do_record_gif(port_path, out_path, num_frames=18, frame_ms=160):
+    """Record a crisp multi-frame lossless animated GIF directly from the live ESP32-S3 framebuffer."""
+    if serial is None:
+        raise RuntimeError("pyserial not found. Try running with /usr/bin/python3.")
+    try:
+        from PIL import Image
+    except ImportError:
+        raise RuntimeError("Pillow (PIL) is required for --gif recording. Try running with /usr/bin/python3.")
+    num_frames = max(2, min(60, int(num_frames)))
+    frame_ms = max(40, min(1000, int(frame_ms)))
+    frames = []
+    t0 = time.monotonic()
+    with serial.Serial(port_path, 115200, timeout=0.5) as ser:
+        time.sleep(0.15)
+        for idx in range(num_frames):
+            w, h, rgb = _capture_frame_rgb(ser)
+            im = Image.frombytes("RGB", (w, h), rgb).quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+            frames.append(im)
+            if (idx + 1) % 6 == 0 or (idx + 1) == num_frames:
+                print(f"[pc_companion] captured GIF frame {idx + 1}/{num_frames} ({time.monotonic() - t0:.1f}s)", flush=True)
+    parent = os.path.dirname(os.path.abspath(out_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    frames[0].save(
+        out_path,
+        save_all=True,
+        append_images=frames[1:],
+        duration=frame_ms,
+        loop=0,
+        optimize=True,
+    )
+    kb = os.path.getsize(out_path) / 1024.0
+    print(f"[pc_companion] saved {len(frames)}-frame live hardware GIF ({kb:.1f} KB, {frame_ms}ms/f) -> {out_path}", flush=True)
 
 
 def do_notify(port_path, tag):
@@ -362,11 +406,14 @@ def run_daemon(explicit_port=None, interval=3600, no_weather=False):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Pocket Crayon Aquarium USB PC Companion (v28.0)")
+    ap = argparse.ArgumentParser(description="Pocket Crayon Aquarium USB PC Companion (v28.3)")
     ap.add_argument("--port", help="Explicit serial device path (auto-detected if omitted)")
     ap.add_argument("--status", action="store_true", help="Query live hardware & ecosystem status over USB")
     ap.add_argument("--json", action="store_true", help="Output --status as raw JSON")
     ap.add_argument("--shot", metavar="OUT_PNG", help="Capture lossless 320x240 live hardware screenshot to PNG/PPM")
+    ap.add_argument("--gif", metavar="OUT_GIF", help="Record a multi-frame lossless animated GIF from live hardware")
+    ap.add_argument("--frames", type=int, default=18, help="Number of frames for --gif recording (default 18, max 60)")
+    ap.add_argument("--gif-ms", type=int, default=160, help="Frame duration in ms for --gif playback (default 160)")
     ap.add_argument("--sync", action="store_true", help="Sync PC clock + outdoor weather & daily forecast once")
     ap.add_argument("--no-weather", action="store_true", help="Sync clock only (offline)")
     ap.add_argument("--notify", nargs="?", const="", help="Summon Messenger Fish with optional short ASCII tag")
@@ -387,7 +434,7 @@ def main():
     if args.run:
         sys.exit(do_run_wrapper(args.run, explicit_port=args.port, custom_label=args.label))
 
-    if not (args.status or args.shot or args.sync or args.notify is not None or args.daemon):
+    if not (args.status or args.shot or args.gif or args.sync or args.notify is not None or args.daemon):
         args.sync = True
 
     if args.daemon:
@@ -401,6 +448,8 @@ def main():
             do_status(port, as_json=args.json)
         if args.shot:
             do_screenshot(port, args.shot)
+        if args.gif:
+            do_record_gif(port, args.gif, num_frames=args.frames, frame_ms=args.gif_ms)
         if args.sync:
             do_sync(port, skip_weather=args.no_weather)
         if args.notify is not None:

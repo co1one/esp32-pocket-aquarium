@@ -4307,6 +4307,13 @@ void Scene::prepareNaturalWake(float awaySeconds) {
     soundTail = savedSoundTail;
 }
 
+void Scene::anticipateFeed(float x, float y) {
+    if (!isfinite(x) || !isfinite(y) || hideSeek.active || alarmRinging || isNightlightMode()) return;
+    feedAnticipateX = clampf(x, 22.0f, float(W - 22));
+    feedAnticipateY = clampf(y, 34.0f, 175.0f);
+    feedAnticipateUntil = time + 0.24f;
+}
+
 void Scene::triggerInstantSnap() {
     photoShutterAt = -1.0f;
     photoFrameAge = 0.0f;

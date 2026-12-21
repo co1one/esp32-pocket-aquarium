@@ -773,6 +773,8 @@ public:
     uint8_t favoriteSpecies() const;
     bool greetOwnerOnWake();
     void prepareNaturalWake(float awaySeconds);
+    void anticipateFeed(float x, float y);
+    bool feedAnticipationActive() const { return time < feedAnticipateUntil; }
     bool favGreetBannerActive() const { return time < favGreetBannerUntil; }
     void triggerInstantSnap();
     bool snapSavedBannerActive() const { return time < snapSavedBannerUntil; }
@@ -1519,6 +1521,7 @@ private:
     float wakeSparkAccum = 0.0f;
     float focusRewardBannerUntil = -1.0f;
     float favGreetBannerUntil = -1.0f;
+    float feedAnticipateX = 160.0f, feedAnticipateY = 80.0f, feedAnticipateUntil = -1.0f;
     float snapSavedBannerUntil = -1.0f;
     uint32_t v10Rng = 0x102026A5u;
     // v11.0 Caustics, Front-Glass Dewdrops & Living Theater 2.0 state (isolated v11Rng!)

@@ -212,7 +212,7 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
 // Phone Wireless Studio 3.0 (100% offline-capable in SoftAP or LAN, 0 Wi-Fi power when closed!).
 static const char kPhoneStudioHtml[] PROGMEM = R"HTML(<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>口袋蜡笔鱼缸 · 手机小屋 6.4</title>
+<title>口袋蜡笔鱼缸 · 手机小屋 6.5</title>
 <style>
 body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
 .card{max-width:420px;margin:0 auto 12px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:13px;box-shadow:0 3px 0 #c6e2e4}
@@ -224,7 +224,7 @@ img{width:100%;border-radius:10px;border:2px solid #272f4e;image-rendering:pixel
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
 .grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:6px}
 .chip{padding:7px 4px;border-radius:10px;border:2px solid #272f4e;background:#fff;font-weight:700;font-size:12px;color:#272f4e;cursor:pointer;text-align:center}
-.chip.mint{background:#c2f2df}.chip.peach{background:#ffdec8}.chip.sky{background:#c6eef8}.chip.gold{background:#fff0b4}
+.chip.mint{background:#c2f2df}.chip.peach{background:#ffdec8}.chip.sky{background:#c6eef8}.chip.gold{background:#fff0b4}.chip.off{background:#eef4f5;color:#7d94a0;border-color:#98b0bc}
 .pills{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .pill{padding:3px 7px;border-radius:99px;border:1.5px solid #272f4e;background:#eaf8fa;font-size:11px;font-weight:700;color:#272f4e}
 .pill.star{background:#fff1be}
@@ -237,7 +237,7 @@ input[type=text],input[type=time],select{width:100%;box-sizing:border-box;paddin
 label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:#2c7080;font-weight:700}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 6.4</h1>
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 6.5</h1>
 <p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8 · 存储：<b id="fs">-</b></p>
 <div class="pills" id="live"></div>
 <div class="pills" id="roster"></div>
@@ -267,6 +267,19 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 </select>
 </div>
 <div class="msg" id="cmsg"></div>
+</div>
+<div class="card">
+<h2>🪸 鱼缸布景开关（伙伴 / 造景 / 挂件）</h2>
+<p>石窝与两丛前景水草常驻护航生态；下方 12 项一键请出或收起，点完可刷图即时预览：</p>
+<div class="grid2" id="scn_props"></div>
+<div class="grid2" id="scn_charms" style="margin-top:6px"></div>
+<div class="grid2" style="margin-top:8px">
+<button class="chip gold" onclick="scnAct('rand',0)">🎲 清爽随机搭配</button>
+<button class="chip sky" id="scn_auto" onclick="scnAct('auto',0)">📅 每日随机:开</button>
+<button class="chip mint" onclick="scnAct('all',0)">✨ 全部请出/极简</button>
+<button class="chip peach" onclick="selLive();window.scrollTo({top:180,behavior:'smooth'})">📷 刷图看效果</button>
+</div>
+<div class="msg" id="smsg"></div>
 </div>
 <div class="card">
 <h2>🎬 手机一键遥控展示台</h2>
@@ -380,6 +393,39 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <script>
 let curSlot=-1,lastSt=null;
 const HATS=['👑皇冠','🎀蝴蝶结','🏴‍☠️海盗帽','🌱小绿芽','🚫无饰品','🎅圣诞帽'];
+const PROPS=['🦀小螃蟹','🐚小寄居蟹','🐌黄金小螺','🪱花园鳗','🦪珍珠贝壳','🪸珊瑚海葵','📦沉船宝箱','🫧氧气石'];
+const CHARMS=['⭐幸运海星','🐚粉嫩扇贝','🍀四叶海草','🍾小漂流瓶'];
+function renderScenery(pm,cm,cu,ar){
+  const pe=document.getElementById('scn_props'),ce=document.getElementById('scn_charms'),ae=document.getElementById('scn_auto');
+  if(!pe||!ce)return;
+  pe.innerHTML='';
+  PROPS.forEach((n,i)=>{
+    const on=!!(pm&(1<<i));
+    const b=document.createElement('button');
+    b.className='chip '+(on?(i<4?'peach':'mint'):'off');
+    b.textContent=n+(on?' ✓':' · 收起');
+    b.onclick=()=>scnAct('prop',i);
+    pe.appendChild(b);
+  });
+  ce.innerHTML='';
+  CHARMS.forEach((n,i)=>{
+    const unl=!!(cu&(1<<i)),on=unl&&!!(cm&(1<<i));
+    const b=document.createElement('button');
+    b.className='chip '+(on?'gold':'off');
+    b.textContent=unl?(n+(on?' ✓':' · 未摆')):(n+' 🔒');
+    if(!unl)b.disabled=true; else b.onclick=()=>scnAct('charm',i);
+    ce.appendChild(b);
+  });
+  if(ae){ae.textContent=ar?'📅 每日随机:开':'📅 每日随机:关';ae.className='chip '+(ar?'sky':'off');}
+}
+async function scnAct(act,id){
+  const m=document.getElementById('smsg');
+  try{
+    const r=await fetch('/scenery',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`act=${act}&id=${id}`});
+    if(r.ok){const j=await r.json();renderScenery(j.pm,j.cm,j.cu,j.ar);m.textContent='✨ 布景已实时更新并保存！点「刷图看效果」可预览~';}
+    else m.textContent='更新失败';
+  }catch(e){m.textContent='连接已断开';}
+}
 function selPhoto(s){
   curSlot=s;
   const u=s<0?'/photo.bmp':'/photo.bmp?slot='+s;
@@ -449,6 +495,7 @@ async function refreshStatus(){
     if(j.vol!==undefined){document.getElementById('vsl').value=j.vol;document.getElementById('vlv').textContent=j.vol+'%';}
     if(j.muted!==undefined){const mb=document.getElementById('mbtn');mb.dataset.m=j.muted?1:0;mb.textContent=j.muted?'🔇 已静音 (点此恢复)':'🔊 有声 (点此静音)';}
     if(j.amb!==undefined)document.getElementById('ambsel').value=String(j.amb);
+    if(j.pm!==undefined)renderScenery(j.pm,j.cm||0,j.cu||0,j.ar?1:0);
     document.getElementById('nc').textContent=j.notes;
     document.getElementById('nmc').textContent=j.names;
     document.getElementById('gc').textContent=j.gallery||0;

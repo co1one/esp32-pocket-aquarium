@@ -156,6 +156,7 @@ void Scene::rebaseTimeClock(float shift) {
     wrapPhase(pearl.rot);
     shiftUntil(focusRewardBannerUntil, -1.0f);
     shiftUntil(favGreetBannerUntil, -1.0f);
+    shiftUntil(feedAnticipateUntil, -1.0f);
     shiftUntil(snapSavedBannerUntil, -1.0f);
     shiftOptionalFuture(stormThunderAt, -1.0f);
     shiftUntil(usbBannerUntil, -1.0f);
@@ -2248,6 +2249,8 @@ void Scene::step(float dt) {
     }
     int reserved = 0;
     for (int i = 0; i < activeFishCount; ++i) reserved += inCave(fish[i].activity);
+    int feedAnticipateCount = 0;
+    const bool fullMoonNow = quiet && ((currentHoliday() == HolidayKind::MidAutumn) || isFullMoonPhase(currentLunarPhase()));
     for (int i = 0; i < activeFishCount; ++i) {
         auto &f = fish[i];
         // Smooth edge slide-in animation (visibly glides from off-screen while keeping logical x in [18, 302]!).
@@ -2538,6 +2541,7 @@ void Scene::step(float dt) {
         float desired = f.vx > 0 ? bioCruise : -bioCruise;
         float eatPitchBias = 0.0f;
         bool openMouthAim = false;
+        bool anticipatingNow = false;
         if (disturbance > .05f) {
             const float calmScale = stars >= 2 ? 0.58f : 1.0f;
             desired += (f.x < W / 2 ? -1 : 1) * disturbance * (47 + 70 * profile.startle) * calmScale;
@@ -2703,6 +2707,25 @@ void Scene::step(float dt) {
                 desired = f.vx * 0.55f;
                 targetY = f.y;
             }
+        } else if (time < feedAnticipateUntil && f.puffHold <= 0.0f &&
+                   (f.hunger > 0.12f || fabsf(feedAnticipateX - f.x) < 92.0f) &&
+                   fabsf(feedAnticipateX - f.x) < 152.0f && feedAnticipateCount < 3) {
+            // v28.3 Lifelike Pinch-Charge Feed Anticipation: 1-3 eager fish rise & gather right beneath your poised fingertip!
+            anticipatingNow = true;
+            const int slot = feedAnticipateCount++;
+            const float spreadX = slot == 0 ? 0.0f : (slot == 1 ? -18.0f : 18.0f);
+            const float gx = clampf(feedAnticipateX + spreadX, 22.0f, float(W - 22));
+            const float gy = clampf(feedAnticipateY + 22.0f + float(slot * 9), 50.0f, 168.0f);
+            const float dx = gx - f.x, dy = gy - f.y;
+            desired = clampf(dx * 1.45f, -38.0f, 38.0f);
+            targetY = gy;
+            if (fabsf(dx) < 38.0f && fabsf(dy) < 42.0f) {
+                openMouthAim = true;
+                f.eatOpen = std::min(0.65f, f.eatOpen + dt * 3.8f);
+                eatPitchBias = clampf((feedAnticipateY - f.y) / 68.0f, -0.26f, -0.05f);
+                if (f.mood == FishMood::None) setFishMood(f, stars >= 3 ? FishMood::Heart : FishMood::Note, 0.9f);
+                if ((random() % 45) == 0) spawnTrailDot(f.x + (f.facing >= 0 ? 6.0f : -6.0f), f.y - 4.0f, 0.0f, -19.0f, 2);
+            }
         } else if (profile.schooling > 0 || f.species == 3) {
             // Enhanced Mini Schooling: nearby peers align velocity & softly sync burst-and-coast gait phase!
             float groupX = 0, groupY = 0, groupV = 0, groupGait = 0;
@@ -2763,6 +2786,15 @@ void Scene::step(float dt) {
                 }
                 if (f.x < home - 48) desired = cruise;
                 if (f.x > home + 48) desired = -cruise;
+            }
+        }
+        if (fullMoonNow && !target && !stirring && time >= feedAnticipateUntil &&
+            f.quirk == FishQuirk::None && f.x >= 220.0f && f.x <= 286.0f && f.y >= 54.0f && f.y <= 182.0f) {
+            // v28.3 Serene Full-Moon Silver-Pearl Moonbeam Glide: night fish drift dreamily through moonlight!
+            desired *= 0.68f;
+            targetY = std::max(54.0f, targetY - 6.0f);
+            if ((random() % 160) == 0) {
+                spawnTrailDot(f.x, f.y - 6.0f, 0.0f, -14.0f, 2);
             }
         }
         if (!openMouthAim && f.eatOpen > 0.0f) {
@@ -3489,7 +3521,7 @@ void Scene::step(float dt) {
                 if (fabsf(f.x - mist[i].x) < 26.0f && f.mood == FishMood::None) {
                     setFishMood(f, FishMood::Question, 1.8f);
                 }
-            } else if (f.hunger > 0.72f) {
+            } else if (!anticipatingNow && f.hunger > 0.72f) {
                 // Hungry fish gather near the front-center glass peering expectantly at you!
                 const float begX = 126.0f + float(i % 4) * 24.0f;
                 const float begY = 110.0f + float(i % 2) * 22.0f;

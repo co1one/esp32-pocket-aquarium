@@ -1646,12 +1646,13 @@ static void performPhoneStudio() {
     const auto pwr = power.status();
     uint32_t weekFocus = 0;
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
-    char js[1120];
+    char js[1240];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V28.2\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V28.3\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
-             "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,\"roster\":[",
+             "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,"
+             "\"pm\":%u,\"cm\":%u,\"cu\":%u,\"ar\":%d,\"roster\":[",
              static_cast<unsigned long>(currentCpuMhz), pwr.ecoMode ? 1 : 0,
              unsigned(scene.brightness()), unsigned(scene.volume()), scene.isMuted() ? 1 : 0,
              unsigned(scene.ambientMode()), audioStore.hasCustomAlarm() ? 1 : 0, audioStore.hasCustomGreet() ? 1 : 0,
@@ -1664,7 +1665,8 @@ static void performPhoneStudio() {
              (unsigned long)audioStore.usedKb(), (unsigned long)audioStore.totalKb(),
              unsigned(scene.hatchedFryCount()), unsigned(scene.totalBloomsCount()),
              unsigned(audioStore.customBgmMask()), unsigned(scene.favoriteSpecies()),
-             (unsigned long)weekFocus);
+             (unsigned long)weekFocus, unsigned(scene.propMask()), unsigned(scene.equippedCharms()),
+             unsigned(scene.unlockedCharms), scene.dailySceneryRotateEnabled() ? 1 : 0);
     if (pos < 0) pos = 0;
     for (unsigned i = 0; i < scene.fishCount() && pos < int(sizeof(js)) - 64; ++i) {
       const uint8_t sp = scene.fish[i].species;
@@ -1919,6 +1921,45 @@ static void performPhoneStudio() {
       Serial.printf("aquarium phone set hat sp=%d style=%d\n", sp, style);
     } else {
       server.send(400, "text/plain", "invalid hat");
+    }
+  });
+  server.on("/scenery", HTTP_POST, [&]() {
+    const String act = server.arg("act");
+    const int id = server.arg("id").toInt();
+    bool ok = false;
+    if (act == "prop" && id >= 0 && id < 8) {
+      ok = scene.toggleProp(uint8_t(id));
+    } else if (act == "charm" && id >= 0 && id < aquarium::SeabedCharmCount) {
+      ok = scene.toggleCharm(uint8_t(id));
+    } else if (act == "auto") {
+      scene.toggleDailySceneryRotate();
+      ok = true;
+    } else if (act == "rand") {
+      scene.randomizeSceneryOnly(true);
+      ok = true;
+    } else if (act == "all") {
+      scene.toggleAllOrMinimalScenery();
+      ok = true;
+    }
+    if (ok) {
+      audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
+      if (progressReady) {
+        aquarium::SceneryStateRecord scnRec{};
+        aquarium::encodeSceneryState(scene, scnRec);
+        if (progressStore.putBytes("scenery", scnRec, sizeof(scnRec)) == sizeof(scnRec)) {
+          scene.sceneryDirty = false;
+        }
+      }
+      char resp[96];
+      snprintf(resp, sizeof(resp), "{\"pm\":%u,\"cm\":%u,\"cu\":%u,\"ar\":%d}",
+               unsigned(scene.propMask()), unsigned(scene.equippedCharms()),
+               unsigned(scene.unlockedCharms), scene.dailySceneryRotateEnabled() ? 1 : 0);
+      server.send(200, "application/json", resp);
+      Serial.printf("aquarium phone scenery act=%s id=%d pm=0x%02x cm=0x%x ar=%d\n",
+                    act.c_str(), id, unsigned(scene.propMask()), unsigned(scene.equippedCharms()),
+                    scene.dailySceneryRotateEnabled() ? 1 : 0);
+    } else {
+      server.send(400, "text/plain", "invalid scenery");
     }
   });
   server.on("/photo.bmp", HTTP_GET, [&]() {
@@ -2261,7 +2302,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V28.2\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V28.3\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
@@ -3084,6 +3125,10 @@ void loop() {
     return;
   }
   guide.step(dt);
+  if (!guide.overlayOpen() && (guide.pinchChargeProgress() > 0.08f || guide.pinchSprinkling())) {
+    const auto tp = guide.touchPosition();
+    scene.anticipateFeed(tp.x, tp.y);
+  }
   scene.step(dt);
   const float bedtimeFade = scene.sunriseWakeNeeded() ? 1.0f : aquarium::bedtimeFadeFactor(nowMs - lastActivityMs, autoSleepMs);
   if (scene.isAlarmRinging()) {
