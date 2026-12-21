@@ -217,19 +217,236 @@ bool Scene::isCharmUnlocked(uint8_t charmIndex) const {
     return charmIndex < SeabedCharmCount && (unlockedCharms & (1u << charmIndex)) != 0;
 }
 
+bool Scene::isCharmEquipped(uint8_t charmIndex) const {
+    return charmIndex < SeabedCharmCount && (equippedCharmsMask & (1u << charmIndex)) != 0;
+}
+
+void Scene::syncLegacyEquippedCharm() {
+    equippedCharmsMask &= uint8_t(unlockedCharms & ((1u << SeabedCharmCount) - 1u));
+    if (lastFocusCharm < SeabedCharmCount && (equippedCharmsMask & (1u << lastFocusCharm))) {
+        equippedCharm = uint8_t(lastFocusCharm + 1u);
+        return;
+    }
+    equippedCharm = 0;
+    for (uint8_t i = 0; i < SeabedCharmCount; ++i) {
+        if (equippedCharmsMask & (1u << i)) {
+            equippedCharm = uint8_t(i + 1u);
+            lastFocusCharm = i;
+            break;
+        }
+    }
+}
+
+void Scene::setEquippedCharmsMask(uint8_t mask, bool markDirty) {
+    const uint8_t valid = uint8_t(mask & unlockedCharms & ((1u << SeabedCharmCount) - 1u));
+    if (draggedCharmIdx >= 0 && !(valid & (1u << draggedCharmIdx))) draggedCharmIdx = -1;
+    for (uint8_t i = 0; i < SeabedCharmCount; ++i) {
+        if (!(valid & (1u << i))) {
+            charms[i].settling = false;
+            charms[i].animAge = -1.0f;
+        }
+    }
+    equippedCharmsMask = valid;
+    syncLegacyEquippedCharm();
+    if (markDirty) { wonderDirty = true; sceneryDirty = true; }
+}
+
+void Scene::setCharmItemX(unsigned idx, float x) {
+    if (idx >= SeabedCharmCount) return;
+    charms[idx].x = clampf(x, 22.0f, float(W - 22));
+    charms[idx].y = CharmDefaultY;
+    charms[idx].settling = false;
+    charms[idx].fallVelocity = 0.0f;
+}
+
+uint8_t Scene::activeCharmAnimKind() const {
+    for (uint8_t i = 0; i < SeabedCharmCount; ++i) {
+        if (charms[i].animAge >= 0.0f) return uint8_t(i + 1u);
+    }
+    return 0;
+}
+
 bool Scene::equipCharm(uint8_t charmSlot) {
     if (charmSlot == 0) {
-        if (equippedCharm != 0) {
+        if (equippedCharmsMask != 0 || equippedCharm != 0) {
+            equippedCharmsMask = 0;
             equippedCharm = 0;
+            draggedCharmIdx = -1;
+            for (auto &c : charms) { c.settling = false; c.animAge = -1.0f; }
             wonderDirty = true;
+            sceneryDirty = true;
         }
         return true;
     }
     if (charmSlot > SeabedCharmCount || !isCharmUnlocked(charmSlot - 1)) return false;
-    equippedCharm = charmSlot;
+    const uint8_t idx = uint8_t(charmSlot - 1u);
+    equippedCharmsMask = static_cast<uint8_t>(1u << idx);
+    lastFocusCharm = idx;
+    syncLegacyEquippedCharm();
     wonderDirty = true;
+    sceneryDirty = true;
     emitSound(SoundEvent::FishHappy);
     return true;
+}
+
+bool Scene::toggleCharm(uint8_t charmIndex) {
+    if (charmIndex >= SeabedCharmCount || !isCharmUnlocked(charmIndex)) return false;
+    const uint8_t bit = static_cast<uint8_t>(1u << charmIndex);
+    if (equippedCharmsMask & bit) {
+        equippedCharmsMask &= static_cast<uint8_t>(~bit);
+        if (draggedCharmIdx == int(charmIndex)) draggedCharmIdx = -1;
+        charms[charmIndex].settling = false;
+        charms[charmIndex].animAge = -1.0f;
+        syncLegacyEquippedCharm();
+        wonderDirty = true;
+        sceneryDirty = true;
+        emitSound(SoundEvent::TapWater);
+    } else {
+        equippedCharmsMask |= bit;
+        lastFocusCharm = charmIndex;
+        // Gently drop newly placed charm into an airy spot so it lands with golden sand puffs!
+        auto &c = charms[charmIndex];
+        bool crowded = false;
+        for (uint8_t k = 0; k < SeabedCharmCount; ++k) {
+            if (k != charmIndex && (equippedCharmsMask & (1u << k)) && fabsf(charms[k].x - c.x) < 28.0f) {
+                crowded = true;
+                break;
+            }
+        }
+        if (crowded) {
+            static constexpr float defaultSlots[SeabedCharmCount] = {112.0f, 146.0f, 212.0f, 258.0f};
+            c.x = defaultSlots[charmIndex];
+        }
+        c.y = CharmDefaultY - 34.0f;
+        c.fallVelocity = 0.0f;
+        c.settling = true;
+        c.animAge = -1.0f;
+        syncLegacyEquippedCharm();
+        wonderDirty = true;
+        sceneryDirty = true;
+        layoutDirty = true;
+        emitSound(SoundEvent::FishHappy);
+    }
+    return true;
+}
+
+void Scene::setPropMask(uint8_t mask, bool markDirty) {
+    seabedPropMask = mask;
+    if (!propEnabled(PropCrab)) { crabDragged = crabSettling = false; crabTargetFood = -1; }
+    if (!propEnabled(PropHermit)) { hermit.spareActive = false; }
+    if (!propEnabled(PropSnail)) { snail.dragged = snail.falling = false; }
+    if (!propEnabled(PropClam)) { clamDragged = clamSettling = false; }
+    if (!propEnabled(PropAnemone)) { anemoneDragged = anemoneSettling = false; }
+    if (!propEnabled(PropChest)) { chestDragged = chestSettling = false; }
+    if (!propEnabled(PropAirStone)) {
+        airStoneDragged = airStoneSettling = false;
+        for (auto &b : airBubbles) b.active = false;
+    }
+    if (markDirty) sceneryDirty = true;
+}
+
+bool Scene::toggleProp(uint8_t propIdx) {
+    if (propIdx >= 8) return false;
+    const uint8_t bit = static_cast<uint8_t>(1u << propIdx);
+    const bool nowOn = (seabedPropMask & bit) == 0;
+    setPropMask(nowOn ? uint8_t(seabedPropMask | bit) : uint8_t(seabedPropMask & ~bit), true);
+    if (nowOn) {
+        if (bit == PropCrab) spawnSandBurst(crabX, float(CrabBottomY), 3, 14.0f);
+        else if (bit == PropHermit) spawnSandBurst(hermit.x, hermit.y, 3, 12.0f);
+        else if (bit == PropEels) {
+            for (int ei = 0; ei < GardenEelCount; ++ei) { eels[ei].retract = 0.85f; eels[ei].hideUntil = 0.0f; }
+            spawnSandBurst(eels[1].x, eels[1].y, 4, 15.0f);
+        } else if (bit == PropClam) spawnSandBurst(clamX, ClamDefaultY, 4, 14.0f);
+        else if (bit == PropAnemone) { anemoneBounce = 0.85f; spawnSandBurst(anemoneX, AnemoneDefaultY, 3, 12.0f); }
+        else if (bit == PropChest) spawnSandBurst(chestX, 222.0f, 3, 14.0f);
+        else if (bit == PropAirStone) spawnSandBurst(airStoneX, AirStoneDefaultY, 3, 12.0f);
+        emitSound(SoundEvent::FishHappy);
+    } else {
+        emitSound(SoundEvent::TapWater);
+    }
+    return true;
+}
+
+void Scene::setDailySceneryRotate(bool enabled, bool markDirty) {
+    dailySceneryRotate = enabled;
+    if (markDirty) sceneryDirty = true;
+}
+
+bool Scene::toggleDailySceneryRotate() {
+    dailySceneryRotate = !dailySceneryRotate;
+    sceneryDirty = true;
+    emitSound(SoundEvent::TapWater);
+    return dailySceneryRotate;
+}
+
+void Scene::randomizeSceneryOnly(bool celebratory) {
+    // Pick a clean, breathable seabed lineup: 2 critters (of 4) + 2..3 props (of 4) + 1..2 unlocked charms!
+    uint8_t newMask = 0;
+    auto shuffle4 = [&](uint8_t arr[4]) {
+        for (int i = 3; i > 0; --i) {
+            const int j = int(random() % uint32_t(i + 1));
+            std::swap(arr[i], arr[j]);
+        }
+    };
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        uint8_t critters[4] = {PropCrab, PropHermit, PropSnail, PropEels};
+        uint8_t props[4] = {PropClam, PropAnemone, PropChest, PropAirStone};
+        shuffle4(critters);
+        shuffle4(props);
+        const int propCnt = 2 + int(random() % 2); // 2 or 3 props for airy balance
+        uint8_t cand = uint8_t(critters[0] | critters[1]);
+        for (int k = 0; k < propCnt; ++k) cand |= props[k];
+        newMask = cand;
+        if (newMask != seabedPropMask) break;
+    }
+    setPropMask(newMask, true);
+
+    // Pick 1..2 unlocked souvenir charms randomly (or leave open ~20% of the time if only 1 unlocked)
+    uint8_t unlockedList[SeabedCharmCount]{};
+    int unCnt = 0;
+    for (uint8_t i = 0; i < SeabedCharmCount; ++i) {
+        if (isCharmUnlocked(i)) unlockedList[unCnt++] = i;
+    }
+    uint8_t newCharmMask = 0;
+    if (unCnt > 0) {
+        for (int i = unCnt - 1; i > 0; --i) {
+            const int j = int(random() % uint32_t(i + 1));
+            std::swap(unlockedList[i], unlockedList[j]);
+        }
+        const int pickCnt = (unCnt >= 2 && (random() % 3u) == 0u) ? 2 : 1;
+        for (int k = 0; k < pickCnt; ++k) newCharmMask |= uint8_t(1u << unlockedList[k]);
+        static constexpr float airySpots[4] = {74.0f, 134.0f, 206.0f, 260.0f};
+        for (int k = 0; k < pickCnt; ++k) {
+            const uint8_t ci = unlockedList[k];
+            charms[ci].x = clampf(airySpots[(ci + k) & 3] + float(int(random() % 17) - 8), 32.0f, float(W - 32));
+            charms[ci].y = celebratory ? (CharmDefaultY - 26.0f - float(k) * 8.0f) : CharmDefaultY;
+            charms[ci].settling = celebratory;
+            charms[ci].fallVelocity = 0.0f;
+            charms[ci].animAge = -1.0f;
+        }
+    }
+    setEquippedCharmsMask(newCharmMask, true);
+    if (propEnabled(PropEels)) {
+        for (int ei = 0; ei < GardenEelCount; ++ei) { eels[ei].retract = 0.75f; eels[ei].hideUntil = 0.0f; }
+    }
+    if (celebratory) {
+        for (int k = 0; k < 4; ++k) {
+            spawnBigBubble(58.0f + k * 66.0f, 194.0f - (k % 2) * 14.0f, 5.2f, uint8_t(k % 3));
+        }
+        emitSound(SoundEvent::Discovery);
+    }
+    layoutDirty = true;
+}
+
+void Scene::toggleAllOrMinimalScenery() {
+    if (seabedPropMask != AllSeabedPropsMask) {
+        setPropMask(AllSeabedPropsMask, true);
+        emitSound(SoundEvent::FishHappy);
+    } else {
+        setPropMask(0, true);
+        setEquippedCharmsMask(0, true);
+        emitSound(SoundEvent::TapWater);
+    }
 }
 
 bool Scene::tapCave(float x, float y) {
@@ -617,58 +834,74 @@ bool Scene::clockPillVisible() const {
 }
 
 bool Scene::clamAtTouch(float x, float y) const {
-    return x >= 0 && x < W && y >= 0 && y < H &&
+    return propEnabled(PropClam) && x >= 0 && x < W && y >= 0 && y < H &&
            fabsf(x - clamX) <= 24.0f && y >= clamY - 38.0f && y <= clamY + 8.0f;
 }
 
 bool Scene::anemoneAtTouch(float x, float y) const {
-    return x >= 0 && x < W && y >= 0 && y < H &&
+    return propEnabled(PropAnemone) && x >= 0 && x < W && y >= 0 && y < H &&
            fabsf(x - anemoneX) <= 20.0f && y >= anemoneY - 24.0f && y <= anemoneY + 8.0f;
 }
 
 bool Scene::crabAtTouch(float x, float y) const {
-    return x >= 0 && x < W && y >= 0 && y < H &&
+    return propEnabled(PropCrab) && x >= 0 && x < W && y >= 0 && y < H &&
            fabsf(x - crabX) <= 18.0f && y >= crabY - 22.0f && y <= crabY + 6.0f;
 }
 
+int Scene::charmIndexAtTouch(float x, float y) const {
+    if (equippedCharmsMask == 0 || x < 0 || x >= W || y < 0 || y >= H) return -1;
+    int best = -1;
+    float bestD2 = 1e9f;
+    for (int i = 0; i < SeabedCharmCount; ++i) {
+        if (!(equippedCharmsMask & (1u << i))) continue;
+        const float dx = x - charms[i].x, dy = y - charms[i].y;
+        if (fabsf(dx) <= 16.0f && dy >= -18.0f && dy <= 12.0f) {
+            const float d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) { bestD2 = d2; best = i; }
+        }
+    }
+    return best;
+}
+
 bool Scene::charmAtTouch(float x, float y) const {
-    if (equippedCharm < 1 || equippedCharm > SeabedCharmCount) return false;
-    return x >= 0 && x < W && y >= 0 && y < H &&
-           fabsf(x - charmX) <= 16.0f && y >= charmY - 18.0f && y <= charmY + 12.0f;
+    return charmIndexAtTouch(x, y) >= 0;
 }
 
 bool Scene::tapCharm(float x, float y) {
-    if (!charmAtTouch(x, y)) return false;
+    const int idx = charmIndexAtTouch(x, y);
+    if (idx < 0) return false;
+    auto &c = charms[idx];
+    lastFocusCharm = uint8_t(idx);
+    syncLegacyEquippedCharm();
     idleAttentionTimer = 0.0f;
     begAttentionIdx = -1;
-    rippleX = charmX;
-    rippleY = charmY - 4.0f;
+    rippleX = c.x;
+    rippleY = c.y - 4.0f;
     rippleTime = 0.48f;
-    charmAnimKind = equippedCharm;
-    charmAnimAge = 0.0f;
+    c.animAge = 0.0f;
     completeDailyGoal(DailyPlay);
-    if (equippedCharm == 1) {
+    if (idx == 0) {
         // 1: Lucky Starfish -> cute sideways cartwheel roll across the sand!
-        if (charmX > 248.0f) charmRollDir = -1;
-        else if (charmX < 72.0f) charmRollDir = 1;
-        else charmRollDir = -charmRollDir;
-        spawnPopBurst(charmX, charmY - 6.0f, 0);
-        spawnTrailDot(charmX, charmY - 4.0f, -charmRollDir * 10.0f, -12.0f, 2);
+        if (c.x > 248.0f) c.rollDir = -1;
+        else if (c.x < 72.0f) c.rollDir = 1;
+        else c.rollDir = -c.rollDir;
+        spawnPopBurst(c.x, c.y - 6.0f, 0);
+        spawnTrailDot(c.x, c.y - 4.0f, -c.rollDir * 10.0f, -12.0f, 2);
         emitSound(SoundEvent::FlipWhoosh);
-    } else if (equippedCharm == 2) {
+    } else if (idx == 1) {
         // 2: Pink Scallop -> delicate shell chime + graceful spiral of 4 pink bubbles!
-        spawnPopBurst(charmX, charmY - 8.0f, 0);
+        spawnPopBurst(c.x, c.y - 8.0f, 0);
         for (int i = 0; i < 4; ++i) {
-            spawnTrailDot(charmX + float(i - 1.5f) * 4.0f, charmY - 8.0f - i * 4.0f,
+            spawnTrailDot(c.x + float(i - 1.5f) * 4.0f, c.y - 8.0f - i * 4.0f,
                           float(i - 1.5f) * 5.0f, -16.0f - i * 3.0f, (i & 1) ? 3 : 2);
         }
-        spawnBigBubble(charmX, charmY - 12.0f, 6.2f, 0);
+        spawnBigBubble(c.x, c.y - 12.0f, 6.2f, 0);
         emitSound(SoundEvent::MusicNote5);
-    } else if (equippedCharm == 3) {
+    } else if (idx == 2) {
         // 3: Four-Leaf Lucky Clover -> emerald-gold luck aura + inspires a swimming fish to do a 360° flip!
-        spawnShockWave(charmX, charmY - 4.0f, 34.0f, 0.72f, 1);
+        spawnShockWave(c.x, c.y - 4.0f, 34.0f, 0.72f, 1);
         for (int i = 0; i < 4; ++i) {
-            spawnPetal(charmX + float(i - 1.5f) * 5.0f, charmY - 6.0f, float(i - 1.5f) * 8.0f, -14.0f, 1);
+            spawnPetal(c.x + float(i - 1.5f) * 5.0f, c.y - 6.0f, float(i - 1.5f) * 8.0f, -14.0f, 1);
         }
         int pool[N]{};
         int cnt = 0;
@@ -684,15 +917,16 @@ bool Scene::tapCharm(float x, float y) {
     } else {
         // 4: Mini Drift Bottle -> wobbles warmly and pops a random floating sticker mood!
         static constexpr FishMood stickers[4] = {FishMood::Heart, FishMood::Note, FishMood::Question, FishMood::Dizzy};
-        charmBottleMood = stickers[random() % 4];
-        spawnPopBurst(charmX, charmY - 12.0f, 2);
-        spawnTrailDot(charmX, charmY - 14.0f, 0.0f, -15.0f, 2);
+        c.bottleMood = stickers[random() % 4];
+        spawnPopBurst(c.x, c.y - 12.0f, 2);
+        spawnTrailDot(c.x, c.y - 14.0f, 0.0f, -15.0f, 2);
         emitSound(SoundEvent::BottleOpen);
     }
     return true;
 }
 
 bool Scene::triggerMusicBubbles() {
+    if (!propEnabled(PropClam)) return false;
     clamOpenUntil = time + ClamOpenDuration + 2.0f;
     clamBounce = 1.0f;
     ++clamOpens;
@@ -855,7 +1089,7 @@ void Scene::triggerGardenEelRelocate() {
 }
 
 bool Scene::gardenEelAtTouch(float x, float y) const {
-    if (!std::isfinite(x) || !std::isfinite(y) || x < 0 || x >= W || y < 0 || y >= H) return false;
+    if (!propEnabled(PropEels) || !std::isfinite(x) || !std::isfinite(y) || x < 0 || x >= W || y < 0 || y >= H) return false;
     for (const auto &e : eels) {
         if (e.retract > 0.78f) continue;
         const float dx = x - e.x, dy = y - (e.y - e.maxH * 0.55f);
@@ -865,7 +1099,7 @@ bool Scene::gardenEelAtTouch(float x, float y) const {
 }
 
 bool Scene::tapGardenEels(float x, float y) {
-    if (!std::isfinite(x) || !std::isfinite(y) || x < 0 || x >= W || y < 0 || y >= H) return false;
+    if (!propEnabled(PropEels) || !std::isfinite(x) || !std::isfinite(y) || x < 0 || x >= W || y < 0 || y >= H) return false;
     bool nearEel = false;
     for (const auto &e : eels) {
         if (e.retract > 0.78f) continue;
@@ -1510,6 +1744,10 @@ void Scene::applyCalendarDate(const CalendarDate &date) {
         if (companionDays < 36500) ++companionDays;
         statsDirty = true;
         checkMilestoneBadges();
+        // v27.0 Daily Seabed Auto-Rotate (enabled by default): gently refreshes critters, props & unlocked charms on a new day!
+        if (dailySceneryRotate) {
+            randomizeSceneryOnly(false);
+        }
     }
     // Gentle multi-day neglect check: if 2+ real calendar days passed without feeding,
     // crowned besties softly lose some affection (down to 1-star floor 20) & swim eagerly to glass!
@@ -1892,7 +2130,8 @@ void Scene::randomizeTank() {
     applySceneryLayout(newCave, g0, g1, wp0, wp1, newClam, newAnem, newCharm);
     chestX = (newCave < 160) ? (274.0f + float(random() % 24)) : (26.0f + float(random() % 20));
     chestY = 222.0f; chestDragged = chestSettling = false; chestFallVelocity = 0.0f;
-    triggerGardenEelRelocate();
+    randomizeSceneryOnly(false);
+    if (propEnabled(PropEels)) triggerGardenEelRelocate();
     for (int k = 0; k < 5; ++k) {
         spawnBigBubble(46.0f + k * 56.0f, 184.0f - (k % 2) * 16.0f, 5.8f, uint8_t(k % 3));
     }
@@ -2559,7 +2798,7 @@ bool Scene::popBubble(float x, float y, float extraRadius) {
 }
 
 bool Scene::tapClam(float x, float y) {
-    if (!inside(x, y)) return false;
+    if (!propEnabled(PropClam) || !inside(x, y)) return false;
     if (fabsf(x - clamX) > 24.0f || y < clamY - 38.0f || y > clamY + 8.0f) return false;
     clamOpenUntil = time + ClamOpenDuration;
     clamBounce = 1.0f;
@@ -2604,7 +2843,7 @@ bool Scene::tapClam(float x, float y) {
 }
 
 bool Scene::tapCrab(float x, float y) {
-    if (!inside(x, y)) return false;
+    if (!propEnabled(PropCrab) || !inside(x, y)) return false;
     if (fabsf(x - crabX) > 22.0f || y < crabY - 24.0f || y > crabY + 6.0f) return false;
     crabSleeping = false;
     crabWakeUntil = time + 12.0f;
@@ -3437,7 +3676,7 @@ bool Scene::tapLanternfish(float x, float y) {
 }
 
 bool Scene::tapChest(float x, float y) {
-    if (!inside(x, y)) return false;
+    if (!propEnabled(PropChest) || !inside(x, y)) return false;
     if (fabsf(x - chestX) > 22.0f || y < chestY - 26.0f || y > chestY + 14.0f) return false;
     chestOpenUntil = time + 5.8f;
     chestBannerUntil = time + 3.2f;
@@ -3466,7 +3705,7 @@ bool Scene::tapChest(float x, float y) {
 }
 
 bool Scene::chestAtTouch(float x, float y) const {
-    return inside(x, y) && fabsf(x - chestX) <= 20.0f && y >= chestY - 26.0f && y <= chestY + 12.0f;
+    return propEnabled(PropChest) && inside(x, y) && fabsf(x - chestX) <= 20.0f && y >= chestY - 26.0f && y <= chestY + 12.0f;
 }
 
 bool Scene::beginChestDrag(int touchX, int touchY) {
@@ -3502,7 +3741,7 @@ void Scene::setChestPositionX(float x) {
 
 // v6.0 Seabed Air Stone Bubbler (draggable + 3-mode soft/rich/off!)
 bool Scene::airStoneAtTouch(float x, float y) const {
-    return inside(x, y) && fabsf(x - airStoneX) <= 18.0f && y >= airStoneY - 18.0f && y <= airStoneY + 10.0f;
+    return propEnabled(PropAirStone) && inside(x, y) && fabsf(x - airStoneX) <= 18.0f && y >= airStoneY - 18.0f && y <= airStoneY + 10.0f;
 }
 
 void Scene::setAirStoneMode(uint8_t mode) {
@@ -3668,7 +3907,7 @@ void Scene::triggerAlarmNow() {
 
 // v7.0 Wall-Crawling Golden Mystery Snail, Origami Paper Boat, 3 Desk Clock Watchfaces & Fish Life Rhythms!
 bool Scene::snailAtTouch(float x, float y) const {
-    return inside(x, y) && fabsf(x - snail.x) <= 18.0f && fabsf(y - snail.y) <= 18.0f;
+    return propEnabled(PropSnail) && inside(x, y) && fabsf(x - snail.x) <= 18.0f && fabsf(y - snail.y) <= 18.0f;
 }
 
 bool Scene::tapSnail(float x, float y) {
@@ -4388,7 +4627,7 @@ unsigned Scene::activeSandPuffs() const {
 }
 
 bool Scene::tapHermit(float x, float y) {
-    if (!inside(x, y)) return false;
+    if (!propEnabled(PropHermit) || !inside(x, y)) return false;
     if (fabsf(x - hermit.x) > 18.0f || y < hermit.y - 20.0f || y > hermit.y + 8.0f) return false;
     hermitSleeping = false;
     hermitWakeUntil = time + 12.0f;
@@ -5391,7 +5630,7 @@ int Scene::waterPlantAtTouch(int x, int y) const {
 
 bool Scene::beginWaterPlantDrag(int plant, int touchX, int touchY) {
     if (plant < 0 || plant >= 2 || draggedWaterPlant >= 0 || waterPlantSettling[plant] ||
-        draggedGrass >= 0 || caveDragged || clamDragged || anemoneDragged || crabDragged || charmDragged) return false;
+        draggedGrass >= 0 || caveDragged || clamDragged || anemoneDragged || crabDragged || draggedCharmIdx >= 0) return false;
     draggedWaterPlant = plant;
     waterPlantDragOffsetX = waterPlantX[plant] - touchX;
     waterPlantDragOffsetY = int(waterPlantY[plant] + .5f) - touchY;
@@ -5423,7 +5662,7 @@ void Scene::applySceneryLayout(int newCaveX, int g0, int g1, int wp0, int wp1,
     waterPlantX[1] = std::max(22, std::min(W - 22, wp1));
     clamX = clampf(newClamX, 28.0f, float(W - 28));
     anemoneX = clampf(newAnemoneX, 24.0f, float(W - 24));
-    charmX = clampf(newCharmX, 22.0f, float(W - 22));
+    charms[activeCharmFocusIdx()].x = clampf(newCharmX, 22.0f, float(W - 22));
 }
 
 unsigned Scene::nextInTankSpecies(unsigned currentPage) const {
@@ -5450,7 +5689,7 @@ void Scene::endWaterPlantDrag() {
 }
 
 bool Scene::beginCaveDrag(int touchX, int touchY) {
-    if (caveDragged || caveSettling || clamDragged || anemoneDragged || crabDragged || charmDragged ||
+    if (caveDragged || caveSettling || clamDragged || anemoneDragged || crabDragged || draggedCharmIdx >= 0 ||
         draggedGrass >= 0 || draggedWaterPlant >= 0 || !caveAtTouch(touchX, touchY)) return false;
     caveDragged = true;
     cavePeekUntil = 0.0f;
@@ -5494,7 +5733,7 @@ void Scene::endCaveDrag() {
 
 bool Scene::beginGrassDrag(int patch, int touchX, int touchY) {
     if (patch < 0 || patch >= GrassCount || draggedGrass >= 0 || grassSettling[patch] ||
-        caveDragged || clamDragged || anemoneDragged || crabDragged || charmDragged || draggedWaterPlant >= 0) return false;
+        caveDragged || clamDragged || anemoneDragged || crabDragged || draggedCharmIdx >= 0 || draggedWaterPlant >= 0) return false;
     for (int i = 0; i < activeFishCount; ++i) {
         auto &resident = fish[i];
         if (resident.grassPatch != patch) continue;
@@ -5537,7 +5776,7 @@ void Scene::endGrassDrag() {
 }
 
 bool Scene::beginClamDrag(int touchX, int touchY) {
-    if (clamDragged || clamSettling || caveDragged || anemoneDragged || crabDragged || charmDragged ||
+    if (clamDragged || clamSettling || caveDragged || anemoneDragged || crabDragged || draggedCharmIdx >= 0 ||
         draggedGrass >= 0 || draggedWaterPlant >= 0 || !clamAtTouch(float(touchX), float(touchY))) return false;
     clamDragged = true;
     clamDragOffsetX = int(clamX + 0.5f) - touchX;
@@ -5563,7 +5802,7 @@ void Scene::endClamDrag() {
 }
 
 bool Scene::beginAnemoneDrag(int touchX, int touchY) {
-    if (anemoneDragged || anemoneSettling || caveDragged || clamDragged || crabDragged || charmDragged ||
+    if (anemoneDragged || anemoneSettling || caveDragged || clamDragged || crabDragged || draggedCharmIdx >= 0 ||
         draggedGrass >= 0 || draggedWaterPlant >= 0 || !anemoneAtTouch(float(touchX), float(touchY))) return false;
     anemoneDragged = true;
     anemoneDragOffsetX = int(anemoneX + 0.5f) - touchX;
@@ -5589,7 +5828,7 @@ void Scene::endAnemoneDrag() {
 }
 
 bool Scene::beginCrabDrag(int touchX, int touchY) {
-    if (crabDragged || crabSettling || caveDragged || clamDragged || anemoneDragged || charmDragged ||
+    if (crabDragged || crabSettling || caveDragged || clamDragged || anemoneDragged || draggedCharmIdx >= 0 ||
         draggedGrass >= 0 || draggedWaterPlant >= 0 || !crabAtTouch(float(touchX), float(touchY))) return false;
     crabDragged = true;
     crabShyUntil = 0.0f;
@@ -5619,28 +5858,37 @@ void Scene::endCrabDrag() {
 }
 
 bool Scene::beginCharmDrag(int touchX, int touchY) {
-    if (charmDragged || charmSettling || caveDragged || clamDragged || anemoneDragged || crabDragged ||
-        draggedGrass >= 0 || draggedWaterPlant >= 0 || !charmAtTouch(float(touchX), float(touchY))) return false;
-    charmDragged = true;
-    charmDragOffsetX = int(charmX + 0.5f) - touchX;
-    charmDragOffsetY = int(charmY + 0.5f) - touchY;
+    if (draggedCharmIdx >= 0 || caveDragged || clamDragged || anemoneDragged || crabDragged ||
+        draggedGrass >= 0 || draggedWaterPlant >= 0) return false;
+    const int idx = charmIndexAtTouch(float(touchX), float(touchY));
+    if (idx < 0) return false;
+    draggedCharmIdx = int8_t(idx);
+    lastFocusCharm = uint8_t(idx);
+    charms[idx].settling = false;
+    charms[idx].fallVelocity = 0.0f;
+    charms[idx].animAge = -1.0f;
+    charmDragOffsetX = int(charms[idx].x + 0.5f) - touchX;
+    charmDragOffsetY = int(charms[idx].y + 0.5f) - touchY;
     return true;
 }
 
 void Scene::dragCharmTo(int touchX, int touchY) {
-    if (!charmDragged) return;
-    charmX = clampf(float(touchX + charmDragOffsetX), 22.0f, float(W - 22));
-    charmY = clampf(float(touchY + charmDragOffsetY), 68.0f, float(H - 14));
+    if (draggedCharmIdx < 0 || draggedCharmIdx >= SeabedCharmCount) return;
+    auto &c = charms[draggedCharmIdx];
+    c.x = clampf(float(touchX + charmDragOffsetX), 22.0f, float(W - 22));
+    c.y = clampf(float(touchY + charmDragOffsetY), 42.0f, float(H - 14));
 }
 
 void Scene::endCharmDrag() {
-    if (!charmDragged) return;
-    charmDragged = false;
+    if (draggedCharmIdx < 0 || draggedCharmIdx >= SeabedCharmCount) return;
+    auto &c = charms[draggedCharmIdx];
+    draggedCharmIdx = -1;
     charmDragOffsetX = charmDragOffsetY = 0;
     layoutDirty = true;
-    if (fabsf(charmY - CharmDefaultY) > 0.5f) {
-        charmSettling = true;
-        charmFallVelocity = 0.0f;
+    sceneryDirty = true;
+    if (fabsf(c.y - CharmDefaultY) > 0.5f) {
+        c.settling = true;
+        c.fallVelocity = 0.0f;
     }
 }
 

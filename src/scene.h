@@ -289,9 +289,22 @@ public:
     bool collectionDirty = false;
     uint8_t wonderCounts[WonderKindCount]{};
     uint8_t unlockedCharms = 0; // bit 0..3 -> Starfish, Shell, Clover, MiniBottle
-    uint8_t equippedCharm = 0;  // 0=none, 1..4=placed on foreground seabed
+    uint8_t equippedCharmsMask = 0; // v27.0 4-bit mask: place 0..4 unlocked charms simultaneously!
+    uint8_t equippedCharm = 0;  // Legacy mirror: first placed charm (1..4) or 0
     bool wonderDirty = false;
     bool layoutDirty = false;
+    bool sceneryDirty = false;
+    enum SeabedPropBit : uint8_t {
+        PropCrab     = 1u << 0, // 0: 小螃蟹
+        PropHermit   = 1u << 1, // 1: 小寄居蟹
+        PropSnail    = 1u << 2, // 2: 黄金小螺
+        PropEels     = 1u << 3, // 3: 花园鳗
+        PropClam     = 1u << 4, // 4: 珍珠贝壳
+        PropAnemone  = 1u << 5, // 5: 珊瑚海葵
+        PropChest    = 1u << 6, // 6: 沉船宝箱
+        PropAirStone = 1u << 7, // 7: 氧气石
+    };
+    static constexpr uint8_t AllSeabedPropsMask = 0xFFu;
     explicit Scene(uint32_t seed = 0x1d5a0be5);
     static size_t fishSpriteCachePixels();
     static size_t propSpriteCachePixels();
@@ -432,7 +445,20 @@ public:
     void toggleManualDayNight();
     void unlockCharm(uint8_t charmIndex);
     bool isCharmUnlocked(uint8_t charmIndex) const;
-    bool equipCharm(uint8_t charmSlot); // 0=none, 1..4=charm
+    bool isCharmEquipped(uint8_t charmIndex) const;
+    uint8_t equippedCharms() const { return equippedCharmsMask; }
+    void setEquippedCharmsMask(uint8_t mask, bool markDirty = true);
+    bool equipCharm(uint8_t charmSlot); // Legacy: 0=clear all, 1..4=select single charm
+    bool toggleCharm(uint8_t charmIndex); // v27.0 Multi-charm toggle (0..3): tap placed charm to remove, unplaced to drop in!
+    bool propEnabled(uint8_t bit) const { return (seabedPropMask & bit) != 0; }
+    uint8_t propMask() const { return seabedPropMask; }
+    void setPropMask(uint8_t mask, bool markDirty = true);
+    bool toggleProp(uint8_t propIdx); // 0..7 matching SeabedPropBit
+    bool dailySceneryRotateEnabled() const { return dailySceneryRotate; }
+    void setDailySceneryRotate(bool enabled, bool markDirty = true);
+    bool toggleDailySceneryRotate();
+    void randomizeSceneryOnly(bool celebratory = true);
+    void toggleAllOrMinimalScenery();
     bool tapCave(float x, float y);
     bool isCavePeeking() const { return time < cavePeekUntil; }
     TankTheme theme() const { return tankTheme; }
@@ -460,7 +486,7 @@ public:
     bool polaroidFrameActive() const { return photoFrameAge >= 0.0f && photoFrameAge < 1.55f; }
     bool polaroidSnapReady() const { return photoFrameAge >= 0.22f && photoFrameAge < 0.42f; }
     bool dropFairyTreat(float x, float y);
-    uint8_t activeCharmAnimKind() const { return charmAnimAge >= 0.0f ? charmAnimKind : 0; }
+    uint8_t activeCharmAnimKind() const;
     unsigned activeBabies() const;
     // v15.0 Self-balancing closed-loop plant growth/bloom ecosystem & Egg->Hatchling Fry lifecycle
     static constexpr int MaxHatchlings = 2;
@@ -576,8 +602,13 @@ public:
     bool foregroundFishAtTouch(float x, float y) const;
     bool tapCompanionBaby(float x, float y);
     float crabPositionY() const { return crabY; }
-    float charmPositionX() const { return charmX; }
-    float charmPositionY() const { return charmY; }
+    float charmPositionX() const { return charms[activeCharmFocusIdx()].x; }
+    float charmPositionY() const { return charms[activeCharmFocusIdx()].y; }
+    float charmItemX(unsigned idx) const { return idx < SeabedCharmCount ? charms[idx].x : 112.0f; }
+    float charmItemY(unsigned idx) const { return idx < SeabedCharmCount ? charms[idx].y : 224.0f; }
+    void setCharmItemX(unsigned idx, float x);
+    bool charmItemSettling(unsigned idx) const { return idx < SeabedCharmCount && charms[idx].settling; }
+    int draggedCharmIndex() const { return draggedCharmIdx; }
     int cavePositionX() const { return caveX; }
     int grassPositionX(unsigned idx) const { return idx < GrassPatchCount ? grassX[idx] : 0; }
     int waterPlantPositionX(unsigned idx) const { return idx < GrassPatchCount ? waterPlantX[idx] : 0; }
@@ -1112,13 +1143,32 @@ private:
     float anemoneX = 74.0f, anemoneY = 216.0f, anemoneFallVelocity = 0.0f;
     int anemoneDragOffsetX = 0, anemoneDragOffsetY = 0;
     bool anemoneDragged = false, anemoneSettling = false;
-    float charmX = 112.0f, charmY = 224.0f, charmFallVelocity = 0.0f;
+    struct CharmSlot {
+        float x = 112.0f;
+        float y = 224.0f;
+        float fallVelocity = 0.0f;
+        bool settling = false;
+        float animAge = -1.0f;
+        int8_t rollDir = 1;
+        FishMood bottleMood = FishMood::Heart;
+    };
+    CharmSlot charms[SeabedCharmCount]{
+        {112.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart},
+        {146.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart},
+        {212.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart},
+        {258.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart},
+    };
+    int8_t draggedCharmIdx = -1;
+    uint8_t lastFocusCharm = 0;
     int charmDragOffsetX = 0, charmDragOffsetY = 0;
-    bool charmDragged = false, charmSettling = false;
-    float charmAnimAge = -1.0f;
-    uint8_t charmAnimKind = 0;
-    int8_t charmRollDir = 1;
-    FishMood charmBottleMood = FishMood::Heart;
+    uint8_t seabedPropMask = AllSeabedPropsMask;
+    bool dailySceneryRotate = true;
+    int charmIndexAtTouch(float x, float y) const;
+    uint8_t activeCharmFocusIdx() const {
+        if (draggedCharmIdx >= 0 && draggedCharmIdx < SeabedCharmCount) return uint8_t(draggedCharmIdx);
+        return lastFocusCharm < SeabedCharmCount ? lastFocusCharm : 0u;
+    }
+    void syncLegacyEquippedCharm();
     float crabX = 166, crabY = 233.0f, crabHomeX = 166.0f, crabFallVelocity = 0.0f;
     int crabDragOffsetX = 0, crabDragOffsetY = 0;
     bool crabDragged = false, crabSettling = false;

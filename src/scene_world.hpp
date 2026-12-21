@@ -4639,7 +4639,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         drawBigDeskClock(p, *this, night);
     }
     // Interactive Giant Pearl Clam (draggable & gently settles back onto the sand!).
-    {
+    if (propEnabled(PropClam)) {
         const bool clamOpen = time < clamOpenUntil;
         const bool pomoGrow = pomodoroActive();
         const int bounceLift = clamBounce > 0.01f ? int(sinf(clamBounce * 3.14159f) * 4.5f) : 0;
@@ -5240,7 +5240,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         if (by - 7 + dy >= 1) p[(by - 7 + dy) * W + bx + 6] = waterCol;
     }
     // Swaying hand-painted storybook crayon Coral-Pink Sea Anemone (draggable & gently settles onto the sand!).
-    {
+    if (propEnabled(PropAnemone)) {
         const int ax = int(anemoneX + 0.5f) + fgSandPx, ay = int(anemoneY + 0.5f);
         const float bounce = anemoneBounce > 0.01f ? fastSin(anemoneBounce * 12.5f) * 3.8f * anemoneBounce : 0.0f;
         const int squashY = anemoneBounce > 0.02f ? int(roundf(fastSin(anemoneBounce * 15.0f) * 3.0f * anemoneBounce)) : 0;
@@ -5252,7 +5252,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                              swayTip, 1.8f, ambientTime * 2.2f, H, squashY);
     }
     // v26.1 Slender storybook crayon Chinanago (Spotted & Striped Garden Eels) swaying gracefully from sandy burrows!
-    for (int ei = 0; ei < GardenEelCount; ++ei) {
+    if (propEnabled(PropEels)) for (int ei = 0; ei < GardenEelCount; ++ei) {
         const auto &e = eels[ei];
         const int bx = int(e.x) + fgSandPx, by = int(e.y);
         blendEllipse(p, bx, by + 1, 5, 2, sceneColor(132, 110, 84), 9);
@@ -5334,7 +5334,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
     }
     // Cute baby sand crab patrolling the sunny foreground sand bed (draggable & flutters softly down!).
-    {
+    if (propEnabled(PropCrab)) {
         const bool lifted = crabDragged || crabSettling;
         const bool shy = !lifted && time < crabShyUntil;
         const bool walking = lifted || (!shy && crabPause <= 0.0f);
@@ -5402,20 +5402,22 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
     }
     // Sunken Miniature Treasure Chest (right-corner open sand with bubble-surfing stream & coin pop!).
-    {
+    if (propEnabled(PropChest)) {
         const int tcx = int(chestX + 0.5f) + fgSandPx;
         const int tcy = int(chestY + 0.5f);
         drawTreasureChest(p, tcx, tcy, time < chestOpenUntil, time, night, pRed, pGreen, pBlue);
     }
     // v6.0 Hand-Painted Crayon Seabed Air Stone Bubbler + Effervescent Rising Micro-Bubble Curtain!
     {
-        const int asx = int(airStoneX + 0.5f) + fgSandPx;
-        const int asy = int(airStoneY + 0.5f);
-        if (airStoneMode > 0 && !airStoneDragged) {
-            const unsigned fizzA = airStoneMode == 2 ? 5u : 3u;
-            blendEllipse(p, asx - 1, asy - 9, airStoneMode == 2 ? 12 : 9, 4, rgb(212, 248, 255), fizzA);
+        if (propEnabled(PropAirStone)) {
+            const int asx = int(airStoneX + 0.5f) + fgSandPx;
+            const int asy = int(airStoneY + 0.5f);
+            if (airStoneMode > 0 && !airStoneDragged) {
+                const unsigned fizzA = airStoneMode == 2 ? 5u : 3u;
+                blendEllipse(p, asx - 1, asy - 9, airStoneMode == 2 ? 12 : 9, 4, rgb(212, 248, 255), fizzA);
+            }
+            drawV4Sprite(p, v4_sprites::air_stone, asx, asy - 4, false, pRed, pGreen, pBlue);
         }
-        drawV4Sprite(p, v4_sprites::air_stone, asx, asy - 4, false, pRed, pGreen, pBlue);
         for (const auto &ab : airBubbles) {
             if (!ab.active) continue;
             const int bx = int(ab.x + 0.5f) + fgSandPx;
@@ -5433,7 +5435,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
     }
     // Shy Shell-Swapping Mini Hermit Crab patrolling left-center sand (with optional spare shiny shell!).
-    {
+    if (propEnabled(PropHermit)) {
         if (hermit.spareActive) {
             const int spx = int(hermit.spareX + 0.5f) + fgSandPx;
             const int spy = int(hermit.spareY + 0.5f);
@@ -5472,33 +5474,37 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         blendEllipse(p, gx, gy, 2, 2, iridCol, 11);
         ellipse(p, px - 2, py - 2, 1, 1, rgb(255, 255, 255));
     }
-    // Collectible souvenir charm placed on the foreground sandy seabed (with 4 playful interactive mechanisms + zero-G snowglobe lift!).
+    // v27.0 Multi-Charm Collectible Souvenirs (0..4 placed simultaneously, each freely draggable, gravity-dropping & interactive!)
     const float zeroGLift = snowglobeLift();
-    if (equippedCharm >= 1 && equippedCharm <= SeabedCharmCount) {
-        const bool animNow = (charmAnimAge >= 0.0f && charmAnimKind == equippedCharm);
-        const int hopY = (animNow && (equippedCharm == 1 || equippedCharm == 2))
-            ? -int(sinf(clampf(charmAnimAge / 0.80f, 0.0f, 1.0f) * 3.14159f) * (equippedCharm == 1 ? 10.0f : 6.0f))
+    for (int ci = 0; ci < SeabedCharmCount; ++ci) {
+        if (!isCharmEquipped(uint8_t(ci))) continue;
+        const auto &c = charms[ci];
+        const bool animNow = (c.animAge >= 0.0f);
+        const int hopY = (animNow && (ci == 0 || ci == 1))
+            ? -int(sinf(clampf(c.animAge / 0.80f, 0.0f, 1.0f) * 3.14159f) * (ci == 0 ? 10.0f : 6.0f))
             : 0;
-        const int snowLiftY = zeroGLift > 0.01f ? -int(zeroGLift * 26.0f + fastSin(time * 4.5f) * 3.0f * zeroGLift) : 0;
-        const int wobX = (animNow && equippedCharm == 4)
-            ? int(sinf(charmAnimAge * 24.0f) * 2.5f * clampf(1.0f - charmAnimAge / 0.8f, 0.0f, 1.0f))
-            : (animNow && equippedCharm == 1 ? int(sinf(charmAnimAge * 16.0f) * 2.0f) : 0)
-            + (zeroGLift > 0.01f ? int(fastSin(time * 3.2f) * 6.0f * zeroGLift) : 0);
-        const int chX = int(charmX + 0.5f) + fgSandPx + wobX;
-        const int chY = int(charmY + 0.5f) + hopY + snowLiftY;
-        if (equippedCharm <= 3) {
-            const uint16_t glowCol = (animNow && equippedCharm == 3) ? rgb(156, 246, 178)
-                                   : (animNow && equippedCharm == 2) ? rgb(255, 198, 224)
+        const int snowLiftY = (zeroGLift > 0.01f && draggedCharmIdx != ci)
+            ? -int(zeroGLift * (22.0f + float(ci) * 3.5f) + fastSin(time * 4.5f + float(ci) * 1.4f) * 3.0f * zeroGLift)
+            : 0;
+        const int wobX = (animNow && ci == 3)
+            ? int(sinf(c.animAge * 24.0f) * 2.5f * clampf(1.0f - c.animAge / 0.8f, 0.0f, 1.0f))
+            : (animNow && ci == 0 ? int(sinf(c.animAge * 16.0f) * 2.0f) : 0)
+            + ((zeroGLift > 0.01f && draggedCharmIdx != ci) ? int(fastSin(time * 3.2f + float(ci) * 1.1f) * 6.0f * zeroGLift) : 0);
+        const int chX = int(c.x + 0.5f) + fgSandPx + wobX;
+        const int chY = int(c.y + 0.5f) + hopY + snowLiftY;
+        if (ci < 3) {
+            const uint16_t glowCol = (animNow && ci == 2) ? rgb(156, 246, 178)
+                                   : (animNow && ci == 1) ? rgb(255, 198, 224)
                                    : rgb(255, 246, 198);
-            const unsigned glowA = animNow ? 7u : (2u + unsigned(2.0f * (0.5f + 0.5f * sinf(ambientTime * 2.5f))));
+            const unsigned glowA = animNow ? 7u : (2u + unsigned(2.0f * (0.5f + 0.5f * sinf(ambientTime * 2.5f + float(ci)))));
             blendEllipse(p, chX, chY, animNow ? 13 : 8, animNow ? 13 : 8, glowCol, glowA);
-            drawBottleCharm(p, chX, chY, equippedCharm - 1, 16, 1, fRed, fGreen, fBlue);
+            drawBottleCharm(p, chX, chY, uint8_t(ci), 16, 1, fRed, fGreen, fBlue);
         } else {
             blendEllipse(p, chX, chY - 4, animNow ? 13 : 9, animNow ? 15 : 11, rgb(255, 242, 184), animNow ? 6 : 2);
             drawWonderSprite(p, wonder_sprites::bottle, chX, chY - 5, false, 16, 0, 0, 0, 0, 0, fRed, fGreen, fBlue);
             if (animNow) {
-                const int floatY = std::max(24, chY - 22 - int(charmAnimAge * 9.0f));
-                drawFishMood(p, chX, floatY, charmBottleMood, time, night);
+                const int floatY = std::max(24, chY - 22 - int(c.animAge * 9.0f));
+                drawFishMood(p, chX, floatY, c.bottleMood, time, night);
             }
         }
     }
@@ -6404,7 +6410,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
     }
     // v7.0/v17.0/v26.0 Free-Roaming Golden Mystery Snail (LeftWall / Floor / RightWall / FrontGlass + Bubble-Parachute!)
-    {
+    if (propEnabled(PropSnail)) {
         const bool tucked = time < snail.tuckedUntil || snail.dragged;
         const bool nibbling = !tucked && !snail.falling && (time < snail.nibbleUntil);
         const int nibBob = nibbling ? int(roundf(fastSin(snail.wavePhase * 1.4f) * 1.0f)) : 0;

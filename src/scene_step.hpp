@@ -283,7 +283,13 @@ void Scene::step(float dt) {
     settleProp(clamSettling, clamX, clamY, clamFallVelocity, ClamDefaultY, 175.0f, 3.2f);
     settleProp(anemoneSettling, anemoneX, anemoneY, anemoneFallVelocity, AnemoneDefaultY, 170.0f, 3.3f);
     settleProp(crabSettling, crabX, crabY, crabFallVelocity, float(CrabBottomY), 150.0f, 3.4f);
-    settleProp(charmSettling, charmX, charmY, charmFallVelocity, CharmDefaultY, 165.0f, 3.2f);
+    for (int ci = 0; ci < SeabedCharmCount; ++ci) {
+        if (isCharmEquipped(uint8_t(ci))) {
+            settleProp(charms[ci].settling, charms[ci].x, charms[ci].y, charms[ci].fallVelocity, CharmDefaultY, 165.0f, 3.2f);
+        } else {
+            charms[ci].settling = false;
+        }
+    }
     // Strict invariant: NEVER show a cave-peeking head unless that exact fish is still Hidden inside the cave!
     if (time < cavePeekUntil) {
         const bool validPeek = !caveDragged && !caveSettling &&
@@ -339,20 +345,19 @@ void Scene::step(float dt) {
         photoFrameAge += dt;
         if (photoFrameAge >= 1.55f) photoFrameAge = -1.0f;
     }
-    // Interactive Seabed Memorial Charm animation clock (Starfish cartwheel roll / Scallop chime / Clover / Bottle sticker!)
-    if (charmAnimAge >= 0.0f) {
-        charmAnimAge += dt;
-        if (charmAnimKind == 1 && charmAnimAge <= 0.80f && !charmDragged && !charmSettling) {
-            charmX = clampf(charmX + float(charmRollDir) * 26.0f * dt, 30.0f, float(W - 30));
-            if (fmodf(charmAnimAge * 8.0f, 1.0f) < dt * 8.0f) {
-                spawnTrailDot(charmX, charmY, -float(charmRollDir) * 6.0f, -8.0f, 1);
+    // v27.0 Multi-Charm Independent Animation Clocks (Starfish cartwheel / Scallop chime / Clover / Bottle sticker!)
+    for (int ci = 0; ci < SeabedCharmCount; ++ci) {
+        auto &c = charms[ci];
+        if (c.animAge < 0.0f) continue;
+        c.animAge += dt;
+        if (ci == 0 && c.animAge <= 0.80f && draggedCharmIdx != ci && !c.settling) {
+            c.x = clampf(c.x + float(c.rollDir) * 26.0f * dt, 30.0f, float(W - 30));
+            if (fmodf(c.animAge * 8.0f, 1.0f) < dt * 8.0f) {
+                spawnTrailDot(c.x, c.y, -float(c.rollDir) * 6.0f, -8.0f, 1);
             }
         }
-        const float maxDur = (charmAnimKind == 4) ? 1.65f : 1.10f;
-        if (charmAnimAge >= maxDur) {
-            charmAnimAge = -1.0f;
-            charmAnimKind = 0;
-        }
+        const float maxDur = (ci == 3) ? 1.65f : 1.10f;
+        if (c.animAge >= maxDur) c.animAge = -1.0f;
     }
     rippleTime = std::max(0.0f, rippleTime - dt);
     clamBounce = std::max(0.0f, clamBounce - dt * 2.8f);
@@ -574,26 +579,28 @@ void Scene::step(float dt) {
             spawnTrailDot(chestX + 8.0f, chestY + 2.0f, 12.0f, -10.0f, 2);
         }
     }
-    chestBubbleCd -= dt;
-    if (chestBubbleCd <= 0.0f && !chestDragged) {
-        const bool open = time < chestOpenUntil;
-        chestBubbleCd = open ? 0.24f : (quiet ? 0.85f : 0.46f);
-        spawnTrailDot(chestX + sinf(time * 3.2f) * 2.5f, chestY - (open ? 14.0f : 11.0f),
-                      sinf(time * 2.1f) * 3.0f, open ? -26.0f : -19.0f, open ? 3 : 2);
-    }
-    for (int i = 0; i < activeFishCount; ++i) {
-        auto &f = fish[i];
-        if (f.activity != FishActivity::Swim) continue;
-        if (fabsf(f.x - chestX) < 17.0f && f.y > 54.0f && f.y < 206.0f && f.puffHold <= 0.0f) {
-            f.vy = clampf(f.vy - (time < chestOpenUntil ? 48.0f : 30.0f) * dt, -34.0f, 24.0f);
-            if (!quiet && f.quirk == FishQuirk::None && tankTrickCooldown <= 0.0f &&
-                (random() % 1000u) < static_cast<uint32_t>(dt * 85.0f + 0.5f)) {
-                static constexpr FishQuirk surfTricks[3] = {
-                    FishQuirk::LoopRoll, FishQuirk::HorizontalTwirl, FishQuirk::DolphinArc
-                };
-                if (triggerFishTrick(surfTricks[random() % 3], i)) {
-                    tankTrickCooldown = 9.0f + float(random() % 7);
-                    emitSound(SoundEvent::FlipWhoosh);
+    if (propEnabled(PropChest)) {
+        chestBubbleCd -= dt;
+        if (chestBubbleCd <= 0.0f && !chestDragged) {
+            const bool open = time < chestOpenUntil;
+            chestBubbleCd = open ? 0.24f : (quiet ? 0.85f : 0.46f);
+            spawnTrailDot(chestX + sinf(time * 3.2f) * 2.5f, chestY - (open ? 14.0f : 11.0f),
+                          sinf(time * 2.1f) * 3.0f, open ? -26.0f : -19.0f, open ? 3 : 2);
+        }
+        for (int i = 0; i < activeFishCount; ++i) {
+            auto &f = fish[i];
+            if (f.activity != FishActivity::Swim) continue;
+            if (fabsf(f.x - chestX) < 17.0f && f.y > 54.0f && f.y < 206.0f && f.puffHold <= 0.0f) {
+                f.vy = clampf(f.vy - (time < chestOpenUntil ? 48.0f : 30.0f) * dt, -34.0f, 24.0f);
+                if (!quiet && f.quirk == FishQuirk::None && tankTrickCooldown <= 0.0f &&
+                    (random() % 1000u) < static_cast<uint32_t>(dt * 85.0f + 0.5f)) {
+                    static constexpr FishQuirk surfTricks[3] = {
+                        FishQuirk::LoopRoll, FishQuirk::HorizontalTwirl, FishQuirk::DolphinArc
+                    };
+                    if (triggerFishTrick(surfTricks[random() % 3], i)) {
+                        tankTrickCooldown = 9.0f + float(random() % 7);
+                        emitSound(SoundEvent::FlipWhoosh);
+                    }
                 }
             }
         }
@@ -617,7 +624,7 @@ void Scene::step(float dt) {
         return airRng >> 16;
     };
     const bool usbChargingActive = batUsbHint && batPctHint >= 0 && batPctHint < 100;
-    if (airStoneMode > 0 && !airStoneDragged) {
+    if (propEnabled(PropAirStone) && airStoneMode > 0 && !airStoneDragged) {
         const float rate = (airStoneMode == 2) ? (quiet ? 7.5f : 13.5f) : (quiet ? 3.5f : 6.2f);
         airEmitAccum += dt * rate;
         while (airEmitAccum >= 1.0f) {
@@ -644,8 +651,10 @@ void Scene::step(float dt) {
                 if (b.active) continue;
                 b.active = true;
                 b.golden = true;
-                const float srcX = !airStoneDragged ? airStoneX : clamX;
-                const float srcY = !airStoneDragged ? (airStoneY - 8.0f) : (clamY - 10.0f);
+                const float srcX = (propEnabled(PropAirStone) && !airStoneDragged) ? airStoneX
+                                 : (propEnabled(PropClam) ? clamX : float(caveX));
+                const float srcY = (propEnabled(PropAirStone) && !airStoneDragged) ? (airStoneY - 8.0f)
+                                 : (propEnabled(PropClam) ? (clamY - 10.0f) : float(caveY));
                 b.x = srcX + (float(nextAirRand() % 100u) / 50.0f - 1.0f) * 7.0f;
                 b.y = srcY;
                 b.vx = (float(nextAirRand() % 100u) / 50.0f - 1.0f) * 3.5f;
@@ -663,7 +672,7 @@ void Scene::step(float dt) {
         b.y += b.vy * dt;
         if (b.y < 24.0f || b.x < 4.0f || b.x > float(W - 4)) b.active = false;
     }
-    if (airStoneMode > 0 && !airStoneDragged) {
+    if (propEnabled(PropAirStone) && airStoneMode > 0 && !airStoneDragged) {
         const float liftA = airStoneMode == 2 ? 42.0f : 22.0f;
         for (int i = 0; i < activeFishCount; ++i) {
             auto &f = fish[i];
@@ -722,7 +731,8 @@ void Scene::step(float dt) {
             v7Rng = v7Rng * 1664525u + 1013904223u;
             return v7Rng >> 16;
         };
-        const bool nibblingNow = (time < snail.nibbleUntil) && !snail.falling && !snail.dragged && time >= snail.tuckedUntil;
+        const bool nibblingNow = propEnabled(PropSnail) && (time < snail.nibbleUntil) && !snail.falling && !snail.dragged && time >= snail.tuckedUntil;
+        if (propEnabled(PropSnail)) {
         snail.wavePhase += dt * (nibblingNow ? 9.2f : 3.8f);
         snail.nibbleBubbleCd = std::max(0.0f, snail.nibbleBubbleCd - dt);
         snail.frontCooldown = std::max(0.0f, snail.frontCooldown - dt);
@@ -854,6 +864,7 @@ void Scene::step(float dt) {
                     }
                 }
             }
+        }
         }
         // 2.8. Floating Origami Paper Boat riding real gravity waterline!
         if (!boat.active) {
@@ -1029,7 +1040,8 @@ void Scene::step(float dt) {
         }
         // (a) Crab x Hermit Crab seabed greeting or comic mutual startle!
         crabHermitCooldown = std::max(0.0f, crabHermitCooldown - dt);
-        if (crabHermitCooldown <= 0.0f && !crabDragged && !crabSettling && !hermitHiding() &&
+        if (propEnabled(PropCrab) && propEnabled(PropHermit) &&
+            crabHermitCooldown <= 0.0f && !crabDragged && !crabSettling && !hermitHiding() &&
             time >= hermit.danceUntil && fabsf(crabX - hermit.x) <= 26.0f) {
             crabHermitCooldown = 16.0f;
             crabHermitMeetUntil = time + 1.8f;
@@ -1079,7 +1091,7 @@ void Scene::step(float dt) {
         }
         // (c) Air Stone Bubble Elevator: curious fish catch an updraft ride up the shimmering oxygen curtain!
         elevatorCooldown = std::max(0.0f, elevatorCooldown - dt);
-        if (airStoneMode > 0 && !airStoneDragged && !airStoneSettling && elevatorCooldown <= 0.0f && !quiet) {
+        if (propEnabled(PropAirStone) && airStoneMode > 0 && !airStoneDragged && !airStoneSettling && elevatorCooldown <= 0.0f && !quiet) {
             for (int i = 0; i < activeFishCount; ++i) {
                 auto &f = fish[i];
                 if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None) continue;
@@ -1095,9 +1107,9 @@ void Scene::step(float dt) {
             }
         }
         // v26.0 Three Living Micro-Theater Moments (zero text, calm cooldowns!):
-        // (1) Curious fish peeking at the chubby mochi garden eels -> eels shyly duck half-way & bubble!
+        // (1) Curious fish peeking at the slender garden eels -> eels shyly duck half-way & bubble!
         eelPeekCooldown = std::max(0.0f, eelPeekCooldown - dt);
-        if (!quiet && eelPeekCooldown <= 0.0f && eels[1].retract < 0.25f) {
+        if (propEnabled(PropEels) && !quiet && eelPeekCooldown <= 0.0f && eels[1].retract < 0.25f) {
             for (int i = 0; i < activeFishCount; ++i) {
                 auto &f = fish[i];
                 if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None) continue;
@@ -1152,7 +1164,7 @@ void Scene::step(float dt) {
         }
         // (d) Wall-Crawling Golden Snail x Glass-Peeking Fish curious greeting!
         snailFishCooldown = std::max(0.0f, snailFishCooldown - dt);
-        if ((snail.surface == 0 || snail.surface == 2) && !snailTucked() && !snail.falling && snailFishCooldown <= 0.0f) {
+        if (propEnabled(PropSnail) && (snail.surface == 0 || snail.surface == 2) && !snailTucked() && !snail.falling && snailFishCooldown <= 0.0f) {
             for (int i = 0; i < activeFishCount; ++i) {
                 auto &f = fish[i];
                 if (f.activity != FishActivity::Swim) continue;
@@ -1252,8 +1264,8 @@ void Scene::step(float dt) {
             bioSandStepCd -= dt;
             if (bioSandStepCd <= 0.0f) {
                 bioSandStepCd = 0.28f;
-                if (!crabDragged && crabPause <= 0.0f && time >= crabShyUntil) spawnBioSand(crabX, 232.0f, 5.5f);
-                if (time >= hermit.hideUntil && time >= hermit.danceUntil) spawnBioSand(hermit.x, 232.0f, 4.8f);
+                if (propEnabled(PropCrab) && !crabDragged && crabPause <= 0.0f && time >= crabShyUntil) spawnBioSand(crabX, 232.0f, 5.5f);
+                if (propEnabled(PropHermit) && time >= hermit.hideUntil && time >= hermit.danceUntil) spawnBioSand(hermit.x, 232.0f, 4.8f);
                 if (pearl.active && pearl.y >= 224.0f) spawnBioSand(pearl.x, 231.0f, 6.0f);
                 for (int i = 0; i < activeFishCount; ++i) {
                     if (fish[i].activity == FishActivity::Swim && fish[i].y >= 178.0f) {
@@ -1412,6 +1424,7 @@ void Scene::step(float dt) {
     }
     // 3. Shy Shell-Swapping Mini Hermit Crab patrolling left-center sand (with cozy Nighttime Nap!)
     hermitSleeping = false;
+    if (propEnabled(PropHermit)) {
     if (!hermit.spareActive && !quiet && time >= hermit.hideUntil) {
         hermit.nextSpareIn -= dt;
         if (hermit.nextSpareIn <= 0.0f) spawnSpareHermitShell();
@@ -1489,6 +1502,7 @@ void Scene::step(float dt) {
             else if (hermit.x > 124.0f) { hermit.x = 124.0f; hermit.vx = -fabsf(hermit.vx); }
             hermit.facing = hermit.vx >= 0.0f ? 1.0f : -1.0f;
         }
+    }
     }
     // 4. Midnight Shooting Star reflection
     if (star.active) {
@@ -1584,7 +1598,9 @@ void Scene::step(float dt) {
     // Cute shy baby sand crab scuttling along the foreground sand bed (+ steep-tilt Water Slide + Night Nap + pellet scavenging!).
     crabTargetFood = -1;
     crabSleeping = false;
-    if (crabDragged || crabSettling) {
+    if (!propEnabled(PropCrab)) {
+        // Hidden via Scenery Studio
+    } else if (crabDragged || crabSettling) {
         // Wiggle legs & wave claws excitedly while lifted or fluttering down to the sand!
         crabWalk += dt * 4.2f;
     } else if (time >= crabShyUntil) {
@@ -1677,6 +1693,7 @@ void Scene::step(float dt) {
     }
     // Peeking seabed garden eels: burrow underground & pop up in new sandy spots periodically,
     // never dragged like solid props!
+    if (propEnabled(PropEels)) {
     if (!quiet && time >= nextEelRelocateAt) {
         bool anyBusy = false;
         for (const auto &e : eels) anyBusy |= (time < e.hideUntil || e.pendingRelocate);
@@ -1771,6 +1788,7 @@ void Scene::step(float dt) {
                 }
             }
         }
+    }
     }
     // Dumbo Octopus pastel galaxy ink puffs!
     for (auto &puff : inkPuffs) {
@@ -4533,14 +4551,14 @@ void Scene::stepLivingEcosystem(float dt) {
 
     // 6c. Golden Snail x Shy Crab / Hermit Crab Polite Sand Greeting!
     snailCrabGreetCd = std::max(0.0f, snailCrabGreetCd - dt);
-    if (snailCrabGreetCd <= 0.0f && snail.surface == 1 && !snail.falling && time >= snail.tuckedUntil) {
-        if (!crabDragged && !crabSettling && !crabSleeping && time >= crabShyUntil && fabsf(snail.x - crabX) <= 24.0f) {
+    if (propEnabled(PropSnail) && snailCrabGreetCd <= 0.0f && snail.surface == 1 && !snail.falling && time >= snail.tuckedUntil) {
+        if (propEnabled(PropCrab) && !crabDragged && !crabSettling && !crabSleeping && time >= crabShyUntil && fabsf(snail.x - crabX) <= 24.0f) {
             snailCrabGreetCd = 10.0f;
             crabWaveUntil = std::max(crabWaveUntil, time + 1.8f);
             crabPause = std::max(crabPause, 1.4f);
             crabDir = (crabX >= snail.x) ? 1.0f : -1.0f;
             spawnHeart((snail.x + crabX) * 0.5f, 214.0f);
-        } else if (!hermitSleeping && time >= hermit.hideUntil && fabsf(snail.x - hermit.x) <= 22.0f) {
+        } else if (propEnabled(PropHermit) && !hermitSleeping && time >= hermit.hideUntil && fabsf(snail.x - hermit.x) <= 22.0f) {
             snailCrabGreetCd = 10.0f;
             hermit.danceUntil = std::max(hermit.danceUntil, time + 1.6f);
             hermit.vx = (hermit.x >= snail.x) ? fabsf(hermit.vx) : -fabsf(hermit.vx);

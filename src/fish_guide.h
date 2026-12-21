@@ -25,7 +25,8 @@ public:
         GuidePoke, GuideInvite, GuidePin, GuideCycleHat, GuideNextInTank, SelectCharm, ReplayWonder,
         OpenAlbum, AlbumPrev, AlbumNext, AlbumDelete, AlbumClose,
         InstantSnap, AlbumToggleSlideshow, OpenDiagnostics, NextJukeTrack,
-        SleepScreen, TouchShutdown
+        SleepScreen, TouchShutdown,
+        ToggleSceneryProp, RandomizeScenery, ToggleDailyScenery, ToggleAllScenery
     };
 
     bool opened() const { return open; }
@@ -62,6 +63,9 @@ public:
     float position() const { return visual; }
     float sliderNormalized() const { return sliderVal; }
     uint8_t chosenCharmSlot() const { return charmSlot; }
+    uint8_t sceneryTab() const { return scnTab; }
+    void setSceneryTab(uint8_t nextTab) { scnTab = nextTab <= 2 ? nextTab : 0; }
+    uint8_t chosenSceneryProp() const { return scnPropIdx; }
     int8_t selectedWonderSlot() const { return wonderSlot; }
     void clearSelectedWonder() { wonderSlot = -1; }
     void close() { open = false; guideGrid = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); resetTouchShutdown(); popup = Popup::None; popupTimer = 0; visual = selected; }
@@ -501,6 +505,8 @@ private:
     bool shutdownBtnPress = false, shutdownSent = false;
     float shutdownHoldFrac = 0.0f;
     uint8_t charmSlot = 0;
+    uint8_t scnTab = 0;
+    uint8_t scnPropIdx = 0;
     int8_t wonderSlot = -1;
     float popupTimer = 0.0f;
     float popupAnim = 1.0f;
@@ -621,17 +627,39 @@ private:
                     }
                 }
             } else if (selected == CharmShelfPage) {
-                if (start.x >= 220 && start.x <= 306 && start.y >= 42 && start.y <= 72) {
-                    charmSlot = 0;
-                    return Action::SelectCharm;
+                // v27.0 Scenery Studio (3 sub-tabs: 伙伴 / 造景 / 挂件 + 随机搭配 + 每日随机 + 全部/留白/清空)
+                if (start.y >= 43 && start.y <= 68) {
+                    if (start.x >= 14 && start.x <= 78) { scnTab = 0; return Action::None; }
+                    if (start.x >= 80 && start.x <= 144) { scnTab = 1; return Action::None; }
+                    if (start.x >= 146 && start.x <= 210) { scnTab = 2; return Action::None; }
+                    if (start.x >= 220 && start.x <= 306) return Action::RandomizeScenery;
                 }
-                if (start.y >= 76 && start.y <= 130) {
-                    if (start.x >= 16 && start.x <= 156) { charmSlot = 1; return Action::SelectCharm; }
-                    if (start.x >= 164 && start.x <= 304) { charmSlot = 2; return Action::SelectCharm; }
+                if (start.y >= 70 && start.y <= 118) {
+                    if (start.x >= 16 && start.x <= 156) {
+                        if (scnTab == 2) { charmSlot = 1; return Action::SelectCharm; }
+                        scnPropIdx = uint8_t(scnTab * 4u + 0u); return Action::ToggleSceneryProp;
+                    }
+                    if (start.x >= 164 && start.x <= 304) {
+                        if (scnTab == 2) { charmSlot = 2; return Action::SelectCharm; }
+                        scnPropIdx = uint8_t(scnTab * 4u + 1u); return Action::ToggleSceneryProp;
+                    }
                 }
-                if (start.y >= 134 && start.y <= 188) {
-                    if (start.x >= 16 && start.x <= 156) { charmSlot = 3; return Action::SelectCharm; }
-                    if (start.x >= 164 && start.x <= 304) { charmSlot = 4; return Action::SelectCharm; }
+                if (start.y >= 122 && start.y <= 170) {
+                    if (start.x >= 16 && start.x <= 156) {
+                        if (scnTab == 2) { charmSlot = 3; return Action::SelectCharm; }
+                        scnPropIdx = uint8_t(scnTab * 4u + 2u); return Action::ToggleSceneryProp;
+                    }
+                    if (start.x >= 164 && start.x <= 304) {
+                        if (scnTab == 2) { charmSlot = 4; return Action::SelectCharm; }
+                        scnPropIdx = uint8_t(scnTab * 4u + 3u); return Action::ToggleSceneryProp;
+                    }
+                }
+                if (start.y >= 174 && start.y <= 200) {
+                    if (start.x >= 16 && start.x <= 164) return Action::ToggleDailyScenery;
+                    if (start.x >= 170 && start.x <= 304) {
+                        if (scnTab == 2) { charmSlot = 0; return Action::SelectCharm; }
+                        return Action::ToggleAllScenery;
+                    }
                 }
             } else if (selected < TotalSpeciesCount) {
                 if (start.x >= 94 && start.x <= 165 && start.y >= 76 && start.y <= 98) {
@@ -765,7 +793,7 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
                   float popupEase = 1.0f);
 void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -999,
                    const Scene *scene = nullptr, float previewReact = 0, int8_t selectedWonder = -1,
-                   uint8_t albumCount = 0, bool gridOpen = false);
+                   uint8_t albumCount = 0, bool gridOpen = false, uint8_t sceneryTab = 0);
 void drawPolaroidAlbum(uint16_t *pixels, const PolaroidAlbumView &view, float time);
 void drawDiagnosticsCard(uint16_t *pixels, const HardwareDiagView &diag, float time);
 void drawBootProgressScreen(uint16_t *pixels, float progress, uint8_t stage);

@@ -1891,60 +1891,161 @@ static void drawWonderScrapbookCard(uint16_t *p, float time, int x, const Scene 
     }
 }
 
-static void drawCharmShelfCard(uint16_t *p, float time, int x, const Scene *scene) {
+static void drawScaledSpriteThumb(uint16_t *p, const uint32_t *pix, int sw, int sh, int cx, int cy, int maxDim, bool dim = false) {
+    if (!p || !pix || sw <= 0 || sh <= 0) return;
+    int dw = sw, dh = sh;
+    if (dw > maxDim || dh > maxDim) {
+        if (dw >= dh) { dh = std::max(1, sh * maxDim / sw); dw = maxDim; }
+        else { dw = std::max(1, sw * maxDim / sh); dh = maxDim; }
+    }
+    const int left = cx - dw / 2, top = cy - dh / 2;
+    for (int dy = 0; dy < dh; ++dy) {
+        const int py = top + dy;
+        if (py < 0 || py >= H) continue;
+        const int sy = std::min(sh - 1, (dy * sh) / dh);
+        const uint32_t *srow = pix + sy * sw;
+        uint16_t *drow = p + py * W;
+        for (int dx = 0; dx < dw; ++dx) {
+            const int px = left + dx;
+            if (px < 0 || px >= W) continue;
+            const int sx = std::min(sw - 1, (dx * sw) / dw);
+            const uint32_t packed = srow[sx];
+            const unsigned a4 = (packed >> 16) & 15u;
+            if (a4 == 0u) continue;
+            uint16_t c = uint16_t(packed);
+            unsigned a16 = a4 + (a4 >> 3);
+            if (dim) {
+                const uint32_t s = packRgb565(c);
+                const uint32_t gray = packRgb565(rgb(206, 218, 222));
+                const uint32_t m = ((s * 7u + gray * 9u + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                c = uint16_t(m | (m >> 16));
+                a16 = std::max(1u, a16 * 11u / 16u);
+            }
+            if (a16 >= 16u) drow[px] = c;
+            else blendPixel(drow[px], c, a16);
+        }
+    }
+}
+
+static void drawCharmShelfCard(uint16_t *p, float time, int x, const Scene *scene, uint8_t sceneryTab = 0) {
     const uint16_t ink = rgb(39, 47, 78);
     const uint16_t cream = rgb(255, 250, 236);
     const uint16_t mint = rgb(168, 236, 206);
-    const uint16_t dimBg = rgb(224, 234, 236);
+    const uint16_t softAqua = rgb(214, 244, 246);
+    const uint16_t dimBg = rgb(228, 236, 238);
     const uint16_t tealSub = rgb(44, 112, 128);
+    const uint16_t greenAct = rgb(28, 114, 92);
     const uint16_t dimInk = rgb(124, 146, 156);
-    const uint8_t eq = scene ? scene->equippedCharm : 0;
+    const uint16_t goldFill = rgb(255, 232, 152);
+    const uint8_t tab = sceneryTab <= 2 ? sceneryTab : 0;
 
     roundedCard(p, x + 10, 40, 300, 163, 12, ink);
     roundedCard(p, x + 12, 42, 296, 159, 10, cream);
-    drawLabel(p, x + 20, 48, guide_text::charmTip, tealSub);
-    // Top-right [不摆放] quick clear pill
-    roundedCard(p, x + 224, 45, 76, 22, 8, ink);
-    roundedCard(p, x + 226, 47, 72, 18, 6, eq == 0 ? mint : rgb(236, 242, 242));
-    drawLabel(p, x + 226 + (72 - guide_text::charmNone.w) / 2,
-              47 + (18 - guide_text::charmNone.h) / 2, guide_text::charmNone, ink);
 
-    const guide_text::Label *names[SeabedCharmCount] = {
+    // Top row: 3 sub-tab pills [伙伴] [造景] [挂件] + right [随机搭配] button!
+    const guide_text::Label *subTabs[3] = {
+        &guide_text::scnTabCritter, &guide_text::scnTabProp, &guide_text::scnTabCharm
+    };
+    for (int t = 0; t < 3; ++t) {
+        const int tx = x + 16 + t * 65;
+        const bool isAct = (t == int(tab));
+        roundedCard(p, tx, 45, 61, 21, 7, isAct ? rgb(46, 146, 124) : ink);
+        roundedCard(p, tx + 2, 47, 57, 17, 5, isAct ? mint : rgb(236, 244, 244));
+        drawLabel(p, tx + 2 + (57 - int(subTabs[t]->w)) / 2,
+                  47 + (17 - int(subTabs[t]->h)) / 2, *subTabs[t], isAct ? ink : tealSub);
+    }
+    roundedCard(p, x + 220, 45, 84, 21, 7, ink);
+    roundedCard(p, x + 222, 47, 80, 17, 5, goldFill);
+    drawLabel(p, x + 222 + (80 - int(guide_text::scnBtnRand.w)) / 2,
+              47 + (17 - int(guide_text::scnBtnRand.h)) / 2, guide_text::scnBtnRand, ink);
+
+    // Middle 2x2 Big Item Cards (each 138x46px with real hand-painted sprite medallion!)
+    const guide_text::Label *critterNames[4] = {
+        &guide_text::scnCrab, &guide_text::scnHermit, &guide_text::scnSnail, &guide_text::scnEels
+    };
+    const guide_text::Label *propNames[4] = {
+        &guide_text::scnClam, &guide_text::scnAnemone, &guide_text::scnChest, &guide_text::scnAirStone
+    };
+    const guide_text::Label *charmNames[SeabedCharmCount] = {
         &guide_text::charmStar, &guide_text::charmShell,
         &guide_text::charmClover, &guide_text::charmBottle,
     };
-    const guide_text::Label *locks[SeabedCharmCount] = {
+    const guide_text::Label *charmLocks[SeabedCharmCount] = {
         &guide_text::charmLock0, &guide_text::charmLock1,
         &guide_text::charmLock2, &guide_text::charmLock3,
     };
-    for (int i = 0; i < SeabedCharmCount; ++i) {
-        const bool unlocked = scene && scene->isCharmUnlocked(uint8_t(i));
-        const bool active = eq == uint8_t(i + 1);
+    for (int i = 0; i < 4; ++i) {
         const int col = i % 2, row = i / 2;
         const int bx = x + 18 + col * 146;
-        const int by = 78 + row * 56;
-        roundedCard(p, bx, by, 136, 48, 10, active ? rgb(46, 146, 124) : ink);
-        roundedCard(p, bx + 2, by + 2, 132, 44, 8, active ? mint : unlocked ? rgb(214, 244, 246) : dimBg);
-        // Mini charm preview on left half of each shelf card!
-        const int icx = bx + 26, icy = by + 24;
-        ellipse(p, icx, icy, 15, 15, active ? rgb(240, 255, 246) : cream);
-        if (unlocked) {
-            if (i < 3) drawBottleCharm(p, icx, icy, uint8_t(i), 16, 2);
-            else drawWonderSprite(p, wonder_sprites::bottle, icx, icy, false, 16, 0, 0, 0, 0, 0);
+        const int by = 71 + row * 52;
+        bool unlocked = true;
+        bool active = false;
+        const guide_text::Label *title = nullptr;
+        if (tab == 0) {
+            title = critterNames[i];
+            active = !scene || scene->propEnabled(uint8_t(1u << i));
+        } else if (tab == 1) {
+            title = propNames[i];
+            active = !scene || scene->propEnabled(uint8_t(1u << (4 + i)));
         } else {
-            drawQuestionMark(p, icx, icy);
+            title = charmNames[i];
+            unlocked = scene && scene->isCharmUnlocked(uint8_t(i));
+            active = scene && scene->isCharmEquipped(uint8_t(i));
         }
-        drawLabel(p, bx + 47, by + 8, *names[i], unlocked ? ink : dimInk);
-        if (!unlocked) {
-            // Accurate real per-charm unlock condition!
-            drawLabel(p, bx + 47, by + 26, *locks[i], dimInk);
-        } else if (active) {
-            drawStarBadge(p, bx + 53, by + 32, true);
-            drawLabel(p, bx + 62, by + 26, guide_text::charmPlaced, rgb(28, 114, 92));
+        roundedCard(p, bx, by, 138, 46, 10, active ? rgb(46, 146, 124) : ink);
+        roundedCard(p, bx + 2, by + 2, 134, 42, 8, active ? mint : (unlocked ? (tab == 2 ? softAqua : dimBg) : dimBg));
+        const int icx = bx + 24, icy = by + 23;
+        ellipse(p, icx, icy, 14, 14, active ? rgb(242, 255, 248) : cream);
+        if (tab == 0) {
+            if (i == 0) drawScaledSpriteThumb(p, prop_sprites::crab.pixels, prop_sprites::crab.width, prop_sprites::crab.height, icx, icy, 24, !active);
+            else if (i == 1) drawScaledSpriteThumb(p, v4_sprites::hermit_crab.pixels, v4_sprites::hermit_crab.width, v4_sprites::hermit_crab.height, icx, icy, 24, !active);
+            else if (i == 2) drawScaledSpriteThumb(p, v4_sprites::golden_snail.pixels, v4_sprites::golden_snail.width, v4_sprites::golden_snail.height, icx, icy, 23, !active);
+            else drawScaledSpriteThumb(p, v4_sprites::eel_striped.pixels, v4_sprites::eel_striped.width, v4_sprites::eel_striped.height, icx, icy, 24, !active);
+        } else if (tab == 1) {
+            if (i == 0) drawScaledSpriteThumb(p, prop_sprites::clam_open.pixels, prop_sprites::clam_open.width, prop_sprites::clam_open.height, icx, icy, 24, !active);
+            else if (i == 1) drawScaledSpriteThumb(p, v4_sprites::anemone.pixels, v4_sprites::anemone.width, v4_sprites::anemone.height, icx, icy, 23, !active);
+            else if (i == 2) drawScaledSpriteThumb(p, v4_sprites::treasure_chest.pixels, v4_sprites::treasure_chest.width, v4_sprites::treasure_chest.height, icx, icy, 23, !active);
+            else drawScaledSpriteThumb(p, v4_sprites::air_stone.pixels, v4_sprites::air_stone.width, v4_sprites::air_stone.height, icx, icy, 24, !active);
         } else {
-            drawLabel(p, bx + 47, by + 26, guide_text::charmTapPut, tealSub);
+            if (unlocked) {
+                if (i == 0) drawScaledSpriteThumb(p, v4_sprites::charm_starfish.pixels, v4_sprites::charm_starfish.width, v4_sprites::charm_starfish.height, icx, icy, 22, !active);
+                else if (i == 1) drawScaledSpriteThumb(p, v4_sprites::charm_scallop.pixels, v4_sprites::charm_scallop.width, v4_sprites::charm_scallop.height, icx, icy, 22, !active);
+                else if (i == 2) drawScaledSpriteThumb(p, v4_sprites::charm_clover.pixels, v4_sprites::charm_clover.width, v4_sprites::charm_clover.height, icx, icy, 22, !active);
+                else drawWonderSprite(p, wonder_sprites::bottle, icx, icy, false, active ? 16 : 11, 0, 0, 0, 0, 0);
+            } else {
+                drawQuestionMark(p, icx, icy);
+            }
+        }
+        drawLabel(p, bx + 45, by + 7, *title, unlocked ? (active ? ink : (tab == 2 ? ink : tealSub)) : dimInk);
+        if (!unlocked) {
+            drawLabel(p, bx + 45, by + 25, *charmLocks[i], dimInk);
+        } else if (active) {
+            drawStarBadge(p, bx + 51, by + 31, true);
+            const auto &stLbl = (tab == 2) ? guide_text::charmPlaced : guide_text::badgeInTank;
+            drawLabel(p, bx + 60, by + 25, stLbl, greenAct);
+        } else {
+            const auto &stLbl = (tab == 2) ? guide_text::charmTapPut : guide_text::scnHidden;
+            drawLabel(p, bx + 45, by + 25, stLbl, tab == 2 ? tealSub : dimInk);
         }
     }
+
+    // Bottom control row inside card: Left [每日随机:开/关] + Right [极简留白/全部请出] (or [清空挂件] on 挂件 tab)!
+    const bool autoRot = !scene || scene->dailySceneryRotateEnabled();
+    roundedCard(p, x + 18, 176, 144, 21, 7, autoRot ? rgb(46, 146, 124) : ink);
+    roundedCard(p, x + 20, 178, 140, 17, 5, autoRot ? rgb(196, 244, 218) : dimBg);
+    const auto &rotLbl = autoRot ? guide_text::scnAutoOn : guide_text::scnAutoOff;
+    drawLabel(p, x + 20 + (140 - int(rotLbl.w)) / 2, 178 + (17 - int(rotLbl.h)) / 2, rotLbl, autoRot ? greenAct : dimInk);
+
+    const bool allPropsOn = !scene || scene->propMask() == Scene::AllSeabedPropsMask;
+    const bool anyCharm = scene && scene->equippedCharms() != 0;
+    const auto &rightLbl = (tab == 2) ? guide_text::scnClearCharm
+                         : (allPropsOn ? guide_text::scnMinimal : guide_text::scnAllShow);
+    const uint16_t rightBg = (tab == 2) ? (anyCharm ? rgb(252, 218, 224) : dimBg)
+                           : (allPropsOn ? rgb(246, 232, 214) : softAqua);
+    roundedCard(p, x + 170, 176, 132, 21, 7, ink);
+    roundedCard(p, x + 172, 178, 128, 17, 5, rightBg);
+    drawLabel(p, x + 172 + (128 - int(rightLbl.w)) / 2, 178 + (17 - int(rightLbl.h)) / 2, rightLbl,
+              (tab == 2 && !anyCharm) ? dimInk : ink);
     (void)time;
 }
 
@@ -2295,9 +2396,9 @@ void drawPhoneStudioOverlay(uint16_t *p, float time, const char *urlText, const 
 }
 
 static void drawGuidePage(uint16_t *p, unsigned page, float time, int x,
-                          const Scene *scene, float previewReact, int8_t selectedWonder) {
+                          const Scene *scene, float previewReact, int8_t selectedWonder, uint8_t sceneryTab = 0) {
     if (page == WonderScrapbookPage) { drawWonderScrapbookCard(p, time, x, scene, selectedWonder); return; }
-    if (page == CharmShelfPage) { drawCharmShelfCard(p, time, x, scene); return; }
+    if (page == CharmShelfPage) { drawCharmShelfCard(p, time, x, scene, sceneryTab); return; }
     if (page == ArchivePage) { drawArchiveCard(p, time, x, scene); return; }
     const int hSlot = hiddenSlotForSpecies(page);
     const bool unlocked = hSlot < 0 || (scene && scene->isUnlocked(page));
@@ -2312,7 +2413,7 @@ static unsigned wrapGuidePage(int page) {
 
 void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
                    const Scene *scene, float previewReact, int8_t selectedWonder,
-                   uint8_t albumCount, bool gridOpen) {
+                   uint8_t albumCount, bool gridOpen, uint8_t sceneryTab) {
     static_assert(sizeof(guide_text::cards) / sizeof(guide_text::cards[0]) == TotalSpeciesCount);
     if (page >= GuidePageCount) return;
     const uint16_t ink = rgb(39, 47, 78);
@@ -2431,10 +2532,10 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
     const unsigned left = wrapGuidePage(rawLeft);
     const float fraction = cursor - rawLeft;
     const int offset = -lroundf(fraction * W);
-    drawGuidePage(p, left, time, offset, scene, left == page ? previewReact : 0.0f, selectedWonder);
+    drawGuidePage(p, left, time, offset, scene, left == page ? previewReact : 0.0f, selectedWonder, sceneryTab);
     if (offset != 0) {
         const unsigned rightPage = wrapGuidePage(rawLeft + 1);
-        drawGuidePage(p, rightPage, time, offset + W, scene, rightPage == page ? previewReact : 0.0f, selectedWonder);
+        drawGuidePage(p, rightPage, time, offset + W, scene, rightPage == page ? previewReact : 0.0f, selectedWonder, sceneryTab);
     }
 
     // Bottom navigation pills, crisp real page number (e.g. "1/18"), & 18 color-coded page dots!
@@ -2726,7 +2827,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V26.1 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V27.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

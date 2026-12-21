@@ -742,6 +742,7 @@ static void pollTouch() {
     audio.setVolume(scene.volume());
     audio.setAmbientMode(scene.ambientMode());
     audio.setTheme(scene.theme());
+    audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
     if (progressReady) {
       progressStore.putUChar("theme", static_cast<uint8_t>(scene.theme()));
       progressStore.putUChar("amb_mode", static_cast<uint8_t>(scene.ambientMode()));
@@ -758,6 +759,7 @@ static void pollTouch() {
     audio.setVolume(scene.volume());
     audio.setAmbientMode(scene.ambientMode());
     audio.setTheme(scene.theme());
+    audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
     if (progressReady) {
       progressStore.putUChar("theme", static_cast<uint8_t>(scene.theme()));
       progressStore.putUChar("amb_mode", static_cast<uint8_t>(scene.ambientMode()));
@@ -848,9 +850,27 @@ static void pollTouch() {
       Serial.printf("rtc saved %02u:%02u ok=%d\n", h, m, ok);
     }
   } else if (action == Action::SelectCharm) {
-    if (scene.equipCharm(guide.chosenCharmSlot())) {
-      Serial.printf("aquarium charm equipped=%u\n", scene.equippedCharm);
+    const uint8_t slot = guide.chosenCharmSlot();
+    const bool ok = (slot == 0) ? scene.equipCharm(0) : scene.toggleCharm(uint8_t(slot - 1u));
+    if (ok) {
+      Serial.printf("aquarium charms mask=0x%x eq=%u\n", scene.equippedCharms(), scene.equippedCharm);
     }
+  } else if (action == Action::ToggleSceneryProp) {
+    if (scene.toggleProp(guide.chosenSceneryProp())) {
+      audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
+      Serial.printf("aquarium scenery prop=%u mask=0x%02x\n", guide.chosenSceneryProp(), scene.propMask());
+    }
+  } else if (action == Action::RandomizeScenery) {
+    scene.randomizeSceneryOnly(true);
+    audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
+    Serial.printf("aquarium scenery randomized props=0x%02x charms=0x%x\n", scene.propMask(), scene.equippedCharms());
+  } else if (action == Action::ToggleDailyScenery) {
+    const bool en = scene.toggleDailySceneryRotate();
+    Serial.printf("aquarium daily_scenery_rotate=%d\n", en ? 1 : 0);
+  } else if (action == Action::ToggleAllScenery) {
+    scene.toggleAllOrMinimalScenery();
+    audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
+    Serial.printf("aquarium scenery bulk props=0x%02x charms=0x%x\n", scene.propMask(), scene.equippedCharms());
   } else if (action == Action::GuideInvite) {
     if (scene.toggleSpeciesInTank(guide.page())) {
       guide.triggerPreviewReact();
@@ -1101,6 +1121,11 @@ static bool loadProgress() {
       progressStore.getBytes("eco_v1", ecoRec, sizeof(ecoRec)) == sizeof(ecoRec)) {
     aquarium::restoreEco(scene, ecoRec);
   }
+  aquarium::SceneryStateRecord scnRec{};
+  if (progressStore.getBytesLength("scenery") == sizeof(scnRec) &&
+      progressStore.getBytes("scenery", scnRec, sizeof(scnRec)) == sizeof(scnRec)) {
+    aquarium::restoreSceneryState(scene, scnRec);
+  }
   const size_t size = progressStore.getBytesLength("progress");
   aquarium::ProgressRecord record{};
   if (size == sizeof(record)) {
@@ -1113,7 +1138,7 @@ static bool loadProgress() {
 }
 
 static void saveProgressIfDue(uint32_t now) {
-  if (!progressReady || (!progressDirty && !scene.collectionDirty && !scene.wonderDirty && !scene.statsDirty && !scene.layoutDirty && !scene.lastFedDirty && !scene.lastPearlDirty && !scene.digestStampDirty && !scene.pinnedDirty && !scene.dailyGoalsDirty && !scene.hatsDirty && !scene.bottleNotesDirty && !scene.nicknamesDirty && !scene.badgesDirty && !scene.ecoDirty && !scene.nightlightToneDirty && !scene.focusWeekDirty) || now - lastSaveMs < 10000) return;
+  if (!progressReady || (!progressDirty && !scene.collectionDirty && !scene.wonderDirty && !scene.statsDirty && !scene.layoutDirty && !scene.sceneryDirty && !scene.lastFedDirty && !scene.lastPearlDirty && !scene.digestStampDirty && !scene.pinnedDirty && !scene.dailyGoalsDirty && !scene.hatsDirty && !scene.bottleNotesDirty && !scene.nicknamesDirty && !scene.badgesDirty && !scene.ecoDirty && !scene.nightlightToneDirty && !scene.focusWeekDirty) || now - lastSaveMs < 10000) return;
   lastSaveMs = now;
   if (progressDirty) {
     aquarium::ProgressRecord record;
@@ -1235,6 +1260,13 @@ static void saveProgressIfDue(uint32_t now) {
     aquarium::encodeFocusWeek(scene, fwRec);
     if (progressStore.putBytes("focus_7d", fwRec, sizeof(fwRec)) == sizeof(fwRec)) {
       scene.focusWeekDirty = false;
+    }
+  }
+  if (scene.sceneryDirty) {
+    aquarium::SceneryStateRecord scnRec{};
+    aquarium::encodeSceneryState(scene, scnRec);
+    if (progressStore.putBytes("scenery", scnRec, sizeof(scnRec)) == sizeof(scnRec)) {
+      scene.sceneryDirty = false;
     }
   }
 }
@@ -1540,7 +1572,7 @@ static void performPhoneStudio() {
     audio.resume(scene.isMuted());
     audio.setVolume(scene.volume());
     audio.setAmbientMode(scene.ambientMode());
-    audio.setAirStoneLevel(scene.airStoneLevel());
+    audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
     return;
   }
   // Ensure we always have at least 1 gorgeous snapshot in the 6-photo Polaroid gallery!
@@ -1603,7 +1635,7 @@ static void performPhoneStudio() {
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
     char js[960];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V26.1\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V27.0\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,\"roster\":[",
@@ -1993,7 +2025,7 @@ static void performPhoneStudio() {
   audio.setVolume(scene.volume());
   audio.setAmbientMode(scene.ambientMode());
   audio.setTheme(scene.theme());
-  audio.setAirStoneLevel(scene.airStoneLevel());
+  audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
   if (remoteCmd == "juke" && audioPackReadyFlag) {
     loadJukeboxTrackNow(jukeTrackIdx, true);
   } else if (remoteCmd == "sfx" && audioPackReadyFlag) {
@@ -2063,6 +2095,7 @@ static void performSoftCacheReset() {
     progressStore.remove("badges_m");
     progressStore.remove("wishes_c");
     progressStore.remove("eco_v1");
+    progressStore.remove("scenery");
   }
   // Construct directly in global BSS storage via placement-new to avoid pinning a ~5.5 KB temporary Scene on stack!
   new (&scene) aquarium::Scene(esp_random());
@@ -2079,6 +2112,7 @@ static void performSoftCacheReset() {
   scene.wonderDirty = false;
   scene.statsDirty = false;
   scene.layoutDirty = false;
+  scene.sceneryDirty = false;
   scene.pinnedDirty = false;
   scene.dailyGoalsDirty = false;
   scene.lastFedDirty = false;
@@ -2089,7 +2123,7 @@ static void performSoftCacheReset() {
   audio.setVolume(scene.volume());
   audio.setAmbientMode(scene.ambientMode());
   audio.setTheme(scene.theme());
-  audio.setAirStoneLevel(scene.airStoneLevel());
+  audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
   if (!scene.isMuted() && scene.volume() > 0) audio.play(aquarium::SoundEvent::ChimeBell);
   Serial.printf("aquarium soft cache reset! fish=%u meals=%lu unlocked=0x%x days=%u wifi=%s\n",
                 scene.fishCount(), (unsigned long)scene.meals, scene.unlockedHidden,
@@ -2183,7 +2217,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V26.1\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V27.0\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
@@ -2372,6 +2406,10 @@ static void flushAllStateNow() {
   aquarium::encodeFocusWeek(scene, fwRec);
   progressStore.putBytes("focus_7d", fwRec, sizeof(fwRec));
   scene.focusWeekDirty = false;
+  aquarium::SceneryStateRecord scnRec{};
+  aquarium::encodeSceneryState(scene, scnRec);
+  progressStore.putBytes("scenery", scnRec, sizeof(scnRec));
+  scene.sceneryDirty = false;
   progressStore.putUChar("juke_tr", jukeTrackIdx);
   saveBottleNotesNow();
   saveFishNicknamesNow();
@@ -2560,7 +2598,7 @@ void setup() {
   audio.setNightAmbience(scene.isQuiet() || scene.isLateNightAwake());
   audio.setRainLevel(scene.rainAudioLevel());
   audio.setWhalePresence(scene.whaleAudioPresence());
-  audio.setAirStoneLevel(scene.airStoneLevel());
+  audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
 
   // Render accurate Frame 1 seamlessly replacing the 90% boot progress card, then ease brightness smoothly to target!
   const auto pwr = power.status();
@@ -2647,7 +2685,7 @@ void loop() {
       if (!guide.overlayOpen()) scene.greetOwnerOnWake();
       const auto pwr = power.status();
       if (frame) {
-        if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened());
+        if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened(), guide.sceneryTab());
         else if (guide.settingsOpened()) aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac());
         else aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup());
         LCD_DrawLandscape(frame);
@@ -2684,7 +2722,7 @@ void loop() {
           audio.setVolume(scene.isManualMuted() ? 0 : std::max<uint8_t>(scene.storedVolume(), 48));
           audio.setAmbientMode(scene.ambientMode());
           audio.setTheme(scene.theme());
-          audio.setAirStoneLevel(scene.airStoneLevel());
+          audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
           lastFrameUs = micros();
           return;
         }
@@ -2711,7 +2749,7 @@ void loop() {
           if (!guide.overlayOpen()) scene.greetOwnerOnWake();
           const auto pwr = power.status();
           if (frame) {
-            if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened());
+            if (guide.opened()) aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened(), guide.sceneryTab());
             else if (guide.settingsOpened()) aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac());
             else aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup());
             LCD_DrawLandscape(frame);
@@ -2990,7 +3028,7 @@ void loop() {
   audio.setNightAmbience(scene.isQuiet() || scene.isLateNightAwake());
   audio.setRainLevel(scene.rainAudioLevel());
   audio.setWhalePresence(scene.whaleAudioPresence());
-  audio.setAirStoneLevel(scene.airStoneLevel());
+  audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
   for (;;) {
     aquarium::SoundEvent ev = aquarium::SoundEvent::None;
     float pan = 0.0f;
@@ -3149,7 +3187,7 @@ void loop() {
     av.clockMinutes = rtcMinutes;
     aquarium::drawPolaroidAlbum(frame, av, scene.time);
   } else if (guide.opened()) {
-    aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened());
+    aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened(), guide.sceneryTab());
   } else if (guide.settingsOpened()) {
     aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac(), guide.touchShutdownHold());
   } else {

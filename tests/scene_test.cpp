@@ -1128,13 +1128,15 @@ static void testUpgradesCacheClockAndScrapbook() {
     assert(scrapbook.replayWonder(0) && scrapbook.activeWonder() == WonderType::Whale);
     assert(!scrapbook.replayWonder(2)); // unseen submarine cannot be replayed yet
 
-    // Guide Page 17 (CharmShelfPage) charm selection.
+    // Guide Page 23 (CharmShelfPage -> v27.0 Scenery Studio): switch to 挂件 sub-tab & verify charm selection + clear!
     ui.setPage(CharmShelfPage);
-    assert(tapPt({86, 102}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 1);
-    assert(tapPt({234, 102}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 2);
-    assert(tapPt({86, 160}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 3);
-    assert(tapPt({234, 160}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 4);
-    assert(tapPt({260, 56}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 0);
+    assert(tapPt({178, 55}) == FishGuide::Action::None && ui.sceneryTab() == 2);
+    assert(tapPt({86, 94}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 1);
+    assert(tapPt({234, 94}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 2);
+    assert(tapPt({86, 146}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 3);
+    assert(tapPt({234, 146}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 4);
+    assert(tapPt({236, 186}) == FishGuide::Action::SelectCharm && ui.chosenCharmSlot() == 0);
+    assert(tapPt({260, 55}) == FishGuide::Action::RandomizeScenery);
 
     // Smoke-render Settings Tab 1 & Guide Pages 16 & 17.
     PowerStatus ps{3.96f, 75, true, true, false, false, 0.0f};
@@ -6559,4 +6561,168 @@ static void testV261SantaHatHeadAndChinanago() {
     assert(countSantaRed(guidePx, 246, 276, 52, 82) >= 16);
 }
 
-int main(){testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV270SceneryStudioMultiCharm() {
+    using namespace aquarium;
+    // 1. Multi-Charm simultaneous placement (all 4 at once!), independent free drag & gravity drop, & per-charm tap toggle!
+    {
+        Scene s(2701u);
+        s.setQuiet(false, true);
+        assert(s.dailySceneryRotateEnabled()); // User requested: default ON!
+        assert(s.propMask() == Scene::AllSeabedPropsMask);
+        for (uint8_t i = 0; i < SeabedCharmCount; ++i) s.unlockCharm(i);
+        // Place all 4 charms simultaneously via toggleCharm!
+        for (uint8_t i = 0; i < SeabedCharmCount; ++i) assert(s.toggleCharm(i));
+        assert(s.equippedCharms() == 0x0Fu);
+        // Let newly dropped charms settle to the sand bed
+        for (int k = 0; k < 40; ++k) s.step(0.05f);
+        for (uint8_t i = 0; i < SeabedCharmCount; ++i) {
+            assert(!s.charmItemSettling(i) && std::fabs(s.charmItemY(i) - 224.0f) < 1.0f);
+        }
+        // Drag charm #2 (Clover) high into water & release -> drops cleanly back to sand bed while keeping new X!
+        s.activeFishCount = 0;
+        const float c2x0 = s.charmItemX(2), c2y0 = s.charmItemY(2);
+        AquariumDragGesture dg;
+        TouchPoint p0{int(c2x0), int(c2y0)};
+        TouchPoint pHigh{180, 90};
+        assert(dg.sample(s, &p0, true, 100));
+        assert(dg.sample(s, &pHigh, true, 160) && dg.dragging() && s.draggedCharmIndex() == 2);
+        assert(s.charmItemY(2) < 120.0f);
+        for (int r = 0; r < 3; ++r) dg.sample(s, nullptr, true, 200 + r * 10);
+        assert(s.draggedCharmIndex() < 0 && s.charmItemSettling(2));
+        for (int k = 0; k < 70; ++k) s.step(0.05f);
+        assert(!s.charmItemSettling(2) && std::fabs(s.charmItemY(2) - 224.0f) < 1.0f);
+        assert(std::fabs(s.charmItemX(2) - 180.0f) <= 20.0f);
+        // Also drag charm #3 (Mini Bottle) independently without moving charm #2!
+        const float c2FinalX = s.charmItemX(2);
+        TouchPoint b0{int(s.charmItemX(3)), int(s.charmItemY(3))};
+        TouchPoint bHigh{64, 100};
+        assert(dg.sample(s, &b0, true, 400));
+        assert(dg.sample(s, &bHigh, true, 460) && dg.dragging() && s.draggedCharmIndex() == 3);
+        for (int r = 0; r < 3; ++r) dg.sample(s, nullptr, true, 500 + r * 10);
+        for (int k = 0; k < 70; ++k) s.step(0.05f);
+        assert(std::fabs(s.charmItemX(2) - c2FinalX) < 0.5f);
+        assert(std::fabs(s.charmItemX(3) - 64.0f) <= 20.0f);
+        // Tap charm #0 (Starfish) & charm #3 (Mini Bottle) independently!
+        assert(s.tapCharm(s.charmItemX(0), s.charmItemY(0)));
+        assert(s.activeCharmAnimKind() == 1);
+        // Toggle off charm #1 while others remain placed!
+        assert(s.toggleCharm(1));
+        assert(!s.isCharmEquipped(1) && s.isCharmEquipped(0) && s.isCharmEquipped(2) && s.isCharmEquipped(3));
+    }
+
+    // 2. Toggle all 8 seabed critters/props off/on cleanly + verify hidden props ignore touch/drag!
+    {
+        Scene s(2702u);
+        s.setQuiet(false, true);
+        s.activeFishCount = 0;
+        assert(s.crabAtTouch(s.crabPositionX(), s.crabPositionY() - 6.0f));
+        assert(s.toggleProp(0)); // Hide Crab
+        assert(!s.propEnabled(Scene::PropCrab));
+        assert(!s.crabAtTouch(s.crabPositionX(), s.crabPositionY() - 6.0f));
+        assert(!s.tapCrab(s.crabPositionX(), s.crabPositionY() - 6.0f));
+        assert(s.toggleProp(2)); // Hide Snail
+        assert(!s.snailAtTouch(s.snailPositionX(), s.snailPositionY()));
+        assert(s.toggleProp(3)); // Hide Garden Eels
+        assert(!s.gardenEelAtTouch(s.gardenEelX(1), 214.0f));
+        assert(s.toggleProp(4)); // Hide Clam
+        assert(!s.clamAtTouch(s.clamPositionX(), s.clamPositionY() - 10.0f));
+        assert(s.toggleProp(5)); // Hide Anemone
+        assert(!s.anemoneAtTouch(s.anemonePositionX(), s.anemonePositionY() - 8.0f));
+        assert(s.toggleProp(6)); // Hide Chest
+        assert(!s.chestAtTouch(s.chestPositionX(), s.chestPositionY() - 8.0f));
+        assert(s.toggleProp(7)); // Hide AirStone
+        assert(!s.airStoneAtTouch(s.airStonePositionX(), s.airStonePositionY() - 4.0f));
+        // ToggleAll -> All 8 ON, then ToggleAll again -> Minimalist 0!
+        s.toggleAllOrMinimalScenery();
+        assert(s.propMask() == Scene::AllSeabedPropsMask);
+        s.toggleAllOrMinimalScenery();
+        assert(s.propMask() == 0 && s.equippedCharms() == 0);
+        // Permanent cave & foreground grass stay completely active even in minimalist mode!
+        assert(s.cavePositionX() > 0 && s.grassPositionX(0) > 0 && s.grassPositionX(1) > 0);
+        std::vector<uint16_t> px(W * H, 0);
+        s.draw(px.data());
+    }
+
+    // 3. Airy Randomizer (without touching fish/theme) + Daily Auto-Rotate on cross-day calendar date!
+    {
+        Scene s(2703u);
+        for (uint8_t i = 0; i < SeabedCharmCount; ++i) s.unlockCharm(i);
+        const TankTheme t0 = s.theme();
+        const uint8_t sp0 = s.fish[0].species;
+        s.randomizeSceneryOnly(true);
+        assert(s.theme() == t0 && s.fish[0].species == sp0); // Fish & theme untouched!
+        const int critCnt = __builtin_popcount(s.propMask() & 0x0Fu);
+        const int propCnt = __builtin_popcount((s.propMask() >> 4) & 0x0Fu);
+        assert(critCnt == 2 && (propCnt == 2 || propCnt == 3));
+        assert(s.equippedCharms() != 0);
+
+        // Cross-day date change triggers automatic daily rotation when enabled!
+        s.applyCalendarDate({2026, 12, 21});
+        s.setPropMask(Scene::AllSeabedPropsMask, false);
+        assert(s.dailySceneryRotateEnabled());
+        s.applyCalendarDate({2026, 12, 22});
+        assert(s.propMask() != Scene::AllSeabedPropsMask); // Automatically refreshed into an airy combo!
+
+        // When disabled, cross-day does NOT modify user's custom mask!
+        s.setDailySceneryRotate(false);
+        s.setPropMask(Scene::PropCrab | Scene::PropClam, false);
+        s.applyCalendarDate({2026, 12, 23});
+        assert(s.propMask() == (Scene::PropCrab | Scene::PropClam));
+    }
+
+    // 4. SceneryStateRecord NVS serialization + JSON Backup round-trip + UI 3-sub-tab touch & render!
+    {
+        Scene s(2704u);
+        for (uint8_t i = 0; i < SeabedCharmCount; ++i) s.unlockCharm(i);
+        s.setPropMask(Scene::PropCrab | Scene::PropEels | Scene::PropAnemone, true);
+        s.setEquippedCharmsMask(0x0Bu, true); // Charms 0, 1, 3 placed!
+        s.setDailySceneryRotate(false, true);
+        s.setCharmItemX(0, 62.0f);
+        s.setCharmItemX(3, 274.0f);
+
+        SceneryStateRecord rec{};
+        encodeSceneryState(s, rec);
+        Scene dst(2705u);
+        for (uint8_t i = 0; i < SeabedCharmCount; ++i) dst.unlockCharm(i);
+        assert(restoreSceneryState(dst, rec));
+        assert(dst.propMask() == s.propMask());
+        assert(dst.equippedCharms() == 0x0Bu);
+        assert(!dst.dailySceneryRotateEnabled());
+        assert(std::fabs(dst.charmItemX(0) - 62.0f) < 1.0f && std::fabs(dst.charmItemX(3) - 274.0f) < 1.0f);
+
+        char js[1024]{};
+        assert(encodeBackupJson(s, js, sizeof(js)) > 200);
+        Scene dstJ(2706u);
+        assert(restoreBackupJson(dstJ, js));
+        assert(dstJ.propMask() == s.propMask() && dstJ.equippedCharms() == 0x0Bu && !dstJ.dailySceneryRotateEnabled());
+
+        // UI 3-tab navigation & smoke render across all 3 sub-tabs!
+        FishGuide g;
+        g.setPage(CharmShelfPage);
+        uint32_t t = 100;
+        auto tapG = [&](int x, int y) {
+            TouchPoint pt{x, y};
+            g.sample(&pt, t += 30);
+            g.sample(nullptr, t += 20);
+            g.sample(nullptr, t += 20);
+            return g.sample(nullptr, t += 20);
+        };
+        TouchPoint openBook{299, 22};
+        g.sample(&openBook, 10); g.sample(nullptr, 30); g.sample(nullptr, 50); g.sample(nullptr, 70);
+        g.setPage(CharmShelfPage);
+        assert(g.sceneryTab() == 0);
+        assert(tapG(86, 94) == FishGuide::Action::ToggleSceneryProp && g.chosenSceneryProp() == 0);
+        assert(tapG(112, 55) == FishGuide::Action::None && g.sceneryTab() == 1);
+        assert(tapG(234, 146) == FishGuide::Action::ToggleSceneryProp && g.chosenSceneryProp() == 7);
+        assert(tapG(90, 186) == FishGuide::Action::ToggleDailyScenery);
+        assert(tapG(236, 186) == FishGuide::Action::ToggleAllScenery);
+        assert(tapG(178, 55) == FishGuide::Action::None && g.sceneryTab() == 2);
+        assert(tapG(86, 94) == FishGuide::Action::SelectCharm && g.chosenCharmSlot() == 1);
+        std::vector<uint16_t> fb(W * H, 0);
+        for (uint8_t st = 0; st < 3; ++st) {
+            drawFishGuide(fb.data(), CharmShelfPage, 1.5f, -999, &s, 0.0f, -1, 0, false, st);
+        }
+    }
+}
+
+int main(){testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

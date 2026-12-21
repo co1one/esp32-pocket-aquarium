@@ -146,7 +146,15 @@ int main(int argc, char **argv) {
         else if (action == Action::ClockMinDec) editClockMin = (editClockMin / 60) * 60 + ((editClockMin % 60 + 59) % 60);
         else if (action == Action::ClockMinInc) editClockMin = (editClockMin / 60) * 60 + ((editClockMin % 60 + 1) % 60);
         else if (action == Action::SaveClockTime) { simClockMin = editClockMin; scene.applyClockMinutes(simClockMin, false); }
-        else if (action == Action::SelectCharm) scene.equipCharm(guide.chosenCharmSlot());
+        else if (action == Action::SelectCharm) {
+            const uint8_t slot = guide.chosenCharmSlot();
+            if (slot == 0) scene.equipCharm(0);
+            else scene.toggleCharm(uint8_t(slot - 1u));
+        }
+        else if (action == Action::ToggleSceneryProp) scene.toggleProp(guide.chosenSceneryProp());
+        else if (action == Action::RandomizeScenery) scene.randomizeSceneryOnly(true);
+        else if (action == Action::ToggleDailyScenery) scene.toggleDailySceneryRotate();
+        else if (action == Action::ToggleAllScenery) scene.toggleAllOrMinimalScenery();
         else if (action == Action::GuideInvite) {
             if (scene.toggleSpeciesInTank(guide.page())) guide.triggerPreviewReact();
         } else if (action == Action::GuidePoke && scene.isUnlocked(guide.page())) {
@@ -238,7 +246,7 @@ int main(int argc, char **argv) {
             dv.fps = 60.0f; dv.touchOk = true; dv.usbPowered = true; dv.vbat = 4.18f; dv.batPct = 99;
             aquarium::drawDiagnosticsCard(pixels.data(), dv, scene.time);
         } else if (guide.opened()) {
-            aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), 0, guide.guideGridOpened());
+            aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), 0, guide.guideGridOpened(), guide.sceneryTab());
         } else if (guide.settingsOpened()) {
             aquarium::drawSettingsMenu(pixels.data(), scene, simPower, guide.settingsTab(), editClockMin,
                                        guide.clearCacheStage(), guide.clearCacheTimeFrac(), guide.touchShutdownHold());

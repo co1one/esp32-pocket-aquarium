@@ -101,7 +101,8 @@ inline bool restoreWonders(Scene &scene, const WonderRecord &record) {
         if (record[3 + i] > 99) return false;
     }
     scene.unlockedCharms = record[1];
-    scene.equippedCharm = record[2];
+    const uint8_t legacyMask = record[2] > 0 ? static_cast<uint8_t>(1u << (record[2] - 1u)) : 0u;
+    scene.setEquippedCharmsMask(legacyMask, false);
     for (int i = 0; i < WonderKindCount; ++i) scene.wonderCounts[i] = record[3 + i];
     scene.wonderDirty = false;
     return true;
@@ -276,6 +277,40 @@ inline bool restoreFocusWeek(Scene &scene, const FocusWeekRecord &r) {
     }
     scene.restoreFocusWeek(dc, mins);
     scene.focusWeekDirty = false;
+    return true;
+}
+
+// v27.0 Scenery Studio State Record (13 bytes): 8-bit propMask + 4-bit multi-charm mask + dailyAutoRotate + 4 charm X positions!
+using SceneryStateRecord = uint8_t[13];
+
+inline void encodeSceneryState(const Scene &scene, SceneryStateRecord &r) {
+    r[0] = 1;
+    r[1] = scene.propMask();
+    r[2] = scene.equippedCharms() & ((1u << SeabedCharmCount) - 1u);
+    r[3] = scene.dailySceneryRotateEnabled() ? 1u : 0u;
+    r[4] = 0u;
+    for (unsigned i = 0; i < SeabedCharmCount; ++i) {
+        const int16_t cx = static_cast<int16_t>(scene.charmItemX(i) + 0.5f);
+        const uint16_t u = static_cast<uint16_t>(cx);
+        r[5 + i * 2] = uint8_t(u & 0xffu);
+        r[6 + i * 2] = uint8_t((u >> 8) & 0xffu);
+    }
+}
+
+inline bool restoreSceneryState(Scene &scene, const SceneryStateRecord &r) {
+    if (r[0] != 1) return false;
+    const uint8_t maxCharm = (1u << SeabedCharmCount) - 1u;
+    if (r[2] > maxCharm || r[3] > 1u) return false;
+    int16_t xs[SeabedCharmCount]{};
+    for (unsigned i = 0; i < SeabedCharmCount; ++i) {
+        xs[i] = static_cast<int16_t>(uint16_t(r[5 + i * 2]) | (uint16_t(r[6 + i * 2]) << 8));
+        if (xs[i] < 15 || xs[i] > W - 15) return false;
+    }
+    scene.setPropMask(r[1], false);
+    scene.setEquippedCharmsMask(r[2], false);
+    scene.setDailySceneryRotate(r[3] != 0u, false);
+    for (unsigned i = 0; i < SeabedCharmCount; ++i) scene.setCharmItemX(i, float(xs[i]));
+    scene.sceneryDirty = false;
     return true;
 }
 }

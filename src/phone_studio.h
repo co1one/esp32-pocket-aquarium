@@ -105,7 +105,8 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
         "{\"v\":4,\"prog\":\"%s\",\"col\":\"%s\",\"won\":\"%s\",\"stat\":\"%s\","
         "\"lay\":\"%s\",\"eco\":\"%s\",\"fw\":\"%s\",\"hats\":\"%s\",\"pin\":%lu,\"chest\":%d,\"theme\":%u,"
         "\"amb\":%u,\"dgd\":%lu,\"dgm\":%u,\"bdg\":%u,\"wish\":%u,\"fm\":%lu,"
-        "\"airx\":%d,\"airm\":%u,\"alon\":%u,\"alm\":%d,\"adim\":%u,\"csty\":%u,\"nlt\":%u}",
+        "\"airx\":%d,\"airm\":%u,\"alon\":%u,\"alm\":%d,\"adim\":%u,\"csty\":%u,\"nlt\":%u,"
+        "\"pm\":%u,\"cm\":%u,\"ar\":%u}",
         hProg, hCol, hWon, hStat, hLay, hEco, hFw, hHats,
         static_cast<unsigned long>(scene.pinnedMask()),
         int(scene.chestPositionX() + 0.5f),
@@ -122,7 +123,10 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
         scene.alarmMinutesOfDay(),
         scene.isAutoDimEnabled() ? 1u : 0u,
         unsigned(scene.bigClockStyle()),
-        unsigned(scene.nightlightColorTone()));
+        unsigned(scene.nightlightColorTone()),
+        unsigned(scene.propMask()),
+        unsigned(scene.equippedCharms()),
+        scene.dailySceneryRotateEnabled() ? 1u : 0u);
     return (n > 0 && size_t(n) < outCap) ? size_t(n) : 0;
 }
 
@@ -192,9 +196,12 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
     if (findUlong("\"adim\"", v)) scene.setAutoDim(v != 0);
     if (findUlong("\"csty\"", v) && v < 4) scene.setBigClockStyle(static_cast<BigClockStyle>(v));
     if (findUlong("\"nlt\"", v) && v < 3) scene.setNightlightColorTone(uint8_t(v));
+    if (findUlong("\"pm\"", v) && v <= 0xFFu) scene.setPropMask(uint8_t(v), false);
+    if (findUlong("\"cm\"", v) && v <= 0x0Fu) scene.setEquippedCharmsMask(uint8_t(v), false);
+    if (findUlong("\"ar\"", v)) scene.setDailySceneryRotate(v != 0, false);
     scene.collectionDirty = scene.wonderDirty = scene.statsDirty = scene.layoutDirty = true;
     scene.pinnedDirty = scene.dailyGoalsDirty = scene.hatsDirty = scene.badgesDirty = true;
-    scene.focusWeekDirty = scene.nightlightToneDirty = true;
+    scene.focusWeekDirty = scene.nightlightToneDirty = scene.sceneryDirty = true;
     return true;
 }
 
