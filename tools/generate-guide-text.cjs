@@ -430,6 +430,9 @@ label('bannerNightTone0', '暖琥珀', 10);
 label('bannerNightTone1', '月光蓝', 10);
 label('bannerNightTone2', '柔粉霞', 10);
 label('lblFocus7d', '近7日', 10);
+// v25.1 Settings Tab 0 direct touch power controls (short-tap Sleep + 1.8s Hold-to-Shutdown)
+label('btnSleepScreen', '息屏', 11);
+label('btnHoldShutdown', '长按关机', 11);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

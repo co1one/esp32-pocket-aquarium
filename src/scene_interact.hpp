@@ -35,10 +35,10 @@ Scene::Scene(uint32_t seed) : randomState(seed ? seed : 0x1d5a0be5) {
         fish[i].z = fish[i].zTarget = initZ[i % N];
         fish[i].nextZChange = 3.0f + float(i) * 0.85f;
     }
-    // 3 cute peeking seabed garden eels rooted near the sunny foreground sandy clearing!
-    eels[0] = {178.0f, 222.0f, 16.0f, 0.0f, 0.0f, 0.0f, -0.8f, 0};
-    eels[1] = {187.0f, 224.0f, 21.0f, 1.9f, 0.0f, 0.0f,  0.8f, 1};
-    eels[2] = {196.0f, 221.0f, 14.0f, 3.6f, 0.0f, 0.0f,  0.8f, 0};
+    // 3 cute chubby mochi seabed garden eels rooted near the sunny foreground sandy clearing!
+    eels[0] = {174.0f, 222.0f, 15.0f, 0.0f, 0.0f, 0.0f, -0.8f, 0};
+    eels[1] = {186.0f, 224.0f, 20.0f, 1.9f, 0.0f, 0.0f,  0.8f, 1};
+    eels[2] = {198.0f, 221.0f, 14.0f, 3.6f, 0.0f, 0.0f,  0.8f, 0};
     // 2 subtle corner glass-mist patches (form gently after ~16-20 min if enabled).
     mist[0] = {44.0f, 108.0f, 29.0f, 25.0f, 0.0f};
     mist[1] = {276.0f, 102.0f, 28.0f, 24.0f, 0.0f};
@@ -840,7 +840,7 @@ void Scene::triggerGardenEelRelocate() {
     for (int ei = 0; ei < GardenEelCount; ++ei) {
         eels[ei].hideUntil = std::max(eels[ei].hideUntil, time + 2.2f + ei * 0.24f);
         eels[ei].pendingRelocate = true;
-        eels[ei].targetX = clampf(newBase + float(ei - 1) * 9.0f, 36.0f, float(W - 36));
+        eels[ei].targetX = clampf(newBase + float(ei - 1) * 12.0f, 36.0f, float(W - 36));
         spawnTrailDot(eels[ei].x, eels[ei].y - 3.0f, float(ei - 1) * 4.0f, -10.0f, 2);
     }
     nextEelRelocateAt = time + 26.0f + float(random() % 18);
@@ -870,7 +870,7 @@ bool Scene::tapGardenEels(float x, float y) {
     for (int ei = 0; ei < GardenEelCount; ++ei) {
         eels[ei].hideUntil = std::max(eels[ei].hideUntil, time + 1.9f + ei * 0.24f);
         eels[ei].pendingRelocate = true;
-        eels[ei].targetX = clampf(newBase + float(ei - 1) * 9.0f, 36.0f, float(W - 36));
+        eels[ei].targetX = clampf(newBase + float(ei - 1) * 12.0f, 36.0f, float(W - 36));
         spawnTrailDot(eels[ei].x, eels[ei].y - 4.0f, float(ei - 1) * 6.0f, -13.0f, 2);
         spawnSandPuff(eels[ei].x, eels[ei].y - 1.0f, float(ei - 1) * 9.0f, -15.0f);
     }

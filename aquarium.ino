@@ -188,6 +188,8 @@ static bool pendingNetSync = false;
 static bool netSyncInteractive = true;
 static bool pendingWifiPortal = false;
 static bool pendingPhoneStudio = false;
+static bool pendingTouchSleep = false;
+static bool pendingTouchShutdown = false;
 static bool bootAutoSyncDone = false;
 static bool bootRetrySyncDone = false;
 static uint32_t lastNetSyncMs = 0;
@@ -774,6 +776,10 @@ static void pollTouch() {
     pendingWifiPortal = true;
   } else if (action == Action::StartPhoneStudio) {
     pendingPhoneStudio = true;
+  } else if (action == Action::SleepScreen) {
+    pendingTouchSleep = true;
+  } else if (action == Action::TouchShutdown) {
+    pendingTouchShutdown = true;
   } else if (action == Action::StartPomo15 || action == Action::StartPomo25 || action == Action::StartPomo45) {
     if (scene.shortTimerMode()) {
       const uint8_t mins = action == Action::StartPomo15 ? 3 : action == Action::StartPomo45 ? 10 : 5;
@@ -1595,7 +1601,7 @@ static void performPhoneStudio() {
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
     char js[960];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V25.0\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V25.1\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,\"roster\":[",
@@ -2175,7 +2181,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V25.0\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V25.1\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
@@ -2423,10 +2429,10 @@ static void executeSafeShutdown(const char *reason) {
       const float prog = float(f) / float(AnimFrames - 1);
       aquarium::drawShutdownAnimation(frame, prog, scene.time + f * 0.033f, &scene);
       LCD_DrawLandscape(frame);
-      const uint8_t bl = prog > 0.60f
-          ? static_cast<uint8_t>(startBright * (1.0f - (prog - 0.60f) / 0.40f))
-          : startBright;
-      Set_Backlight(bl);
+      const float bl = prog > 0.60f
+          ? float(startBright) * (1.0f - (prog - 0.60f) / 0.40f)
+          : float(startBright);
+      Set_Backlight_Fine(bl);
       delay(33);
     }
   }
@@ -2904,6 +2910,34 @@ void loop() {
              (nowMs - lastNetSyncMs >= 3600000UL)) {
     startBackgroundNetSync(7000);
   }
+  if (pendingTouchShutdown) {
+    pendingTouchShutdown = false;
+    pendingTouchSleep = false;
+    guide.close();
+    restoreActiveCpuClock();
+    executeSafeShutdown("touch_long_press");
+    lastFrameUs = micros();
+    return;
+  }
+  if (pendingTouchSleep) {
+    pendingTouchSleep = false;
+    if (power.currentMode() == aquarium::PowerMode::Active) {
+      Serial.println("aquarium screen OFF (touch sleep)");
+      flipSlept = false;
+      bootFadeActive = false;
+      screenOffSinceMs = nowMs;
+      motion.consumeDoubleKnock();
+      motion.consumeGentleKnock();
+      power.setMode(aquarium::PowerMode::ScreenOff);
+      audio.stop();
+      fadeBacklight(appliedBrightness, 0, 300);
+      waitLcdIdle();
+      LCD_Sleep(true);
+      enterSleepCpuClock();
+      lastFrameUs = micros();
+      return;
+    }
+  }
   if (pendingWifiPortal) {
     performWifiPortal();
     return;
@@ -3115,7 +3149,7 @@ void loop() {
   } else if (guide.opened()) {
     aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened());
   } else if (guide.settingsOpened()) {
-    aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac());
+    aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac(), guide.touchShutdownHold());
   } else {
     const auto tp = guide.touchPosition();
     aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup(), guide.pressedButton(),

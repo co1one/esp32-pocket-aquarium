@@ -5233,27 +5233,27 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         drawV4SpriteAnchored(p, v4_sprites::anemone, ax, ay + 4, false, pRed, pGreen, pBlue,
                              swayTip, 1.8f, ambientTime * 2.2f, H, squashY);
     }
-    // Hand-painted storybook crayon Garden Eels peeking out of sand burrows, swaying & turning curiously!
+    // v25.1 Adorable chubby mochi Garden Eels peeking upright out of sand burrows with gentle shy lean!
     for (int ei = 0; ei < GardenEelCount; ++ei) {
         const auto &e = eels[ei];
         const int bx = int(e.x) + fgSandPx, by = int(e.y);
-        blendEllipse(p, bx, by + 1, 5, 2, sceneColor(134, 112, 86), 9);
+        blendEllipse(p, bx, by + 1, 6, 2, sceneColor(134, 112, 86), 9);
         const bool nibbling = time < e.nibbleUntil;
         const float nibAmt = nibbling ? fastSin(clampf((e.nibbleUntil - time) / 0.95f, 0.0f, 1.0f) * 3.14159f) : 0.0f;
-        const int h = int((e.maxH + nibAmt * 4.5f) * (1.0f - e.retract) + 0.5f);
+        const int h = int((e.maxH + nibAmt * 3.5f) * (1.0f - e.retract) + 0.5f);
         if (h < 3) continue;
-        const float lookAmt = nibbling ? clampf(e.nibbleDir * (1.0f + nibAmt * 0.8f), -1.4f, 1.4f)
+        const float lookAmt = nibbling ? clampf(e.nibbleDir * (1.0f + nibAmt * 0.6f), -1.2f, 1.2f)
                                        : clampf(e.look, -1.0f, 1.0f);
         const bool flipLeft = lookAmt < 0.0f;
         const auto &eelSp = e.style ? v4_sprites::eel_striped : v4_sprites::eel_spotted;
-        // Smoothly slide the eel sprite up from its burrow hole at y=by (strictly clipped at maxBottomY=by)!
+        // Smoothly slide the chubby mochi eel sprite up from its burrow hole at y=by (strictly clipped at maxBottomY=by)!
         const int visibleH = std::min(int(eelSp.height), h + 4);
         const int eelBottomY = by + (int(eelSp.height) - visibleH);
-        const float swayTip = lookAmt * 2.4f + tiltX * 4.2f;
-        drawV4SpriteAnchored(p, eelSp, bx + (flipLeft ? -1 : 1), eelBottomY, flipLeft, pRed, pGreen, pBlue,
-                             swayTip, 1.9f, e.phase, by);
-        // Subtle cozy sand rim right over the burrow lip so the eel looks genuinely planted in sand!
-        blendEllipse(p, bx, by + 1, 4, 1, sceneColor(246, 224, 178), 11);
+        const float swayTip = lookAmt * 1.4f + tiltX * 2.8f;
+        drawV4SpriteAnchored(p, eelSp, bx, eelBottomY, flipLeft, pRed, pGreen, pBlue,
+                             swayTip, 0.75f, e.phase, by);
+        // Subtle cozy sand rim right over the burrow lip so the eel looks genuinely tucked in sand!
+        blendEllipse(p, bx, by + 1, 5, 1, sceneColor(246, 224, 178), 11);
     }
     // v11.0 Daytime Underwater Caustics Light Net shimmering across the seabed sand (zero-overhead SWAR spans!)
     if (night < 0.55f) {

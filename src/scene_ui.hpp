@@ -1097,7 +1097,8 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
 
 void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
                       uint8_t tab, int editClockMin,
-                      uint8_t clearConfirmStage, float clearConfirmFrac) {
+                      uint8_t clearConfirmStage, float clearConfirmFrac,
+                      float shutdownHold) {
     if (!p) return;
     const uint16_t ink = rgb(39, 47, 78);
     const uint16_t bg = rgb(232, 245, 240);
@@ -1139,16 +1140,16 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         roundedCard(p, 10, 41, 300, 82, 12, ink);
         roundedCard(p, 12, 43, 296, 78, 10, aqua);
 
-        const int gx = 204, gy = 54, gw = 84, gh = 34;
-        roundedCard(p, gx, gy, gw, gh, 7, ink);
-        roundedCard(p, gx + gw - 1, gy + 10, 7, 14, 3, ink);
-        roundedCard(p, gx + 3, gy + 3, gw - 6, gh - 6, 5, cream);
+        const int gx = 200, gy = 47, gw = 88, gh = 24;
+        roundedCard(p, gx, gy, gw, gh, 6, ink);
+        roundedCard(p, gx + gw - 1, gy + 6, 6, 12, 3, ink);
+        roundedCard(p, gx + 3, gy + 3, gw - 6, gh - 6, 4, cream);
         const int pct = power.percent >= 0 ? int(power.percent) : 0;
         const bool charging = power.usbPowered && power.batteryPresent && pct < 99;
         const uint16_t barCol = power.lowBattery ? coral : pct <= 35 ? rgb(248, 200, 96) : rgb(116, 214, 162);
         if (power.batteryPresent && pct > 0) {
             const int fillW = std::max(6, (gw - 10) * pct / 100);
-            roundedCard(p, gx + 5, gy + 5, fillW, gh - 10, 4, barCol);
+            roundedCard(p, gx + 5, gy + 5, fillW, gh - 10, 3, barCol);
             if (charging && fillW >= 12) {
                 const int waveX = gx + 5 + int(fmodf(scene.time * 42.0f, float(fillW - 6)));
                 roundedCard(p, waveX, gy + 6, 6, gh - 12, 2, rgb(186, 248, 212));
@@ -1157,7 +1158,7 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         char pctText[12];
         if (power.batteryPresent && power.percent >= 0) snprintf(pctText, sizeof(pctText), "%d%%", pct);
         else snprintf(pctText, sizeof(pctText), "--%%");
-        // Under the right battery gauge, show practical remaining-runtime estimate (pure battery) or USB FULL/CHG!
+        // Compact runtime / charging readout right beneath the battery gauge!
         char runText[16];
         if (!power.usbPowered && power.batteryPresent && pct > 0) {
             const uint16_t estMin = estimateBatteryMinutes(power.percent, float(scene.brightness()),
@@ -1172,7 +1173,41 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
             snprintf(runText, sizeof(runText), "%s", pctText);
         }
         const int rw = asciiTextWidth(runText, 1);
-        drawAsciiText(p, gx + (gw - rw) / 2, gy + 43, runText, power.lowBattery ? coral : tealSub, 1);
+        drawAsciiText(p, gx + (gw - rw) / 2, gy + 28, runText, power.lowBattery ? coral : tealSub, 1);
+
+        // v25.1 Direct Touch Power Controls right beneath the battery gauge:
+        // Left: Short-tap [息屏] (x=194..234, y=88..115) | Right: 1.8s Hold [长按关机] with live fill bar (x=238..304, y=88..115)!
+        roundedCard(p, 194, 88, 40, 27, 7, ink);
+        roundedCard(p, 196, 90, 36, 23, 5, rgb(196, 214, 248));
+        drawLabel(p, 196 + (36 - int(guide_text::btnSleepScreen.w)) / 2,
+                  90 + (23 - int(guide_text::btnSleepScreen.h)) / 2, guide_text::btnSleepScreen, ink);
+
+        const float sh = clampf(shutdownHold, 0.0f, 1.0f);
+        const uint16_t pwrBorder = sh > 0.01f ? rgb(192, 34, 42) : rgb(166, 52, 60);
+        roundedCard(p, 238, 88, 66, 27, 7, pwrBorder);
+        roundedCard(p, 240, 90, 62, 23, 5, rgb(252, 214, 210));
+        const int fillEndX = sh > 0.01f ? (240 + std::max(6, int(62.0f * sh + 0.5f))) : 240;
+        if (sh > 0.01f) {
+            roundedCard(p, 240, 90, fillEndX - 240, 23, 5, sh > 0.85f ? rgb(216, 46, 52) : rgb(236, 78, 76));
+        }
+        {
+            // Dynamic split-color mask: crisp cream on the filled crimson bar, rich ruby on the unfilled blush side!
+            const auto &lbl = guide_text::btnHoldShutdown;
+            const int lx0 = 240 + (62 - int(lbl.w)) / 2;
+            const int ly0 = 90 + (23 - int(lbl.h)) / 2;
+            const uint16_t rubyTxt = rgb(146, 30, 38);
+            for (int row = 0; row < int(lbl.h); ++row) {
+                const int py = ly0 + row;
+                if (py < 0 || py >= H) continue;
+                for (int col = 0; col < int(lbl.w); ++col) {
+                    const int idx = row * int(lbl.w) + col;
+                    if (lbl.bits[idx >> 3] & (128 >> (idx & 7))) {
+                        const int px = lx0 + col;
+                        if (px >= 0 && px < W) p[py * W + px] = (px < fillEndX) ? cream : rubyTxt;
+                    }
+                }
+            }
+        }
 
         drawLabel(p, 22, 49, guide_text::lblBattery, tealSub);
         char voltText[16];
@@ -1189,12 +1224,12 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
                            : power.usbPowered ? guide_text::srcUsb : guide_text::srcBat;
         drawLabel(p, 96, 98, srcLbl, ink);
         if (scene.isBatteryEcoActive() || power.ecoMode) {
-            const int ex = 96 + int(srcLbl.w) + 6;
-            const int ew = int(guide_text::ecoSaveBadge.w) + 10;
-            if (ex + ew < 200) {
+            const int ex = 96 + int(srcLbl.w) + 4;
+            const int ew = int(guide_text::ecoSaveBadge.w) + 8;
+            if (ex + ew < 192) {
                 roundedCard(p, ex, 98, ew, 17, 6, ink);
                 roundedCard(p, ex + 1, 99, ew - 2, 15, 5, mint);
-                drawLabel(p, ex + 5, 99 + (15 - int(guide_text::ecoSaveBadge.h)) / 2, guide_text::ecoSaveBadge, ink);
+                drawLabel(p, ex + 4, 99 + (15 - int(guide_text::ecoSaveBadge.h)) / 2, guide_text::ecoSaveBadge, ink);
             }
         }
 
@@ -2687,7 +2722,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V25.0 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V25.1 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

@@ -24,7 +24,8 @@ public:
         VolumeSlide, VolumeSlideEnd,
         GuidePoke, GuideInvite, GuidePin, GuideCycleHat, GuideNextInTank, SelectCharm, ReplayWonder,
         OpenAlbum, AlbumPrev, AlbumNext, AlbumDelete, AlbumClose,
-        InstantSnap, AlbumToggleSlideshow, OpenDiagnostics, NextJukeTrack
+        InstantSnap, AlbumToggleSlideshow, OpenDiagnostics, NextJukeTrack,
+        SleepScreen, TouchShutdown
     };
 
     bool opened() const { return open; }
@@ -40,7 +41,9 @@ public:
     bool diagnosticsOpened() const { return diagOpen; }
     void closeDiagnostics() { diagOpen = false; }
     uint8_t settingsTab() const { return tab; }
-    void setSettingsTab(uint8_t nextTab) { tab = nextTab <= 2 ? nextTab : 0; resetClearCacheConfirm(); }
+    void setSettingsTab(uint8_t nextTab) { tab = nextTab <= 2 ? nextTab : 0; resetClearCacheConfirm(); resetTouchShutdown(); }
+    float touchShutdownHold() const { return shutdownBtnPress ? shutdownHoldFrac : 0.0f; }
+    void resetTouchShutdown() { shutdownBtnPress = false; shutdownSent = false; shutdownHoldFrac = 0.0f; }
     uint8_t clearCacheStage() const { return clearConfirmStage; }
     float clearCacheTimeFrac() const { return clearConfirmStage > 0 ? std::max(0.0f, std::min(1.0f, clearConfirmTimer / 4.0f)) : 0.0f; }
     void resetClearCacheConfirm() { clearConfirmStage = 0; clearConfirmTimer = 0.0f; }
@@ -61,7 +64,7 @@ public:
     uint8_t chosenCharmSlot() const { return charmSlot; }
     int8_t selectedWonderSlot() const { return wonderSlot; }
     void clearSelectedWonder() { wonderSlot = -1; }
-    void close() { open = false; guideGrid = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); popup = Popup::None; popupTimer = 0; visual = selected; }
+    void close() { open = false; guideGrid = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); resetTouchShutdown(); popup = Popup::None; popupTimer = 0; visual = selected; }
     void closePopup() { popup = Popup::None; popupTimer = 0; }
     void openPopup(Popup p) {
         if (open || settingsOpen) return;
@@ -89,6 +92,7 @@ public:
         brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = volNextPress = false;
         soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = dismissPress = false;
         soundLongSent = pinchSent = false;
+        resetTouchShutdown();
     }
     void step(float dt) {
         if (dt > 0) previewReact = std::max(0.0f, previewReact - dt);
@@ -155,7 +159,12 @@ public:
             }
             if (startedInAlbum) return finishAlbum();
             if (startedInGuide) return finishGuide();
-            if (startedInSettings) return finishSettings();
+            if (startedInSettings) {
+                const bool wasHoldShutdown = shutdownBtnPress || shutdownSent;
+                resetTouchShutdown();
+                if (wasHoldShutdown) return Action::None;
+                return finishSettings();
+            }
             if (brightSliderPress) {
                 brightSliderPress = false;
                 popupTimer = PopupDuration;
@@ -292,6 +301,24 @@ public:
                 else if (popup == Popup::Volume) popupTimer = PopupDuration;
                 return Action::ToggleMute;
             }
+            if (startedInSettings && settingsOpen && tab == 0 && shutdownBtnPress && !shutdownSent) {
+                if (point->x < 224 || point->x > 316 || point->y < 76 || point->y > 128 ||
+                    std::abs(dx) > 22 || std::abs(dy) > 20) {
+                    resetTouchShutdown();
+                } else {
+                    const uint32_t heldMs = nowMs >= startedMs ? (nowMs - startedMs) : 0u;
+                    shutdownHoldFrac = std::min(1.0f, float(heldMs) / float(TouchShutdownHoldMs));
+                    if (heldMs >= TouchShutdownHoldMs) {
+                        shutdownSent = true;
+                        shutdownBtnPress = false;
+                        shutdownHoldFrac = 1.0f;
+                        settingsOpen = false;
+                        resetClearCacheConfirm();
+                        return Action::TouchShutdown;
+                    }
+                }
+                return Action::None;
+            }
             if (startedInGuide && open && !guideGrid) {
                 // Hold < or > nav pills >= 360ms for snappy continuous rapid page flipping across 25 pages!
                 if (!dragging && !moved && start.y >= H - 37 && (start.x < 58 || start.x >= W - 58)) {
@@ -330,10 +357,18 @@ public:
         startedInSettings = !diagOpen && !albumOpen && settingsOpen;
         startedMs = lastRepeatMs = nowMs;
         moved = waterStir = pinchSent = soundLongSent = guideRepeated = false;
+        resetTouchShutdown();
         brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = volNextPress = false;
         soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = waterPress = dismissPress = false;
         dragFrom = visual;
 
+        if (startedInSettings && settingsOpen && tab == 0 &&
+            point->x >= 236 && point->x <= 308 && point->y >= 86 && point->y <= 120) {
+            shutdownBtnPress = true;
+            shutdownSent = false;
+            shutdownHoldFrac = 0.0f;
+            return Action::None;
+        }
         if (diagOpen || albumOpen || open || settingsOpen) return Action::None;
 
         // Unified 25x25 top-bar icon hitboxes (exact 6px gaps: Bright=18, Battery=49, Clock=144, Sound=239, Quiet=270, Guide=301).
@@ -440,6 +475,7 @@ public:
 private:
     static constexpr float PopupDuration = 3.8f;
     static constexpr uint32_t SoundLongPressMs = 450;
+    static constexpr uint32_t TouchShutdownHoldMs = 1800;
     static constexpr int BrightTrackTop = 54, BrightTrackBottom = 168;
     static constexpr int VolTrackTop = 52, VolTrackBottom = 142;
 
@@ -462,6 +498,8 @@ private:
     uint8_t tab = 0;
     uint8_t clearConfirmStage = 0;
     float clearConfirmTimer = 0.0f;
+    bool shutdownBtnPress = false, shutdownSent = false;
+    float shutdownHoldFrac = 0.0f;
     uint8_t charmSlot = 0;
     int8_t wonderSlot = -1;
     float popupTimer = 0.0f;
@@ -624,6 +662,12 @@ private:
             return Action::None;
         }
         if (tab == 0) {
+            // Tab 0 Card 1 Power Action: Short-tap [息屏] right under battery gauge (x=191..235, y=86..120)
+            if (start.y >= 86 && start.y <= 120 && start.x >= 191 && start.x <= 235) {
+                settingsOpen = false;
+                resetClearCacheConfirm();
+                return Action::SleepScreen;
+            }
             // Tab 0 (鱼缸声画): Row 0 = 背景 + 套装, Row 1 = 声景, Row 2 = 表盘 + 纯净观赏, Row 3 = 安静模式
             if (start.y >= 128 && start.y < 151) {
                 if (start.x >= 20 && start.x <= 158) return Action::CycleTheme;
@@ -727,7 +771,8 @@ void drawDiagnosticsCard(uint16_t *pixels, const HardwareDiagView &diag, float t
 void drawBootProgressScreen(uint16_t *pixels, float progress, uint8_t stage);
 void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &power,
                       uint8_t tab = 0, int editClockMin = -1,
-                      uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f);
+                      uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f,
+                      float shutdownHold = 0.0f);
 void drawShutdownAnimation(uint16_t *pixels, float progress, float time, const Scene *scene = nullptr);
 void drawSyncingOverlay(uint16_t *pixels, float time);
 void drawWifiPortalOverlay(uint16_t *pixels, float time);

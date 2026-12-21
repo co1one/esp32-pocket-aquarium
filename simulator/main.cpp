@@ -122,6 +122,10 @@ int main(int argc, char **argv) {
         else if (action == Action::SyncNetwork) {
             scene.setLiveWeather(22, aquarium::WeatherKind::Clear);
             scene.showSyncBanner(aquarium::SyncBanner::SyncOk);
+        } else if (action == Action::SleepScreen) {
+            scene.setQuiet(true);
+        } else if (action == Action::TouchShutdown) {
+            shutdownPreview = 0.0f;
         }
         else if (action == Action::StartWifiPortal) scene.showSyncBanner(aquarium::SyncBanner::NeedWifi);
         else if (action == Action::StartPomo15) scene.startPomodoro(15);
@@ -233,7 +237,8 @@ int main(int argc, char **argv) {
         } else if (guide.opened()) {
             aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), 0, guide.guideGridOpened());
         } else if (guide.settingsOpened()) {
-            aquarium::drawSettingsMenu(pixels.data(), scene, simPower, guide.settingsTab(), editClockMin);
+            aquarium::drawSettingsMenu(pixels.data(), scene, simPower, guide.settingsTab(), editClockMin,
+                                       guide.clearCacheStage(), guide.clearCacheTimeFrac(), guide.touchShutdownHold());
         } else {
             aquarium::drawAquarium(pixels.data(), scene, &simPower, guide.activePopup(), guide.pressedButton(),
                                    0.0f, 0, 0, false, guide.popupEase());

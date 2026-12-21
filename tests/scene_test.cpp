@@ -6268,6 +6268,62 @@ static void testV250LivingLiquidPhysics() {
         for (int16_t v : b2) if (std::abs(v) > peak2) peak2 = std::abs(v);
         assert(peak1 > 400 && peak2 > 400);
     }
+
+    // 5. v25.1 Settings Tab 0 Direct Touch Power Controls (Short-Tap Sleep + 1.8s Hold-to-Shutdown) & Chubby Mochi Eels!
+    {
+        FishGuide g;
+        // Open Settings via top-bar battery button (x=49, y=20)
+        TouchPoint batBtn{49, 20};
+        assert(g.sample(&batBtn, 100) == FishGuide::Action::None);
+        for (int r = 0; r < 3; ++r) g.sample(nullptr, 130 + r * 10);
+        assert(g.settingsOpened() && g.settingsTab() == 0);
+
+        // Short tap on [长按关机] (x=270, y=102) MUST NOT shut down (misclick-proof!)
+        TouchPoint pwrBtn{270, 102};
+        assert(g.sample(&pwrBtn, 200) == FishGuide::Action::None);
+        assert(g.sample(&pwrBtn, 600) == FishGuide::Action::None);
+        assert(g.touchShutdownHold() > 0.15f && g.touchShutdownHold() < 0.35f);
+        for (int r = 0; r < 3; ++r) assert(g.sample(nullptr, 650 + r * 10) == FishGuide::Action::None);
+        assert(g.settingsOpened() && g.touchShutdownHold() == 0.0f);
+
+        // Slide finger away mid-hold MUST cancel safely!
+        TouchPoint farAway{120, 102};
+        assert(g.sample(&pwrBtn, 1000) == FishGuide::Action::None);
+        assert(g.sample(&pwrBtn, 1900) == FishGuide::Action::None);
+        assert(g.touchShutdownHold() > 0.45f);
+        assert(g.sample(&farAway, 1950) == FishGuide::Action::None);
+        assert(g.touchShutdownHold() == 0.0f);
+        for (int r = 0; r < 3; ++r) assert(g.sample(nullptr, 2000 + r * 10) == FishGuide::Action::None);
+
+        // Full 1.8s steady hold on [长按关机] triggers Action::TouchShutdown and closes Settings!
+        assert(g.sample(&pwrBtn, 3000) == FishGuide::Action::None);
+        assert(g.sample(&pwrBtn, 4200) == FishGuide::Action::None);
+        assert(g.touchShutdownHold() > 0.60f && g.touchShutdownHold() < 0.80f);
+        assert(g.sample(&pwrBtn, 4820) == FishGuide::Action::TouchShutdown);
+        assert(!g.settingsOpened());
+        for (int r = 0; r < 3; ++r) assert(g.sample(nullptr, 4900 + r * 10) == FishGuide::Action::None);
+
+        // Re-open Settings and short-tap [息屏] (x=214, y=102) -> instant Action::SleepScreen!
+        assert(g.sample(&batBtn, 5200) == FishGuide::Action::None);
+        for (int r = 0; r < 3; ++r) g.sample(nullptr, 5240 + r * 10);
+        assert(g.settingsOpened());
+        TouchPoint sleepBtn{214, 102};
+        assert(g.sample(&sleepBtn, 5400) == FishGuide::Action::None);
+        FishGuide::Action sleepAct = FishGuide::Action::None;
+        for (int r = 0; r < 3; ++r) {
+            auto a = g.sample(nullptr, 5450 + r * 10);
+            if (a != FishGuide::Action::None) sleepAct = a;
+        }
+        assert(sleepAct == FishGuide::Action::SleepScreen && !g.settingsOpened());
+
+        // Render Settings Tab 0 idle vs 65% holding progress bar -> pixels must cleanly differ!
+        Scene s(2510u);
+        PowerStatus pwr{}; pwr.voltage = 4.14f; pwr.percent = 94; pwr.batteryPresent = true; pwr.usbPowered = true;
+        std::vector<uint16_t> idleCard(W * H, 0), holdCard(W * H, 0);
+        drawSettingsMenu(idleCard.data(), s, pwr, 0, -1, 0, 0.0f, 0.0f);
+        drawSettingsMenu(holdCard.data(), s, pwr, 0, -1, 0, 0.0f, 0.65f);
+        assert(idleCard != holdCard);
+    }
 }
 
 int main(){testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
