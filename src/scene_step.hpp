@@ -379,6 +379,28 @@ void Scene::step(float dt) {
         pitchSlosh = 0.0f;
         pitchSloshVelocity = 0.0f;
     }
+    // v29.4 True 3D Front-to-Back Surface Floater Depth Physics (tilting backward slides floaters toward back wall z->0!)
+    // Light free floaters (boat, leaves, duckweed, frost wafers) glide eagerly; heavy Arctic ice floe has keel inertia;
+    // stem-rooted water lilies pull back smoothly under flexible underwater stem tension!
+    {
+        const float freeTarget = clampf(0.58f - tiltY * 0.84f - pitchSloshVelocity * 0.0045f, 0.06f, 0.95f);
+        floaterZv += (5.8f * (freeTarget - floaterZ) - 3.6f * floaterZv) * dt;
+        floaterZ = clampf(floaterZ + floaterZv * dt, 0.04f, 0.97f);
+
+        const float iceTarget = clampf(0.56f - tiltY * 0.70f - pitchSloshVelocity * 0.0032f, 0.14f, 0.92f);
+        iceFloeZv += (3.4f * (iceTarget - iceFloeZ) - 2.9f * iceFloeZv) * dt;
+        iceFloeZ = clampf(iceFloeZ + iceFloeZv * dt, 0.10f, 0.95f);
+
+        const float lotusTarget = clampf(0.58f - tiltY * 0.52f - pitchSloshVelocity * 0.0024f, 0.24f, 0.88f);
+        lotusZv += (4.4f * (lotusTarget - lotusZ) - 3.3f * lotusZv) * dt;
+        lotusZ = clampf(lotusZ + lotusZv * dt, 0.20f, 0.92f);
+
+        if (fabsf(tiltY) < 0.001f && fabsf(gyroFeedY) < 0.001f) {
+            if (fabsf(floaterZ - 0.58f) < 0.003f && fabsf(floaterZv) < 0.005f) { floaterZ = 0.58f; floaterZv = 0.0f; }
+            if (fabsf(iceFloeZ - 0.56f) < 0.003f && fabsf(iceFloeZv) < 0.005f) { iceFloeZ = 0.56f; iceFloeZv = 0.0f; }
+            if (fabsf(lotusZ - 0.58f) < 0.003f && fabsf(lotusZv) < 0.005f) { lotusZ = 0.58f; lotusZv = 0.0f; }
+        }
+    }
     // v29.3 Spatial Stereo Liquid Slosh Acoustic Cue (gentle low-passed water lap when tilting smoothly!)
     if (waterLapCd > 0.0f) waterLapCd = std::max(0.0f, waterLapCd - dt);
     if (!quiet && disturbance < 0.05f && waterLapCd <= 0.0f) {
@@ -399,7 +421,7 @@ void Scene::step(float dt) {
         iceFloeX = clampf(iceFloeX + iceFloeVx * dt, 70.0f, 246.0f);
         if (iceBoopCooldown > 0.0f) iceBoopCooldown = std::max(0.0f, iceBoopCooldown - dt);
         if (!quiet && iceBoopCooldown <= 0.0f) {
-            const float iceSurfY = waterSurfaceYAt(iceFloeX);
+            const float iceSurfY = waterSurfaceYAtDepth(iceFloeX, iceFloeZ);
             for (int i = 0; i < activeFishCount; ++i) {
                 auto &f = fish[i];
                 if (f.activity != FishActivity::Swim) continue;
@@ -4799,7 +4821,8 @@ void Scene::stepLivingEcosystem(float dt) {
         lf.phase += dt * 2.6f;
         lf.vx = clampf(lf.vx + (tiltX * 16.0f + slosh * 0.14f) * dt, -22.0f, 22.0f);
         lf.x += lf.vx * dt;
-        lf.y = waterSurfaceYAt(lf.x) + 1.0f + fastSin(lf.phase) * 0.9f;
+        const float lfZ = clampf(floaterZ + (lf.hue ? 0.08f : -0.07f), 0.05f, 0.96f);
+        lf.y = waterSurfaceYAtDepth(lf.x, lfZ) + 1.0f + fastSin(lf.phase) * 0.9f;
         if (lf.age > 34.0f || lf.x < -20.0f || lf.x > float(W + 20)) {
             lf.active = false;
             continue;

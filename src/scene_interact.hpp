@@ -4452,9 +4452,45 @@ bool Scene::popBubbleRing(float x, float y) {
     return false;
 }
 
+__attribute__((noinline)) float Scene::surfacePlaneDepth() const {
+    const float posPitch = pitchSlosh > 0.0f ? pitchSlosh : 0.0f;
+    return clampf(2.6f + posPitch * 0.82f, 1.4f, 29.0f);
+}
+
+float Scene::surfaceOpenAmount() const {
+    return clampf((surfacePlaneDepth() - 2.6f) / 24.0f, 0.0f, 1.0f);
+}
+
+__attribute__((noinline)) float Scene::waterSurfaceYAtDepth(float x, float depthZ) const {
+    const float absSlosh = fabsf(slosh);
+    const float baseY = clampf(11.0f + pitchSlosh + absSlosh * 0.24f, 4.0f, 56.0f);
+    const float slope = (1.0f - 2.0f * clampf(x, 0.0f, float(W - 1)) / float(W - 1)) * slosh;
+    const float syFront = clampf(baseY + slope, 2.0f, 108.0f);
+    const float syBack = clampf(baseY - surfacePlaneDepth() + slope * 0.85f, 1.0f, syFront - 1.0f);
+    return syBack + clampf(depthZ, 0.0f, 1.0f) * (syFront - syBack);
+}
+
+float Scene::surfacePerspectiveX(float x, float depthZ) const {
+    const float z = clampf(depthZ, 0.0f, 1.0f);
+    const float shrinkX = 1.0f - surfaceOpenAmount() * (1.0f - z) * 0.12f;
+    return 160.0f + (x - 160.0f) * shrinkX;
+}
+
+float Scene::surfacePerspectiveScale(float depthZ) const {
+    const float z = clampf(depthZ, 0.0f, 1.0f);
+    const float open = surfaceOpenAmount();
+    if (open > 0.005f) return 1.0f - open * (1.0f - z) * 0.26f;
+    if (pitchSlosh < -1.5f) {
+        return 1.0f + clampf((-pitchSlosh - 1.5f) / 16.5f, 0.0f, 1.0f) * z * 0.06f;
+    }
+    return 1.0f;
+}
+
 bool Scene::paperBoatAtTouch(float x, float y) const {
-    if (!boat.active || !inside(x, y) || fabsf(x - boat.x) > 24.0f) return false;
-    const float surfY = waterSurfaceYAt(boat.x);
+    if (!boat.active || !inside(x, y)) return false;
+    const float bx = surfacePerspectiveX(boat.x, floaterZ);
+    if (fabsf(x - bx) > 24.0f) return false;
+    const float surfY = waterSurfaceYAtDepth(boat.x, floaterZ);
     const float yMin = std::max(0.0f, std::min(22.0f, surfY - 18.0f));
     const float yMax = std::min(float(H - 1), std::max(42.0f, surfY + 26.0f));
     return y >= yMin && y <= yMax;
@@ -4462,16 +4498,18 @@ bool Scene::paperBoatAtTouch(float x, float y) const {
 
 bool Scene::tapPaperBoat(float x, float y) {
     if (!paperBoatAtTouch(x, y)) return false;
-    const float surfY = waterSurfaceYAt(boat.x);
+    const float bx = surfacePerspectiveX(boat.x, floaterZ);
+    const float surfY = waterSurfaceYAtDepth(boat.x, floaterZ);
     boat.rock = 1.0f;
-    boat.vx = clampf(boat.vx + (x < boat.x ? 16.0f : -16.0f), -26.0f, 26.0f);
+    boat.vx = clampf(boat.vx + (x < bx ? 16.0f : -16.0f), -26.0f, 26.0f);
+    floaterZv = clampf(floaterZv - 0.35f, -1.2f, 1.2f);
     boat.duration = std::max(boat.duration, boat.elapsed + 18.0f);
-    rippleX = boat.x;
+    rippleX = bx;
     rippleY = clampf(surfY + 4.0f, 12.0f, 108.0f);
     rippleTime = 0.52f;
-    spawnTrailDot(boat.x - 8.0f, clampf(surfY + 6.0f, 14.0f, 110.0f), -12.0f, 12.0f, 2);
-    spawnTrailDot(boat.x + 8.0f, clampf(surfY + 6.0f, 14.0f, 110.0f), 12.0f, 10.0f, 2);
-    spawnPopBurst(boat.x, clampf(surfY + 2.0f, 10.0f, 106.0f), 1);
+    spawnTrailDot(bx - 8.0f, clampf(surfY + 6.0f, 14.0f, 110.0f), -12.0f, 12.0f, 2);
+    spawnTrailDot(bx + 8.0f, clampf(surfY + 6.0f, 14.0f, 110.0f), 12.0f, 10.0f, 2);
+    spawnPopBurst(bx, clampf(surfY + 2.0f, 10.0f, 106.0f), 1);
     emitSound(SoundEvent::BubblePop);
     // Nearby swimming fish swim up happily to boop the paper boat hull!
     for (int i = 0; i < activeFishCount; ++i) {
@@ -6664,11 +6702,13 @@ void Scene::bloomLotusNow() {
 
 bool Scene::tapLotus(float x, float y) {
     if (!lotusBlooming) return false;
-    const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
-    const float ly = waterSurfaceYAt(lx) + 2.0f + fastSin(ambientTime * 2.0f + 1.7f) * 0.9f;
+    const float rawLx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
+    const float lx = surfacePerspectiveX(rawLx, lotusZ);
+    const float ly = waterSurfaceYAtDepth(rawLx, lotusZ) + 2.0f + fastSin(ambientTime * 2.0f + 1.7f) * 0.9f;
     // Generous finger-friendly hit zone covers both the waterline blossom and its swaying underwater stem/reflection!
     if (fabsf(x - lx) > 24.0f || y < ly - 16.0f || y > ly + 32.0f) return false;
     lotusWobble = 1.0f;
+    lotusZv = clampf(lotusZv - 0.25f, -1.0f, 1.0f);
     rippleX = lx;
     rippleY = clampf(ly + 3.0f, 14.0f, 108.0f);
     rippleTime = 0.50f;
@@ -6703,23 +6743,25 @@ bool Scene::tapLotus(float x, float y) {
 
 bool Scene::tapIceFloe(float x, float y) {
     if (tankTheme != TankTheme::Aurora || !inside(x, y)) return false;
-    if (fabsf(x - iceFloeX) > 28.0f) return false;
-    const float surfY = waterSurfaceYAt(iceFloeX);
+    const float ix = surfacePerspectiveX(iceFloeX, iceFloeZ);
+    if (fabsf(x - ix) > 28.0f) return false;
+    const float surfY = waterSurfaceYAtDepth(iceFloeX, iceFloeZ);
     const float yMin = std::max(0.0f, std::min(18.0f, surfY - 16.0f));
     const float yMax = std::min(float(H - 1), std::max(44.0f, surfY + 26.0f));
     if (y < yMin || y > yMax) return false;
     iceFloeWobble = 1.0f;
-    iceFloeVx = clampf(iceFloeVx + (x < iceFloeX ? 18.0f : -18.0f), -26.0f, 26.0f);
-    rippleX = iceFloeX;
+    iceFloeVx = clampf(iceFloeVx + (x < ix ? 18.0f : -18.0f), -26.0f, 26.0f);
+    iceFloeZv = clampf(iceFloeZv - 0.30f, -1.1f, 1.1f);
+    rippleX = ix;
     rippleY = clampf(surfY + 4.0f, 12.0f, 108.0f);
     rippleTime = 0.52f;
     for (int k = 0; k < 5; ++k) {
         const float ox = float(k - 2) * 7.5f;
-        spawnTrailDot(clampf(iceFloeX + ox, 16.0f, float(W - 16)),
+        spawnTrailDot(clampf(ix + ox, 16.0f, float(W - 16)),
                       clampf(surfY + 7.0f + float(k % 2) * 3.0f, 16.0f, 114.0f),
                       ox * 0.8f, 11.0f + float(k % 3) * 3.0f, k == 2 ? 3 : 2);
     }
-    spawnPopBurst(iceFloeX, clampf(surfY + 4.0f, 12.0f, 108.0f), 1);
+    spawnPopBurst(ix, clampf(surfY + 4.0f, 12.0f, 108.0f), 1);
     int cheered = 0;
     for (int i = 0; i < activeFishCount && cheered < 2; ++i) {
         auto &f = fish[i];
@@ -6742,25 +6784,30 @@ bool Scene::tapSurfaceLeaf(float x, float y) {
     // 1. Autumn floating Red Maple / Golden Ginkgo Leaves: tap to spin & glide with surface ripple!
     for (auto &lf : autumnLeaves) {
         if (!lf.active) continue;
-        const float surfY = waterSurfaceYAt(lf.x);
-        if (fabsf(x - lf.x) <= 22.0f && y >= std::max(0.0f, surfY - 14.0f) && y <= std::max(38.0f, surfY + 24.0f)) {
-            lf.vx = clampf(lf.vx + (x < lf.x ? 16.0f : -16.0f), -24.0f, 24.0f);
+        const float lfZ = clampf(floaterZ + (lf.hue ? 0.08f : -0.07f), 0.05f, 0.96f);
+        const float lx = surfacePerspectiveX(lf.x, lfZ);
+        const float surfY = waterSurfaceYAtDepth(lf.x, lfZ);
+        if (fabsf(x - lx) <= 22.0f && y >= std::max(0.0f, surfY - 14.0f) && y <= std::max(38.0f, surfY + 24.0f)) {
+            lf.vx = clampf(lf.vx + (x < lx ? 16.0f : -16.0f), -24.0f, 24.0f);
             lf.phase += 2.2f;
-            rippleX = lf.x;
+            rippleX = lx;
             rippleY = clampf(surfY + 2.0f, 10.0f, 106.0f);
             rippleTime = 0.44f;
-            spawnTrailDot(lf.x, clampf(surfY + 4.0f, 14.0f, 108.0f), lf.vx * 0.4f, 8.0f, 2);
+            spawnTrailDot(lx, clampf(surfY + 4.0f, 14.0f, 108.0f), lf.vx * 0.4f, 8.0f, 2);
             completeDailyGoal(DailyPlay);
-            emitSoundAt(SoundEvent::TapWater, lf.x);
+            emitSoundAt(SoundEvent::TapWater, lx);
             return true;
         }
     }
     // 2. Spring floating Duckweed Clusters: gentle ripple & floating mint shimmer on tap!
     if (currentSeason() == 0) {
         static constexpr int dwBaseX[4] = {46, 126, 208, 276};
+        static constexpr float dwZOff[4] = {-0.12f, 0.08f, -0.06f, 0.12f};
         for (int c = 0; c < 4; ++c) {
-            const float cx = clampf(float(dwBaseX[c]) + fastSin(ambientTime * 0.72f + float(c) * 1.9f) * 7.5f + slosh * 0.42f, 16.0f, float(W - 18));
-            const float surfY = waterSurfaceYAt(cx);
+            const float rawCx = clampf(float(dwBaseX[c]) + fastSin(ambientTime * 0.72f + float(c) * 1.9f) * 7.5f + slosh * 0.42f, 16.0f, float(W - 18));
+            const float cZ = clampf(floaterZ + dwZOff[c], 0.05f, 0.96f);
+            const float cx = surfacePerspectiveX(rawCx, cZ);
+            const float surfY = waterSurfaceYAtDepth(rawCx, cZ);
             if (fabsf(x - cx) <= 18.0f && y >= std::max(0.0f, surfY - 12.0f) && y <= std::max(34.0f, surfY + 20.0f)) {
                 rippleX = cx;
                 rippleY = clampf(surfY + 2.0f, 10.0f, 106.0f);

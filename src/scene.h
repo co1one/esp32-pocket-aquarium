@@ -391,6 +391,15 @@ public:
         const float slope = (1.0f - 2.0f * cl(x, 0.0f, float(W - 1)) / float(W - 1)) * slosh;
         return cl(baseY + slope, 2.0f, 108.0f);
     }
+    // v29.4 True 3D Top Water-Surface Depth Plane & Perspective Projection (0 = back wall, 1 = front glass!)
+    float surfacePlaneDepth() const;
+    float surfaceOpenAmount() const;
+    float waterSurfaceYAtDepth(float x, float depthZ) const;
+    float surfacePerspectiveX(float x, float depthZ) const;
+    float surfacePerspectiveScale(float depthZ) const;
+    float surfaceFloaterDepth() const { return floaterZ; }
+    float iceFloeDepthZ() const { return iceFloeZ; }
+    float lotusDepthZ() const { return lotusZ; }
     float parallaxOffsetX() const { return parallaxX; }
     float parallaxOffsetY() const { return parallaxY; }
     static float fishDepthScale(float z) { return 0.74f + 0.44f * (z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z)); }
@@ -1323,6 +1332,9 @@ private:
     float slosh = 0, sloshVelocity = 0;
     float pitchSlosh = 0, pitchSloshVelocity = 0;
     float waterLapCd = 0.0f;
+    float floaterZ = 0.58f, floaterZv = 0.0f;
+    float iceFloeZ = 0.56f, iceFloeZv = 0.0f;
+    float lotusZ = 0.58f, lotusZv = 0.0f;
     float iceFloeX = 142.0f, iceFloeVx = 0.0f, iceFloeWobble = 0.0f, iceBoopCooldown = 14.0f;
     float lotusDflyUntil = -1.0f, lotusDflyNextIn = 32.0f;
     float rippleX = 0, rippleY = 0, rippleTime = 0;
