@@ -7347,6 +7347,38 @@ static void testV291LivingSurfaceFloaters() {
         }
         assert(auroraDiff >= 200);
     }
+
+    // 3. Sleeping / camouflaged 3-star Coral Octopus fades & hides its hat right along with its body!
+    {
+        std::vector<uint16_t> fbNoHat(W * H, 0), fbCamoHat(W * H, 0), fbAwakeHat(W * H, 0);
+        auto setupOcto = [](Scene &s, uint8_t hatStyle, bool camo) {
+            s.setQuiet(true, true);
+            s.setPureView(PureViewMode::FullClean);
+            s.activeFishCount = 1;
+            s.fish[0].species = 16; // Coral Octopus
+            s.fish[0].activity = FishActivity::Swim;
+            s.fish[0].x = 160.0f; s.fish[0].y = 140.0f; s.fish[0].z = 0.80f; s.fish[0].facing = 1.0f;
+            s.affection[16] = 95;
+            s.setSpeciesHat(16, hatStyle);
+            s.fish[0].camoUntil = camo ? (s.time + 1.5f) : 0.0f;
+        };
+        Scene s0(2920u), s1(2920u), s2(2920u);
+        setupOcto(s0, 4, true);  // Camo, no hat
+        setupOcto(s1, 5, true);  // Camo, Santa hat -> must hide completely!
+        setupOcto(s2, 5, false); // Awake, Santa hat -> clearly visible!
+        s0.draw(fbNoHat.data());
+        s1.draw(fbCamoHat.data());
+        s2.draw(fbAwakeHat.data());
+        int camoHatDiff = 0, awakeDiff = 0;
+        for (int y = 110; y <= 145; ++y) {
+            for (int x = 140; x <= 180; ++x) {
+                if (fbNoHat[y * W + x] != fbCamoHat[y * W + x]) ++camoHatDiff;
+                if (fbCamoHat[y * W + x] != fbAwakeHat[y * W + x]) ++awakeDiff;
+            }
+        }
+        assert(camoHatDiff == 0);  // Hat completely hidden during full sleep camouflage!
+        assert(awakeDiff >= 40);   // Hat & body clearly restored when awake!
+    }
 }
 
 int main(){testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
