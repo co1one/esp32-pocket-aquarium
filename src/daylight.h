@@ -107,6 +107,22 @@ inline float lunarPhaseForDate(const CalendarDate &date) {
     return p;
 }
 
+// True on lunar Full Moon nights (approx. lunar days 14..16, phase within +-0.055 of 0.50).
+inline bool isFullMoonPhase(float phase) {
+    return std::fabs(phase - 0.50f) <= 0.055f;
+}
+
+// Sakamoto weekday short label ("SUN".."SAT") for any valid Gregorian calendar date.
+inline const char *weekdayShort(uint16_t year, uint8_t month, uint8_t day) {
+    static constexpr uint8_t kSakamoto[12] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    static constexpr const char *kWeekday[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+    if (month < 1 || month > 12 || day < 1 || day > 31) return "";
+    int sy = int(year);
+    if (month < 3) --sy;
+    const int wIdx = (sy + sy / 4 - sy / 100 + sy / 400 + int(kSakamoto[month - 1]) + int(day)) % 7;
+    return kWeekday[(wIdx + 7) % 7];
+}
+
 enum class SeasonKind : uint8_t {
     Spring = 0, // Mar..May -> floating petals & lively sprouts
     Summer = 1, // Jun..Aug -> bright sunbeams & lively micro-bubbles

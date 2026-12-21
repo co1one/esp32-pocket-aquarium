@@ -212,7 +212,7 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
 // Phone Wireless Studio 3.0 (100% offline-capable in SoftAP or LAN, 0 Wi-Fi power when closed!).
 static const char kPhoneStudioHtml[] PROGMEM = R"HTML(<!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>口袋蜡笔鱼缸 · 手机小屋 6.3</title>
+<title>口袋蜡笔鱼缸 · 手机小屋 6.4</title>
 <style>
 body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
 .card{max-width:420px;margin:0 auto 12px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:13px;box-shadow:0 3px 0 #c6e2e4}
@@ -237,10 +237,11 @@ input[type=text],input[type=time],select{width:100%;box-sizing:border-box;paddin
 label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:#2c7080;font-weight:700}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 6.3</h1>
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 6.4</h1>
 <p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8 · 存储：<b id="fs">-</b></p>
 <div class="pills" id="live"></div>
 <div class="pills" id="roster"></div>
+<div class="msg" id="hmsg"></div>
 </div>
 <div class="card">
 <h2>📸 拍立得成长相册墙（最多存 12 张）</h2>
@@ -249,6 +250,7 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <a id="dlpic" class="btn" style="margin-top:0" href="/photo.bmp" download="aquarium_polaroid.bmp">保存原图 (.bmp)</a>
 <button class="btn peach" style="margin-top:0" onclick="makeJournalCard()">✨ 生成手账纪念卡</button>
 </div>
+<button class="btn sky" onclick="selLive()">📷 刷新实时鱼缸画面（含最新头饰/布景）</button>
 <canvas id="jcv" width="680" height="820" style="display:none"></canvas>
 <div class="thumbs" id="gal"></div>
 <div class="msg" id="jmsg"></div>
@@ -377,12 +379,28 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 </div>
 <script>
 let curSlot=-1,lastSt=null;
+const HATS=['👑皇冠','🎀蝴蝶结','🏴‍☠️海盗帽','🌱小绿芽','🚫无饰品','🎅圣诞帽'];
 function selPhoto(s){
   curSlot=s;
   const u=s<0?'/photo.bmp':'/photo.bmp?slot='+s;
   document.getElementById('pic').src=u+(u.includes('?')?'&t=':'?t=')+Date.now();
   const dl=document.getElementById('dlpic');dl.href=u;dl.download='aquarium_snap_'+(s<0?'live':(s+1))+'.bmp';
   document.querySelectorAll('.thumb').forEach(el=>el.classList.toggle('sel',Number(el.dataset.s)===s));
+}
+function selLive(){
+  curSlot=-2;
+  const u='/photo.bmp?live=1&t='+Date.now();
+  document.getElementById('pic').src=u;
+  const dl=document.getElementById('dlpic');dl.href=u;dl.download='aquarium_live.bmp';
+  document.querySelectorAll('.thumb').forEach(el=>el.classList.remove('sel'));
+  document.getElementById('jmsg').textContent='📸 已抓取当前实时鱼缸画面，可直接保存或生成手账卡！';
+}
+async function setHat(sp,st){
+  const m=document.getElementById('hmsg');
+  try{
+    const r=await fetch('/hat',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`sp=${sp}&style=${st}`});
+    m.textContent=r.ok?`✨ 已为 ${SP[sp]||('#'+sp)} 换上 ${HATS[st]||''}！`:'换装失败';
+  }catch(e){m.textContent='连接已断开';}
 }
 function makeJournalCard(){
   const img=document.getElementById('pic'),cv=document.getElementById('jcv'),m=document.getElementById('jmsg');
@@ -448,6 +466,13 @@ async function refreshStatus(){
       j.roster.forEach(f=>{
         const s=document.createElement('span');s.className='pill'+(f.st>=3?' star':'');
         s.textContent=`${f.pin?'📌':''}${SP[f.sp]||('#'+f.sp)} ${'★'.repeat(f.st)}${'☆'.repeat(3-f.st)} (${f.aff})`;
+        if(f.st>=3){
+          const sel=document.createElement('select');
+          sel.style.cssText='width:auto;margin:0 0 0 4px;padding:1px 4px;font-size:11px;border-radius:8px;border:1px solid #272f4e;background:#fffaf0';
+          HATS.forEach((h,hi)=>{const o=document.createElement('option');o.value=hi;o.textContent=h;if(Number(f.hat||0)===hi)o.selected=true;sel.appendChild(o);});
+          sel.onchange=()=>setHat(f.sp,sel.value);
+          s.appendChild(sel);
+        }
         ro.appendChild(s);
       });
     }

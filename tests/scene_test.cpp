@@ -6950,4 +6950,92 @@ static void testV281InstantWakeNaturalSync() {
     }
 }
 
-int main(){testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV282TouchWakeMoonbeamAndStudio() {
+    using namespace aquarium;
+
+    // 1. Palm-safe TouchDoubleTapWake state machine (rejects single tap, edge touch, face-down, too-slow, too-far; accepts clean double-tap!)
+    {
+        TouchDoubleTapWake tw;
+        // Unarmed or face-down always blocked
+        assert(!tw.update(true, 160, 120, 1000, false, false));
+        assert(!tw.update(false, 0, 0, 1060, false, false));
+        assert(!tw.update(true, 160, 120, 1200, true, true));
+        // Palm edge (x=5) ignored
+        assert(!tw.update(true, 5, 120, 2000, true, false));
+        assert(!tw.update(false, 0, 0, 2050, true, false));
+        assert(!tw.update(true, 5, 120, 2200, true, false));
+        assert(!tw.update(false, 0, 0, 2250, true, false));
+        // Too far apart (>54px) ignored
+        assert(!tw.update(true, 80, 120, 3000, true, false));
+        assert(!tw.update(false, 0, 0, 3050, true, false));
+        assert(!tw.update(true, 220, 120, 3220, true, false));
+        assert(!tw.update(false, 0, 0, 3260, true, false));
+        // Too slow (>460ms) ignored
+        assert(!tw.update(true, 160, 120, 4000, true, false));
+        assert(!tw.update(false, 0, 0, 4060, true, false));
+        assert(!tw.update(true, 162, 122, 4600, true, false));
+        assert(!tw.update(false, 0, 0, 4650, true, false));
+        // Clean intentional center double-tap within 210ms wakes immediately!
+        assert(!tw.update(true, 158, 118, 6000, true, false));
+        assert(!tw.update(false, 0, 0, 6050, true, false));
+        assert(tw.update(true, 164, 122, 6210, true, false));
+        // Post-wake auto-reset prevents triple-tap double fire
+        assert(!tw.update(false, 0, 0, 6260, true, false));
+        assert(!tw.update(true, 164, 122, 6400, true, false));
+    }
+
+    // 2. Shared weekdayShort & isFullMoonPhase helpers + Full Moon Moonbeam Shimmer rendering difference!
+    {
+        assert(std::strcmp(weekdayShort(2026, 12, 21), "MON") == 0);
+        assert(std::strcmp(weekdayShort(2026, 12, 25), "FRI") == 0);
+        assert(std::strcmp(weekdayShort(2024, 2, 29), "THU") == 0);
+        assert(isFullMoonPhase(0.50f) && isFullMoonPhase(0.46f) && !isFullMoonPhase(0.15f));
+
+        // Find an actual astronomical Full Moon date vs Crescent date in 2026!
+        const CalendarDate fullDate{2026, 12, 24}; // Near Dec 2026 full moon!
+        const CalendarDate cresDate{2026, 12, 14}; // Waxing crescent
+        assert(isFullMoonPhase(lunarPhaseForDate(fullDate)));
+        assert(!isFullMoonPhase(lunarPhaseForDate(cresDate)));
+
+        std::vector<uint16_t> fbCres(W * H, 0), fbFull(W * H, 0);
+        Scene s1(2820u), s2(2820u);
+        s1.setQuiet(true, true); s1.applyCalendarDate(cresDate);
+        s2.setQuiet(true, true); s2.applyCalendarDate(fullDate);
+        s1.activeFishCount = 0; s2.activeFishCount = 0;
+        s1.draw(fbCres.data());
+        s2.draw(fbFull.data());
+        int beamDiff = 0;
+        for (int y = 90; y < 190; ++y) {
+            for (int x = 210; x < 295; ++x) {
+                if (fbCres[y * W + x] != fbFull[y * W + x]) ++beamDiff;
+            }
+        }
+        assert(beamDiff >= 200); // Soft translucent silver-pearl moonbeam clearly visible beneath Full Moon!
+    }
+
+    // 3. Polaroid Album & Slideshow render "YYYY.MM.DD WKD #N" weekday paper stamp & framed pagination dots!
+    {
+        std::vector<uint16_t> snap(W * H, 0x559Au), fbA(W * H, 0), fbB(W * H, 0);
+        PolaroidAlbumView av{};
+        av.pixels = snap.data();
+        av.count = 6;
+        av.index = 2;
+        av.meta = {2026, 12, 21, 16, 45, 7};
+        av.clockMinutes = 16 * 60 + 45;
+        av.slideshow = false;
+        drawPolaroidAlbum(fbA.data(), av, 1.0f);
+        av.meta.day = 22; // TUE instead of MON
+        drawPolaroidAlbum(fbB.data(), av, 1.0f);
+        int stampDiff = 0;
+        for (int y = 185; y < 208; ++y) {
+            for (int x = 60; x < 230; ++x) {
+                if (fbA[y * W + x] != fbB[y * W + x]) ++stampDiff;
+            }
+        }
+        assert(stampDiff >= 25);
+        av.slideshow = true;
+        drawPolaroidAlbum(fbA.data(), av, 1.0f);
+    }
+}
+
+int main(){testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

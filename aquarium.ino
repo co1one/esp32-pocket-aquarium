@@ -25,6 +25,7 @@ static aquarium::FishGuide guide;
 static aquarium::AquariumDragGesture dragGesture;
 static aquarium::Pcm5101Audio audio;
 static aquarium::PowerManager power;
+static aquarium::TouchDoubleTapWake touchWake;
 static bool audioReady;
 static uint32_t criticalBatSinceMs;
 static Preferences progressStore;
@@ -1148,8 +1149,8 @@ static bool loadProgress() {
       && aquarium::restoreProgress(scene, legacy);
 }
 
-static void saveProgressIfDue(uint32_t now) {
-  if (!progressReady || (!progressDirty && !scene.collectionDirty && !scene.wonderDirty && !scene.statsDirty && !scene.layoutDirty && !scene.sceneryDirty && !scene.lastFedDirty && !scene.lastPearlDirty && !scene.digestStampDirty && !scene.pinnedDirty && !scene.dailyGoalsDirty && !scene.hatsDirty && !scene.bottleNotesDirty && !scene.nicknamesDirty && !scene.badgesDirty && !scene.ecoDirty && !scene.nightlightToneDirty && !scene.focusWeekDirty) || now - lastSaveMs < 10000) return;
+static void saveProgressIfDue(uint32_t now, bool force = false) {
+  if (!progressReady || (!progressDirty && !scene.collectionDirty && !scene.wonderDirty && !scene.statsDirty && !scene.layoutDirty && !scene.sceneryDirty && !scene.lastFedDirty && !scene.lastPearlDirty && !scene.digestStampDirty && !scene.pinnedDirty && !scene.dailyGoalsDirty && !scene.hatsDirty && !scene.bottleNotesDirty && !scene.nicknamesDirty && !scene.badgesDirty && !scene.ecoDirty && !scene.nightlightToneDirty && !scene.focusWeekDirty) || (!force && now - lastSaveMs < 10000)) return;
   lastSaveMs = now;
   if (progressDirty) {
     aquarium::ProgressRecord record;
@@ -1645,9 +1646,9 @@ static void performPhoneStudio() {
     const auto pwr = power.status();
     uint32_t weekFocus = 0;
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
-    char js[960];
+    char js[1120];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V28.1\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V28.2\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,\"roster\":[",
@@ -1665,13 +1666,14 @@ static void performPhoneStudio() {
              unsigned(audioStore.customBgmMask()), unsigned(scene.favoriteSpecies()),
              (unsigned long)weekFocus);
     if (pos < 0) pos = 0;
-    for (unsigned i = 0; i < scene.fishCount() && pos < int(sizeof(js)) - 56; ++i) {
+    for (unsigned i = 0; i < scene.fishCount() && pos < int(sizeof(js)) - 64; ++i) {
       const uint8_t sp = scene.fish[i].species;
       const int n = snprintf(js + pos, sizeof(js) - size_t(pos),
-               "%s{\"sp\":%u,\"aff\":%u,\"st\":%u,\"pin\":%d}",
+               "%s{\"sp\":%u,\"aff\":%u,\"st\":%u,\"pin\":%d,\"hat\":%u}",
                i > 0 ? "," : "", unsigned(sp),
                unsigned(sp < aquarium::TotalSpeciesCount ? scene.affection[sp] : 0),
-               unsigned(scene.affectionStars(sp)), scene.isPinned(sp) ? 1 : 0);
+               unsigned(scene.affectionStars(sp)), scene.isPinned(sp) ? 1 : 0,
+               unsigned(scene.speciesHat(sp)));
       if (n > 0) pos += n;
     }
     if (pos < int(sizeof(js)) - 3) {
@@ -1902,9 +1904,30 @@ static void performPhoneStudio() {
       server.send(400, "text/plain", "invalid backup");
     }
   });
+  server.on("/hat", HTTP_POST, [&]() {
+    const int sp = server.arg("sp").toInt();
+    const int style = server.arg("style").toInt();
+    if (sp >= 0 && sp < aquarium::TotalSpeciesCount &&
+        style >= 0 && style < int(aquarium::Scene::HatStyleCount) &&
+        scene.affectionStars(unsigned(sp)) >= 3) {
+      scene.setSpeciesHat(unsigned(sp), uint8_t(style));
+      if (progressReady) {
+        progressStore.putBytes("hats", scene.allSpeciesHats(), aquarium::TotalSpeciesCount);
+        scene.hatsDirty = false;
+      }
+      server.send(200, "text/plain", "OK");
+      Serial.printf("aquarium phone set hat sp=%d style=%d\n", sp, style);
+    } else {
+      server.send(400, "text/plain", "invalid hat");
+    }
+  });
   server.on("/photo.bmp", HTTP_GET, [&]() {
     const uint16_t *src = nullptr;
-    if (server.hasArg("slot")) {
+    if (server.hasArg("live") && presentFrame) {
+      const auto pwr = power.status();
+      aquarium::drawAquarium(presentFrame, scene, &pwr);
+      src = presentFrame;
+    } else if (server.hasArg("slot")) {
       src = getPolaroidSlot(server.arg("slot").toInt());
     }
     if (!src) src = getPolaroidSlot(0);
@@ -2238,7 +2261,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V28.1\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V28.2\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
@@ -2498,33 +2521,35 @@ static void flushAllStateNow() {
   Serial.println("aquarium state & settings saved for shutdown");
 }
 
-static void executeSafeShutdown(const char *reason) {
-  Serial.printf("aquarium safe shutdown triggered reason=%s\n", reason);
+static void executeSafeShutdown(const char *reason, bool silent = false) {
+  Serial.printf("aquarium safe shutdown triggered reason=%s silent=%d\n", reason, silent ? 1 : 0);
   bootFadeActive = false;
   if (bgNetSyncRunning) bgNetSyncCancel = true;
   waitLcdIdle();
   // 1. Immediately persist aquarium state & system settings.
   flushAllStateNow();
-  // 2. Play cozy goodnight lullaby & cute shutdown animation (if screen is active).
-  const bool wasSleeping = power.currentMode() == aquarium::PowerMode::ScreenOff;
-  if (wasSleeping) LCD_Sleep(false);
-  const uint8_t startBright = std::max<uint8_t>(22, scene.brightness());
-  if (!scene.isMuted() && scene.volume() > 0) {
-    audio.resume(false);
-    audio.setVolume(scene.volume());
-    audio.play(aquarium::SoundEvent::Shutdown);
-  }
-  if (frame) {
-    constexpr int AnimFrames = 48; // ~1.6s smooth goodnight animation
-    for (int f = 0; f < AnimFrames; ++f) {
-      const float prog = float(f) / float(AnimFrames - 1);
-      aquarium::drawShutdownAnimation(frame, prog, scene.time + f * 0.033f, &scene);
-      LCD_DrawLandscape(frame);
-      const float bl = prog > 0.60f
-          ? float(startBright) * (1.0f - (prog - 0.60f) / 0.40f)
-          : float(startBright);
-      Set_Backlight_Fine(bl);
-      delay(33);
+  // 2. Play cozy goodnight lullaby & cute shutdown animation (skipped during silent ScreenOff low-battery save!).
+  if (!silent) {
+    const bool wasSleeping = power.currentMode() == aquarium::PowerMode::ScreenOff;
+    if (wasSleeping) LCD_Sleep(false);
+    const uint8_t startBright = std::max<uint8_t>(22, scene.brightness());
+    if (!scene.isMuted() && scene.volume() > 0) {
+      audio.resume(false);
+      audio.setVolume(scene.volume());
+      audio.play(aquarium::SoundEvent::Shutdown);
+    }
+    if (frame) {
+      constexpr int AnimFrames = 48; // ~1.6s smooth goodnight animation
+      for (int f = 0; f < AnimFrames; ++f) {
+        const float prog = float(f) / float(AnimFrames - 1);
+        aquarium::drawShutdownAnimation(frame, prog, scene.time + f * 0.033f, &scene);
+        LCD_DrawLandscape(frame);
+        const float bl = prog > 0.60f
+            ? float(startBright) * (1.0f - (prog - 0.60f) / 0.40f)
+            : float(startBright);
+        Set_Backlight_Fine(bl);
+        delay(33);
+      }
     }
   }
   // 3. Stop audio, turn off backlight, wait briefly if background Wi-Fi is still shutting down, & sleep LCD.
@@ -2684,11 +2709,40 @@ void setup() {
   lastReportMs = lastActivityMs = millis();
 }
 
+static void enterScreenOffCleanly(const char *reason, bool byFlip, uint32_t nowMs, uint16_t fadeMs = 280) {
+  Serial.printf("aquarium screen OFF (%s)\n", reason);
+  flipSlept = byFlip;
+  bootFadeActive = false;
+  screenOffSinceMs = nowMs;
+  criticalBatSinceMs = 0;
+  touchWake.reset();
+  motion.consumeDoubleKnock();
+  motion.consumeGentleKnock();
+  guide.cancel();
+  dragGesture.cancel(scene);
+  // Immediately flush any pending NVS progress before sleeping so battery removal never loses recent changes!
+  saveProgressIfDue(nowMs, true);
+  power.setMode(aquarium::PowerMode::ScreenOff);
+  audio.stop();
+  if (appliedBrightness > 0) fadeBacklight(appliedBrightness, 0, fadeMs);
+  else Set_Backlight_Fine(0.0f);
+  smoothBrightness = 0.0f;
+  appliedBrightness = 0;
+  appliedDuty10 = 0;
+  waitLcdIdle();
+  LCD_Sleep(true);
+  enterSleepCpuClock();
+}
+
 static void wakeScreenCleanly(const char *reason, bool fromUsbStandby, uint32_t nowMs) {
   Serial.printf("aquarium screen ON (%s)\n", reason);
   flipSlept = false;
+  criticalBatSinceMs = 0;
+  touchWake.reset();
   motion.consumeDoubleKnock();
   motion.consumeGentleKnock();
+  guide.cancel();
+  dragGesture.cancel(scene);
   restoreActiveCpuClock();
   lastActivityMs = nowMs;
   waitLcdIdle();
@@ -2743,19 +2797,8 @@ void loop() {
   }
   if (powerEvent == aquarium::PowerEvent::ToggleScreen) {
     lastActivityMs = nowMs;
-    bootFadeActive = false;
     if (power.currentMode() == aquarium::PowerMode::Active) {
-      Serial.println("aquarium screen OFF (short press)");
-      flipSlept = false;
-      screenOffSinceMs = nowMs;
-      motion.consumeDoubleKnock();
-      motion.consumeGentleKnock();
-      power.setMode(aquarium::PowerMode::ScreenOff);
-      audio.stop();
-      fadeBacklight(appliedBrightness, 0, 300);
-      waitLcdIdle();
-      LCD_Sleep(true);
-      enterSleepCpuClock();
+      enterScreenOffCleanly("short press", false, nowMs, 300);
     } else if (power.currentMode() == aquarium::PowerMode::ScreenOff) {
       wakeScreenCleanly("short press", false, nowMs);
       return;
@@ -2770,6 +2813,22 @@ void loop() {
       power.currentMode() == aquarium::PowerMode::ScreenOff) {
     if (power.currentMode() == aquarium::PowerMode::ScreenOff) {
       pollBackgroundNetSync();
+      // v28.2 Critical LiPo battery protection even while ScreenOff (silent save + power cut at <=5% for 10s)!
+      static uint32_t lastSleepBatMs = 0;
+      if (nowMs - lastSleepBatMs >= 500UL) {
+        lastSleepBatMs = nowMs;
+        const auto spwr = power.status();
+        if (spwr.criticalBattery) {
+          if (!criticalBatSinceMs) criticalBatSinceMs = nowMs;
+          else if (nowMs - criticalBatSinceMs >= 10000UL) {
+            executeSafeShutdown("critical_battery_sleep", true);
+            criticalBatSinceMs = 0;
+            return;
+          }
+        } else {
+          criticalBatSinceMs = 0;
+        }
+      }
       // Gently monitor RTC for Bedside Sunrise Wake-Up Alarm even while ScreenOff!
       if (scene.isAlarmEnabled() && (nowMs - lastClockMs >= 5000)) {
         updateDaylight(false);
@@ -2780,6 +2839,7 @@ void loop() {
           screenOffSinceMs = 0;
           scene.prepareNaturalWake(awaySec);
           flipSlept = false;
+          touchWake.reset();
           restoreActiveCpuClock();
           lastActivityMs = nowMs;
           waitLcdIdle();
@@ -2812,6 +2872,24 @@ void loop() {
           return;
         }
       }
+      // v28.2 Palm-safe Finger Double-Tap-to-Wake while ScreenOff (low-power ~50ms poll or INT edge, disabled face-down!)
+      static uint32_t lastSleepTouchMs = 0;
+      const bool sleepArmed = (nowMs - screenOffSinceMs >= 1200UL);
+      if (touchReady && sleepArmed && !motion.faceDownSleeping() &&
+          (digitalRead(CST3530_INT_PIN) == LOW || (nowMs - lastSleepTouchMs >= 50UL))) {
+        lastSleepTouchMs = nowMs;
+        if (Touch2_Read_Data()) {
+          uint16_t rx = 0, ry = 0;
+          uint8_t pts = 0;
+          const bool down = Touch2_Get_XY(&rx, &ry, nullptr, &pts, 1) && pts > 0;
+          aquarium::TouchPoint loc{};
+          const bool validLoc = down && aquarium::landscapeTouch(rx, ry, loc);
+          if (touchWake.update(validLoc, loc.x, loc.y, nowMs, sleepArmed, motion.faceDownSleeping())) {
+            wakeScreenCleanly("touch double-tap wake", false, nowMs);
+            return;
+          }
+        }
+      }
     }
     pollImuCalibration();
     saveProgressIfDue(nowMs);
@@ -2824,21 +2902,7 @@ void loop() {
   const uint32_t autoSleepMs = uint32_t(scene.autoSleepMinutes()) * 60000UL;
   const uint32_t idleElapsedMs = nowMs - lastActivityMs;
   if (autoSleepMs > 0 && idleElapsedMs >= autoSleepMs) {
-    Serial.printf("aquarium auto screen OFF after %u min idle\n", scene.autoSleepMinutes());
-    bootFadeActive = false;
-    screenOffSinceMs = nowMs;
-    motion.consumeDoubleKnock();
-    motion.consumeGentleKnock();
-    power.setMode(aquarium::PowerMode::ScreenOff);
-    audio.stop();
-    if (appliedBrightness > 0) fadeBacklight(appliedBrightness, 0, 260);
-    else Set_Backlight_Fine(0.0f);
-    smoothBrightness = 0.0f;
-    appliedBrightness = 0;
-    appliedDuty10 = 0;
-    waitLcdIdle();
-    LCD_Sleep(true);
-    enterSleepCpuClock();
+    enterScreenOffCleanly("auto idle sleep", false, nowMs, 260);
     return;
   }
 
@@ -2914,18 +2978,7 @@ void loop() {
         scene.dismissAlarm();
         Serial.println("aquarium sunrise alarm dismissed by flip");
       }
-      Serial.println("aquarium screen OFF (flip face-down)");
-      flipSlept = true;
-      screenOffSinceMs = nowMs;
-      motion.consumeDoubleKnock();
-      motion.consumeGentleKnock();
-      bootFadeActive = false;
-      power.setMode(aquarium::PowerMode::ScreenOff);
-      audio.stop();
-      fadeBacklight(appliedBrightness, 0, 260);
-      waitLcdIdle();
-      LCD_Sleep(true);
-      enterSleepCpuClock();
+      enterScreenOffCleanly("flip face-down", true, nowMs, 260);
       return;
     }
     const int8_t wristFlick = motion.consumeWristFlick();
@@ -3013,18 +3066,7 @@ void loop() {
   if (pendingTouchSleep) {
     pendingTouchSleep = false;
     if (power.currentMode() == aquarium::PowerMode::Active) {
-      Serial.println("aquarium screen OFF (touch sleep)");
-      flipSlept = false;
-      bootFadeActive = false;
-      screenOffSinceMs = nowMs;
-      motion.consumeDoubleKnock();
-      motion.consumeGentleKnock();
-      power.setMode(aquarium::PowerMode::ScreenOff);
-      audio.stop();
-      fadeBacklight(appliedBrightness, 0, 300);
-      waitLcdIdle();
-      LCD_Sleep(true);
-      enterSleepCpuClock();
+      enterScreenOffCleanly("touch sleep", false, nowMs, 300);
       lastFrameUs = micros();
       return;
     }

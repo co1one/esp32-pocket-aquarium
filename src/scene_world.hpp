@@ -3082,14 +3082,8 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
     const WeatherKind wk = scene.liveWeatherKind();
     char dateBuf[16]{}, tempBuf[24]{};
     if (date.valid()) {
-        // Sakamoto weekday calculation (0=SUN..6=SAT) for clean minimalist "12/21 MON" desk clock badge!
-        static constexpr uint8_t kSakamoto[12] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-        static constexpr const char *kWeekday[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
-        int sy = int(date.year);
-        if (date.month < 3) --sy;
-        const int wIdx = (sy + sy / 4 - sy / 100 + sy / 400 + int(kSakamoto[date.month - 1]) + int(date.day)) % 7;
         snprintf(dateBuf, sizeof(dateBuf), "%02u/%02u %s", unsigned(date.month), unsigned(date.day),
-                 kWeekday[(wIdx + 7) % 7]);
+                 weekdayShort(date.year, date.month, date.day));
     }
     if (hasTemp) {
         if (scene.hasDailyTempRange()) {
@@ -4209,13 +4203,40 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 }
             }
             // Soft shimmering moonlight water-reflection ripples dancing gently beneath the moon!
-            const int bands = superMoon ? 7 : 5;
+            const bool fullMoonNight = superMoon || isFullMoonPhase(phase);
+            if (fullMoonNight) {
+                // v28.2 Lunar Full Moon Feathered Silver-Pearl Moonbeam Veil (dual-pass watercolor falloff, zero sharp edges!)
+                const uint16_t beamCol = superMoon ? rgb(255, 224, 152) : rgb(206, 232, 255);
+                const float pulse = 0.80f + 0.20f * fastSin(ambientTime * 0.85f);
+                const uint32_t outerPack = packRgb565(beamCol) * 1u + 0x01004008u;
+                for (int sy = mcy + mr + 2; sy < 194; sy += 2) {
+                    const float frac = float(sy - (mcy + mr)) / float(194 - (mcy + mr));
+                    const float env = (1.0f - frac * 0.86f) * starVis * pulse;
+                    if (env < 0.18f) continue;
+                    const int outerHalf = int(float(mr) * (1.18f + frac * 1.65f));
+                    const int innerHalf = int(float(mr) * (0.58f + frac * 0.92f));
+                    const int cxBeam = mcx - int(frac * 18.0f) + int(fastSin(ambientTime * 0.95f + frac * 2.4f) * 2.2f);
+                    const int ox0 = std::max(8, cxBeam - outerHalf);
+                    const int ox1 = std::min(W - 9, cxBeam + outerHalf);
+                    const int ix0 = std::max(8, cxBeam - innerHalf);
+                    const int ix1 = std::min(W - 9, cxBeam + innerHalf);
+                    const unsigned inA = static_cast<unsigned>(clampf(env * (superMoon ? 2.4f : 1.9f), 0.0f, 3.0f));
+                    const uint32_t inPack = inA ? (packRgb565(beamCol) * inA + 0x01004008u) : 0u;
+                    const unsigned inInv = 16u - inA;
+                    for (int dy = 0; dy < 2 && sy + dy < 194; ++dy) {
+                        uint16_t *row = p + (sy + dy) * W;
+                        if (ox0 <= ox1) blendSpanFast(row, ox0, ox1, outerPack, 15u);
+                        if (inA && ix0 <= ix1) blendSpanFast(row, ix0, ix1, inPack, inInv);
+                    }
+                }
+            }
+            const int bands = superMoon ? 7 : fullMoonNight ? 6 : 5;
             for (int b = 0; b < bands; ++b) {
                 const int by = mcy + mr + 5 + b * 6;
                 if (by >= H - 30) break;
                 const int bw = std::max(3, int((float(mr) * (1.12f - b * 0.13f)) * (0.45f + 0.55f * illum)));
                 const int bx = mcx + int(fastSin(ambientTime * 2.0f + b * 1.35f) * (3.0f + b * 0.65f));
-                const unsigned ba = static_cast<unsigned>(clampf(starVis * (0.35f + 0.65f * illum) * (superMoon ? 7.5f : 5.2f) * (1.0f - b * 0.12f), 1.0f, 7.5f));
+                const unsigned ba = static_cast<unsigned>(clampf(starVis * (0.35f + 0.65f * illum) * (superMoon ? 7.5f : fullMoonNight ? 6.4f : 5.2f) * (1.0f - b * 0.12f), 1.0f, 7.5f));
                 blendEllipse(p, bx, by, bw + 2, 2, haloCol, std::max(1u, ba / 2u));
                 blendEllipse(p, bx, by, bw, 1, moonCol, ba);
             }
@@ -5323,14 +5344,15 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
         }
     }
-    // v27.1 Dreamy Nighttime Bioluminescent Star-Sand (5 delicate breathing twilight sand grains — zero shadows!)
+    // v27.1 Dreamy Nighttime Bioluminescent Star-Sand (5 delicate breathing twilight sand grains — brighter on Full Moon!)
     if (night > 0.45f) {
         static constexpr int starSandX[5] = {44, 108, 164, 228, 282};
         static constexpr int starSandY[5] = {224, 218, 232, 221, 230};
         const float nFade = clampf((night - 0.45f) / 0.35f, 0.0f, 1.0f);
+        const bool fullMoonBoost = (currentHoliday() == HolidayKind::MidAutumn) || isFullMoonPhase(currentLunarPhase());
         for (int s = 0; s < 5; ++s) {
             const float wave = 0.5f + 0.5f * fastSin(ambientTime * (0.95f + float(s % 3) * 0.28f) + float(s) * 1.47f);
-            const float glow = wave * wave * nFade;
+            const float glow = wave * wave * nFade * (fullMoonBoost ? 1.18f : 1.0f);
             if (glow < 0.14f) continue;
             const int sx = starSandX[s] + fgSandPx;
             const int sy = starSandY[s];
@@ -5338,9 +5360,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const bool aqua = (s & 1) == 0;
             const uint16_t haloCol = aqua ? rgb(144, 232, 252) : rgb(255, 226, 152);
             const uint16_t coreCol = aqua ? rgb(232, 254, 255) : rgb(255, 252, 226);
-            const unsigned ha = std::max(1u, static_cast<unsigned>(glow * 4.5f));
-            const unsigned ca = std::max(3u, static_cast<unsigned>(glow * 13.0f));
-            blendEllipse(p, sx, sy, 2, 1, haloCol, ha);
+            const unsigned ha = std::min(7u, std::max(1u, static_cast<unsigned>(glow * 4.5f)));
+            const unsigned ca = std::min(15u, std::max(3u, static_cast<unsigned>(glow * 13.0f)));
+            blendEllipse(p, sx, sy, fullMoonBoost ? 3 : 2, 1, haloCol, ha);
             blendPixel(p[sy * W + sx], coreCol, ca);
         }
     }

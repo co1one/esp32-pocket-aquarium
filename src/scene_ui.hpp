@@ -2628,8 +2628,13 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
         ellipse(p, vx + 4, capY + 2, 2, 2, coral);
         ellipse(p, vx + 8, capY + 2, 2, 2, coral);
         triangle(p, {vx + 2, capY + 3}, {vx + 10, capY + 3}, {vx + 6, capY + 8}, coral);
-        char capBuf[28];
-        if (view.meta.month >= 1 && view.meta.month <= 12 && view.meta.day >= 1 && view.meta.day <= 31) {
+        char capBuf[32];
+        if (view.meta.year >= 2024 && view.meta.month >= 1 && view.meta.month <= 12 && view.meta.day >= 1 && view.meta.day <= 31) {
+            snprintf(capBuf, sizeof(capBuf), "%04u.%02u.%02u %s #%u",
+                     unsigned(view.meta.year), unsigned(view.meta.month), unsigned(view.meta.day),
+                     weekdayShort(view.meta.year, view.meta.month, view.meta.day),
+                     unsigned(view.meta.shotNum));
+        } else if (view.meta.month >= 1 && view.meta.month <= 12 && view.meta.day >= 1 && view.meta.day <= 31) {
             snprintf(capBuf, sizeof(capBuf), "SNAP %02u/%02u #%u",
                      unsigned(view.meta.month), unsigned(view.meta.day), unsigned(view.meta.shotNum));
         } else {
@@ -2711,8 +2716,13 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
     ellipse(p, vx + 4, capY + 2, 2, 2, coral);
     ellipse(p, vx + 8, capY + 2, 2, 2, coral);
     triangle(p, {vx + 2, capY + 3}, {vx + 10, capY + 3}, {vx + 6, capY + 8}, coral);
-    char capBuf[28];
-    if (view.meta.month >= 1 && view.meta.month <= 12 && view.meta.day >= 1 && view.meta.day <= 31) {
+    char capBuf[32];
+    if (view.meta.year >= 2024 && view.meta.month >= 1 && view.meta.month <= 12 && view.meta.day >= 1 && view.meta.day <= 31) {
+        snprintf(capBuf, sizeof(capBuf), "%04u.%02u.%02u %s #%u",
+                 unsigned(view.meta.year), unsigned(view.meta.month), unsigned(view.meta.day),
+                 weekdayShort(view.meta.year, view.meta.month, view.meta.day),
+                 unsigned(view.meta.shotNum));
+    } else if (view.meta.month >= 1 && view.meta.month <= 12 && view.meta.day >= 1 && view.meta.day <= 31) {
         snprintf(capBuf, sizeof(capBuf), "SNAP %02u/%02u #%u",
                  unsigned(view.meta.month), unsigned(view.meta.day), unsigned(view.meta.shotNum));
     } else {
@@ -2735,7 +2745,13 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
     const int dotStart = W / 2 - (int(view.count) * dotStep) / 2;
     for (uint8_t i = 0; i < view.count; ++i) {
         const bool cur = (i == view.index);
-        ellipse(p, dotStart + i * dotStep + dotStep / 2, 215, cur ? 3 : 2, 2, cur ? coral : rgb(156, 188, 192));
+        const int dx = dotStart + i * dotStep + dotStep / 2;
+        if (cur) {
+            ellipse(p, dx, 215, 4, 3, ink);
+            ellipse(p, dx, 215, 3, 2, coral);
+        } else {
+            ellipse(p, dx, 215, 2, 2, rgb(156, 188, 192));
+        }
     }
     drawLabel(p, (W - int(guide_text::albumHint.w)) / 2, 222, guide_text::albumHint, teal);
 }
@@ -2851,7 +2867,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V28.1 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V28.2 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

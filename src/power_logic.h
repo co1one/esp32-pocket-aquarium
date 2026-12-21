@@ -378,4 +378,55 @@ private:
     float holdProgress = 0.0f;
 };
 
+// v28.2 Palm-safe Finger Double-Tap-to-Wake state machine during ScreenOff:
+// Requires two intentional taps inside the active center screen within 85..460 ms (<=54 px apart),
+// completely ignoring single accidental brushes, screen edges, or face-down rests!
+class TouchDoubleTapWake {
+public:
+    static constexpr uint32_t MinGapMs = 85;
+    static constexpr uint32_t MaxGapMs = 460;
+    static constexpr int MaxDistPx = 54;
+
+    void reset() {
+        wasPressed = false;
+        tap1Ms = 0;
+        tap1X = tap1Y = 0;
+    }
+
+    bool update(bool pressed, int x, int y, uint32_t nowMs, bool armed, bool faceDown) {
+        if (!armed || faceDown) {
+            reset();
+            return false;
+        }
+        const bool inSafeZone = pressed && (x >= 16 && x < 304 && y >= 14 && y < 226);
+        const bool rising = inSafeZone && !wasPressed;
+        wasPressed = pressed;
+        if (tap1Ms != 0 && (nowMs - tap1Ms) > MaxGapMs) {
+            tap1Ms = 0;
+        }
+        if (rising) {
+            if (tap1Ms != 0) {
+                const uint32_t dt = nowMs - tap1Ms;
+                const int dx = x - int(tap1X);
+                const int dy = y - int(tap1Y);
+                if (dt >= MinGapMs && dt <= MaxGapMs &&
+                    dx >= -MaxDistPx && dx <= MaxDistPx &&
+                    dy >= -MaxDistPx && dy <= MaxDistPx) {
+                    reset();
+                    return true;
+                }
+            }
+            tap1Ms = nowMs;
+            tap1X = static_cast<uint16_t>(x);
+            tap1Y = static_cast<uint16_t>(y);
+        }
+        return false;
+    }
+
+private:
+    bool wasPressed = false;
+    uint32_t tap1Ms = 0;
+    uint16_t tap1X = 0, tap1Y = 0;
+};
+
 }
