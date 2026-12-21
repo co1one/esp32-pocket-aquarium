@@ -223,6 +223,13 @@ public:
                 addVoice(420.0f * p, 740.0f * p, 0.046f, 0.13f, Wave::Sine, 0.0f, 0.00f);
                 break;
             }
+            case SoundEvent::WaterLap: {
+                // v29.3 Velvety low-passed glass-bowl liquid wave swish when tilting left/right or forward/back!
+                const float p = nextOrganicPitch();
+                addVoice(135.0f * p, 240.0f * p, 0.24f, 0.13f, Wave::NoiseWater, 0.0f, 0.00f);
+                addVoice(185.0f * p, 265.0f * p, 0.11f, 0.09f, Wave::Sine, 0.0f, 0.045f);
+                break;
+            }
             case SoundEvent::BlueTears:
                 // Warm crystalline night-ocean bioluminescence chime B4 -> E5 -> G#5!
                 addVoice(493.88f, 493.88f, 0.24f, 0.14f, Wave::Bell, 0.0f, 0.00f);

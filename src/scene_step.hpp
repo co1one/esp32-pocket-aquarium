@@ -174,6 +174,7 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(noseKissBannerUntil, -1.0f);
     shiftUntil(nightlightToneBannerUntil, -1.0f);
     shiftUntil(lotusBannerUntil, -1.0f);
+    shiftUntil(lotusDflyUntil, -1.0f);
     shiftUntil(awayDiaryUntil, -1.0f);
     for (auto &lf : autumnLeaves) wrapPhase(lf.phase);
     for (auto &h : fry) {
@@ -377,6 +378,45 @@ void Scene::step(float dt) {
         fabsf(pitchSlosh) < 0.04f && fabsf(pitchSloshVelocity) < 0.04f) {
         pitchSlosh = 0.0f;
         pitchSloshVelocity = 0.0f;
+    }
+    // v29.3 Spatial Stereo Liquid Slosh Acoustic Cue (gentle low-passed water lap when tilting smoothly!)
+    if (waterLapCd > 0.0f) waterLapCd = std::max(0.0f, waterLapCd - dt);
+    if (!quiet && disturbance < 0.05f && waterLapCd <= 0.0f) {
+        const float absSV = fabsf(sloshVelocity);
+        const float absPV = fabsf(pitchSloshVelocity);
+        if (absSV > 26.0f || absPV > 22.0f) {
+            const float panX = (absSV >= absPV) ? (sloshVelocity > 0.0f ? 68.0f : 252.0f) : 160.0f;
+            emitSoundAt(SoundEvent::WaterLap, panX);
+            waterLapCd = 1.15f;
+        }
+    }
+    // v29.3 Interactive Aurora Flat-Topped Arctic Ice Floe drift, tilt glide, wobble & fish keel-boop!
+    if (tankTheme == TankTheme::Aurora) {
+        if (iceFloeWobble > 0.0f) iceFloeWobble = std::max(0.0f, iceFloeWobble - dt * 1.35f);
+        const float restX = 142.0f + fastSin(ambientTime * 0.22f) * 24.0f + slosh * 0.72f;
+        iceFloeVx = clampf(iceFloeVx + ((restX - iceFloeX) * 0.65f + tiltX * 16.0f) * dt, -26.0f, 26.0f);
+        iceFloeVx *= (1.0f - std::min(0.45f, dt * 1.15f));
+        iceFloeX = clampf(iceFloeX + iceFloeVx * dt, 70.0f, 246.0f);
+        if (iceBoopCooldown > 0.0f) iceBoopCooldown = std::max(0.0f, iceBoopCooldown - dt);
+        if (!quiet && iceBoopCooldown <= 0.0f) {
+            const float iceSurfY = waterSurfaceYAt(iceFloeX);
+            for (int i = 0; i < activeFishCount; ++i) {
+                auto &f = fish[i];
+                if (f.activity != FishActivity::Swim) continue;
+                if (fabsf(f.x - iceFloeX) <= 24.0f && f.y <= iceSurfY + 34.0f) {
+                    iceBoopCooldown = 16.0f;
+                    iceFloeWobble = 0.72f;
+                    iceFloeVx = clampf(iceFloeVx + (f.vx >= 0.0f ? 9.0f : -9.0f), -24.0f, 24.0f);
+                    setFishMood(f, FishMood::Note, 1.6f);
+                    for (int k = 0; k < 2; ++k) {
+                        spawnTrailDot(iceFloeX + float(k ? 6 : -6), clampf(iceSurfY + 8.0f, 16.0f, 108.0f),
+                                      float(k ? 5 : -5), 9.0f, 1);
+                    }
+                    emitSoundAt(SoundEvent::SurfaceKiss, iceFloeX);
+                    break;
+                }
+            }
+        }
     }
     // Smooth IMU 3D Parallax Window offset (strictly 0 at rest so flat touch & pixels remain untouched!).
     const float targetPx = clampf(tiltX * 1.15f + gyroFeedX * 0.28f, -1.0f, 1.0f);
@@ -4914,9 +4954,19 @@ void Scene::stepLivingEcosystem(float dt) {
     lotusOpenBlend += (targetLotusOpen - lotusOpenBlend) * std::min(1.0f, dt * 0.65f);
     if (lotusBlooming) {
         lotusBloomAge += dt;
+        // v29.3 Daytime Resting Pastel Dragonfly perched softly on the blooming lotus petal rim!
+        if (!quiet && lotusOpenBlend >= 0.65f && time >= lotusDflyUntil) {
+            lotusDflyNextIn -= dt;
+            if (lotusDflyNextIn <= 0.0f) {
+                v19Rng = v19Rng * 1664525u + 1013904223u;
+                lotusDflyUntil = time + 7.5f;
+                lotusDflyNextIn = 38.0f + float((v19Rng >> 16) % 24u);
+            }
+        }
         if (lotusBloomAge >= 180.0f) {
             lotusBlooming = false;
             lotusBloomAge = 0.0f;
+            lotusDflyUntil = -1.0f;
             lotusNextCheck = 140.0f;
         }
     } else if (sunlit && liveWeather != WeatherKind::Rain && liveWeather != WeatherKind::Snow) {

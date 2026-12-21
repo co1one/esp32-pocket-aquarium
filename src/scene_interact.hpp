@@ -5167,6 +5167,8 @@ bool Scene::interact(float x, float y) {
     }
     if (tapChest(x, y)) return true;
     if (tapPaperBoat(x, y)) return true;
+    if (tapIceFloe(x, y)) return true;
+    if (tapSurfaceLeaf(x, y)) return true;
     if (tapSnail(x, y)) return true;
     if (tapRollingPearl(x, y)) return true;
     if (tapHermit(x, y)) return true;
@@ -5188,7 +5190,7 @@ bool Scene::foregroundFishAtTouch(float x, float y) const {
         const auto &sprite = fish_sprites::sprites[f.species];
         const float scale = fishDepthScale(f.z) * (isPuffer(f.species) ? 1.0f + 0.78f * f.puff : 1.0f);
         const float rx = f.x + (0.5f - f.z) * parallaxX * 15.5f;
-        const float ry = f.y + (0.5f - f.z) * parallaxY * 6.0f;
+        const float ry = f.y + (0.5f - f.z) * parallaxY * 11.5f;
         const float height = sprite.displayHeight * scale;
         const float width = sprite.width * height / sprite.height;
         const float dx = (x - rx) / std::max(8.0f, width * 0.52f);
@@ -5200,7 +5202,7 @@ bool Scene::foregroundFishAtTouch(float x, float y) const {
         if (!b.active) continue;
         const float bz = (b.parentIdx < activeFishCount) ? fish[b.parentIdx].z : 0.65f;
         const float bx = b.x + (0.5f - bz) * parallaxX * 15.5f;
-        const float by = b.y + (0.5f - bz) * parallaxY * 6.0f;
+        const float by = b.y + (0.5f - bz) * parallaxY * 11.5f;
         const float dx = x - bx, dy = y - by;
         if (dx * dx + dy * dy <= 15.0f * 15.0f) return true;
     }
@@ -5214,7 +5216,7 @@ bool Scene::tapCompanionBaby(float x, float y) {
         if (!b.active) continue;
         const float bz = (b.parentIdx < activeFishCount) ? fish[b.parentIdx].z : 0.65f;
         const float bx = b.x + (0.5f - bz) * parallaxX * 15.5f;
-        const float by = b.y + (0.5f - bz) * parallaxY * 6.0f;
+        const float by = b.y + (0.5f - bz) * parallaxY * 11.5f;
         const float dx = x - bx, dy = y - by;
         if (dx * dx + dy * dy > 16.0f * 16.0f) continue;
         b.spinUntil = time + 0.95f;
@@ -6672,6 +6674,18 @@ bool Scene::tapLotus(float x, float y) {
     rippleTime = 0.50f;
     spawnPetal(lx - 4.0f, ly + 2.0f, -10.0f, 7.5f, 0);
     spawnPetal(lx + 4.0f, ly + 2.0f, 10.0f, 8.5f, 0);
+    // v29.3 If a resting dragonfly is perched on the lotus, tapping startles it into graceful water-skimming flight!
+    if (time < lotusDflyUntil) {
+        lotusDflyUntil = -1.0f;
+        if (!dfly.active) {
+            spawnDragonfly();
+            dfly.x = lx;
+            dfly.y = clampf(ly - 2.0f, 12.0f, 64.0f);
+            dfly.dir = -1;
+            dfly.vx = -62.0f;
+        }
+        spawnPopBurst(lx, clampf(ly - 4.0f, 8.0f, 96.0f), 1);
+    }
     spawnHeart(lx, clampf(ly + 14.0f, 24.0f, 118.0f));
     int cheered = 0;
     for (int i = 0; i < activeFishCount && cheered < 2; ++i) {
@@ -6685,6 +6699,80 @@ bool Scene::tapLotus(float x, float y) {
     completeDailyGoal(DailyPlay);
     emitSoundAt(SoundEvent::BloomChime, lx);
     return true;
+}
+
+bool Scene::tapIceFloe(float x, float y) {
+    if (tankTheme != TankTheme::Aurora || !inside(x, y)) return false;
+    if (fabsf(x - iceFloeX) > 28.0f) return false;
+    const float surfY = waterSurfaceYAt(iceFloeX);
+    const float yMin = std::max(0.0f, std::min(18.0f, surfY - 16.0f));
+    const float yMax = std::min(float(H - 1), std::max(44.0f, surfY + 26.0f));
+    if (y < yMin || y > yMax) return false;
+    iceFloeWobble = 1.0f;
+    iceFloeVx = clampf(iceFloeVx + (x < iceFloeX ? 18.0f : -18.0f), -26.0f, 26.0f);
+    rippleX = iceFloeX;
+    rippleY = clampf(surfY + 4.0f, 12.0f, 108.0f);
+    rippleTime = 0.52f;
+    for (int k = 0; k < 5; ++k) {
+        const float ox = float(k - 2) * 7.5f;
+        spawnTrailDot(clampf(iceFloeX + ox, 16.0f, float(W - 16)),
+                      clampf(surfY + 7.0f + float(k % 2) * 3.0f, 16.0f, 114.0f),
+                      ox * 0.8f, 11.0f + float(k % 3) * 3.0f, k == 2 ? 3 : 2);
+    }
+    spawnPopBurst(iceFloeX, clampf(surfY + 4.0f, 12.0f, 108.0f), 1);
+    int cheered = 0;
+    for (int i = 0; i < activeFishCount && cheered < 2; ++i) {
+        auto &f = fish[i];
+        if (f.activity != FishActivity::Swim) continue;
+        if (f.species == 20 || f.species == 21 || fabsf(f.x - iceFloeX) < 115.0f) {
+            f.vy = -18.0f;
+            f.reactionUntil = std::max(f.reactionUntil, time + 1.8f);
+            setFishMood(f, FishMood::Note, 1.8f);
+            addAffection(f.species, 2);
+            ++cheered;
+        }
+    }
+    completeDailyGoal(DailyPlay);
+    emitSoundAt(SoundEvent::SurfaceKiss, iceFloeX);
+    return true;
+}
+
+bool Scene::tapSurfaceLeaf(float x, float y) {
+    if (!inside(x, y)) return false;
+    // 1. Autumn floating Red Maple / Golden Ginkgo Leaves: tap to spin & glide with surface ripple!
+    for (auto &lf : autumnLeaves) {
+        if (!lf.active) continue;
+        const float surfY = waterSurfaceYAt(lf.x);
+        if (fabsf(x - lf.x) <= 22.0f && y >= std::max(0.0f, surfY - 14.0f) && y <= std::max(38.0f, surfY + 24.0f)) {
+            lf.vx = clampf(lf.vx + (x < lf.x ? 16.0f : -16.0f), -24.0f, 24.0f);
+            lf.phase += 2.2f;
+            rippleX = lf.x;
+            rippleY = clampf(surfY + 2.0f, 10.0f, 106.0f);
+            rippleTime = 0.44f;
+            spawnTrailDot(lf.x, clampf(surfY + 4.0f, 14.0f, 108.0f), lf.vx * 0.4f, 8.0f, 2);
+            completeDailyGoal(DailyPlay);
+            emitSoundAt(SoundEvent::TapWater, lf.x);
+            return true;
+        }
+    }
+    // 2. Spring floating Duckweed Clusters: gentle ripple & floating mint shimmer on tap!
+    if (currentSeason() == 0) {
+        static constexpr int dwBaseX[4] = {46, 126, 208, 276};
+        for (int c = 0; c < 4; ++c) {
+            const float cx = clampf(float(dwBaseX[c]) + fastSin(ambientTime * 0.72f + float(c) * 1.9f) * 7.5f + slosh * 0.42f, 16.0f, float(W - 18));
+            const float surfY = waterSurfaceYAt(cx);
+            if (fabsf(x - cx) <= 18.0f && y >= std::max(0.0f, surfY - 12.0f) && y <= std::max(34.0f, surfY + 20.0f)) {
+                rippleX = cx;
+                rippleY = clampf(surfY + 2.0f, 10.0f, 106.0f);
+                rippleTime = 0.42f;
+                spawnTrailDot(cx - 4.0f, clampf(surfY + 4.0f, 14.0f, 108.0f), -6.0f, 8.0f, 1);
+                spawnTrailDot(cx + 4.0f, clampf(surfY + 4.0f, 14.0f, 108.0f),  6.0f, 9.0f, 1);
+                emitSoundAt(SoundEvent::SurfaceKiss, cx);
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void Scene::rollFocusWeekToDate(uint32_t todayCode) {

@@ -51,7 +51,7 @@ enum class SoundEvent : uint8_t {
     VortexSwirl, BubbleComboMax,
     GiggleBubbles, CuteBurp, FlipWhoosh, PetPurr, HuffPout, KeepyBoop, ShutterClick,
     SunriseAlarm, ChimeConcert, DistantThunder,
-    BloomChime, LeafTrim, EggLay, EggHatch,
+    BloomChime, LeafTrim, EggLay, EggHatch, WaterLap,
     MusicNote0, MusicNote1, MusicNote2, MusicNote3, MusicNote4, MusicNote5, MusicNote6, MusicNote7
 };
 
@@ -557,6 +557,11 @@ public:
     uint16_t happyBurpCount() const { return happyBurps; }
     void bloomLotusNow();
     bool tapLotus(float x, float y);
+    bool tapIceFloe(float x, float y);
+    bool tapSurfaceLeaf(float x, float y);
+    float iceFloePositionX() const { return iceFloeX; }
+    bool lotusDragonflyResting() const { return lotusBlooming && lotusOpenBlend >= 0.65f && time < lotusDflyUntil; }
+    void spawnLotusDragonflyNow() { lotusDflyUntil = time + 7.5f; lotusDflyNextIn = 46.0f; }
     bool lotusBannerActive() const { return time < lotusBannerUntil; }
     bool awayDiaryBannerActive() const { return time < awayDiaryUntil && awayDiaryKind > 0; }
     uint8_t awayDiaryType() const { return awayDiaryKind; }
@@ -1317,6 +1322,9 @@ private:
     float parallaxX = 0.0f, parallaxY = 0.0f; // Smooth IMU 3D parallax window offset in [-1..+1]
     float slosh = 0, sloshVelocity = 0;
     float pitchSlosh = 0, pitchSloshVelocity = 0;
+    float waterLapCd = 0.0f;
+    float iceFloeX = 142.0f, iceFloeVx = 0.0f, iceFloeWobble = 0.0f, iceBoopCooldown = 14.0f;
+    float lotusDflyUntil = -1.0f, lotusDflyNextIn = 32.0f;
     float rippleX = 0, rippleY = 0, rippleTime = 0;
     float rallyX = 0, rallyY = 0, rallyUntil = 0;
     float daylight = 1, daylightTarget = 1;

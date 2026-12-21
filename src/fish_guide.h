@@ -68,7 +68,7 @@ public:
     uint8_t chosenSceneryProp() const { return scnPropIdx; }
     int8_t selectedWonderSlot() const { return wonderSlot; }
     void clearSelectedWonder() { wonderSlot = -1; }
-    void close() { open = false; guideGrid = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); resetTouchShutdown(); popup = Popup::None; popupTimer = 0; visual = selected; }
+    void close() { open = false; guideGrid = false; bookBtnPress = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); resetTouchShutdown(); popup = Popup::None; popupTimer = 0; visual = selected; }
     void closePopup() { popup = Popup::None; popupTimer = 0; }
     void openPopup(Popup p) {
         if (open || settingsOpen) return;
@@ -240,6 +240,10 @@ public:
                 }
                 return Action::None;
             }
+            if (bookBtnPress) {
+                bookBtnPress = false;
+                return Action::None;
+            }
             if (hudPeekPress) {
                 hudPeekPress = false;
                 return !moved ? Action::PeekHud : Action::None;
@@ -330,6 +334,13 @@ public:
                 }
                 return Action::None;
             }
+            // v29.3 Hold top-right Guide Book button >= 380ms -> jump straight into 22-Fish Quick-Jump Grid!
+            if (bookBtnPress && !moved && nowMs - startedMs >= 380) {
+                bookBtnPress = false;
+                open = true;
+                guideGrid = true;
+                return Action::None;
+            }
             if (startedInGuide && open && !guideGrid) {
                 // Hold < or > nav pills >= 360ms for snappy continuous rapid page flipping across 25 pages!
                 if (!dragging && !moved && start.y >= H - 37 && (start.x < 58 || start.x >= W - 58)) {
@@ -370,7 +381,7 @@ public:
         moved = waterStir = pinchSent = soundLongSent = guideRepeated = false;
         resetTouchShutdown();
         brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = volNextPress = false;
-        soundPress = quietPress = settingsPress = clockPress = bigClockSwipeArmed = pomoBtnPress = hudPeekPress = waterPress = dismissPress = false;
+        soundPress = quietPress = settingsPress = clockPress = bigClockSwipeArmed = pomoBtnPress = hudPeekPress = waterPress = dismissPress = bookBtnPress = false;
         dragFrom = visual;
 
         if (startedInSettings && settingsOpen && tab == 0 &&
@@ -396,6 +407,7 @@ public:
         if (inTopBar && point->x >= 286) {
             popup = Popup::None;
             open = true;
+            bookBtnPress = true;
             return Action::None;
         }
         if (inTopBar && point->x >= 255 && point->x < 286) {
@@ -505,7 +517,7 @@ private:
     bool brightPress = false, brightSliderPress = false;
     bool soundPress = false, soundLongSent = false;
     bool volSliderPress = false, volMutePress = false, volAmbientPress = false, volNextPress = false, jukeActive = false;
-    bool quietPress = false, settingsPress = false, clockPress = false, bigClockSwipeArmed = false, pomoBtnPress = false, hudPeekPress = false, dismissPress = false;
+    bool quietPress = false, settingsPress = false, clockPress = false, bigClockSwipeArmed = false, pomoBtnPress = false, hudPeekPress = false, dismissPress = false, bookBtnPress = false;
     Popup popup = Popup::None;
     uint8_t tab = 0;
     uint8_t clearConfirmStage = 0;
