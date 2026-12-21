@@ -82,7 +82,7 @@ private:
 // still fire their playful interactions! Garden eels are intentionally NOT captured (they burrow & relocate!).
 class AquariumDragGesture {
 public:
-    enum class Target : uint8_t { None, Grass, Cave, WaterPlant, Clam, Anemone, Crab, Charm, Chest, AirStone };
+    enum class Target : uint8_t { None, Grass, Cave, WaterPlant, Clam, Anemone, Crab, Charm, Chest, AirStone, Snail };
 
     bool sample(Scene &scene, const TouchPoint *point, bool enabled = true, uint32_t nowMs = 0) {
         tappedTarget = Target::None;
@@ -112,6 +112,7 @@ public:
                     else if (target == Target::Charm) isDragging = scene.beginCharmDrag(anchor.x, anchor.y);
                     else if (target == Target::Chest) isDragging = scene.beginChestDrag(anchor.x, anchor.y);
                     else if (target == Target::AirStone) isDragging = scene.beginAirStoneDrag(anchor.x, anchor.y);
+                    else if (target == Target::Snail) isDragging = scene.beginSnailDrag(anchor.x, anchor.y);
                 }
                 if (isDragging) {
                     if (target == Target::Cave) scene.dragCaveTo(point->x, point->y);
@@ -123,13 +124,14 @@ public:
                     else if (target == Target::Charm) scene.dragCharmTo(point->x, point->y);
                     else if (target == Target::Chest) scene.dragChestTo(point->x, point->y);
                     else if (target == Target::AirStone) scene.dragAirStoneTo(point->x, point->y);
+                    else if (target == Target::Snail) scene.dragSnailTo(point->x, point->y);
                 }
             } else if (++emptySamples >= 3) {
                 if (!isDragging && !clamLongSent && !caveLongSent &&
                     (target == Target::Cave || target == Target::Clam ||
                      target == Target::Anemone || target == Target::Crab ||
                      target == Target::Charm || target == Target::Chest ||
-                     target == Target::AirStone)) {
+                     target == Target::AirStone || target == Target::Snail)) {
                     tappedTarget = target;
                     tapPoint = anchor;
                 }
@@ -153,6 +155,7 @@ public:
         };
         // v17.0 Foreground fish & 3★ companion babies swimming in front of seabed props always get tap priority!
         if (scene.foregroundFishAtTouch(point->x, point->y)) return false;
+        if (scene.snailAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Snail);
         if (scene.crabAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Crab);
         if (scene.chestAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Chest);
         if (scene.airStoneAtTouch(point->x, point->y)) return captureTapOrDrag(Target::AirStone);
@@ -225,6 +228,7 @@ private:
             else if (target == Target::Charm) scene.endCharmDrag();
             else if (target == Target::Chest) scene.endChestDrag();
             else if (target == Target::AirStone) scene.endAirStoneDrag();
+            else if (target == Target::Snail) scene.endSnailDrag();
         }
         target = Target::None;
         isDragging = false;

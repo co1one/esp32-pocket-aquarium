@@ -1738,7 +1738,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
 
     // Per-scanline 3D volumetric lighting helper (vivid dorsal rim light + caustic ripple + belly AO + turn scale-shimmer + deep fog!).
     const bool litOn = (lit != nullptr && lit->enabled);
-    const unsigned fogA16 = litOn ? static_cast<unsigned>(clampf((0.50f - lit->depthZ) * 10.5f, 0.0f, 5.2f)) : 0u;
+    const unsigned fogA16 = litOn ? static_cast<unsigned>(clampf((0.54f - lit->depthZ) * 13.8f, 0.0f, 6.8f)) : 0u;
     const float absFace = fabsf(facing);
     const float turnGlint = (litOn && absFace > 0.28f && absFace < 0.80f && lit->nightAmt < 0.72f)
         ? fastSin((absFace - 0.28f) / 0.52f * 3.1415926f) : 0.0f;
@@ -3687,6 +3687,20 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 blendSpanFast(dst + y * W, 0, W - 1, horizonPack * ra + 0x01004008u, 16u - ra);
             }
         }
+        // v26.0 Pre-baked 3D Perspective Sand Bed Depth Stratification (zero runtime CPU cost!):
+        // Cool distant back-sand recess (y=196..206) transitioning to warm sunlit foreground sand (y=224..239)!
+        {
+            const uint32_t farSandCool = packRgb565(night > 0.45f ? rgb(22, 42, 72) : rgb(78, 134, 152));
+            const uint32_t nearSandWarm = packRgb565(night > 0.45f ? rgb(66, 86, 118) : rgb(255, 236, 186));
+            for (int y = 196; y <= 205; ++y) {
+                const unsigned a = (y <= 200) ? 2u : 1u;
+                blendSpanFast(dst + y * W, 0, W - 1, farSandCool * a + 0x01004008u, 16u - a);
+            }
+            for (int y = 224; y < H; ++y) {
+                const unsigned a = (y >= 232) ? 2u : 1u;
+                blendSpanFast(dst + y * W, 0, W - 1, nearSandWarm * a + 0x01004008u, 16u - a);
+            }
+        }
     };
     const bool isDawnPhase = !quiet && warm > 0.04f && isMorningDawnPhase(clockMin);
     const bool tintActive = night > 0.004f || warm > 0.004f || tankTheme != TankTheme::Sunlit;
@@ -4268,14 +4282,14 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     // Real-Time Soft Dual-Penumbra Seabed Cast Shadows for swimming fish, babies, fry & guests!
     {
         const uint16_t shadowCol = sceneColor(72, 82, 92);
-        const auto castShadow = [&](float fx, float fy, float fz, float extraScale) {
+        const auto castShadow = [&](float fx, float fy, float fz, float extraScale, float rayBoost = 0.0f) {
             const float hFrac = clampf((204.0f - fy) / 168.0f, 0.0f, 1.0f);
             const float dScale = fishDepthScale(fz) * extraScale;
             const int shX = int(fx + (0.5f - fz) * parallaxX * 15.5f + castSlant * hFrac);
             const int shY = std::max(208, std::min(233, int(210.0f + fz * 19.0f + (0.5f - fz) * parallaxY * 3.2f)));
             const int rx = std::max(4, int((11.0f + hFrac * 6.5f) * dScale));
             const int ry = std::max(2, int((2.6f + hFrac * 1.4f) * dScale));
-            const unsigned sa = static_cast<unsigned>(clampf((7.8f - hFrac * 4.4f) * (1.0f - night * 0.52f), 1.0f, 7.0f));
+            const unsigned sa = static_cast<unsigned>(clampf((7.8f + rayBoost * 1.8f - hFrac * 4.4f) * (1.0f - night * 0.52f), 1.0f, 8.0f));
             if (sa >= 1u && shX >= -rx - 4 && shX < W + rx + 4) {
                 // Soft outer penumbra feather + deeper contact shadow core for authentic 3D sandbed depth!
                 if (sa >= 2u) blendEllipse(p, shX, shY, rx + 3, ry + 1, shadowCol, std::max(1u, sa / 2u));
@@ -4286,7 +4300,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const auto &f = fish[i];
             if (f.activity != FishActivity::Swim) continue;
             const float pScale = isPuffer(f.species) ? (1.0f + 0.55f * f.puff) : 1.0f;
-            castShadow(f.x + f.edgeOffset, f.y, f.z, pScale);
+            const float rLit = computeFishRayLit(int(f.x), int(f.y));
+            castShadow(f.x + f.edgeOffset, f.y, f.z, pScale, rLit);
         }
         for (const auto &b : babies) {
             if (!b.active || b.parentIdx >= activeFishCount || fish[b.parentIdx].activity != FishActivity::Swim) continue;
@@ -4487,18 +4502,25 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                      f.swimEffort, f.smoothPitch, f.turnWhip, f.eatOpen, f.chompPulse,
                      f.finDrag, f.cStartTimer, f.breathePhase, f.napPose, sipRem, isGlassPeek,
                      f.rollAngle, giggleRem, camoAmt, rosyBlush, stretchAmt, &fishLit);
-            // v11.0 Sunbeam Dorsal Highlight: warm golden shimmer on upper back when swimming through daytime sun shafts!
+            // v11.0/v26.0 Sunbeam & Foreground Near-Glass Dorsal Water-Caustic Ripple Highlights!
             if (night < 0.45f && f.activity == FishActivity::Swim && f.y < 176.0f && fabsf(f.rollAngle) < 0.35f) {
                 const float beamShift = (f.y - 24.0f) * 0.28f + slosh * 0.45f;
                 const float dBeam0 = fabsf(f.x - (74.0f + beamShift));
                 const float dBeam1 = fabsf(f.x - (168.0f + beamShift));
                 const float minD = dBeam0 < dBeam1 ? dBeam0 : dBeam1;
-                if (minD < 28.0f) {
-                    const float glowF = (1.0f - minD / 28.0f) * (1.0f - night / 0.45f);
-                    const unsigned ga = std::max(1u, static_cast<unsigned>(glowF * 5.0f));
+                const float sunF = minD < 28.0f ? (1.0f - minD / 28.0f) : 0.0f;
+                const float nearF = f.z > 0.65f ? clampf((f.z - 0.65f) / 0.35f, 0.0f, 1.0f) : 0.0f;
+                const float glowF = std::max(sunF, nearF * 0.62f) * (1.0f - night / 0.45f);
+                if (glowF > 0.08f) {
+                    const unsigned ga = std::max(1u, static_cast<unsigned>(glowF * 5.2f));
                     const uint16_t sunCol = tankTheme == TankTheme::Aurora ? rgb(210, 252, 255)
                                           : tankTheme == TankTheme::Sakura ? rgb(255, 240, 244) : rgb(255, 248, 206);
-                    blendEllipse(p, x, y - std::max(4, int(7.0f * size)), std::max(5, int(9.0f * size)), 2, sunCol, ga);
+                    const int dorsalY = y - std::max(4, int(7.0f * size));
+                    const int driftX = int(fastSin(ambientTime * 3.1f + f.x * 0.08f) * 3.0f);
+                    blendEllipse(p, x + driftX, dorsalY, std::max(5, int(8.5f * size)), 2, sunCol, ga);
+                    if (nearF > 0.25f) {
+                        blendEllipse(p, x - driftX, dorsalY + 2, std::max(3, int(5.0f * size)), 1, rgb(255, 254, 232), std::max(1u, ga / 2u));
+                    }
                 }
             }
             if (f.activity == FishActivity::Swim && f.quirk == FishQuirk::ChaseOwnBubble) {
@@ -4626,8 +4648,10 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             blendEllipse(p, cx, int(ClamDefaultY) + 1, 44, 10, clamLightCol, std::max(1u, poolA / 2));
             blendEllipse(p, cx, int(ClamDefaultY) + 1, 26, 6, clamLightCol, poolA);
         }
-        blendEllipse(p, cx, int(ClamDefaultY) - 1, std::max(8, int(18.0f - liftFrac * 7.0f)), 4,
-                     sceneColor(102, 92, 82), static_cast<unsigned>(std::max(2, int(5.0f - liftFrac * 3.0f))));
+        // Grounded Contact AO under Pearl Clam (outer feather + tight dark contact seam!)
+        const unsigned clamShA = static_cast<unsigned>(std::max(2, int(6.0f - liftFrac * 3.5f)));
+        blendEllipse(p, cx, int(ClamDefaultY) - 1, std::max(8, int(20.0f - liftFrac * 7.0f)), 4, sceneColor(94, 84, 74), std::max(1u, clamShA / 2u));
+        blendEllipse(p, cx, int(ClamDefaultY) - 1, std::max(6, int(14.0f - liftFrac * 6.0f)), 2, sceneColor(68, 60, 54), clamShA);
         drawPropSprite(p, (clamOpen || pomoGrow) ? getProp(5, prop_sprites::clam_open) : getProp(4, prop_sprites::clam_closed),
                        cx, cy - bounceLift, pRed, pGreen, pBlue);
         if (pomoGrow && !clamOpen) {
@@ -4736,9 +4760,10 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             drawV4SpriteAnchored(p, v4_sprites::theme_coral, lmX, lmBotY, false, pRed, pGreen, pBlue, cSway, 0.5f, ambientTime * 2.0f);
         }
     }
-    // Cozy hand-drawn cobblestone cave with subtle grounded shadow & knock wobble!
+    // Cozy hand-drawn cobblestone cave with grounded dual-layer Contact AO shadow & knock wobble!
     const int knockShift = caveKnockBounce > 0.01f ? int(sinf(caveKnockBounce * 18.8f) * 2.5f * caveKnockBounce) : 0;
-    blendEllipse(p, caveX + midBackPx, caveY + 23, 38, 6, sceneColor(94, 88, 78), 6);
+    blendEllipse(p, caveX + midBackPx, caveY + 23, 41, 7, sceneColor(88, 82, 74), 4);
+    blendEllipse(p, caveX + midBackPx, caveY + 23, 34, 4, sceneColor(60, 56, 52), 7);
     drawHotOrProp(0, prop_sprites::cave, caveX + midBackPx + knockShift, caveY + 25, pRed, pGreen, pBlue);
     // v8.0 Cold-Weather Cozy Warm Hearth Glow softly shining inside the Stone Cave archway (temp <= 5°C)!
     if (isColdWeatherActive()) {
@@ -4887,7 +4912,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             ? clampf(stirVx * 0.12f * stirEnergy * (1.0f - stirDist / 65.0f), -8.0f, 8.0f) : 0.0f;
         const float swayTip = tiltX * (i ? 9.0f : 7.0f) + slosh * 0.14f + localStir + grassFishBrush[i] + windyGust * 0.55f;
         const float phase = ambientTime * (i ? .82f : 1.02f) + i * 1.9f;
-        blendEllipse(p, patchX, root + 3, i ? 24 : 29, 4, sceneColor(84, 92, 84), 5);
+        blendEllipse(p, patchX, root + 3, i ? 26 : 31, 5, sceneColor(78, 84, 78), 4);
+        blendEllipse(p, patchX, root + 3, i ? 20 : 24, 3, sceneColor(54, 62, 58), 6);
         const int trimSink = plantEco[i].growth < 0.28f ? 3 : 0;
         drawHotOrProp(i ? 2 : 1, i ? prop_sprites::grass_right : prop_sprites::grass_left,
                       patchX, root + (i ? 6 : 5) + trimSink, pRed, pGreen, pBlue, false,
@@ -5225,8 +5251,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const float bounce = anemoneBounce > 0.01f ? fastSin(anemoneBounce * 12.5f) * 3.8f * anemoneBounce : 0.0f;
         const int squashY = anemoneBounce > 0.02f ? int(roundf(fastSin(anemoneBounce * 15.0f) * 3.0f * anemoneBounce)) : 0;
         const float liftFrac = clampf((AnemoneDefaultY - anemoneY) / 90.0f, 0.0f, 1.0f);
-        blendEllipse(p, ax, int(AnemoneDefaultY) + 3, std::max(6, int(14.0f - liftFrac * 5.0f)), 3,
-                     sceneColor(102, 88, 78), static_cast<unsigned>(std::max(2, int(6.0f - liftFrac * 3.0f))));
+        const unsigned anShA = static_cast<unsigned>(std::max(2, int(6.5f - liftFrac * 3.5f)));
+        blendEllipse(p, ax, int(AnemoneDefaultY) + 3, std::max(6, int(16.0f - liftFrac * 5.0f)), 4, sceneColor(94, 82, 74), std::max(1u, anShA / 2u));
+        blendEllipse(p, ax, int(AnemoneDefaultY) + 3, std::max(5, int(11.0f - liftFrac * 4.0f)), 2, sceneColor(66, 56, 52), anShA);
         if (night > 0.35f) {
             blendEllipse(p, ax, ay - 14, 18, 12, rgb(255, 186, 206), 2);
         }
@@ -6382,25 +6409,72 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             p[(dy - 1) * W + (dx - 1)] = rgb(255, 255, 255);
         }
     }
-    // v7.0/v17.0 Hand-Painted Wall-Crawling Golden Mystery Snail (clings flush to glass walls & visibly nibbles mist!).
+    // v26.0 Foreground Near-Glass 3D Bokeh Depth Motes (strongest parallax plane -> instant naked-eye 3D depth on tilt!)
     {
-        const bool tucked = time < snail.tuckedUntil;
+        const uint16_t bokehCol = night > 0.45f ? rgb(156, 224, 255)
+                                : tankTheme == TankTheme::Sakura ? rgb(255, 224, 238)
+                                : tankTheme == TankTheme::Aurora ? rgb(174, 248, 255)
+                                : rgb(255, 250, 212);
+        for (int bm = 0; bm < 6; ++bm) {
+            const float spd = 0.24f + float(bm % 3) * 0.08f;
+            const int bx = (28 + bm * 52 + ultraFgPx + int(fastSin(ambientTime * spd + float(bm) * 1.9f) * 14.0f + slosh * 0.42f) + W * 2) % (W - 24) + 12;
+            const int by = 48 + ((bm * 31 + int(fmodf(ambientTime * (1.8f + float(bm & 1) * 0.8f), 138.0f))) % 138) + ultraFgPy;
+            if (by < 34 || by > 202) continue;
+            const float pulse = 0.45f + 0.55f * fastSin(ambientTime * (1.2f + float(bm) * 0.25f) + float(bm) * 2.1f);
+            const unsigned ba = static_cast<unsigned>(clampf((3.2f + pulse * 2.4f) * (night > 0.45f ? 0.85f : 1.0f), 1.0f, 5.0f));
+            blendEllipse(p, bx, by, 2 + (bm & 1), 2, bokehCol, ba);
+            if (ba >= 3u) blendPixel(p[by * W + bx], rgb(255, 255, 248), std::min(12u, ba + 4u));
+        }
+    }
+    // v7.0/v17.0/v26.0 Free-Roaming Golden Mystery Snail (LeftWall / Floor / RightWall / FrontGlass + Bubble-Parachute!)
+    {
+        const bool tucked = time < snail.tuckedUntil || snail.dragged;
         const bool nibbling = !tucked && !snail.falling && (time < snail.nibbleUntil);
         const int nibBob = nibbling ? int(roundf(fastSin(snail.wavePhase * 1.4f) * 1.0f)) : 0;
-        const int sx = int(snail.x + 0.5f) + (snail.surface == 1 ? 0 : (snail.surface == 0 ? nibBob : -nibBob));
-        const int sy = int(snail.y + 0.5f) + (snail.surface == 1 ? nibBob : 0);
+        const int chuteSway = snail.falling ? int(roundf(fastSin(snail.fallSpin) * 2.8f)) : 0;
+        const int sx = int(snail.x + 0.5f) + chuteSway +
+                       (snail.surface == 3 && !snail.falling && !snail.dragged ? ultraFgPx
+                        : (snail.surface == 1 || snail.falling || snail.dragged ? 0
+                           : (snail.surface == 0 ? nibBob : -nibBob)));
+        const int sy = int(snail.y + 0.5f) +
+                       (snail.surface == 3 && !snail.falling && !snail.dragged ? ultraFgPy
+                        : (snail.surface == 1 ? nibBob : 0));
         const auto &sp = tucked ? v4_sprites::golden_snail_tucked : v4_sprites::golden_snail;
-        if (snail.falling || snail.surface == 1) {
-            if (!snail.falling) {
-                blendEllipse(p, sx, 236, 9, 2, sceneColor(96, 86, 76), 5);
+        if (snail.dragged) {
+            blendEllipse(p, sx, 235, 7, 2, sceneColor(84, 76, 68), 3);
+            drawV4Sprite(p, sp, sx, sy, snail.dir < 0, pRed, pGreen, pBlue);
+        } else if (snail.falling) {
+            // Spiral bubble-parachute descent: tiny glistening parachute bubbles right over her tucked shell!
+            blendEllipse(p, sx, 235, std::max(4, 9 - int((231.0f - snail.y) * 0.04f)), 2, sceneColor(84, 76, 68), 3);
+            drawV4Sprite(p, sp, sx, sy - 4, snail.fallSpin > 3.14f && int(snail.fallSpin) & 1, pRed, pGreen, pBlue);
+            drawBubble(p, sx - 3, std::max(28, sy - 14), 3, night);
+            drawBubble(p, sx + 4, std::max(28, sy - 11), 2, night);
+        } else if (snail.surface == 3) {
+            // Front-Glass Inner Pane View: soft suction-foot pad pressed onto glass + golden shell behind!
+            const int clampedX = std::max(16, std::min(W - 16, sx));
+            const int clampedY = std::max(36, std::min(H - 16, sy));
+            blendEllipse(p, clampedX, clampedY + 3, 12, 7, night > 0.45f ? rgb(146, 206, 232) : rgb(218, 250, 252), 4u);
+            drawV4Sprite(p, sp, clampedX, clampedY - 2, snail.frontVx < 0.0f, pRed, pGreen, pBlue);
+            // Soft translucent creamy-peach suction-foot underside clinging directly against the front glass!
+            blendEllipse(p, clampedX, clampedY + 4, 8, 4, rgb(255, 224, 186), 9u);
+            blendEllipse(p, clampedX, clampedY + 4, 5, 2, rgb(255, 242, 218), 10u);
+            if (nibbling) {
+                const int mx = clampedX + (snail.frontVx >= 0.0f ? 4 : -4);
+                const int my = clampedY + 3 + nibBob;
+                if (mx >= 2 && mx < W - 2 && my >= 28 && my < H - 2) {
+                    blendEllipse(p, mx, my, 2, 1, rgb(224, 132, 138), 11u);
+                }
             }
+        } else if (snail.surface == 1) {
+            blendEllipse(p, sx, 236, 11, 3, sceneColor(94, 84, 74), 4);
+            blendEllipse(p, sx, 236, 7, 2, sceneColor(64, 56, 50), 7);
             drawV4Sprite(p, sp, sx, sy - 4, snail.dir < 0, pRed, pGreen, pBlue);
         } else if (snail.surface == 0) {
             drawV4SpriteWall(p, sp, sx, sy, snail.dir < 0 ? 0u : 1u, pRed, pGreen, pBlue);
         } else {
             drawV4SpriteWall(p, sp, sx, sy, snail.dir > 0 ? 2u : 3u, pRed, pGreen, pBlue);
         }
-        if (tucked && !snail.falling && (snail.tuckedUntil - time) < 1.2f) {
+        if (tucked && !snail.falling && !snail.dragged && (snail.tuckedUntil - time) < 1.2f) {
             drawQuestionMark(p, clampf(float(sx), 14.0f, float(W - 14)), std::max(30, sy - 14));
         } else if (time < snailFishMeetUntil && !tucked && !snail.falling) {
             drawQuestionMark(p, clampf(float(sx + (snail.surface == 0 ? 12 : -12)), 16.0f, float(W - 16)), std::max(30, sy - 10));

@@ -132,6 +132,9 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(snail.tuckedUntil, -1.0f);
     shiftUntil(snail.cleanBannerUntil, -1.0f);
     shiftUntil(snail.nibbleUntil, -1.0f);
+    shiftUntil(snail.frontStayUntil, -1.0f);
+    shiftUntil(waveGreetUntil, -1.0f);
+    shiftUntil(waveWindowStart, -10.0f);
     wrapPhase(snail.wavePhase);
     shiftUntil(boat.bannerUntil, -1.0f);
     wrapPhase(boat.phase);
@@ -719,20 +722,37 @@ void Scene::step(float dt) {
             v7Rng = v7Rng * 1664525u + 1013904223u;
             return v7Rng >> 16;
         };
-        const bool nibblingNow = (time < snail.nibbleUntil) && !snail.falling && time >= snail.tuckedUntil;
+        const bool nibblingNow = (time < snail.nibbleUntil) && !snail.falling && !snail.dragged && time >= snail.tuckedUntil;
         snail.wavePhase += dt * (nibblingNow ? 9.2f : 3.8f);
         snail.nibbleBubbleCd = std::max(0.0f, snail.nibbleBubbleCd - dt);
-        if (snail.falling) {
-            snail.vy += 120.0f * dt;
+        snail.frontCooldown = std::max(0.0f, snail.frontCooldown - dt);
+        if (snail.dragged) {
+            snail.chuteBubbleCd = std::max(0.0f, snail.chuteBubbleCd - dt);
+            if (snail.chuteBubbleCd <= 0.0f) {
+                snail.chuteBubbleCd = 0.42f;
+                spawnTrailDot(snail.x, snail.y - 6.0f, sinf(time * 5.0f) * 3.0f, -12.0f, 1);
+            }
+        } else if (snail.falling) {
+            // v26.0 Cushioned spiral bubble-parachute descent gently lands on sand floor!
+            snail.fallSpin += dt * 4.8f;
+            snail.vy = std::min(54.0f, snail.vy + 62.0f * dt);
             snail.y += snail.vy * dt;
-            snail.x = clampf(snail.x + (snail.surface == 0 ? 14.0f : -14.0f) * dt, 16.0f, float(W - 16));
+            const float wallKick = snail.surface == 0 ? 11.0f : (snail.surface == 2 ? -11.0f : 0.0f);
+            snail.x = clampf(snail.x + (wallKick + fastSin(snail.fallSpin) * 14.0f + tiltX * 16.0f) * dt, 16.0f, float(W - 16));
+            snail.chuteBubbleCd = std::max(0.0f, snail.chuteBubbleCd - dt);
+            if (snail.chuteBubbleCd <= 0.0f) {
+                snail.chuteBubbleCd = 0.16f;
+                spawnTrailDot(snail.x + fastSin(snail.fallSpin * 1.4f) * 4.0f, snail.y - 8.0f,
+                              -fastCos(snail.fallSpin) * 4.0f, -15.0f, 1);
+            }
             if (snail.y >= 231.0f) {
                 snail.y = 231.0f;
                 snail.vy = 0.0f;
                 snail.falling = false;
                 snail.surface = 1;
                 snail.dir = (snail.x < float(W / 2)) ? 1 : -1;
-                emitSound(SoundEvent::SandDrop);
+                emitSoundAt(SoundEvent::SandDrop, snail.x);
+                spawnSandBurst(snail.x, 232.0f, 3, 12.0f);
                 spawnTrailDot(snail.x - 4.0f, 232.0f, -8.0f, -8.0f, 1);
                 spawnTrailDot(snail.x + 4.0f, 232.0f, 8.0f, -8.0f, 1);
             }
@@ -742,7 +762,7 @@ void Scene::step(float dt) {
             for (auto &mp : mist) {
                 if (mp.density <= 0.01f) continue;
                 const float dx = snail.x - mp.x, dy = snail.y - mp.y;
-                if (dx * dx + dy * dy <= 44.0f * 44.0f) {
+                if (dx * dx + dy * dy <= 48.0f * 48.0f) {
                     nearMist = true;
                     const float eat = std::min(mp.density, dt * 0.34f);
                     mp.density -= eat;
@@ -765,7 +785,7 @@ void Scene::step(float dt) {
                 }
             }
             const float nibbleSlow = (nearMist && time < snail.nibbleUntil) ? 0.18f : 1.0f;
-            const float spd = (quiet ? 4.2f : 7.4f) * nibbleSlow;
+            const float spd = (quiet ? 5.2f : 9.8f) * nibbleSlow;
             if (snail.surface == 0) {
                 // Crawling along Left Glass Wall (x=11, y=54..228)
                 snail.x = 11.0f;
@@ -790,20 +810,48 @@ void Scene::step(float dt) {
                     snail.surface = 1;
                     snail.dir = -1;
                 }
+            } else if (snail.surface == 3) {
+                // v26.0 Front-Glass Inner Pane Crawling (glides gently across front glass, then steps back onto sand!)
+                if (time >= snail.frontStayUntil) {
+                    snail.frontVy = std::max(6.8f, snail.frontVy + 9.0f * dt);
+                }
+                snail.x += snail.frontVx * nibbleSlow * dt;
+                snail.y += snail.frontVy * nibbleSlow * dt;
+                if (snail.x <= 30.0f) { snail.x = 30.0f; snail.frontVx = fabsf(snail.frontVx); }
+                else if (snail.x >= float(W - 30)) { snail.x = float(W - 30); snail.frontVx = -fabsf(snail.frontVx); }
+                const float minFrontY = std::max(54.0f, waterSurfaceYAt(snail.x) + 18.0f);
+                if (snail.y <= minFrontY) { snail.y = minFrontY; snail.frontVy = fabsf(snail.frontVy); }
+                if (time < snail.frontStayUntil && snail.y >= 196.0f) {
+                    snail.y = 196.0f;
+                    snail.frontVy = -fabsf(snail.frontVy);
+                } else if (snail.y >= 226.0f) {
+                    snail.y = 231.0f;
+                    snail.surface = 1;
+                    snail.dir = snail.frontVx >= 0.0f ? 1 : -1;
+                    snail.frontCooldown = 52.0f;
+                }
             } else {
-                // Crawling across sandy floor (y=231, x=14..306) -> climbs left or right glass wall!
+                // Crawling across sandy floor (y=231, x=14..306) -> climbs left wall, right wall, or front glass!
                 snail.y = 231.0f;
                 snail.x += float(snail.dir) * (spd * 1.1f) * dt;
-                if (snail.x <= 13.0f) {
-                    snail.x = 11.0f;
-                    snail.y = 224.0f;
-                    snail.surface = 0;
-                    snail.dir = -1;
-                } else if (snail.x >= float(W - 13)) {
-                    snail.x = float(W - 11);
-                    snail.y = 224.0f;
-                    snail.surface = 2;
-                    snail.dir = 1;
+                if (snail.frontCooldown <= 0.0f && snail.x >= 72.0f && snail.x <= float(W - 72)) {
+                    if ((nextV7() % 1000u) < static_cast<uint32_t>(dt * 110.0f + 0.5f)) {
+                        summonSnailToFrontGlass();
+                        snail.y = 204.0f;
+                    }
+                }
+                if (snail.surface == 1) {
+                    if (snail.x <= 13.0f) {
+                        snail.x = 11.0f;
+                        snail.y = 224.0f;
+                        snail.surface = 0;
+                        snail.dir = -1;
+                    } else if (snail.x >= float(W - 13)) {
+                        snail.x = float(W - 11);
+                        snail.y = 224.0f;
+                        snail.surface = 2;
+                        snail.dir = 1;
+                    }
                 }
             }
         }
@@ -1045,6 +1093,62 @@ void Scene::step(float dt) {
                     break;
                 }
             }
+        }
+        // v26.0 Three Living Micro-Theater Moments (zero text, calm cooldowns!):
+        // (1) Curious fish peeking at the chubby mochi garden eels -> eels shyly duck half-way & bubble!
+        eelPeekCooldown = std::max(0.0f, eelPeekCooldown - dt);
+        if (!quiet && eelPeekCooldown <= 0.0f && eels[1].retract < 0.25f) {
+            for (int i = 0; i < activeFishCount; ++i) {
+                auto &f = fish[i];
+                if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None) continue;
+                if (fabsf(f.x - eels[1].x) < 26.0f && f.y > 164.0f) {
+                    eelPeekCooldown = 18.0f;
+                    setFishMood(f, FishMood::Question, 1.8f);
+                    f.vx *= 0.35f;
+                    for (int ei = 0; ei < GardenEelCount; ++ei) {
+                        eels[ei].retract = std::max(eels[ei].retract, 0.48f);
+                    }
+                    spawnTrailDot(eels[1].x, eels[1].y - 12.0f, 0.0f, -15.0f, 2);
+                    break;
+                }
+            }
+        }
+        // (2) Upper-water fish playfully nudging the blooming floating lotus pad from underneath!
+        lotusBoopCooldown = std::max(0.0f, lotusBoopCooldown - dt);
+        if (!quiet && lotusBlooming && lotusBoopCooldown <= 0.0f) {
+            const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
+            const float ly = std::max(45.0f, waterSurfaceYAt(lx) + 6.0f);
+            for (int i = 0; i < activeFishCount; ++i) {
+                auto &f = fish[i];
+                if (f.activity != FishActivity::Swim) continue;
+                if (fabsf(f.x - lx) < 20.0f && f.y < ly + 28.0f) {
+                    lotusBoopCooldown = 22.0f;
+                    lotusWobble = 0.90f;
+                    rippleX = lx;
+                    rippleY = ly + 2.0f;
+                    rippleTime = 0.45f;
+                    spawnPetal(lx, ly + 2.0f, (f.vx >= 0.0f ? 8.0f : -8.0f), 7.5f, 0);
+                    setFishMood(f, FishMood::Note, 1.6f);
+                    emitSoundAt(SoundEvent::SurfaceKiss, lx);
+                    break;
+                }
+            }
+        }
+        // (3) Dramatic glass-bowl tilt -> downhill fish playfully surf-glide along the big wave!
+        waveSurfCooldown = std::max(0.0f, waveSurfCooldown - dt);
+        if (!quiet && waveSurfCooldown <= 0.0f && fabsf(slosh) > 36.0f && fabsf(tiltX) > 0.36f) {
+            const float surfDir = tiltX > 0.0f ? 1.0f : -1.0f;
+            int surfers = 0;
+            for (int i = 0; i < activeFishCount && surfers < 2; ++i) {
+                auto &f = fish[i];
+                if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None) continue;
+                f.vx = clampf(f.vx + surfDir * 28.0f, -68.0f, 68.0f);
+                f.swimEffort = std::max(f.swimEffort, 0.85f);
+                setFishMood(f, FishMood::Note, 1.5f);
+                spawnTrailDot(f.x - surfDir * 10.0f, f.y, -surfDir * 7.0f, -13.0f, 2);
+                ++surfers;
+            }
+            if (surfers > 0) waveSurfCooldown = 8.5f;
         }
         // (d) Wall-Crawling Golden Snail x Glass-Peeking Fish curious greeting!
         snailFishCooldown = std::max(0.0f, snailFishCooldown - dt);

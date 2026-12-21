@@ -658,12 +658,21 @@ public:
     // v7.0 Wall-Crawling Golden Mystery Snail, Floating Origami Paper Boat, 3 Desk Clock Faces & Living Fish Rhythms!
     bool snailAtTouch(float x, float y) const;
     bool tapSnail(float x, float y);
+    bool beginSnailDrag(int touchX, int touchY);
+    void dragSnailTo(int touchX, int touchY);
+    void endSnailDrag();
+    bool snailDragging() const { return snail.dragged; }
+    bool snailParachuting() const { return snail.falling; }
     float snailPositionX() const { return snail.x; }
     float snailPositionY() const { return snail.y; }
     bool snailTucked() const { return time < snail.tuckedUntil; }
     uint8_t snailSurface() const { return snail.surface; }
     bool snailBannerActive() const { return time < snail.cleanBannerUntil; }
     void summonSnailToWall(uint8_t wall = 0);
+    void summonSnailToFrontGlass();
+    bool triggerWaveGreeting(float x, float y);
+    bool waveGreetingActive() const { return time < waveGreetUntil; }
+    bool pokeSandAt(float x, float y);
     bool spawnPaperBoat();
     bool paperBoatAtTouch(float x, float y) const;
     bool tapPaperBoat(float x, float y);
@@ -1353,19 +1362,35 @@ private:
     mutable float cachedSunrise = -1.0f;
     mutable bool cachedReefBaked = false;
     mutable uint8_t cachedWeather = 255;
-    // v7.0 Wall-Crawling Golden Mystery Snail + Floating Origami Paper Boat + Desk Clock Style + Living Rhythms
+    // v7.0/v26.0 Free-Roaming Golden Mystery Snail (LeftWall / Floor / RightWall / FrontGlass + Draggable Bubble-Parachute!)
     struct GoldenSnail {
-        uint8_t surface = 0; // 0=LeftWall, 1=Floor, 2=RightWall
+        uint8_t surface = 0; // 0=LeftWall, 1=Floor, 2=RightWall, 3=FrontGlass
         int8_t dir = -1;     // -1=up on left wall, +1=down on left wall / right on floor / up on right wall
         float x = 11.0f, y = 146.0f, vy = 0.0f;
         float tuckedUntil = -1.0f;
         bool falling = false;
+        bool dragged = false;
+        int dragOffsetX = 0, dragOffsetY = 0;
+        float fallSpin = 0.0f;
+        float chuteBubbleCd = 0.0f;
+        float frontVx = 7.2f, frontVy = -4.6f;
+        float frontStayUntil = -1.0f;
+        float frontCooldown = 26.0f;
         float mistCleaned = 0.0f;
         float cleanBannerUntil = -1.0f;
         float wavePhase = 0.0f;
         float nibbleUntil = -1.0f;
         float nibbleBubbleCd = 0.0f;
     } snail{};
+    // v26.0 Wave-at-glass gesture tracker + autonomous micro-theater cooldowns
+    float waveLastTurnX = 0.0f;
+    float waveLastDir = 0.0f;
+    uint8_t waveFlips = 0;
+    float waveWindowStart = -10.0f;
+    float waveGreetUntil = -1.0f;
+    float eelPeekCooldown = 14.0f;
+    float lotusBoopCooldown = 18.0f;
+    float waveSurfCooldown = 8.0f;
     struct PaperBoat {
         bool active = false;
         float x = 160.0f, vx = 6.5f, phase = 0.0f, rock = 0.0f;

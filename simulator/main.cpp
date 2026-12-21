@@ -61,6 +61,9 @@ int main(int argc, char **argv) {
                 else if (tapWhich == T::Anemone) scene.tapAnemone(propTap.x, propTap.y);
                 else if (tapWhich == T::Crab) scene.tapCrab(propTap.x, propTap.y);
                 else if (tapWhich == T::Charm) scene.tapCharm(propTap.x, propTap.y);
+                else if (tapWhich == T::Chest) scene.tapChest(propTap.x, propTap.y);
+                else if (tapWhich == T::AirStone) scene.tapAirStone(propTap.x, propTap.y);
+                else if (tapWhich == T::Snail) scene.tapSnail(propTap.x, propTap.y);
             }
             scene.endStir();
             return;

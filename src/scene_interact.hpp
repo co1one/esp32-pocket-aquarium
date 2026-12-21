@@ -45,6 +45,15 @@ Scene::Scene(uint32_t seed) : randomState(seed ? seed : 0x1d5a0be5) {
     nextMistIn = 960.0f + float(random() % 240);
     nextWonderIn = 48.0f + float(random() % 30);
     nextRainIn = 1500.0f + float(random() % 600); // ~25-35 min (~30 min avg) natural rain cadence
+    // v26.0 Free-Roaming Golden Snail starts naturally across LeftWall, Floor, or RightWall (seed-varied!)
+    const uint32_t snailStart = seed % 3u;
+    if (snailStart == 0u) {
+        snail.surface = 0; snail.x = 11.0f; snail.y = 146.0f; snail.dir = -1;
+    } else if (snailStart == 1u) {
+        snail.surface = 1; snail.x = 128.0f + float(seed % 64u); snail.y = 231.0f; snail.dir = (seed & 1u) ? 1 : -1;
+    } else {
+        snail.surface = 2; snail.x = float(W - 11); snail.y = 148.0f; snail.dir = 1;
+    }
 }
 
 size_t Scene::fishSpriteCachePixels() {
@@ -436,6 +445,8 @@ bool Scene::tapWater(float x, float y) {
         return true;
     }
     if (shootingStarActive() && wishOnShootingStar(x, y)) return true;
+    // v26.0 Tapping open sandy seabed kicks up golden sand & attracts curious fish/crab!
+    if (y >= 204.0f) return pokeSandAt(x, y);
     const float dx = x - lastWaterTapX, dy = y - lastWaterTapY;
     if (time - lastWaterTapTime <= 0.52f && dx * dx + dy * dy <= 38.0f * 38.0f) {
         lastWaterTapTime = -10.0f;
@@ -3662,24 +3673,85 @@ bool Scene::snailAtTouch(float x, float y) const {
 
 bool Scene::tapSnail(float x, float y) {
     if (!snailAtTouch(x, y)) return false;
+    snail.dragged = false;
     snail.tuckedUntil = time + 3.6f;
     if (snail.surface != 1) {
-        // Shyly loses grip on the glass wall and tumbles gently down onto the sandy floor!
+        // Shyly loses grip on the glass wall or front glass and floats down on a bubble-parachute!
         snail.falling = true;
-        snail.vy = 10.0f;
+        snail.vy = 18.0f;
+        snail.fallSpin = 0.0f;
+        snail.chuteBubbleCd = 0.0f;
     }
     rippleX = snail.x;
     rippleY = snail.y;
     rippleTime = 0.36f;
-    spawnTrailDot(snail.x, snail.y - 6.0f, snail.surface == 0 ? 12.0f : (snail.surface == 2 ? -12.0f : 0.0f), -16.0f, 2);
+    const float bvx = snail.surface == 0 ? 12.0f : (snail.surface == 2 ? -12.0f : 0.0f);
+    spawnTrailDot(snail.x, snail.y - 6.0f, bvx, -16.0f, 2);
     spawnTrailDot(snail.x + 3.0f, snail.y - 10.0f, 0.0f, -20.0f, 1);
-    emitSound(SoundEvent::BubblePop);
+    emitSoundAt(SoundEvent::BubblePop, snail.x);
     completeDailyGoal(DailyPlay);
     return true;
 }
 
+bool Scene::beginSnailDrag(int touchX, int touchY) {
+    if (!snailAtTouch(float(touchX), float(touchY))) return false;
+    snail.dragged = true;
+    snail.falling = false;
+    snail.tuckedUntil = std::max(snail.tuckedUntil, time + 1.2f);
+    snail.dragOffsetX = int(snail.x + 0.5f) - touchX;
+    snail.dragOffsetY = int(snail.y + 0.5f) - touchY;
+    emitSoundAt(SoundEvent::TapWater, snail.x);
+    return true;
+}
+
+void Scene::dragSnailTo(int touchX, int touchY) {
+    if (!snail.dragged) return;
+    snail.x = clampf(float(touchX + snail.dragOffsetX), 11.0f, float(W - 11));
+    snail.y = clampf(float(touchY + snail.dragOffsetY), 44.0f, 231.0f);
+    snail.tuckedUntil = std::max(snail.tuckedUntil, time + 0.8f);
+}
+
+void Scene::endSnailDrag() {
+    if (!snail.dragged) return;
+    snail.dragged = false;
+    if (snail.x <= 24.0f && snail.y < 216.0f) {
+        snail.surface = 0;
+        snail.x = 11.0f;
+        snail.dir = -1;
+        snail.falling = false;
+        snail.tuckedUntil = time + 0.7f;
+        emitSoundAt(SoundEvent::SurfaceKiss, snail.x);
+    } else if (snail.x >= float(W - 24) && snail.y < 216.0f) {
+        snail.surface = 2;
+        snail.x = float(W - 11);
+        snail.dir = 1;
+        snail.falling = false;
+        snail.tuckedUntil = time + 0.7f;
+        emitSoundAt(SoundEvent::SurfaceKiss, snail.x);
+    } else if (snail.y >= 216.0f) {
+        snail.surface = 1;
+        snail.y = 231.0f;
+        snail.falling = false;
+        snail.tuckedUntil = time + 0.8f;
+        spawnSandBurst(snail.x, 232.0f, 3, 12.0f);
+        emitSoundAt(SoundEvent::SandDrop, snail.x);
+    } else {
+        // Released in mid-water -> gentle spiral bubble-parachute descent to the sand floor!
+        snail.falling = true;
+        snail.vy = 14.0f;
+        snail.fallSpin = 0.0f;
+        snail.chuteBubbleCd = 0.0f;
+        snail.tuckedUntil = time + 2.8f;
+        spawnTrailDot(snail.x, snail.y - 8.0f, -4.0f, -18.0f, 2);
+        spawnTrailDot(snail.x, snail.y - 10.0f, 4.0f, -20.0f, 1);
+        emitSoundAt(SoundEvent::BubblePop, snail.x);
+    }
+    completeDailyGoal(DailyPlay);
+}
+
 void Scene::summonSnailToWall(uint8_t wall) {
     snail.falling = false;
+    snail.dragged = false;
     snail.tuckedUntil = -1.0f;
     if (wall == 0) {
         snail.surface = 0;
@@ -3691,12 +3763,89 @@ void Scene::summonSnailToWall(uint8_t wall) {
         snail.x = float(W - 11);
         snail.y = 148.0f;
         snail.dir = 1;
+    } else if (wall == 3) {
+        summonSnailToFrontGlass();
     } else {
         snail.surface = 1;
         snail.x = 120.0f;
         snail.y = 231.0f;
         snail.dir = 1;
     }
+}
+
+void Scene::summonSnailToFrontGlass() {
+    snail.falling = false;
+    snail.dragged = false;
+    snail.tuckedUntil = -1.0f;
+    snail.surface = 3;
+    snail.x = clampf(snail.x, 48.0f, float(W - 48));
+    snail.y = clampf(snail.y, 82.0f, 186.0f);
+    v7Rng = v7Rng * 1664525u + 1013904223u;
+    snail.frontVx = ((v7Rng >> 16) & 1u) ? 7.6f : -7.6f;
+    snail.frontVy = -4.6f;
+    snail.frontStayUntil = time + 17.0f + float((v7Rng >> 20) % 8u);
+    snail.frontCooldown = 52.0f;
+}
+
+bool Scene::triggerWaveGreeting(float x, float y) {
+    if (!inside(x, y)) return false;
+    waveGreetUntil = time + 4.4f;
+    int greeted = 0;
+    for (int i = 0; i < activeFishCount && greeted < 3; ++i) {
+        auto &f = fish[i];
+        if (f.activity != FishActivity::Swim) continue;
+        f.glassPeekUntil = std::max(f.glassPeekUntil, time + 4.2f);
+        f.zTarget = 0.96f;
+        f.reactionUntil = std::max(f.reactionUntil, time + 2.4f);
+        const float dx = x - f.x;
+        f.vx = clampf(dx * 0.65f, -38.0f, 38.0f);
+        f.vy = clampf((y - f.y) * 0.45f, -20.0f, 20.0f);
+        setFishMood(f, (greeted == 0) ? FishMood::Heart : FishMood::Question, 2.4f);
+        ++greeted;
+    }
+    if (greeted == 0) return false;
+    spawnHeart(clampf(x, 24.0f, float(W - 24)), clampf(y - 10.0f, 36.0f, 180.0f));
+    spawnTrailDot(x - 6.0f, y, -6.0f, -16.0f, 2);
+    spawnTrailDot(x + 6.0f, y, 6.0f, -15.0f, 2);
+    emitSoundAt(SoundEvent::SurfaceKiss, x);
+    completeDailyGoal(DailyPlay);
+    return true;
+}
+
+bool Scene::pokeSandAt(float x, float y) {
+    if (!inside(x, y)) return false;
+    const float sy = clampf(y, 212.0f, 234.0f);
+    spawnSandBurst(x, sy, 4, 18.0f);
+    rippleX = x;
+    rippleY = sy - 6.0f;
+    rippleTime = 0.38f;
+    emitSoundAt(SoundEvent::SandDrop, x);
+    // Nearby idle fish swims over curiously to inspect the poked sand spot!
+    int best = -1;
+    float bestD2 = 135.0f * 135.0f;
+    for (int i = 0; i < activeFishCount; ++i) {
+        const auto &f = fish[i];
+        if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None) continue;
+        const float dx = x - f.x, dy = 184.0f - f.y;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) { bestD2 = d2; best = i; }
+    }
+    if (best >= 0) {
+        auto &f = fish[best];
+        f.quirk = FishQuirk::GouramiExplore;
+        f.quirkUntil = time + 2.3f;
+        f.quirkAnchorX = clampf(x, 26.0f, float(W - 26));
+        f.quirkAnchorY = 184.0f;
+        setFishMood(f, FishMood::Question, 1.8f);
+    }
+    // 1-in-3 joyful seabed surprise: gleaming pearl micro-bubble + heart!
+    v13Rng = v13Rng * 1664525u + 1013904223u;
+    if (((v13Rng >> 16) % 3u) == 0u) {
+        spawnTrailDot(x, sy - 4.0f, 0.0f, -22.0f, 3);
+        spawnHeart(x, sy - 12.0f);
+    }
+    completeDailyGoal(DailyPlay);
+    return true;
 }
 
 bool Scene::spawnPaperBoat() {
@@ -4741,6 +4890,10 @@ void Scene::stirWater(float x, float y) {
         stirVx = stirVy = 0;
         stirAngleAccum = stirPathLen = 0.0f;
         stirHasAngle = false;
+        waveLastTurnX = x;
+        waveLastDir = 0.0f;
+        waveFlips = 0;
+        waveWindowStart = time;
         stirEnergy = 0.65f;
         spawnTrailDot(x, y, 0, -10.0f, 3);
     } else {
@@ -4751,6 +4904,27 @@ void Scene::stirWater(float x, float y) {
         stirY = y;
         stirEnergy = 1.0f;
         swipeMaxDevY = std::max(swipeMaxDevY, fabsf(y - swipeStartY));
+        // v26.0 Wave-at-Glass Gesture: 2 brisk left<->right oscillations in mid-water beckons curious fish to the front glass!
+        if (y >= 38.0f && y <= 190.0f && fabsf(dx) >= 3.0f && fabsf(dy) < 22.0f) {
+            const float curDir = dx > 0.0f ? 1.0f : -1.0f;
+            if (time - waveWindowStart > 1.35f) {
+                waveFlips = 0;
+                waveWindowStart = time;
+                waveLastTurnX = x;
+                waveLastDir = curDir;
+            } else if (waveLastDir == 0.0f) {
+                waveLastDir = curDir;
+                waveLastTurnX = x;
+            } else if (curDir != waveLastDir && fabsf(x - waveLastTurnX) >= 20.0f) {
+                ++waveFlips;
+                waveLastDir = curDir;
+                waveLastTurnX = x;
+                if (waveFlips >= 2 && time >= waveGreetUntil) {
+                    waveFlips = 0;
+                    triggerWaveGreeting(x, y);
+                }
+            }
+        }
         // Detect crisp horizontal finger swipe across water -> summon sweeping Ocean Current Wave!
         if (!swipeFired && !vortexActive() && fabsf(stirAngleAccum) < 1.6f && (time - swipeStartAt) <= 0.60f) {
             const float sdx = x - swipeStartX;
@@ -4853,6 +5027,8 @@ void Scene::endStir() {
     stirHoldTime = 0.0f;
     stirAngleAccum = stirPathLen = 0.0f;
     stirHasAngle = false;
+    waveFlips = 0;
+    waveLastDir = 0.0f;
     lastTrailX = lastTrailY = -999;
 }
 
