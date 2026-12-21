@@ -4226,9 +4226,12 @@ bool Scene::spawnRollingPearl(float x) {
     const float sx = x >= 0.0f ? clampf(x, 26.0f, float(W - 26)) : clampf(clamX, 26.0f, float(W - 26));
     const float dir = (fabsf(tiltX) > 0.08f) ? (tiltX >= 0.0f ? 1.0f : -1.0f)
                                              : (((v10Rng >> 16) & 1u) ? 1.0f : -1.0f);
+    const float startFloor = clampf(clamY + 7.0f, 224.0f, 232.0f);
     pearl.active = true;
     pearl.x = sx;
-    pearl.y = 214.0f;
+    pearl.floorY = startFloor;
+    pearl.vFloor = clampf(-tiltY * 18.0f, -14.0f, 14.0f);
+    pearl.y = startFloor - 15.0f;
     pearl.vx = dir * 34.0f;
     pearl.vy = -56.0f;
     pearl.age = 0.0f;

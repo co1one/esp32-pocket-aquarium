@@ -1381,25 +1381,44 @@ void Scene::step(float dt) {
                 }
             }
         }
-        // 2.12. v10.0 Gravity-Rolling Pearl Marble + Night Bio-Sand Footprints + Golden-Hour Dragonfly!
+        // 2.12. v10.0 / v29.6 2D Gravity-Rolling Pearl Marble (tiltX left/right + tiltY front/back seabed depth!) + Night Bio-Sand!
         if (pearl.active) {
             pearl.age += dt;
             pearl.boopCd = std::max(0.0f, pearl.boopCd - dt);
             pearl.vx = clampf(pearl.vx + tiltX * 145.0f * dt, -110.0f, 110.0f);
             pearl.vx *= (1.0f - std::min(0.35f, dt * 0.52f));
             pearl.x += pearl.vx * dt;
-            pearl.rot += pearl.vx * dt * 0.18f;
-            if (pearl.y < 229.0f || pearl.vy < 0.0f) {
+            const float oldFloorY = pearl.floorY;
+            if (pearl.y >= pearl.floorY - 10.0f) {
+                pearl.vFloor = clampf(pearl.vFloor - tiltY * 54.0f * dt, -34.0f, 34.0f);
+                pearl.vFloor *= (1.0f - std::min(0.45f, dt * 1.40f));
+                pearl.floorY += pearl.vFloor * dt;
+                if (pearl.floorY < 216.0f) {
+                    pearl.floorY = 216.0f;
+                    pearl.vFloor = fabsf(pearl.vFloor) * 0.44f;
+                } else if (pearl.floorY > 235.0f) {
+                    pearl.floorY = 235.0f;
+                    if (pearl.vFloor > 11.0f) emitSoundAt(SoundEvent::TapWater, pearl.x);
+                    pearl.vFloor = -fabsf(pearl.vFloor) * 0.46f;
+                }
+            }
+            pearl.rot += (pearl.vx * 0.18f + pearl.vFloor * 0.12f) * dt;
+            if (pearl.y < pearl.floorY || pearl.vy < 0.0f) {
                 pearl.y += pearl.vy * dt;
                 pearl.vy += 260.0f * dt;
-                if (pearl.y >= 229.0f) {
-                    pearl.y = 229.0f;
+                if (pearl.y >= pearl.floorY) {
+                    pearl.y = pearl.floorY;
                     if (pearl.vy > 36.0f) {
                         pearl.vy = -pearl.vy * 0.36f;
                         emitSoundAt(SoundEvent::TapWater, pearl.x);
                     } else {
                         pearl.vy = 0.0f;
                     }
+                }
+            } else {
+                // Resting cleanly on the sandy seabed plane: track 2D pitch depth smoothly!
+                if (fabsf(pearl.y - oldFloorY) < 2.5f || pearl.y > pearl.floorY) {
+                    pearl.y = pearl.floorY;
                 }
             }
             auto bouncePearl = [&](float newVx, float) {
@@ -1416,10 +1435,12 @@ void Scene::step(float dt) {
                 pearl.x = float(W - 18);
                 bouncePearl(-std::max(28.0f, fabsf(pearl.vx) * 0.86f), 2.0f);
             }
-            if (pearl.y >= 216.0f) {
+            if (pearl.y >= pearl.floorY - 12.0f) {
                 const float obsX[4] = {float(caveX), anemoneX, chestX, airStoneX};
+                const float obsY[4] = {float(caveY + 12), anemoneY, chestY, airStoneY};
                 const float obsR[4] = {24.0f, 17.0f, 16.0f, 13.0f};
                 for (int oi = 0; oi < 4; ++oi) {
+                    if (fabsf(pearl.floorY - obsY[oi]) > 7.5f) continue;
                     const float dx = pearl.x - obsX[oi];
                     if (fabsf(dx) < obsR[oi] && ((dx < 0.0f && pearl.vx > 0.0f) || (dx >= 0.0f && pearl.vx < 0.0f))) {
                         const float pushDir = dx >= 0.0f ? 1.0f : -1.0f;
@@ -1467,7 +1488,10 @@ void Scene::step(float dt) {
                 bioSandStepCd = 0.28f;
                 if (propEnabled(PropCrab) && !crabDragged && crabPause <= 0.0f && time >= crabShyUntil) spawnBioSand(crabX, 232.0f, 5.5f);
                 if (propEnabled(PropHermit) && time >= hermit.hideUntil && time >= hermit.danceUntil) spawnBioSand(hermit.x, 232.0f, 4.8f);
-                if (pearl.active && pearl.y >= 224.0f) spawnBioSand(pearl.x, 231.0f, 6.0f);
+                if (pearl.active && pearl.y >= pearl.floorY - 4.0f) {
+                    const float pSpeed = fabsf(pearl.vx) + fabsf(pearl.vFloor);
+                    spawnBioSand(pearl.x, clampf(pearl.floorY + 1.0f, 206.0f, 236.0f), pSpeed > 12.0f ? 6.4f : 5.4f);
+                }
                 for (int i = 0; i < activeFishCount; ++i) {
                     if (fish[i].activity == FishActivity::Swim && fish[i].y >= 178.0f) {
                         spawnBioSand(fish[i].x, 224.0f, 6.2f);

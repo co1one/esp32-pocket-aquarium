@@ -779,6 +779,7 @@ public:
     bool rollingPearlActive() const { return pearl.active; }
     float rollingPearlX() const { return pearl.x; }
     float rollingPearlY() const { return pearl.y; }
+    float rollingPearlFloorY() const { return pearl.floorY; }
     bool tapRollingPearl(float x, float y);
     bool pearlMarbleBannerActive() const { return time < pearlBannerUntil; }
     uint16_t pearlBounceCount() const { return pearlBounces; }
@@ -1536,6 +1537,7 @@ private:
     struct RollingPearl {
         bool active = false;
         float x = 148.0f, y = 229.0f, vx = 24.0f, vy = 0.0f;
+        float floorY = 229.0f, vFloor = 0.0f;
         float age = 0.0f, ttl = 14.0f, rot = 0.0f, boopCd = 0.0f;
     } pearl{};
     float pearlBannerUntil = -1.0f;
