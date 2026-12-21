@@ -434,4 +434,13 @@ private:
     uint16_t tap1X = 0, tap1Y = 0;
 };
 
+// v29.0 Pure-Battery Hardware Light Sleep gate (strictly NEVER sleeps on USB/JTAG or before 45s ScreenOff,
+// never interrupts critical low-battery shutdown, background Wi-Fi sync, or active GPIO/touch wake window!).
+inline bool shouldEnterPureBatteryLightSleep(bool isScreenOff, bool usbPowered, bool jtagConnected,
+                                             bool criticalBattery, bool bgNetBusy,
+                                             uint32_t screenOffElapsedMs, bool deferred) {
+    if (!isScreenOff || usbPowered || jtagConnected || criticalBattery || bgNetBusy || deferred) return false;
+    return screenOffElapsedMs >= 45000UL;
+}
+
 }

@@ -118,6 +118,9 @@ enum class FishQuirk : uint8_t {
     HorizontalTwirl,
     FigureEight,
     DolphinArc,
+    SpyHop,        // v29.0 Curious vertical head-up dolphin spy-hop + 3 playful cheek bubbles!
+    SpiralClimb,   // v29.0 Graceful 3D spiral ascent from seabed to surface with trailing bubble ribbon!
+    SideWaveDance, // v29.0 Joyful front-glass puppy-tail wiggle dance with rosy blush & floating heart!
 };
 
 enum class BigClockStyle : uint8_t {
@@ -715,7 +718,7 @@ public:
     bool paperBoatBannerActive() const { return time < boat.bannerUntil; }
     BigClockStyle bigClockStyle() const { return clockStyle; }
     void setBigClockStyle(BigClockStyle s) { clockStyle = static_cast<uint8_t>(s) < 4 ? s : BigClockStyle::Classic; }
-    void cycleBigClockStyle();
+    void cycleBigClockStyle(int8_t delta = 1);
     void triggerClockFlipAnim(int fromMinutes = -1);
     float clockFlipProgress() const { return (flipAnimAge >= 0.0f && flipAnimAge < 0.38f) ? (flipAnimAge / 0.38f) : -1.0f; }
     int clockFlipFromMinutes() const { return flipFromMin; }
@@ -742,6 +745,7 @@ public:
     bool isHotWeatherActive() const { return hasRealTemp() && realTempC >= 28; }
     // v9.0 Cross-Species Living Theater, Horizontal Ocean Current Wave, Hourly Fish Parade & Daily Fortune Slip!
     void triggerCurrentWave(int8_t dir, float y = 112.0f);
+    bool triggerVerticalWave(int8_t dirY, float x = 160.0f);
     bool currentWaveActive() const { return currentWaveTimer > 0.0f; }
     int8_t currentWaveDirection() const { return currentWaveDir; }
     bool currentWaveBannerActive() const { return time < currentWaveBannerUntil; }
@@ -1486,7 +1490,9 @@ private:
     int8_t currentWaveDir = 1;
     float currentWaveBannerUntil = -1.0f;
     float swipeStartX = 0.0f, swipeStartY = 0.0f, swipeStartAt = -10.0f;
+    float swipeMaxDevX = 0.0f;
     float swipeMaxDevY = 0.0f;
+    uint8_t nextShowOffTrick = 0;
     bool swipeFired = false;
     float crabHermitCooldown = 14.0f, crabHermitMeetUntil = -1.0f;
     float boatBoopCooldown = 4.0f;

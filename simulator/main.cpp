@@ -107,7 +107,8 @@ int main(int argc, char **argv) {
             simJuke = uint8_t((simJuke + 1u) % 3u);
             scene.showJukeboxTrackBanner(simJuke, false);
         } else if (action == Action::CyclePureView) scene.cyclePureView();
-        else if (action == Action::CycleClockStyle) scene.cycleBigClockStyle();
+        else if (action == Action::CycleClockStyle) scene.cycleBigClockStyle(+1);
+        else if (action == Action::CycleClockStylePrev) scene.cycleBigClockStyle(-1);
         else if (action == Action::TogglePureViewQuick) scene.togglePureViewQuick();
         else if (action == Action::StartLaserToy) scene.startLaserToy();
         else if (action == Action::StartBreathing) scene.startBreathingGuide();

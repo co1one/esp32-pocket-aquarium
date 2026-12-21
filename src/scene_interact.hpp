@@ -1407,6 +1407,45 @@ bool Scene::triggerFishTrick(FishQuirk trick, int fishIdx) {
             setFishMood(f, FishMood::Note, 1.70f);
             return true;
         }
+        case FishQuirk::SpyHop:
+            // v29.0 Curious vertical nose-up dolphin spy-hop peeking out near surface + 3 cheek bubbles!
+            f.quirk = FishQuirk::SpyHop;
+            f.quirkUntil = time + 2.15f;
+            f.trickVariant = uint8_t(random() & 1);
+            f.trickStartDir = fDir;
+            f.quirkAnchorX = clampf(f.x, 42.0f, float(W - 42));
+            f.quirkAnchorY = clampf(f.y, 76.0f, 166.0f);
+            f.trickAnchorZ = clampf(f.z, 0.45f, 0.88f);
+            f.zTarget = 0.88f;
+            f.rollAngle = 0.0f;
+            setFishMood(f, FishMood::Question, 2.15f);
+            return true;
+        case FishQuirk::SpiralClimb:
+            // v29.0 Graceful 3D spiral helix climb from lower water upward with shimmering bubble ribbon!
+            f.quirk = FishQuirk::SpiralClimb;
+            f.quirkUntil = time + 2.30f;
+            f.trickVariant = uint8_t(random() & 1);
+            f.trickStartDir = fDir;
+            f.quirkAnchorX = clampf(f.x, 48.0f, float(W - 48));
+            f.quirkAnchorY = clampf(std::max(f.y, 126.0f), 110.0f, 178.0f);
+            f.trickAnchorZ = clampf(f.z, 0.30f, 0.72f);
+            f.rollAngle = 0.0f;
+            setFishMood(f, FishMood::Note, 2.30f);
+            return true;
+        case FishQuirk::SideWaveDance:
+            // v29.0 Adorable front-glass puppy-tail joyful wiggle dance with rosy blush & floating heart!
+            f.quirk = FishQuirk::SideWaveDance;
+            f.quirkUntil = time + 1.85f;
+            f.trickVariant = uint8_t(random() & 1);
+            f.trickStartDir = fDir;
+            f.quirkAnchorX = clampf(f.x, 46.0f, float(W - 46));
+            f.quirkAnchorY = clampf(f.y, 62.0f, 164.0f);
+            f.zTarget = 0.90f;
+            f.petBlissUntil = std::max(f.petBlissUntil, time + 1.85f);
+            f.rollAngle = 0.0f;
+            setFishMood(f, FishMood::Heart, 1.85f);
+            spawnHeart(f.x, std::max(32.0f, f.y - 14.0f));
+            return true;
         case FishQuirk::BellyFloat:
             f.quirk = FishQuirk::BellyFloat;
             f.quirkUntil = time + 2.10f;
@@ -2994,6 +3033,7 @@ bool Scene::interactFish(float x, float y) {
     completeDailyGoal(DailyPlay);
     if (isPuffer(f.species)) return inflatePuffer(x, y);
     const bool doubleTap = (time - f.lastTapAt) <= 1.35f;
+    const bool fastDoubleTap = (time - f.lastTapAt) <= 0.62f;
     if (time - f.lastTapAt <= 1.55f) f.tapStreak = static_cast<uint8_t>(std::min<unsigned>(f.tapStreak + 1u, 6u));
     else f.tapStreak = 1;
     f.lastTapAt = time;
@@ -3051,6 +3091,31 @@ bool Scene::interactFish(float x, float y) {
         return true;
     }
 
+    // v29.0 Fast Double-Tap Single Fish -> Instant Show-Off Swim Pose Showcase (rotates through 7 dazzling moves!)
+    if (f.tapStreak == 2 && fastDoubleTap && time >= f.glassPeekUntil && f.activity == FishActivity::Swim) {
+        static constexpr FishQuirk showPool[7] = {
+            FishQuirk::SpyHop, FishQuirk::SpiralClimb, FishQuirk::SideWaveDance,
+            FishQuirk::DolphinArc, FishQuirk::FigureEight, FishQuirk::HorizontalTwirl, FishQuirk::LoopRoll
+        };
+        const FishQuirk chosenTrick = showPool[nextShowOffTrick % 7u];
+        nextShowOffTrick = uint8_t((nextShowOffTrick + 1u) % 7u);
+        triggerFishTrick(chosenTrick, selected);
+        f.reactionUntil = std::max(f.reactionUntil, time + 2.2f);
+        spawnPopBurst(selRx, selRy - 6.0f, 0);
+        if (f.species == 20) {
+            // Preserve Beluga's beloved twin Aquarium Bubble Ring while showing off!
+            spawnBubbleRing(f.x + dir * 18.0f, f.y - 6.0f, dir * 10.0f);
+            spawnBubbleRing(f.x + dir * 26.0f, f.y - 16.0f, dir * 13.0f);
+        }
+        if (stars >= 3 && speciesHat(f.species) == 1) {
+            spawnTrailDot(selRx, selRy - 10.0f, faceDir * 4.0f, -18.0f, 1); // Pink Bow sparkle bubble!
+        }
+        addAffection(f.species, 3);
+        emitSoundAt(f.species == 20 ? SoundEvent::BelugaRing
+                    : (chosenTrick == FishQuirk::SideWaveDance ? SoundEvent::FishHappy : SoundEvent::FlipWhoosh), selRx);
+        return true;
+    }
+
     // v17.0 Front-Glass Nose-Boop Easter Egg: tapping a fish while it's pressed up close peeking through the glass!
     if (time < f.glassPeekUntil) {
         f.glassPeekUntil = time + 1.15f;
@@ -3086,6 +3151,10 @@ bool Scene::interactFish(float x, float y) {
         setFishMood(f, FishMood::Heart, 1.85f);
         spawnHeart(f.x, f.y - 12.0f);
         spawnTrailDot(f.x + faceDir * 6.0f, f.y - 7.0f, faceDir * 3.0f, -14.0f, 2);
+        if (stars >= 3 && speciesHat(f.species) == 1) {
+            spawnTrailDot(f.x - faceDir * 4.0f, f.y - 11.0f, -faceDir * 3.0f, -18.0f, 1);
+            spawnTrailDot(f.x + faceDir * 8.0f, f.y - 13.0f, faceDir * 5.0f, -20.0f, 1);
+        }
         if (stars >= 3) {
             f.glassPeekUntil = std::max(f.glassPeekUntil, time + 2.5f);
             f.quirkAnchorX = clampf(f.x, 82.0f, 238.0f);
@@ -3107,6 +3176,9 @@ bool Scene::interactFish(float x, float y) {
         setFishMood(f, FishMood::Note, 1.65f);
         spawnTrailDot(f.x + faceDir * 9.0f, f.y - 3.0f, faceDir * 8.0f, -18.0f, 3);
         spawnTrailDot(f.x + faceDir * 13.0f, f.y - 8.0f, faceDir * 5.0f, -22.0f, 2);
+        if (stars >= 3 && speciesHat(f.species) == 1) {
+            spawnTrailDot(f.x, f.y - 10.0f, -faceDir * 4.0f, -19.0f, 1);
+        }
         spawnPopBurst(f.x, f.y + 4.0f, 0);
         ++pets;
         addAffection(f.species, 4);
@@ -4409,8 +4481,9 @@ bool Scene::tapPaperBoat(float x, float y) {
     return true;
 }
 
-void Scene::cycleBigClockStyle() {
-    clockStyle = static_cast<BigClockStyle>((static_cast<uint8_t>(clockStyle) + 1u) % 4u);
+void Scene::cycleBigClockStyle(int8_t delta) {
+    const int next = (int(static_cast<uint8_t>(clockStyle)) + (delta < 0 ? 3 : 1)) % 4;
+    clockStyle = static_cast<BigClockStyle>(next);
     emitSound(SoundEvent::TapWater);
 }
 
@@ -4603,6 +4676,47 @@ void Scene::triggerCurrentWave(int8_t dir, float y) {
         f.reactionUntil = std::max(f.reactionUntil, time + 1.5f);
         setFishMood(f, FishMood::Note, 1.8f);
     }
+}
+
+bool Scene::triggerVerticalWave(int8_t dirY, float atX) {
+    const float cx = clampf(atX, 34.0f, float(W - 34));
+    const bool upward = dirY < 0;
+    completeDailyGoal(DailyPlay);
+    rippleX = cx;
+    rippleY = upward ? 128.0f : 72.0f;
+    rippleTime = 0.52f;
+    // Gently disturb water surface slosh & spawn vertical bubble stream!
+    sloshVelocity = clampf(sloshVelocity + (upward ? -18.0f : 18.0f), -55.0f, 55.0f);
+    for (int k = 0; k < 6; ++k) {
+        const float bx = clampf(cx + float((k % 3) - 1) * 12.0f + float((k & 1) ? 4 : -4), 20.0f, float(W - 20));
+        const float by = upward ? (184.0f - float(k) * 20.0f) : (56.0f + float(k) * 18.0f);
+        spawnTrailDot(bx, by, float((k % 3) - 1) * 5.0f, upward ? (-24.0f - float(k) * 2.5f) : (-10.0f - float(k) * 1.5f), (k & 1) ? 3 : 2);
+    }
+    if (upward) spawnBigBubble(cx, 152.0f, 5.2f, 1);
+    int moved = 0;
+    for (int pass = 0; pass < 2 && moved < 3; ++pass) {
+        for (int i = 0; i < activeFishCount && moved < 3; ++i) {
+            auto &f = fish[i];
+            if (f.activity != FishActivity::Swim) continue;
+            if (pass == 0 && fabsf(f.x - cx) > 96.0f) continue;
+            if (f.quirk == FishQuirk::SpiralClimb || f.quirk == FishQuirk::SpyHop || f.quirk == FishQuirk::DolphinArc) continue;
+            if (upward) {
+                const FishQuirk q = (moved & 1) == 0 ? FishQuirk::SpiralClimb : FishQuirk::SpyHop;
+                if (triggerFishTrick(q, i)) {
+                    f.reactionUntil = std::max(f.reactionUntil, time + 1.8f);
+                    ++moved;
+                }
+            } else {
+                if (triggerFishTrick(FishQuirk::DolphinArc, i)) {
+                    f.trickVariant = 1; // playful downward swoop wave!
+                    f.reactionUntil = std::max(f.reactionUntil, time + 1.8f);
+                    ++moved;
+                }
+            }
+        }
+    }
+    emitSoundAt(upward ? SoundEvent::BubblePop : SoundEvent::Shake, cx);
+    return moved > 0;
 }
 
 bool Scene::triggerHourlyParade(int hour) {
@@ -5195,6 +5309,7 @@ void Scene::stirWater(float x, float y) {
         swipeStartX = x;
         swipeStartY = y;
         swipeStartAt = time;
+        swipeMaxDevX = 0.0f;
         swipeMaxDevY = 0.0f;
         swipeFired = false;
         stirVx = stirVy = 0;
@@ -5213,6 +5328,7 @@ void Scene::stirWater(float x, float y) {
         stirX = x;
         stirY = y;
         stirEnergy = 1.0f;
+        swipeMaxDevX = std::max(swipeMaxDevX, fabsf(x - swipeStartX));
         swipeMaxDevY = std::max(swipeMaxDevY, fabsf(y - swipeStartY));
         // v26.0 Wave-at-Glass Gesture: 2 brisk left<->right oscillations in mid-water beckons curious fish to the front glass!
         if (y >= 38.0f && y <= 190.0f && fabsf(dx) >= 3.0f && fabsf(dy) < 22.0f) {
@@ -5235,12 +5351,16 @@ void Scene::stirWater(float x, float y) {
                 }
             }
         }
-        // Detect crisp horizontal finger swipe across water -> summon sweeping Ocean Current Wave!
+        // Detect crisp horizontal swipe (Ocean Current Wave) OR vertical swipe (Updraft Spiral Lift / Dive Surge)!
         if (!swipeFired && !vortexActive() && fabsf(stirAngleAccum) < 1.6f && (time - swipeStartAt) <= 0.60f) {
             const float sdx = x - swipeStartX;
+            const float sdy = y - swipeStartY;
             if (fabsf(sdx) >= 48.0f && swipeMaxDevY <= 26.0f) {
                 swipeFired = true;
                 triggerCurrentWave(sdx >= 0.0f ? 1 : -1, (y + swipeStartY) * 0.5f);
+            } else if (fabsf(sdy) >= 44.0f && swipeMaxDevX <= 28.0f) {
+                swipeFired = true;
+                triggerVerticalWave(sdy < 0.0f ? -1 : 1, (x + swipeStartX) * 0.5f);
             }
         }
         // Detect smooth clockwise or counter-clockwise finger circle -> summon swirling water vortex!

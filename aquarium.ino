@@ -4,6 +4,8 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <esp_random.h>
+#include <esp_sleep.h>
+#include <driver/gpio.h>
 #include <esp_task_wdt.h>
 #include "Display_ST7789.h"
 #include "Touch_CST3530.h"
@@ -35,6 +37,7 @@ static float smoothBrightness = 0.0f;
 static uint16_t appliedDuty10 = 0xFFFFu;
 static bool brightnessSlidingNow = false;
 static uint32_t screenOffSinceMs = 0;
+static uint32_t lightSleepDeferUntilMs = 0;
 static uint8_t lastVolCueStep = 255;
 static uint32_t lastVolCueMs = 0;
 static bool progressDirty;
@@ -638,9 +641,15 @@ static void pollTouch() {
     scene.cyclePureView();
     if (progressReady) progressStore.putUChar("pure_view", static_cast<uint8_t>(scene.pureView()));
     Serial.printf("aquarium pure_view=%u\n", static_cast<unsigned>(scene.pureView()));
-  } else if (action == Action::CycleClockStyle) {
-    scene.cycleBigClockStyle();
+  } else if (action == Action::CycleClockStyle || action == Action::CycleClockStylePrev) {
+    if (fadeFrame) {
+      const uint16_t *prevImg = (lcdAsyncReady && frameZeroCopySwap && presentFrame) ? presentFrame : frame;
+      memcpy(fadeFrame, prevImg, aquarium::W * aquarium::H * sizeof(uint16_t));
+      uiFadeStep = 1;
+    }
+    scene.cycleBigClockStyle(action == Action::CycleClockStylePrev ? -1 : 1);
     if (progressReady) progressStore.putUChar("clock_sty", static_cast<uint8_t>(scene.bigClockStyle()));
+    if (!scene.isMuted() && scene.volume() > 0) audio.play(aquarium::SoundEvent::SurfaceKiss);
     Serial.printf("aquarium clock_style=%u\n", static_cast<unsigned>(scene.bigClockStyle()));
   } else if (action == Action::OpenAlbum) {
     albumIdx = 0;
@@ -1648,7 +1657,7 @@ static void performPhoneStudio() {
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
     char js[1240];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V28.4\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V29.0\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,"
@@ -2302,7 +2311,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V28.4\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V29.0\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
@@ -2931,6 +2940,37 @@ void loop() {
             return;
           }
         }
+      }
+      // v29.0 Pure-Battery ESP32-S3 Hardware Light Sleep (strictly NEVER on USB/JTAG; keeps BAT_Control GPIO7 hardware-latched!)
+      const auto lpwr = power.status();
+      const uint32_t offElapsedMs = screenOffSinceMs ? (nowMs - screenOffSinceMs) : 0UL;
+      const bool pinsIdle = (digitalRead(aquarium::power_hw::PinKeyBat) == HIGH) &&
+                            (!touchReady || motion.faceDownSleeping() || digitalRead(CST3530_INT_PIN) == HIGH);
+      if (aquarium::shouldEnterPureBatteryLightSleep(
+              true, lpwr.usbPowered, usb_serial_jtag_is_connected(),
+              lpwr.criticalBattery, bgNetSyncRunning || pendingNetSync,
+              offElapsedMs,
+              !pinsIdle || nowMs < lightSleepDeferUntilMs || touchWake.waitingSecondTap(nowMs))) {
+        feedWdt();
+        const gpio_num_t latchPin = static_cast<gpio_num_t>(aquarium::power_hw::PinBatControl);
+        gpio_hold_en(latchPin);
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+        esp_sleep_enable_timer_wakeup(8000000ULL); // 8s (< 15s WDT) for alarm & critical-battery checks
+        gpio_wakeup_enable(static_cast<gpio_num_t>(aquarium::power_hw::PinKeyBat), GPIO_INTR_LOW_LEVEL);
+        if (touchReady && !motion.faceDownSleeping()) {
+          gpio_wakeup_enable(static_cast<gpio_num_t>(CST3530_INT_PIN), GPIO_INTR_LOW_LEVEL);
+        }
+        esp_sleep_enable_gpio_wakeup();
+        esp_light_sleep_start();
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+        gpio_hold_dis(latchPin);
+        feedWdt();
+        if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
+          // Defer re-entering Light Sleep for 8s so Key_BAT debounce & finger double-tap-to-wake run at full speed!
+          lightSleepDeferUntilMs = millis() + 8000UL;
+        }
+        power.sampleBatteryNow();
+        return;
       }
     }
     pollImuCalibration();

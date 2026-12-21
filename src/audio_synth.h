@@ -396,14 +396,17 @@ public:
         const float waterScale = (nightAmbience ? 0.25f : 0.30f) * swell * (1.0f - 0.22f * whaleDuck);
 
         for (size_t i = 0; i < frames; ++i) {
-            // Smooth gain slew eliminates any click when muting/unmuting or toggling ambient water.
-            masterGain += (targetGain - masterGain) * 0.012f;
-            ambientGain += (targetAmbient - ambientGain) * 0.0025f;
-            rainGain += (targetRain - rainGain) * 0.0018f;
-            musicBoxGain += (targetMusicBox - musicBoxGain) * 0.0020f;
-            bowlGain += (targetBowl - bowlGain) * 0.0018f;
-            jukeGain += (targetJuke - jukeGain) * 0.0025f;
-            airStoneGain += (targetAirStone - airStoneGain) * 0.0025f;
+            // v29.0 Studio-grade asymmetric master fade + lush ~250ms soundscape crossfade envelope:
+            // Fast ~6ms attack keeps tap/bubble SFX instant, ~55ms exponential fade-out makes muting click-free,
+            // and 0.00055f (~250ms) bed crossfade makes switching Ocean/Rain/MusicBox/Bowl/Jukebox seamlessly smooth!
+            const float mCoeff = (targetGain < masterGain) ? 0.0044f : 0.0095f;
+            masterGain += (targetGain - masterGain) * mCoeff;
+            ambientGain += (targetAmbient - ambientGain) * 0.00055f;
+            rainGain += (targetRain - rainGain) * 0.00052f;
+            musicBoxGain += (targetMusicBox - musicBoxGain) * 0.00055f;
+            bowlGain += (targetBowl - bowlGain) * 0.00052f;
+            jukeGain += (targetJuke - jukeGain) * 0.00060f;
+            airStoneGain += (targetAirStone - airStoneGain) * 0.00065f;
             float mix = 0.0f;
             float mixL = 0.0f, mixR = 0.0f;
             float wetSend = 0.0f;

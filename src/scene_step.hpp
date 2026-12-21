@@ -2278,12 +2278,19 @@ void Scene::step(float dt) {
                 f.vx = (f.vx >= 0 ? -48.0f : 48.0f);
                 f.vy = -8.0f;
             } else if (f.quirk == FishQuirk::LoopRoll || f.quirk == FishQuirk::HorizontalTwirl ||
-                       f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc) {
+                       f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc ||
+                       f.quirk == FishQuirk::SpyHop || f.quirk == FishQuirk::SpiralClimb ||
+                       f.quirk == FishQuirk::SideWaveDance) {
+                const bool wasSpyOrSpiral = (f.quirk == FishQuirk::SpyHop || f.quirk == FishQuirk::SpiralClimb);
+                const bool wasSideDance = (f.quirk == FishQuirk::SideWaveDance);
                 f.rollAngle = 0.0f;
                 const float exitDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
                 f.facing = exitDir;
                 f.vx = exitDir * 24.0f;
                 f.vy = 0.0f;
+                f.quirkTimer = std::max(f.quirkTimer, 2.5f);
+                if (wasSpyOrSpiral) f.zTarget = clampf(f.trickAnchorZ, 0.24f, 0.80f);
+                else if (wasSideDance) f.zTarget = 0.56f;
             } else if (f.quirk == FishQuirk::TailChase) {
                 f.rollAngle = 0.0f;
                 f.vx = (f.facing >= 0.0f ? 12.0f : -12.0f);
@@ -2820,18 +2827,18 @@ void Scene::step(float dt) {
                         triggerFishTrick(FishQuirk::YawnStretch, i);
                     } else if (acroSpec && f.hunger < 0.62f && tankTrickCooldown <= 0.0f &&
                                trickRoll >= 14 && trickRoll < 34) {
-                        // Rotate organically among 5 distinct paradigms (up/down loop, left-right 3D twirl,
-                        // horizontal figure-8 ribbon, double dolphin arc, gentle tail-chase) — never repeating twice!
-                        static constexpr FishQuirk pool[5] = {
+                        // v29.0 Rotate organically among 8 distinct swim paradigms — never repeating twice!
+                        static constexpr FishQuirk pool[8] = {
                             FishQuirk::LoopRoll, FishQuirk::HorizontalTwirl, FishQuirk::FigureEight,
-                            FishQuirk::DolphinArc, FishQuirk::TailChase
+                            FishQuirk::DolphinArc, FishQuirk::SpyHop, FishQuirk::SpiralClimb,
+                            FishQuirk::SideWaveDance, FishQuirk::TailChase
                         };
-                        const uint8_t count = chaseSpec ? 5u : 4u;
+                        const uint8_t count = chaseSpec ? 8u : 7u;
                         uint8_t pick = uint8_t(random() % count);
                         if (pick == lastAutoTrick) pick = uint8_t((pick + 1u + (random() % (count - 1u))) % count);
                         lastAutoTrick = pick;
                         if (triggerFishTrick(pool[pick], i)) {
-                            tankTrickCooldown = 9.0f + float(random() % 7);
+                            tankTrickCooldown = 8.5f + float(random() % 7);
                         }
                     } else if (bubbleSpec && f.hunger < 0.68f && trickRoll >= 34 && trickRoll < 48) {
                         triggerFishTrick(FishQuirk::ChaseOwnBubble, i);
@@ -3119,6 +3126,84 @@ void Scene::step(float dt) {
                     spawnTrailDot(f.x, f.y - 4.0f, -dir * 4.0f, -14.0f, 2);
                     spawnTrailDot(f.x - dir * 5.0f, f.y - 2.0f, -dir * 3.0f, -11.0f, 1);
                 }
+            } else if (f.quirk == FishQuirk::SpyHop) {
+                // v29.0 Curious vertical nose-up dolphin spy-hop peeking near the surface + 3 cheek bubbles!
+                const float dur = 2.15f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float riseEnv = sinf(p * 3.1415926f);
+                const float holdCurve = clampf(riseEnv * 1.45f, 0.0f, 1.0f);
+                const float swayX = sinf(p * 6.2831853f) * 5.0f * (f.trickVariant ? -1.0f : 1.0f);
+                const float lx = clampf(f.quirkAnchorX + swayX, 26.0f, float(W - 26));
+                const float surfMinY = std::max(38.0f, waterSurfaceYAt(lx) + 12.0f);
+                const float peakY = std::max(surfMinY, std::min(f.quirkAnchorY - 34.0f, surfMinY + 12.0f));
+                const float ly = clampf(f.quirkAnchorY + (peakY - f.quirkAnchorY) * holdCurve + sinf(time * 5.2f) * 1.8f * holdCurve, surfMinY, 188.0f);
+                f.x = lx;
+                f.y = ly;
+                f.facing = dir;
+                f.rollAngle = -dir * 0.80f * holdCurve;
+                f.swimEffort = 0.68f;
+                desired = dir * 4.0f;
+                targetY = ly;
+                if (!f.quirkMidFired && p >= 0.44f) {
+                    f.quirkMidFired = true;
+                    for (int k = 0; k < 3; ++k) {
+                        spawnTrailDot(f.x + dir * (4.0f + float(k) * 2.0f), f.y - 8.0f - float(k) * 3.0f,
+                                      dir * (2.5f + float(k)), -14.0f - float(k) * 2.0f, k == 0 ? 3 : 2);
+                    }
+                    sloshVelocity = clampf(sloshVelocity + (dir * 10.0f), -48.0f, 48.0f);
+                    rippleX = f.x;
+                    rippleY = std::max(30.0f, waterSurfaceYAt(f.x));
+                    rippleTime = std::max(rippleTime, 0.36f);
+                }
+            } else if (f.quirk == FishQuirk::SpiralClimb) {
+                // v29.0 Graceful 3D spiral helix climb upward with shimmering bubble ribbon!
+                const float dur = 2.30f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float dir = (f.trickStartDir >= 0.0f ? 1.0f : -1.0f) * ((f.trickVariant & 1) ? -1.0f : 1.0f);
+                const float theta = p * 9.424778f; // 1.5 full 3D turns
+                const float radius = 22.0f * (1.0f - p * 0.25f);
+                const float lx = clampf(f.quirkAnchorX + sinf(theta) * radius * dir, 24.0f, float(W - 24));
+                const float lz = clampf(f.trickAnchorZ + cosf(theta) * 0.24f, 0.14f, 0.92f);
+                const float surfMinY = std::max(40.0f, waterSurfaceYAt(lx) + 14.0f);
+                const float ly = clampf(f.quirkAnchorY - p * 68.0f, surfMinY, 186.0f);
+                const float faceTurn = cosf(theta) * dir;
+                f.x = lx;
+                f.y = ly;
+                f.z = lz;
+                f.zTarget = lz;
+                f.facing = fabsf(faceTurn) > 0.08f ? faceTurn : (faceTurn >= 0.0f ? 0.08f : -0.08f);
+                f.rollAngle = -0.34f * (f.facing >= 0.0f ? 1.0f : -1.0f);
+                f.swimEffort = 0.85f;
+                desired = cosf(theta) * 24.0f * dir;
+                targetY = ly;
+                if (fmodf(p * 8.0f, 1.0f) < dt * 8.0f) {
+                    spawnTrailDot(f.x - f.facing * 6.0f, f.y + 2.0f, -f.facing * 4.0f, -15.0f, 2);
+                }
+            } else if (f.quirk == FishQuirk::SideWaveDance) {
+                // v29.0 Joyful front-glass puppy-wiggle dance with rosy cheeks & floating heart!
+                const float dur = 1.85f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float env = sinf(p * 3.1415926f);
+                const float wiggle = sinf(p * 25.13274f); // 4 playful wiggles!
+                const float lx = clampf(f.quirkAnchorX + wiggle * 7.5f * dir * env, 26.0f, float(W - 26));
+                const float surfMinY = std::max(44.0f, waterSurfaceYAt(lx) + 16.0f);
+                const float ly = clampf(f.quirkAnchorY + sinf(p * 18.84956f) * 5.8f * env, surfMinY, 182.0f);
+                f.x = lx;
+                f.y = ly;
+                f.zTarget = 0.90f;
+                f.facing = dir;
+                f.rollAngle = wiggle * 0.21f * env;
+                f.swimEffort = 1.0f;
+                f.phase += dt * 8.5f;
+                desired = wiggle * 16.0f * dir;
+                targetY = ly;
+                if (!f.quirkMidFired && p >= 0.50f) {
+                    f.quirkMidFired = true;
+                    spawnHeart(f.x, std::max(30.0f, f.y - 16.0f));
+                    spawnTrailDot(f.x + dir * 7.0f, f.y - 6.0f, dir * 3.0f, -16.0f, 2);
+                }
             } else if (f.quirk == FishQuirk::BellyFloat) {
                 // Happy full-belly upside-down daydream float with rosy blush, '^ ^' eyes & cute burp bubble!
                 const float dur = 2.10f;
@@ -3346,6 +3431,8 @@ void Scene::step(float dt) {
             if (f.quirk != FishQuirk::LoopRoll && f.quirk != FishQuirk::TailChase &&
                 f.quirk != FishQuirk::BellyFloat && f.quirk != FishQuirk::HorizontalTwirl &&
                 f.quirk != FishQuirk::FigureEight && f.quirk != FishQuirk::DolphinArc &&
+                f.quirk != FishQuirk::SpyHop && f.quirk != FishQuirk::SpiralClimb &&
+                f.quirk != FishQuirk::SideWaveDance &&
                 fabsf(f.rollAngle) > 0.005f) {
                 const float rDecay = dt * 6.5f;
                 if (fabsf(f.rollAngle) <= rDecay) f.rollAngle = 0.0f;
@@ -3804,10 +3891,57 @@ void Scene::step(float dt) {
         }
         f.smoothPitch += (goalPitch - f.smoothPitch) * clampf(dt * 7.5f, 0.0f, 1.0f);
 
+        // v29.0 5 Plush 3-Star Hat Living Personalities (Santa, Pirate, Sprout, Pink Bow, Royal Crown)!
+        if (!quiet && f.activity == FishActivity::Swim && affectionStars(f.species) >= 3) {
+            const uint8_t hStyle = speciesHat(f.species);
+            const bool isSanta = (hStyle == 5u) || (hStyle == 0u && currentHoliday() == HolidayKind::Christmas);
+            if (isSanta) {
+                if ((random() % 210u) == 0u) {
+                    const float bd = f.facing >= 0.0f ? 1.0f : -1.0f;
+                    spawnTrailDot(f.x - bd * 5.0f, std::max(30.0f, f.y - 12.0f), -bd * 3.0f, -11.0f, 1);
+                }
+            } else if (hStyle == 2u) {
+                // Pirate Hat: slows curiously over Sunken Treasure Chest with golden hat glint & '?'/'♪'!
+                if (propEnabled(PropChest) && fabsf(f.x - chestX) < 34.0f && f.y > 128.0f) {
+                    f.vx *= (1.0f - clampf(dt * 1.6f, 0.0f, 0.35f));
+                    f.crownGlintUntil = std::max(f.crownGlintUntil, time + 0.85f);
+                    if (f.mood == FishMood::None && (random() % 90u) == 0u) {
+                        setFishMood(f, (random() & 1u) ? FishMood::Question : FishMood::Note, 1.5f);
+                        spawnTrailDot(chestX, chestY - 12.0f, 0.0f, -16.0f, 2);
+                    }
+                }
+            } else if (hStyle == 3u) {
+                // Sprout: blesses nearby swaying foreground seagrass beds with gentle vitality & leaf bubble!
+                for (unsigned gp = 0; gp < GrassPatchCount; ++gp) {
+                    if (fabsf(f.x - float(grassX[gp])) < 28.0f && f.y > 120.0f) {
+                        if (plantEco[gp].growth < 0.86f) {
+                            plantEco[gp].growth = std::min(0.86f, plantEco[gp].growth + 0.012f * dt);
+                        }
+                        if ((random() % 175u) == 0u) {
+                            spawnTrailDot(f.x, std::max(34.0f, f.y - 11.0f), 0.0f, -14.0f, 1);
+                        }
+                        break;
+                    }
+                }
+            } else if (hStyle == 1u) {
+                // Pink Bow: extra delicate sparkle bubbles during tricks or affectionate petting!
+                if ((f.quirk != FishQuirk::None || time < f.petBlissUntil) && (random() % 95u) == 0u) {
+                    spawnTrailDot(f.x, std::max(32.0f, f.y - 10.0f), (f.facing >= 0.0f ? -3.0f : 3.0f), -16.0f, 1);
+                }
+            } else if (hStyle == 0u) {
+                // Royal Crown: subtle regal golden glint shimmer!
+                if ((random() % 420u) == 0u) {
+                    f.crownGlintUntil = std::max(f.crownGlintUntil, time + 1.0f);
+                }
+            }
+        }
+
         // Graceful 2.5D S-curve turnaround (~0.28s) with anti-jitter hysteresis + caudal tail-whip lag!
         const bool lockFacing = (f.quirk == FishQuirk::LoopRoll || f.quirk == FishQuirk::TailChase ||
                                  f.quirk == FishQuirk::BellyFloat || f.quirk == FishQuirk::HorizontalTwirl ||
-                                 f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc);
+                                 f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc ||
+                                 f.quirk == FishQuirk::SpyHop || f.quirk == FishQuirk::SpiralClimb ||
+                                 f.quirk == FishQuirk::SideWaveDance);
         const bool wantTurn = !lockFacing && (fabsf(f.vx) > 3.2f || (target && fabsf(target->x - f.x) > 6.0f && fabsf(f.vx) > 1.2f));
         if (wantTurn) {
             const float prevFacing = f.facing;
@@ -4683,7 +4817,8 @@ void Scene::stepLivingEcosystem(float dt) {
                 if (fabsf(dx) > 46.0f || fabsf(dx) < 14.0f || fabsf(dy) > 18.0f) continue;
                 noseKissCooldown = 16.0f;
                 const float mx = (fa.x + fb.x) * 0.5f, my = (fa.y + fb.y) * 0.5f;
-                if ((nextV18() & 1u) == 0u) {
+                const uint32_t duoPick = nextV18() % 3u;
+                if (duoPick == 0u) {
                     // Adorable face-to-face Nose-Kiss with shared double heart!
                     fa.quirk = fb.quirk = FishQuirk::NoseKiss;
                     fa.quirkUntil = fb.quirkUntil = time + 1.55f;
@@ -4702,12 +4837,36 @@ void Scene::stepLivingEcosystem(float dt) {
                     ++noseKisses;
                     noseKissBannerUntil = time + 3.0f;
                     emitSoundAt(SoundEvent::SurfaceKiss, mx);
-                } else {
+                } else if (duoPick == 1u) {
                     // Playful Bubble Pass: fish A blows a shimmering play-bubble toward fish B to nose-boop!
                     const float dir = dx >= 0.0f ? 1.0f : -1.0f;
                     bubblePass = {true, fa.x + dir * 10.0f, fa.y - 2.0f, dir * 34.0f, -6.0f, 0.0f, int8_t(a), int8_t(b), false};
                     setFishMood(fa, FishMood::Note, 1.4f);
                     emitSoundAt(SoundEvent::BubblePop, fa.x);
+                } else {
+                    // v29.0 Synchronized 2-Fish Mirror Duet (mirrored SideWaveDance or FigureEight + shared heart)!
+                    const float side = dx >= 0.0f ? 1.0f : -1.0f;
+                    const FishQuirk duetMove = (nextV18() & 1u) ? FishQuirk::SideWaveDance : FishQuirk::FigureEight;
+                    const float dur = (duetMove == FishQuirk::SideWaveDance) ? 1.85f : 2.25f;
+                    const float anchorY = clampf(my, 64.0f, 158.0f);
+                    fa.quirk = fb.quirk = duetMove;
+                    fa.quirkUntil = fb.quirkUntil = time + dur;
+                    fa.quirkMidFired = fb.quirkMidFired = false;
+                    fa.trickVariant = fb.trickVariant = 0;
+                    fa.trickStartDir = side;
+                    fb.trickStartDir = -side;
+                    fa.quirkAnchorX = clampf(mx - side * 20.0f, 44.0f, float(W - 44));
+                    fb.quirkAnchorX = clampf(mx + side * 20.0f, 44.0f, float(W - 44));
+                    fa.quirkAnchorY = fb.quirkAnchorY = anchorY;
+                    fa.facing = side; fb.facing = -side;
+                    fa.rollAngle = fb.rollAngle = 0.0f;
+                    fa.petBlissUntil = fb.petBlissUntil = std::max(fa.petBlissUntil, time + dur);
+                    setFishMood(fa, FishMood::Note, 2.0f);
+                    setFishMood(fb, FishMood::Heart, 2.0f);
+                    spawnHeart(mx, std::max(30.0f, anchorY - 16.0f));
+                    addAffection(fa.species, 2);
+                    addAffection(fb.species, 2);
+                    emitSoundAt(SoundEvent::FishHappy, mx);
                 }
                 triggered = true;
                 break;

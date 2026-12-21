@@ -16,7 +16,7 @@ public:
         ToggleQuiet, ToggleMute, ToggleAmbient, CycleBrightness,
         ToggleAutoDay, ToggleAutoDim, CycleAlarm, ToggleBubbleClock, ToggleHourlyChime, CycleAutoSleep, CycleTheme, CycleEcoPreset,
         RandomizeTank, ResetDefaultLayout, ClearCacheConfirmed,
-        CyclePureView, CycleClockStyle, TogglePureViewQuick, ToggleGlassMist, CycleHydrate, PeekHud, SyncNetwork, StartWifiPortal,
+        CyclePureView, CycleClockStyle, CycleClockStylePrev, TogglePureViewQuick, ToggleGlassMist, CycleHydrate, PeekHud, SyncNetwork, StartWifiPortal,
         ClockHourDec, ClockHourInc, ClockMinDec, ClockMinInc, SaveClockTime,
         StartPomo15, StartPomo25, StartPomo45, StopPomo,
         StartLaserToy, StartBreathing, StartPhoneStudio,
@@ -94,7 +94,7 @@ public:
     void cancel() {
         held = dragging = waterPress = waterStir = false;
         brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = volNextPress = false;
-        soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = dismissPress = false;
+        soundPress = quietPress = settingsPress = clockPress = bigClockSwipeArmed = pomoBtnPress = hudPeekPress = dismissPress = false;
         soundLongSent = pinchSent = false;
         resetTouchShutdown();
     }
@@ -225,6 +225,13 @@ public:
             }
             if (clockPress) {
                 clockPress = false;
+                const bool wasBigClock = bigClockSwipeArmed;
+                bigClockSwipeArmed = false;
+                const int dx = end.x - start.x, dy = end.y - start.y;
+                if (wasBigClock && std::abs(dx) >= 32 && std::abs(dx) > std::abs(dy)) {
+                    // v29.0 Apple-Watch-style horizontal swipe right across BigClock switches watch faces smoothly!
+                    return dx < 0 ? Action::CycleClockStyle : Action::CycleClockStylePrev;
+                }
                 if (!moved) {
                     const Popup nextP = (popup == Popup::Pomodoro) ? Popup::None : Popup::Pomodoro;
                     if (nextP != Popup::None && nextP != popup) popupAnim = 0.0f;
@@ -363,7 +370,7 @@ public:
         moved = waterStir = pinchSent = soundLongSent = guideRepeated = false;
         resetTouchShutdown();
         brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = volNextPress = false;
-        soundPress = quietPress = settingsPress = clockPress = pomoBtnPress = hudPeekPress = waterPress = dismissPress = false;
+        soundPress = quietPress = settingsPress = clockPress = bigClockSwipeArmed = pomoBtnPress = hudPeekPress = waterPress = dismissPress = false;
         dragFrom = visual;
 
         if (startedInSettings && settingsOpen && tab == 0 &&
@@ -457,12 +464,13 @@ public:
             dismissPress = true;
             return Action::None;
         }
-        // Minimalist Desk Big Clock: direct tap on the floating big-clock capsule (or full Analog Dial circle!) opens the Clock/Menu popup cleanly!
+        // Minimalist Desk Big Clock: direct tap opens Clock/Menu popup; horizontal swipe switches among all 4 watch faces!
         if (bigClockActive && popup == Popup::None) {
-            const bool hitClassic = point->x >= 92 && point->x <= 228 && point->y >= 42 && point->y <= 108;
-            const bool hitAnalog = analogDialActive && point->x >= 106 && point->x <= 214 && point->y >= 48 && point->y <= 158;
+            const bool hitClassic = point->x >= 84 && point->x <= 236 && point->y >= 42 && point->y <= 116;
+            const bool hitAnalog = analogDialActive && point->x >= 102 && point->x <= 218 && point->y >= 46 && point->y <= 162;
             if (hitClassic || hitAnalog) {
                 clockPress = true;
+                bigClockSwipeArmed = true;
                 return Action::None;
             }
         }
@@ -497,7 +505,7 @@ private:
     bool brightPress = false, brightSliderPress = false;
     bool soundPress = false, soundLongSent = false;
     bool volSliderPress = false, volMutePress = false, volAmbientPress = false, volNextPress = false, jukeActive = false;
-    bool quietPress = false, settingsPress = false, clockPress = false, pomoBtnPress = false, hudPeekPress = false, dismissPress = false;
+    bool quietPress = false, settingsPress = false, clockPress = false, bigClockSwipeArmed = false, pomoBtnPress = false, hudPeekPress = false, dismissPress = false;
     Popup popup = Popup::None;
     uint8_t tab = 0;
     uint8_t clearConfirmStage = 0;

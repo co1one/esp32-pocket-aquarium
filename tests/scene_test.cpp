@@ -7090,4 +7090,202 @@ static void testV283LivingAnticipationAndMoonGlide() {
     }
 }
 
-int main(){testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV290LivingChoreographyAndLightSleep() {
+    using namespace aquarium;
+
+    // 1. Apple Watch-style BigClock horizontal swipe left/right switches watch face while tap still opens popup!
+    {
+        Scene s(2900u);
+        s.setPureView(PureViewMode::BigClock);
+        assert(s.bigClockStyle() == BigClockStyle::Classic);
+        FishGuide g;
+        auto rel3 = [&](uint32_t t0, bool analog) {
+            FishGuide::Action act = FishGuide::Action::None;
+            for (int k = 0; k < 3; ++k) {
+                const auto a = g.sample(nullptr, t0 + uint32_t(k * 20), false, true, true, false, analog, false);
+                if (a != FishGuide::Action::None) act = a;
+            }
+            return act;
+        };
+        // Swipe left across BigClock digits -> Next face (CycleClockStyle)
+        TouchPoint p1{195, 74}, p2{158, 76}, p3{128, 75};
+        assert(g.sample(&p1, 1000, false, true, true, false, false, false) == FishGuide::Action::None);
+        assert(g.sample(&p2, 1040, false, true, true, false, false, false) == FishGuide::Action::None);
+        assert(g.sample(&p3, 1080, false, true, true, false, false, false) == FishGuide::Action::None);
+        assert(rel3(1100, false) == FishGuide::Action::CycleClockStyle);
+        s.cycleBigClockStyle(1);
+        assert(s.bigClockStyle() == BigClockStyle::FlipClock);
+        // Swipe right across Analog dial -> Previous face (CycleClockStylePrev)
+        TouchPoint r1{125, 100}, r2{162, 102}, r3{190, 101};
+        assert(g.sample(&r1, 1500, false, true, true, false, true, false) == FishGuide::Action::None);
+        assert(g.sample(&r2, 1540, false, true, true, false, true, false) == FishGuide::Action::None);
+        assert(g.sample(&r3, 1580, false, true, true, false, true, false) == FishGuide::Action::None);
+        assert(rel3(1600, true) == FishGuide::Action::CycleClockStylePrev);
+        s.cycleBigClockStyle(-1);
+        assert(s.bigClockStyle() == BigClockStyle::Classic);
+        // Wrapping backwards Classic(0) -> AnalogDial(3)!
+        s.cycleBigClockStyle(-1);
+        assert(s.bigClockStyle() == BigClockStyle::AnalogDial);
+        // Clean short tap still opens Clock popup (never accidentally switches face)
+        TouchPoint t1{160, 76}, t2{162, 77};
+        assert(g.sample(&t1, 2100, false, true, true, false, false, false) == FishGuide::Action::None);
+        assert(g.sample(&t2, 2130, false, true, true, false, false, false) == FishGuide::Action::None);
+        assert(rel3(2150, false) == FishGuide::Action::None);
+        assert(g.activePopup() == FishGuide::Popup::Pomodoro);
+    }
+
+    // 2. AudioSynth smooth crossfade envelope (~250ms soundscape bed transition + soft click-free mute fade-out)
+    {
+        AudioSynth synth;
+        synth.setVolume(70);
+        synth.setMuted(false);
+        synth.setAmbientMode(AmbientMode::OceanFlow);
+        int16_t buf[256];
+        for (int k = 0; k < 28; ++k) synth.renderStereo(buf, 128); // settle full OceanFlow bed
+        // Switch to MusicBox: first chunk must remain smoothly audible (no zero-frame dropout!)
+        synth.setAmbientMode(AmbientMode::MusicBox);
+        synth.renderStereo(buf, 128);
+        int64_t energy1 = 0;
+        for (int i = 0; i < 256; ++i) energy1 += std::abs(int(buf[i]));
+        assert(energy1 > 0);
+        // Smooth mute fade-out: shouldStream() stays true while masterGain ramps cleanly to 0, then turns false!
+        synth.setMuted(true);
+        assert(synth.shouldStream());
+        for (int k = 0; k < 45; ++k) synth.renderStereo(buf, 128);
+        assert(!synth.shouldStream());
+    }
+
+    // 3. All 3 new swim poses (SpyHop, SpiralClimb, SideWaveDance) animate expressively, stay in bounds, & exit cleanly!
+    {
+        std::vector<uint16_t> fb(W * H, 0);
+        Scene s(2901u);
+        s.setQuiet(false, true);
+        s.activeFishCount = 3;
+        for (int i = 0; i < 3; ++i) {
+            s.fish[i].species = uint8_t(i);
+            s.fish[i].activity = FishActivity::Swim;
+            s.fish[i].quirk = FishQuirk::None;
+            s.fish[i].x = 90.0f + float(i * 65);
+            s.fish[i].y = 142.0f;
+            s.fish[i].z = 0.50f;
+            s.fish[i].facing = 1.0f;
+        }
+        assert(s.triggerFishTrick(FishQuirk::SpyHop, 0));
+        assert(s.triggerFishTrick(FishQuirk::SpiralClimb, 1));
+        assert(s.triggerFishTrick(FishQuirk::SideWaveDance, 2));
+        const float startY0 = s.fish[0].y;
+        const float startY1 = s.fish[1].y;
+        bool sawNoseUp0 = false, sawHighZ2 = false;
+        for (int k = 0; k < 22; ++k) {
+            s.step(0.05f);
+            if (std::fabs(s.fish[0].rollAngle) > 0.45f) sawNoseUp0 = true;
+            if (s.fish[2].z > 0.72f) sawHighZ2 = true;
+            for (int i = 0; i < 3; ++i) {
+                assert(s.fish[i].x >= 18.0f && s.fish[i].x <= float(W - 18));
+                assert(s.fish[i].y >= 34.0f && s.fish[i].y <= 194.0f);
+            }
+        }
+        assert(sawNoseUp0 && s.fish[0].y < startY0 - 10.0f);
+        assert(s.fish[1].y < startY1 - 24.0f);
+        assert(sawHighZ2);
+        drawAquarium(fb.data(), s);
+        // Step until all 3 tricks finish and verify smooth level exit!
+        for (int k = 0; k < 35; ++k) s.step(0.05f);
+        for (int i = 0; i < 3; ++i) {
+            assert(s.fish[i].quirk == FishQuirk::None);
+            assert(std::fabs(s.fish[i].rollAngle) <= 0.05f);
+        }
+    }
+
+    // 4. Fast Double-Tap Single Fish rotates Show-Off Swim Poses, while 3rd tap STILL triggers SulkyPout on haughty species!
+    {
+        Scene s(2902u);
+        s.setQuiet(false, true);
+        s.activeFishCount = 2;
+        s.fish[0].species = 0; s.fish[0].activity = FishActivity::Swim; s.fish[0].x = 120.0f; s.fish[0].y = 125.0f; s.fish[0].z = 0.6f;
+        s.fish[1].species = 2; s.fish[1].activity = FishActivity::Swim; s.fish[1].x = 220.0f; s.fish[1].y = 125.0f; s.fish[1].z = 0.6f;
+        // Double-tap fish 0 -> SpyHop!
+        assert(s.interactFish(s.fish[0].x, s.fish[0].y));
+        s.step(0.18f);
+        assert(s.interactFish(s.fish[0].x, s.fish[0].y));
+        assert(s.fish[0].quirk == FishQuirk::SpyHop);
+        // Wait for tap streak to reset, then fast double-tap fish 0 again -> SpiralClimb!
+        for (int k = 0; k < 46; ++k) s.step(0.05f);
+        assert(s.interactFish(s.fish[0].x, s.fish[0].y));
+        s.step(0.18f);
+        assert(s.interactFish(s.fish[0].x, s.fish[0].y));
+        assert(s.fish[0].quirk == FishQuirk::SpiralClimb);
+        // Triple-tap haughty fish 1 (Betta, species=2) -> tap 2 shows off, tap 3 still triggers SulkyPout!
+        assert(s.interactFish(s.fish[1].x, s.fish[1].y));
+        s.step(0.12f);
+        assert(s.interactFish(s.fish[1].x, s.fish[1].y));
+        assert(s.fish[1].quirk == FishQuirk::SideWaveDance);
+        s.step(0.12f);
+        assert(s.interactFish(s.fish[1].x, s.fish[1].y));
+        assert(s.fish[1].quirk == FishQuirk::SulkyPout);
+    }
+
+    // 5. Vertical Finger Swipe UP (updraft -> SpiralClimb/SpyHop) & DOWN (downward DolphinArc swoops)!
+    {
+        Scene sUp(2903u);
+        sUp.setQuiet(false, true);
+        sUp.activeFishCount = 2;
+        sUp.fish[0].species = 0; sUp.fish[0].activity = FishActivity::Swim; sUp.fish[0].x = 152.0f; sUp.fish[0].y = 140.0f;
+        sUp.fish[1].species = 1; sUp.fish[1].activity = FishActivity::Swim; sUp.fish[1].x = 172.0f; sUp.fish[1].y = 148.0f;
+        for (int k = 0; k < 8; ++k) {
+            sUp.stirWater(160.0f, 182.0f - float(k) * 11.0f);
+            sUp.step(0.03f);
+        }
+        sUp.endStir();
+        assert(sUp.fish[0].quirk == FishQuirk::SpiralClimb || sUp.fish[0].quirk == FishQuirk::SpyHop);
+        assert(sUp.fish[1].quirk == FishQuirk::SpiralClimb || sUp.fish[1].quirk == FishQuirk::SpyHop);
+
+        Scene sDn(2904u);
+        sDn.setQuiet(false, true);
+        sDn.activeFishCount = 2;
+        sDn.fish[0].species = 0; sDn.fish[0].activity = FishActivity::Swim; sDn.fish[0].x = 156.0f; sDn.fish[0].y = 104.0f;
+        sDn.fish[1].species = 1; sDn.fish[1].activity = FishActivity::Swim; sDn.fish[1].x = 168.0f; sDn.fish[1].y = 112.0f;
+        for (int k = 0; k < 8; ++k) {
+            sDn.stirWater(160.0f, 74.0f + float(k) * 11.0f);
+            sDn.step(0.03f);
+        }
+        sDn.endStir();
+        assert(sDn.fish[0].quirk == FishQuirk::DolphinArc && sDn.fish[0].trickVariant == 1);
+    }
+
+    // 6. Pure-Battery ESP32-S3 Hardware Light Sleep Gate (strict USB/JTAG/45s/battery/net/defer safety!)
+    {
+        assert(!shouldEnterPureBatteryLightSleep(false, false, false, false, false, 60000, false)); // not ScreenOff
+        assert(!shouldEnterPureBatteryLightSleep(true,  true,  false, false, false, 60000, false)); // USB blocked
+        assert(!shouldEnterPureBatteryLightSleep(true,  false, true,  false, false, 60000, false)); // JTAG blocked
+        assert(!shouldEnterPureBatteryLightSleep(true,  false, false, false, false, 44999, false)); // <45s grace blocked
+        assert(!shouldEnterPureBatteryLightSleep(true,  false, false, true,  false, 60000, false)); // critical battery blocked
+        assert(!shouldEnterPureBatteryLightSleep(true,  false, false, false, true,  60000, false)); // bg net busy blocked
+        assert(!shouldEnterPureBatteryLightSleep(true,  false, false, false, false, 60000, true));  // GPIO wake defer blocked
+        assert( shouldEnterPureBatteryLightSleep(true,  false, false, false, false, 45000, false)); // pure battery >=45s OK!
+    }
+
+    // 7. 5 Plush 3-Star Hat Personalities (Sprout plant blessing, Pirate chest glint, Santa/Bow/Crown clean step)!
+    {
+        Scene s(2905u);
+        s.setQuiet(false, true);
+        s.activeFishCount = 2;
+        s.fish[0].species = 0; s.fish[0].activity = FishActivity::Swim; s.fish[0].x = 46.0f; s.fish[0].y = 152.0f;
+        s.fish[1].species = 1; s.fish[1].activity = FishActivity::Swim; s.fish[1].x = s.chestPositionX(); s.fish[1].y = 152.0f;
+        s.affection[0] = 90; s.affection[1] = 90; // 3-star (>=75)!
+        assert(s.affectionStars(0) == 3 && s.affectionStars(1) == 3);
+        s.setSpeciesHat(0, 3); // Sprout
+        s.setSpeciesHat(1, 2); // Pirate
+        s.setPropMask(Scene::AllSeabedPropsMask);
+        const float g0 = s.plantGrowth(0);
+        for (int k = 0; k < 25; ++k) {
+            s.fish[0].x = 46.0f; s.fish[0].y = 152.0f;
+            s.fish[1].x = s.chestPositionX(); s.fish[1].y = 152.0f;
+            s.step(0.05f);
+        }
+        assert(s.plantGrowth(0) > g0);                 // Sprout blessed grass vitality!
+        assert(s.fish[1].crownGlintUntil > s.time);    // Pirate glinted over Sunken Treasure Chest!
+    }
+}
+
+int main(){testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

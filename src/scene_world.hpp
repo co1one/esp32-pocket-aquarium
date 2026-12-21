@@ -4580,12 +4580,18 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                                     (isPuffer(f.species) ? (1.0f + 0.94f * clampf(f.puff, 0.0f, 1.55f)) : 1.0f));
             bool wearingHat = false;
             int hatTopY = y - hScaled / 2;
-            if (f.activity == FishActivity::Swim && affectionStars(f.species) >= 3 && size > 0.72f && fabsf(f.rollAngle) < 0.45f) {
+            if (f.activity == FishActivity::Swim && affectionStars(f.species) >= 3 && size > 0.72f && fabsf(f.rollAngle) < 0.90f) {
                 const uint8_t hatStyle = speciesHat(f.species);
                 const float effFace = fabsf(f.facing) > 0.001f ? f.facing : (f.vx >= 0 ? 1.0f : -1.0f);
                 const bool hatFlipLeft = effFace < 0.0f;
                 int hatX = x, hatY = y;
                 computeFishHatAnchor(f.species, x, y, size, f.phase, f.puff, effFace, f.smoothPitch, hop, hatX, hatY);
+                if (fabsf(f.rollAngle) > 0.025f) {
+                    const float cr = cosf(f.rollAngle), sr = sinf(f.rollAngle);
+                    const float lx = float(hatX - x), ly = float(hatY - y);
+                    hatX = x + int(lx * cr - ly * sr);
+                    hatY = y + int(lx * sr + ly * cr);
+                }
                 const bool isXmasNow = currentHoliday() == HolidayKind::Christmas;
                 drawFishHat(p, hatX, hatY, hatStyle, isXmasNow, hatFlipLeft);
                 if (hatStyle != 4) {
