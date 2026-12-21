@@ -50,7 +50,9 @@ public:
         uint32_t sum = 0;
         for (int i = 1; i < 7; ++i) sum += samples[i];
         const float avgMv = sum / 6.0f;
-        battery.update(avgMv, detectUsbHint());
+        const float rawV = BatteryEstimator::voltageFromAdcMilliVolts(avgMv);
+        const bool usbNow = usbDetector.update(usb_serial_jtag_is_connected(), bootedWithKey, rawV);
+        battery.update(avgMv, usbNow);
     }
 
     // Releases BAT_Control (GPIO7=LOW).
@@ -102,15 +104,9 @@ public:
     }
 
 private:
-    bool detectUsbHint() const {
-        // ESP32-S3 native USB Serial/JTAG detects active USB host connection reliably.
-        // Note: dumb USB wall chargers without D+/D- enumeration cannot be sensed by GPIO
-        // on this schematic, but releasePowerHold() still handles them safely via UsbStandby.
-        return usb_serial_jtag_is_connected() || (!bootedWithKey && battery.voltage() >= 4.14f);
-    }
-
     PowerKeyController key;
     BatteryEstimator battery;
+    UsbPowerDetector usbDetector;
     PowerMode mode = PowerMode::Active;
     uint32_t lastAdcMs = 0;
     bool bootedWithKey = false;

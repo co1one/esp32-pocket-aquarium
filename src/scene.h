@@ -614,6 +614,12 @@ public:
     float airStonePositionY() const { return airStoneY; }
     bool airBannerActive() const { return time < airBannerUntil; }
     uint8_t airBannerMode() const { return airStoneMode; }
+    bool hasGoldenChargingBubble() const {
+        for (const auto &ab : airBubbles) {
+            if (ab.active && ab.golden) return true;
+        }
+        return false;
+    }
     // v6.0 Hidden Pentatonic Underwater Wind-Chime Concert!
     void playWindChimeAt(float x, float y);
     bool chimeConcertBannerActive() const { return time < chimeConcertUntil; }
@@ -1297,9 +1303,10 @@ private:
     int airStoneDragOffsetX = 0, airStoneDragOffsetY = 0;
     bool airStoneDragged = false, airStoneSettling = false;
     float airEmitAccum = 0.0f;
+    float chargeBubbleAccum = 0.0f;
     float airBannerUntil = -1.0f;
     uint32_t airRng = 0x51A92026u;
-    struct AirBubble { bool active = false; float x = 0, y = 0, vx = 0, vy = 0, r = 2.0f; };
+    struct AirBubble { bool active = false; bool golden = false; float x = 0, y = 0, vx = 0, vy = 0, r = 2.0f; };
     AirBubble airBubbles[22]{};
     uint8_t chimeStreak = 0;
     float chimeWindowUntil = -1.0f;

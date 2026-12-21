@@ -5435,7 +5435,14 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const int bx = int(ab.x + 0.5f) + fgSandPx;
             const int by = int(ab.y + 0.5f);
             if (bx >= 3 && bx < W - 3 && by >= 24 && by < H - 4) {
-                drawBubble(p, bx, by, int(ab.r + 0.5f), night);
+                if (ab.golden) {
+                    const int br = std::max(2, int(ab.r + 0.5f));
+                    blendEllipse(p, bx, by, br + 2, br + 2, rgb(255, 224, 132), night > 0.4f ? 4u : 3u);
+                    blendEllipse(p, bx, by, br, br, rgb(255, 240, 174), 11u);
+                    p[(by - 1) * W + (bx - 1)] = rgb(255, 254, 240);
+                } else {
+                    drawBubble(p, bx, by, int(ab.r + 0.5f), night);
+                }
             }
         }
     }

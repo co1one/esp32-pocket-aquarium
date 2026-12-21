@@ -587,6 +587,7 @@ void Scene::step(float dt) {
         airRng = airRng * 1664525u + 1013904223u;
         return airRng >> 16;
     };
+    const bool usbChargingActive = batUsbHint && batPctHint >= 0 && batPctHint < 100;
     if (airStoneMode > 0 && !airStoneDragged) {
         const float rate = (airStoneMode == 2) ? (quiet ? 7.5f : 13.5f) : (quiet ? 3.5f : 6.2f);
         airEmitAccum += dt * rate;
@@ -595,6 +596,7 @@ void Scene::step(float dt) {
             for (auto &b : airBubbles) {
                 if (b.active) continue;
                 b.active = true;
+                b.golden = usbChargingActive && ((nextAirRand() % 4u) == 0u);
                 const float spread = airStoneMode == 2 ? 9.0f : 6.5f;
                 b.x = airStoneX + (float(nextAirRand() % 100u) / 50.0f - 1.0f) * spread;
                 b.y = airStoneY - 8.0f;
@@ -604,6 +606,27 @@ void Scene::step(float dt) {
                 break;
             }
         }
+    } else if (usbChargingActive) {
+        // v22.0 Passive zero-text charging star-bubbles even when Air Stone is turned off!
+        chargeBubbleAccum += dt * (quiet ? 0.65f : 0.95f);
+        if (chargeBubbleAccum >= 1.0f) {
+            chargeBubbleAccum -= 1.0f;
+            for (auto &b : airBubbles) {
+                if (b.active) continue;
+                b.active = true;
+                b.golden = true;
+                const float srcX = !airStoneDragged ? airStoneX : clamX;
+                const float srcY = !airStoneDragged ? (airStoneY - 8.0f) : (clamY - 10.0f);
+                b.x = srcX + (float(nextAirRand() % 100u) / 50.0f - 1.0f) * 7.0f;
+                b.y = srcY;
+                b.vx = (float(nextAirRand() % 100u) / 50.0f - 1.0f) * 3.5f;
+                b.vy = -19.0f - float(nextAirRand() % 8u);
+                b.r = 2.2f;
+                break;
+            }
+        }
+    } else {
+        chargeBubbleAccum = 0.0f;
     }
     for (auto &b : airBubbles) {
         if (!b.active) continue;

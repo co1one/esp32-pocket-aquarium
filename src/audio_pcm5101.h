@@ -106,13 +106,16 @@ public:
         desiredMuted = true;
         head = tail; // drop pending events
         vTaskDelay(pdMS_TO_TICKS(35));
-        if (txChan) i2s_channel_disable(txChan);
+        if (txChan && !i2sIdlePaused) {
+            i2s_channel_disable(txChan);
+            i2sIdlePaused = true;
+        }
     }
 
     void resume(bool muted) {
         if (!ready || !stopped) return;
-        if (txChan) i2s_channel_enable(txChan);
         desiredMuted = muted;
+        idleSilentTicks = 0;
         stopped = false;
     }
 
@@ -147,6 +150,8 @@ private:
     volatile bool jukeForced = false;
     volatile bool jukeCycleEnded = false;
     volatile bool stopped = false;
+    volatile bool i2sIdlePaused = false;
+    uint16_t idleSilentTicks = 0;
     volatile uint8_t head = 0, tail = 0;
     SoundEvent queue[QueueCap]{};
     int8_t queuePan[QueueCap]{};
@@ -187,6 +192,10 @@ private:
                 xSemaphoreGive(clipMutex);
             }
             if (synth.shouldStream(hasJuke || hasSfx)) {
+                idleSilentTicks = 0;
+                if (i2sIdlePaused && txChan) {
+                    if (i2s_channel_enable(txChan) == ESP_OK) i2sIdlePaused = false;
+                }
                 // Render in 2x256-frame sub-blocks to keep Core 0 stack decode scratch tiny (1 KB total)!
                 for (size_t off = 0; off < ChunkFrames; off += SubFrames) {
                     const int16_t *jPtr = nullptr;
@@ -214,11 +223,20 @@ private:
                 size_t written = 0;
                 i2s_channel_write(txChan, pcm, sizeof(pcm), &written, pdMS_TO_TICKS(50));
             } else {
-                // Feed one silent chunk after voices end to keep DAC quiet, then idle lightly.
-                memset(pcm, 0, sizeof(pcm));
-                size_t written = 0;
-                i2s_channel_write(txChan, pcm, sizeof(pcm), &written, pdMS_TO_TICKS(30));
-                vTaskDelay(pdMS_TO_TICKS(15));
+                // v22.0 True Auto-Idle I2S Power Gate:
+                // Flush 2 zero chunks to keep DAC click-free, then disable I2S after ~1.5s of silence so PCM5101
+                // enters hardware auto-mute/low-power standby (zero speaker hiss & zero DMA battery drain!).
+                if (!i2sIdlePaused) {
+                    if (idleSilentTicks < 2u) {
+                        memset(pcm, 0, sizeof(pcm));
+                        size_t written = 0;
+                        i2s_channel_write(txChan, pcm, sizeof(pcm), &written, pdMS_TO_TICKS(30));
+                    }
+                    if (++idleSilentTicks >= 60u && txChan) {
+                        if (i2s_channel_disable(txChan) == ESP_OK) i2sIdlePaused = true;
+                    }
+                }
+                vTaskDelay(pdMS_TO_TICKS(24));
             }
         }
     }

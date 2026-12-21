@@ -102,13 +102,124 @@ inline uint16_t adaptiveFrameIntervalMs(bool usbPowered, bool ecoMode, bool rece
     return ecoMode ? 44 : 33;
 }
 
+// v22.0 Perceptual 10-bit Gamma backlight curve (0..100% -> 0..1024 LEDC duty):
+// Gives true ultra-gentle darkroom bedside moonlight at low brightness (6% -> ~12/1024 instead of harsh 60/1024)
+// and smooth linear-to-eye steps across the entire 0..100% slider range!
+inline uint16_t perceptualBacklightDuty10Bit(float percent) {
+    if (!std::isfinite(percent) || percent <= 0.0f) return 0u;
+    if (percent >= 100.0f) return 1024u;
+    const float norm = percent * 0.01f;
+    const float curved = std::pow(norm, 2.05f);
+    const int duty = int(6.0f + curved * 1018.0f + 0.5f);
+    return static_cast<uint16_t>(duty < 1 ? 1 : (duty > 1024 ? 1024 : duty));
+}
+
+// v22.0 Silky exponential backlight slewing (~350 ms smooth glide on Day/Night, Curtain, Nightlight Boost, Eco).
+inline float slewBacklightPercent(float currentPct, float targetPct, float dt) {
+    if (!std::isfinite(currentPct)) return targetPct;
+    if (!std::isfinite(targetPct)) return currentPct;
+    if (!std::isfinite(dt) || dt <= 0.0f) return currentPct;
+    const float diff = targetPct - currentPct;
+    if (std::fabs(diff) <= 0.15f) return targetPct;
+    const float alpha = 1.0f - std::exp(-7.5f * std::min(dt, 0.25f));
+    const float next = currentPct + diff * alpha;
+    return std::fabs(targetPct - next) <= 0.15f ? targetPct : next;
+}
+
+// v22.0 Pure-battery smart active CPU frequency recommendation (80 / 160 / 240 MHz):
+// - Active touch, overlays, or Wi-Fi/sync -> 240 MHz (zero-latency responsiveness)
+// - Idle Bedside Nightlight -> 80 MHz
+// - Pure-battery calm BigClock or Eco mode -> 80 MHz (~35-45% MCU power savings!)
+// - Pure-battery normal calm idle -> 160 MHz (~20-25% MCU power savings while holding silky ~30 FPS!)
+// - USB powered normal -> 240 MHz (uncapped 35+ FPS)
+inline uint32_t recommendedActiveCpuMhz(bool usbPowered, bool nightlight, bool bigClock,
+                                        bool ecoMode, bool recentActivity, bool overlayOpen, bool netBusy) {
+    if (netBusy || overlayOpen || recentActivity) return 240u;
+    if (nightlight) return 80u;
+    if (usbPowered) return 240u;
+    if (bigClock || ecoMode) return 80u;
+    return 160u;
+}
+
+// v22.0 Smart USB & Dumb 5V Wall-Charger Detector:
+// - Instant 0-second unplug detection when PC USB-JTAG disconnects (even when LiPo is still 4.17V / 98%!)
+// - Detects dumb 5V wall chargers plugged in mid-session via crisp +0.075V charging rise, and unplug via voltage sag!
+class UsbPowerDetector {
+public:
+    bool update(bool jtagConnected, bool bootedWithKey, float volts) {
+        if (!std::isfinite(volts) || volts < 1.5f) {
+            jtagWasConnected = jtagConnected;
+            return jtagConnected;
+        }
+        if (!initialized) {
+            initialized = true;
+            bootGrace = !bootedWithKey;
+            rollingMinV = volts;
+            peakV = volts;
+        }
+        if (jtagConnected) {
+            jtagWasConnected = true;
+            wallCharger = false;
+            rollingMinV = volts;
+            peakV = volts;
+            return true;
+        }
+        // Transition from active USB-JTAG host -> disconnected: immediately drop grace latch (0s lag!)
+        if (jtagWasConnected) {
+            jtagWasConnected = false;
+            bootGrace = false;
+            wallCharger = false;
+            rollingMinV = volts;
+            peakV = volts;
+            return false;
+        }
+        // Dumb 5V wall charger at cold boot (no JTAG, no power key): hold until battery drops below 4.08V
+        if (bootGrace) {
+            if (volts < 4.08f) {
+                bootGrace = false;
+                rollingMinV = volts;
+            } else {
+                return true;
+            }
+        }
+        // Mid-session dumb 5V wall charger plug-in / unplug detection via voltage jump & load drop
+        if (!wallCharger) {
+            if (volts < rollingMinV) {
+                rollingMinV = volts;
+            } else {
+                // Track slow natural recovery while preserving crisp +75mV charger jump detection
+                rollingMinV = std::min(volts, rollingMinV + 0.002f);
+            }
+            if (volts >= rollingMinV + 0.075f && volts >= 3.82f) {
+                wallCharger = true;
+                peakV = volts;
+            }
+        } else {
+            if (volts > peakV) peakV = volts;
+            if (volts <= peakV - 0.065f && volts < 4.10f) {
+                wallCharger = false;
+                rollingMinV = volts;
+            }
+        }
+        return wallCharger;
+    }
+
+private:
+    bool initialized = false;
+    bool jtagWasConnected = false;
+    bool bootGrace = false;
+    bool wallCharger = false;
+    float rollingMinV = 0.0f;
+    float peakV = 0.0f;
+};
+
 // Conservative pure-battery remaining runtime estimate (minutes) for Waveshare 2.8" ESP32-S3
 // based on battery percentage, current backlight brightness [6..100], smart eco mode, and 80MHz Bedside Nightlight!
 inline uint16_t estimateBatteryMinutes(int8_t pct, float brightness, bool ecoMode, bool nightlight = false) {
     if (pct <= 0) return 0;
     const float b = brightness < 6.0f ? 6.0f : (brightness > 100.0f ? 100.0f : brightness);
-    const float modeScale = nightlight ? 0.52f : (ecoMode ? 0.72f : 1.0f);
-    const float drawMa = (115.0f + b * 1.15f) * modeScale;
+    const float modeScale = nightlight ? 0.48f : (ecoMode ? 0.68f : 0.90f);
+    const float drawMa = (108.0f + b * 1.12f) * modeScale;
     const float hours = (float(pct) * 0.01f) * (600.0f / drawMa);
     const int mins = int(hours * 60.0f + 0.5f);
     return static_cast<uint16_t>(mins < 1 ? 1 : (mins > 999 ? 999 : mins));

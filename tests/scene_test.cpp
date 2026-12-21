@@ -5809,4 +5809,114 @@ static void testV211WarmLiquidAcoustics() {
     }
 }
 
-int main(){testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV220TactileEnduranceCraft() {
+    using namespace aquarium;
+    std::vector<uint16_t> px(W * H, 0);
+
+    // 1. 10-Bit Perceptual Gamma Backlight Curve & Silky Exponential Slew Glide!
+    {
+        assert(perceptualBacklightDuty10Bit(0.0f) == 0u);
+        assert(perceptualBacklightDuty10Bit(100.0f) == 1024u);
+        const uint16_t d6 = perceptualBacklightDuty10Bit(6.0f);
+        const uint16_t d20 = perceptualBacklightDuty10Bit(20.0f);
+        const uint16_t d50 = perceptualBacklightDuty10Bit(50.0f);
+        // True velvet darkroom glow at 6% (~9/1024 vs old harsh 60/1024) and strictly monotonic!
+        assert(d6 >= 6u && d6 <= 16u);
+        assert(d6 < d20 && d20 < d50 && d50 < 400u);
+        float b = 10.0f;
+        b = slewBacklightPercent(b, 60.0f, 0.05f);
+        assert(b > 20.0f && b < 40.0f); // Smooth partial glide on 50ms frame (no hard jump!)
+        for (int k = 0; k < 25; ++k) b = slewBacklightPercent(b, 60.0f, 0.05f);
+        assert(b == 60.0f); // Snaps cleanly to exact target!
+    }
+
+    // 2. Smart USB & Dumb 5V Wall-Charger Detector + Pure-Battery 80/160/240 MHz CPU Scaling!
+    {
+        // Case A: Booted plugged into PC USB at 4.18V -> immediately detects unplug at 4.17V (0s lag!)
+        UsbPowerDetector det;
+        assert(det.update(true, false, 4.18f) == true);
+        assert(det.update(false, false, 4.17f) == false);
+        assert(det.update(false, false, 4.16f) == false);
+
+        // Case B: Booted on battery (3.78V) -> plugs into dumb 5V wall charger (+0.12V jump -> true) -> unplugs (sags -> false)
+        UsbPowerDetector wall;
+        assert(wall.update(false, true, 3.78f) == false);
+        assert(wall.update(false, true, 3.78f) == false);
+        assert(wall.update(false, true, 3.92f) == true);
+        assert(wall.update(false, true, 4.02f) == true);
+        assert(wall.update(false, true, 3.90f) == false);
+
+        // Pure-battery smart CPU scaling
+        assert(recommendedActiveCpuMhz(true, false, false, false, false, false, false) == 240u);
+        assert(recommendedActiveCpuMhz(false, false, false, false, true, false, false) == 240u);
+        assert(recommendedActiveCpuMhz(false, false, false, false, false, false, true) == 240u);
+        assert(recommendedActiveCpuMhz(false, false, false, false, false, false, false) == 160u);
+        assert(recommendedActiveCpuMhz(false, false, true, false, false, false, false) == 80u);
+        assert(recommendedActiveCpuMhz(false, false, false, true, false, false, false) == 80u);
+        assert(recommendedActiveCpuMhz(true, true, false, false, false, false, false) == 80u);
+    }
+
+    // 3. Handheld Auto-Leveling Natural Water Horizon (responsive during tilts, gently re-levels after >3.2s steady hold!)
+    {
+        MotionInput m;
+        m.update(0.0f, -1.0f, 0.0f, 0.05f);
+        // Tilt comfortably to ~24 deg handheld roll -> immediately tilted at 1.8s
+        for (int k = 0; k < 36; ++k) m.update(0.42f, -0.907f, 0.0f, 0.05f);
+        assert(std::fabs(m.tiltX()) > 0.45f);
+        // Hold steadily in that comfortable reading posture for another 10 seconds -> gently re-levels near 0!
+        for (int k = 0; k < 200; ++k) m.update(0.42f, -0.907f, 0.0f, 0.05f);
+        assert(std::fabs(m.tiltX()) < 0.14f);
+        // New gesture from handheld posture immediately responds with crisp tilt again!
+        for (int k = 0; k < 25; ++k) m.update(0.0f, -1.0f, 0.0f, 0.05f);
+        assert(std::fabs(m.tiltX()) > 0.35f);
+    }
+
+    // 4. Zero-Text Golden USB Charging Star-Bubbles + Mist-Window Peeking Fish + FW:V22.0!
+    {
+        Scene s(2201u);
+        s.setQuiet(false, true);
+        // Unplugged -> zero golden charging bubbles
+        s.setPowerHint(78, false, false);
+        for (int k = 0; k < 40; ++k) s.step(0.05f);
+        assert(!s.hasGoldenChargingBubble());
+
+        // Plugged in & charging (<100%) with airStone off -> gentle golden charging star-bubbles rise!
+        s.setAirStoneMode(0);
+        s.setPowerHint(78, true, false);
+        for (int k = 0; k < 50; ++k) s.step(0.05f);
+        assert(s.hasGoldenChargingBubble());
+        drawAquarium(px.data(), s, nullptr);
+
+        // Fully charged (100%) -> new bubbles stop being golden once old ones float out!
+        s.setPowerHint(100, true, false);
+        for (int k = 0; k < 240; ++k) s.step(0.05f);
+        assert(!s.hasGoldenChargingBubble());
+
+        // Mist-Window Peeking Fish Easter Egg: wiping one misty corner into a clear window invites nearest fish to peek!
+        s.spawnGlassMist();
+        assert(s.glassMistActive());
+        for (int i = 0; i < s.activeFishCount; ++i) {
+            s.fish[i].activity = FishActivity::Swim;
+            s.fish[i].glassPeekUntil = -1.0f;
+        }
+        // Wipe left mist patch (x=44, y=108) three times to clear a transparent peephole
+        assert(s.wipeMist(44.0f, 108.0f));
+        assert(s.wipeMist(44.0f, 108.0f));
+        assert(s.wipeMist(44.0f, 108.0f));
+        bool anyPeekingAtWindow = false;
+        for (int i = 0; i < s.activeFishCount; ++i) {
+            if (s.fish[i].glassPeekUntil > s.time + 2.0f && s.fish[i].mood == FishMood::Heart) {
+                anyPeekingAtWindow = true;
+                break;
+            }
+        }
+        assert(anyPeekingAtWindow);
+        drawAquarium(px.data(), s, nullptr);
+
+        HardwareDiagView dv{};
+        dv.fps = 35.4f; dv.customAudioCount = 3;
+        drawDiagnosticsCard(px.data(), dv, 1.5f);
+    }
+}
+
+int main(){testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

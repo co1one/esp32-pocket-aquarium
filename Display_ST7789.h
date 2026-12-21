@@ -41,6 +41,7 @@ void LCD_addWindow(uint16_t Xstart, uint16_t Ystart, uint16_t Xend, uint16_t Yen
 
 void Backlight_Init(void);
 void Set_Backlight(uint8_t Light);
+void Set_Backlight_Fine(float LightPercent);
 
 void LCD_Sleep(bool sleep);
 void LCD_DrawLandscape(const uint16_t *pixels);

@@ -1,5 +1,6 @@
 #include "Display_ST7789.h"
 #include "src/panel_layout.h"
+#include "src/power_logic.h"
 #include <driver/spi_master.h>
 #include <esp_heap_caps.h>
 #include <cstring>
@@ -254,16 +255,20 @@ void Backlight_Init()
   Set_Backlight(LCD_Backlight);      //0~100
 }
 
+void Set_Backlight_Fine(float LightPercent)
+{
+  if (LightPercent < 0.0f) LightPercent = 0.0f;
+  if (LightPercent > float(Backlight_MAX)) LightPercent = float(Backlight_MAX);
+  const uint16_t duty = aquarium::perceptualBacklightDuty10Bit(LightPercent);
+  ledcWrite(LCD_Backlight_PIN, duty);
+}
+
 void Set_Backlight(uint8_t Light)
 {
-  if (Light > Backlight_MAX || Light < 0)
+  if (Light > Backlight_MAX)
     printf("Set Backlight parameters in the range of 0 to 100 \r\n");
-  else {
-    uint32_t Backlight = Light * 10;
-    if (Backlight == 1000)
-      Backlight = 1024;
-    ledcWrite(LCD_Backlight_PIN, Backlight);
-  }
+  else
+    Set_Backlight_Fine(float(Light));
 }
 
 void LCD_Sleep(bool sleep)

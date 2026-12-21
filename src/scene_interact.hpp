@@ -872,19 +872,48 @@ void Scene::spawnGlassMist() {
 bool Scene::wipeMist(float x, float y) {
     if (!glassMistEnabled || !glassMistActive()) return false;
     bool wiped = false;
+    bool windowOpened = false;
+    float winX = x, winY = y;
     for (auto &m : mist) {
         if (m.density <= 0.02f) continue;
         const float dx = (x - m.x) / (m.rx + 12.0f);
         const float dy = (y - m.y) / (m.ry + 12.0f);
         if (dx * dx + dy * dy <= 1.0f) {
+            const float prev = m.density;
             m.density = std::max(0.0f, m.density - 0.34f);
             wiped = true;
+            if (prev > 0.15f && m.density <= 0.15f) {
+                windowOpened = true;
+                winX = m.x;
+                winY = m.y;
+            }
             spawnTrailDot(x, y, float(int(random() % 15) - 7), -14.0f, 2);
         }
     }
     if (!wiped) return false;
     idleAttentionTimer = 0.0f;
     begAttentionIdx = -1;
+    // v22.0 Mist-Window Peeking Fish Easter Egg (zero-text pure visual charm!):
+    // Clearing a misty patch invites the nearest swimming fish over to peek curiously through the clear glass!
+    if (windowOpened) {
+        int bestIdx = -1;
+        float bestD2 = 1e9f;
+        for (int i = 0; i < activeFishCount; ++i) {
+            if (fish[i].activity != FishActivity::Swim || time < fish[i].glassPeekUntil) continue;
+            const float fdx = fish[i].x - winX, fdy = fish[i].y - winY;
+            const float d2 = fdx * fdx + fdy * fdy;
+            if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+        }
+        if (bestIdx >= 0) {
+            auto &pf = fish[bestIdx];
+            pf.quirk = FishQuirk::None;
+            pf.quirkAnchorX = clampf(winX + (winX < float(W) * 0.5f ? 22.0f : -22.0f), 46.0f, float(W - 46));
+            pf.quirkAnchorY = clampf(winY, 56.0f, 168.0f);
+            pf.glassPeekUntil = std::max(pf.glassPeekUntil, time + 4.8f);
+            pf.reactionUntil = std::max(pf.reactionUntil, time + 2.8f);
+            setFishMood(pf, FishMood::Heart, 2.6f);
+        }
+    }
     if (time >= mistWipeSfxUntil) {
         mistWipeSfxUntil = time + 0.16f;
         emitSound(SoundEvent::MistWipe);

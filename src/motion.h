@@ -100,6 +100,19 @@ public:
         //    - Double-Knock (two 0.135..0.315g taps within 0.11..0.46s): playful rally!
         //    - Gentle Single-Knock (one crisp 0.135..0.315g tap followed by calm >= 0.46s): summons curious fish gently!
         const float d2 = dx * dx + dy * dy + dz * dz;
+        // v22.0 Handheld Auto-Leveling Natural Horizon:
+        // Keeps crisp tilt/slosh physics during active gestures (>3.2s), then gently re-levels
+        // the resting horizon if held steadily at a comfortable handheld viewing angle!
+        if (!faceDownLatched && invertTimer <= 0.02f && d2 < 0.035f * 0.035f) {
+            holdStillTimer = std::fmin(10.0f, holdStillTimer + dt);
+            if (holdStillTimer > 3.2f) {
+                const float driftW = std::fmin(1.0f, 0.42f * dt);
+                neutralX += (gravityX - neutralX) * driftW;
+                neutralY += (gravityY - neutralY) * driftW;
+            }
+        } else {
+            holdStillTimer = 0.0f;
+        }
         if (cooldown <= 0.0f && d2 >= 0.32f * 0.32f) {
             cooldown = 0.85f;
             knockStage = 0;
@@ -273,6 +286,7 @@ public:
         knockStage = 0; knockAge = 0; knockQuiet = 0; knockCooldown = 0;
         invertTimer = 0; invertReturnWindow = 0; snowglobeArmed = false;
         faceDownTimer = 0; faceUpWakeTimer = 0; faceDownLatched = false;
+        holdStillTimer = 0.0f;
         pendingDoubleKnock = false; pendingSnowglobe = false;
         gyroReady = false; sloshFeedX = sloshFeedY = 0.0f;
         flickHold = flickCooldown = 0.0f; flickDir = 0; pendingWristFlick = 0;
@@ -293,6 +307,7 @@ private:
     }
 
     float neutralX = 0, neutralY = 0;
+    float holdStillTimer = 0.0f;
     bool ready = false;
     float gravityX = 0, gravityY = 0, gravityZ = 0, cooldown = 0;
     // Flip-to-Sleep state

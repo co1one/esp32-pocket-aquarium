@@ -30,6 +30,12 @@ static uint32_t criticalBatSinceMs;
 static Preferences progressStore;
 static bool progressReady;
 static uint8_t appliedBrightness;
+static float smoothBrightness = 0.0f;
+static uint16_t appliedDuty10 = 0xFFFFu;
+static bool brightnessSlidingNow = false;
+static uint32_t screenOffSinceMs = 0;
+static uint8_t lastVolCueStep = 255;
+static uint32_t lastVolCueMs = 0;
 static bool progressDirty;
 static uint32_t recordedMeals;
 static uint32_t lastSaveMs;
@@ -300,29 +306,29 @@ static void deletePolaroidSlot(uint8_t newestSlot) {
   }
   Serial.printf("aquarium polaroid deleted remaining=%u\n", unsigned(polaroidGalleryCount));
 }
-static bool nightlightClock80 = false;
+static uint32_t currentCpuMhz = 240u;
 static void enterSleepCpuClock() {
   if (!cpuSleepClocked) {
-    setCpuFrequencyMhz(80); // Drop ESP32-S3 240MHz -> 80MHz while ScreenOff/Standby to extend pure-battery runtime!
+    if (currentCpuMhz != 80u) {
+      setCpuFrequencyMhz(80); // Drop ESP32-S3 -> 80MHz while ScreenOff/Standby to extend pure-battery runtime!
+      currentCpuMhz = 80u;
+    }
     cpuSleepClocked = true;
-    nightlightClock80 = false;
   }
 }
-static void setNightlightIdleClock(bool idle80) {
+static void setActiveCpuClockMhz(uint32_t targetMhz) {
   if (cpuSleepClocked) return;
-  if (idle80 && !nightlightClock80) {
-    setCpuFrequencyMhz(80); // 80 MHz in idle Bedside Nightlight (~35-45% lower power draw, zero audio/SPI glitch!)
-    nightlightClock80 = true;
-  } else if (!idle80 && nightlightClock80) {
-    setCpuFrequencyMhz(240);
-    nightlightClock80 = false;
+  if (targetMhz != 80u && targetMhz != 160u && targetMhz != 240u) targetMhz = 240u;
+  if (currentCpuMhz != targetMhz) {
+    setCpuFrequencyMhz(targetMhz);
+    currentCpuMhz = targetMhz;
   }
 }
 static void restoreActiveCpuClock() {
-  if (cpuSleepClocked || nightlightClock80) {
+  if (cpuSleepClocked || currentCpuMhz != 240u) {
     setCpuFrequencyMhz(240);
+    currentCpuMhz = 240u;
     cpuSleepClocked = false;
-    nightlightClock80 = false;
   }
 }
 
@@ -366,17 +372,19 @@ static uint32_t submitFrameAsync() {
 }
 
 static void fadeBacklight(uint8_t from, uint8_t to, uint16_t durationMs = 320) {
-  constexpr int Steps = 20;
+  constexpr int Steps = 24;
   const uint16_t stepMs = std::max<uint16_t>(5, durationMs / Steps);
   for (int i = 1; i <= Steps; ++i) {
     const float t = float(i) / float(Steps);
     const float eased = 0.5f - 0.5f * cosf(t * 3.1415926f);
-    const uint8_t val = static_cast<uint8_t>(from + (int(to) - int(from)) * eased + 0.5f);
-    Set_Backlight(val);
+    const float val = float(from) + (float(to) - float(from)) * eased;
+    Set_Backlight_Fine(val);
     delay(stepMs);
   }
-  Set_Backlight(to);
+  Set_Backlight_Fine(float(to));
+  smoothBrightness = float(to);
   appliedBrightness = to;
+  appliedDuty10 = aquarium::perceptualBacklightDuty10Bit(smoothBrightness);
 }
 
 static void reportRuntime(uint32_t nowMs) {
@@ -523,6 +531,7 @@ static void pollTouch() {
   }
   if (action == Action::BrightnessSlide) {
     bootFadeActive = false;
+    brightnessSlidingNow = true;
     lastManualBrightMs = nowMs;
     hasManualBright = true;
     scene.setBrightnessNormalized(guide.sliderNormalized());
@@ -537,11 +546,21 @@ static void pollTouch() {
                   scene.dayBrightnessValue(), scene.nightBrightnessValue(), scene.brightness());
   } else if (action == Action::VolumeSlide) {
     const uint8_t pct = static_cast<uint8_t>(guide.sliderNormalized() * 100.0f + 0.5f);
-    scene.setVolume(pct <= 2 ? 0 : pct);
+    const uint8_t volNow = pct <= 2 ? 0 : pct;
+    scene.setVolume(volNow);
     audio.setMuted(scene.isMuted());
     audio.setVolume(scene.volume());
     audio.setAmbientMode(scene.ambientMode());
+    // v22.0 Real-time gentle water-droplet loudness preview as you slide (every >=12% step, >=170ms)!
+    if (!scene.isMuted() && volNow > 0 &&
+        (lastVolCueStep == 255 || std::abs(int(volNow) - int(lastVolCueStep)) >= 12) &&
+        (nowMs - lastVolCueMs >= 170UL)) {
+      lastVolCueStep = volNow;
+      lastVolCueMs = nowMs;
+      audio.play(aquarium::SoundEvent::SurfaceKiss, 0.0f);
+    }
   } else if (action == Action::VolumeSlideEnd) {
+    lastVolCueStep = 255;
     if (progressReady) {
       progressStore.putBool("muted", scene.isManualMuted());
       progressStore.putUChar("volume", scene.storedVolume());
@@ -2401,7 +2420,9 @@ void setup() {
     LCD_DrawLandscape(frame);
     LCD_Backlight = bootBl;
     Backlight_Init();
+    smoothBrightness = float(bootBl);
     appliedBrightness = bootBl;
+    appliedDuty10 = aquarium::perceptualBacklightDuty10Bit(smoothBrightness);
   }
 
   for (int gi = 0; gi < PolaroidGalleryCap; ++gi) {
@@ -2523,6 +2544,9 @@ void loop() {
     if (power.currentMode() == aquarium::PowerMode::Active) {
       Serial.println("aquarium screen OFF (short press)");
       flipSlept = false;
+      screenOffSinceMs = nowMs;
+      motion.consumeDoubleKnock();
+      motion.consumeGentleKnock();
       power.setMode(aquarium::PowerMode::ScreenOff);
       audio.stop();
       fadeBacklight(appliedBrightness, 0, 300);
@@ -2581,12 +2605,20 @@ void loop() {
           return;
         }
       }
-      if (flipSlept && imuReady && imu.sample(ax, ay, az)) {
+      if (imuReady && imu.sample(ax, ay, az)) {
         ++imuSamples;
         motion.update(ax, ay, az, 0.025f);
-        if (!motion.faceDownSleeping()) {
-          Serial.println("aquarium screen ON (flip wake)");
+        motion.consumeGentleKnock();
+        motion.consumeSnowglobe();
+        const bool flipWakeNow = flipSlept && !motion.faceDownSleeping();
+        const bool knockWakeNow = !motion.faceDownSleeping() &&
+                                  (nowMs - screenOffSinceMs >= 1200UL) &&
+                                  motion.consumeDoubleKnock();
+        if (flipWakeNow || knockWakeNow) {
+          Serial.println(flipWakeNow ? "aquarium screen ON (flip wake)" : "aquarium screen ON (double-knock wake)");
           flipSlept = false;
+          motion.consumeDoubleKnock();
+          motion.consumeGentleKnock();
           restoreActiveCpuClock();
           lastActivityMs = nowMs;
           waitLcdIdle();
@@ -2621,11 +2653,16 @@ void loop() {
   if (autoSleepMs > 0 && idleElapsedMs >= autoSleepMs) {
     Serial.printf("aquarium auto screen OFF after %u min idle\n", scene.autoSleepMinutes());
     bootFadeActive = false;
+    screenOffSinceMs = nowMs;
+    motion.consumeDoubleKnock();
+    motion.consumeGentleKnock();
     power.setMode(aquarium::PowerMode::ScreenOff);
     audio.stop();
     if (appliedBrightness > 0) fadeBacklight(appliedBrightness, 0, 260);
-    else Set_Backlight(0);
+    else Set_Backlight_Fine(0.0f);
+    smoothBrightness = 0.0f;
     appliedBrightness = 0;
+    appliedDuty10 = 0;
     waitLcdIdle();
     LCD_Sleep(true);
     enterSleepCpuClock();
@@ -2706,6 +2743,9 @@ void loop() {
       }
       Serial.println("aquarium screen OFF (flip face-down)");
       flipSlept = true;
+      screenOffSinceMs = nowMs;
+      motion.consumeDoubleKnock();
+      motion.consumeGentleKnock();
       bootFadeActive = false;
       power.setMode(aquarium::PowerMode::ScreenOff);
       audio.stop();
@@ -2880,10 +2920,18 @@ void loop() {
       targetBrightness = static_cast<uint8_t>(std::max(0.0f, std::min(100.0f, blended + 0.5f)));
     }
   }
-  if (targetBrightness != appliedBrightness) {
-    Set_Backlight(targetBrightness);
-    appliedBrightness = targetBrightness;
+  if (bootFadeActive || brightnessSlidingNow) {
+    smoothBrightness = float(targetBrightness);
+  } else {
+    smoothBrightness = aquarium::slewBacklightPercent(smoothBrightness, float(targetBrightness), dt);
   }
+  brightnessSlidingNow = false;
+  const uint16_t targetDuty10 = aquarium::perceptualBacklightDuty10Bit(smoothBrightness);
+  if (targetDuty10 != appliedDuty10) {
+    Set_Backlight_Fine(smoothBrightness);
+    appliedDuty10 = targetDuty10;
+  }
+  appliedBrightness = static_cast<uint8_t>(smoothBrightness + 0.5f);
   if (scene.meals != recordedMeals) {
     recordedMeals = scene.meals;
     progressDirty = true;
@@ -3027,11 +3075,13 @@ void loop() {
   ++workHistogram[workMs < 100 ? workMs : 100];
   ++totalFrames;
   ++sampleFrames;
-  // Adaptive Eco-FPS pacing + v21.0 80 MHz hardware clock scaling in idle Bedside Nightlight!
+  // Adaptive Eco-FPS pacing + v22.0 Pure-Battery Smart CPU Scaling (80 / 160 / 240 MHz)!
   const bool recentAct = (nowMs - lastActivityMs < 4500UL) || dragGesture.captured() || uiFadeStep > 0;
-  const bool canNight80 = scene.isNightlightMode() && !recentAct && !guide.overlayOpen() &&
-                          !bgNetSyncRunning && !pendingNetSync && !pendingWifiPortal && !pendingPhoneStudio;
-  setNightlightIdleClock(canNight80);
+  const bool netBusy = bgNetSyncRunning || pendingNetSync || pendingWifiPortal || pendingPhoneStudio;
+  const uint32_t wantCpuMhz = aquarium::recommendedActiveCpuMhz(
+      pwr.usbPowered, scene.isNightlightMode(), scene.pureView() == aquarium::PureViewMode::BigClock,
+      lowBatEco, recentAct, guide.overlayOpen(), netBusy);
+  setActiveCpuClockMhz(wantCpuMhz);
   const uint16_t paceMs = aquarium::adaptiveFrameIntervalMs(pwr.usbPowered, lowBatEco, recentAct, scene.isNightlightMode());
   if (paceMs > 0 && workMs + 2 < paceMs) {
     vTaskDelay(pdMS_TO_TICKS(paceMs - workMs));
