@@ -955,11 +955,12 @@ void Scene::step(float dt) {
                 boat.hopVy -= 155.0f * dt;
                 if (boat.hopY <= 0.0f) {
                     if (boat.hopVy < -24.0f) {
+                        const float bSurfY = waterSurfaceYAt(boat.x);
                         rippleX = boat.x;
-                        rippleY = 38.0f;
+                        rippleY = clampf(bSurfY + 4.0f, 12.0f, 108.0f);
                         rippleTime = 0.42f;
-                        spawnTrailDot(boat.x - 6.0f, 40.0f, -10.0f, -10.0f, 2);
-                        spawnTrailDot(boat.x + 6.0f, 40.0f, 10.0f, -10.0f, 2);
+                        spawnTrailDot(boat.x - 6.0f, clampf(bSurfY + 4.0f, 14.0f, 110.0f), -10.0f, -10.0f, 2);
+                        spawnTrailDot(boat.x + 6.0f, clampf(bSurfY + 4.0f, 14.0f, 110.0f), 10.0f, -10.0f, 2);
                     }
                     boat.hopY = 0.0f;
                     boat.hopVy = 0.0f;
@@ -1119,7 +1120,8 @@ void Scene::step(float dt) {
             for (int i = 0; i < activeFishCount; ++i) {
                 auto &f = fish[i];
                 if (f.activity != FishActivity::Swim) continue;
-                if (fabsf(f.x - boat.x) <= 22.0f && f.y <= 66.0f) {
+                const float bSurfY = waterSurfaceYAt(boat.x);
+                if (fabsf(f.x - boat.x) <= 22.0f && f.y <= std::max(66.0f, bSurfY + 46.0f)) {
                     boatBoopCooldown = 6.5f;
                     ++boatBoops;
                     boat.rock = 1.0f;
@@ -1129,12 +1131,12 @@ void Scene::step(float dt) {
                     setFishMood(f, FishMood::Note, 2.0f);
                     addAffection(f.species, 2);
                     rippleX = boat.x;
-                    rippleY = 44.0f;
+                    rippleY = clampf(bSurfY + 4.0f, 14.0f, 108.0f);
                     rippleTime = 0.48f;
                     emitSound(SoundEvent::BubblePop);
-                    spawnTrailDot(boat.x - 6.0f, 44.0f, -10.0f, -12.0f, 2);
-                    spawnTrailDot(boat.x + 6.0f, 44.0f, 10.0f, -14.0f, 3);
-                    spawnHeart(boat.x, 38.0f);
+                    spawnTrailDot(boat.x - 6.0f, clampf(bSurfY + 6.0f, 16.0f, 110.0f), -10.0f, -12.0f, 2);
+                    spawnTrailDot(boat.x + 6.0f, clampf(bSurfY + 6.0f, 16.0f, 110.0f), 10.0f, -14.0f, 3);
+                    spawnHeart(boat.x, clampf(bSurfY + 12.0f, 24.0f, 116.0f));
                     break;
                 }
             }
@@ -1178,12 +1180,12 @@ void Scene::step(float dt) {
         // (2) Upper-water fish playfully nudging the blooming floating lotus pad from underneath!
         lotusBoopCooldown = std::max(0.0f, lotusBoopCooldown - dt);
         if (!quiet && lotusBlooming && lotusBoopCooldown <= 0.0f) {
-            const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
-            const float ly = std::max(45.0f, waterSurfaceYAt(lx) + 6.0f);
+            const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
+            const float ly = waterSurfaceYAt(lx) + 2.0f;
             for (int i = 0; i < activeFishCount; ++i) {
                 auto &f = fish[i];
                 if (f.activity != FishActivity::Swim) continue;
-                if (fabsf(f.x - lx) < 20.0f && f.y < ly + 28.0f) {
+                if (fabsf(f.x - lx) < 20.0f && f.y < ly + 36.0f) {
                     lotusBoopCooldown = 22.0f;
                     lotusWobble = 0.90f;
                     rippleX = lx;
@@ -4744,7 +4746,7 @@ void Scene::stepLivingEcosystem(float dt) {
         lf.phase += dt * 2.6f;
         lf.vx = clampf(lf.vx + (tiltX * 16.0f + slosh * 0.14f) * dt, -22.0f, 22.0f);
         lf.x += lf.vx * dt;
-        lf.y = 28.5f + tiltX * ((lf.x - 160.0f) * 0.055f) + slosh * 0.08f + fastSin(lf.phase) * 1.4f;
+        lf.y = waterSurfaceYAt(lf.x) + 1.0f + fastSin(lf.phase) * 0.9f;
         if (lf.age > 34.0f || lf.x < -20.0f || lf.x > float(W + 20)) {
             lf.active = false;
             continue;

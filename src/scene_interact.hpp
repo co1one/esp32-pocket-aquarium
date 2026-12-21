@@ -4453,20 +4453,25 @@ bool Scene::popBubbleRing(float x, float y) {
 }
 
 bool Scene::paperBoatAtTouch(float x, float y) const {
-    return boat.active && inside(x, y) && fabsf(x - boat.x) <= 22.0f && y >= 22.0f && y <= 58.0f;
+    if (!boat.active || !inside(x, y) || fabsf(x - boat.x) > 24.0f) return false;
+    const float surfY = waterSurfaceYAt(boat.x);
+    const float yMin = std::max(0.0f, std::min(22.0f, surfY - 18.0f));
+    const float yMax = std::min(float(H - 1), std::max(42.0f, surfY + 26.0f));
+    return y >= yMin && y <= yMax;
 }
 
 bool Scene::tapPaperBoat(float x, float y) {
     if (!paperBoatAtTouch(x, y)) return false;
+    const float surfY = waterSurfaceYAt(boat.x);
     boat.rock = 1.0f;
     boat.vx = clampf(boat.vx + (x < boat.x ? 16.0f : -16.0f), -26.0f, 26.0f);
     boat.duration = std::max(boat.duration, boat.elapsed + 18.0f);
     rippleX = boat.x;
-    rippleY = 36.0f;
+    rippleY = clampf(surfY + 4.0f, 12.0f, 108.0f);
     rippleTime = 0.52f;
-    spawnTrailDot(boat.x - 8.0f, 40.0f, -12.0f, 12.0f, 2);
-    spawnTrailDot(boat.x + 8.0f, 40.0f, 12.0f, 10.0f, 2);
-    spawnPopBurst(boat.x, 34.0f, 1);
+    spawnTrailDot(boat.x - 8.0f, clampf(surfY + 6.0f, 14.0f, 110.0f), -12.0f, 12.0f, 2);
+    spawnTrailDot(boat.x + 8.0f, clampf(surfY + 6.0f, 14.0f, 110.0f), 12.0f, 10.0f, 2);
+    spawnPopBurst(boat.x, clampf(surfY + 2.0f, 10.0f, 106.0f), 1);
     emitSound(SoundEvent::BubblePop);
     // Nearby swimming fish swim up happily to boop the paper boat hull!
     for (int i = 0; i < activeFishCount; ++i) {
@@ -6648,25 +6653,26 @@ void Scene::bloomLotusNow() {
     lotusWobble = 0.85f;
     lotusOpenBlend = (!quiet && daylight >= 0.45f) ? 1.0f : 0.0f;
     lotusNextCheck = 120.0f;
-    const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
-    const float ly = std::max(45.0f, waterSurfaceYAt(lx) + 6.0f) + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
+    const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
+    const float ly = waterSurfaceYAt(lx) + 2.0f + fastSin(ambientTime * 2.0f + 1.7f) * 0.9f;
     rippleX = clampf(lx, 24.0f, float(W - 24));
-    rippleY = clampf(ly + 2.0f, 32.0f, 108.0f);
+    rippleY = clampf(ly + 3.0f, 14.0f, 108.0f);
     rippleTime = 0.45f;
 }
 
 bool Scene::tapLotus(float x, float y) {
     if (!lotusBlooming) return false;
-    const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 36.0f, float(W - 28));
-    const float ly = std::max(45.0f, waterSurfaceYAt(lx) + 6.0f) + fastSin(ambientTime * 2.0f + 1.7f) * 1.2f;
-    if (fabsf(x - lx) > 24.0f || fabsf(y - (ly - 1.0f)) > 20.0f) return false;
+    const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
+    const float ly = waterSurfaceYAt(lx) + 2.0f + fastSin(ambientTime * 2.0f + 1.7f) * 0.9f;
+    // Generous finger-friendly hit zone covers both the waterline blossom and its swaying underwater stem/reflection!
+    if (fabsf(x - lx) > 24.0f || y < ly - 16.0f || y > ly + 32.0f) return false;
     lotusWobble = 1.0f;
     rippleX = lx;
-    rippleY = ly + 2.0f;
+    rippleY = clampf(ly + 3.0f, 14.0f, 108.0f);
     rippleTime = 0.50f;
-    spawnPetal(lx - 4.0f, ly + 1.0f, -10.0f, 7.5f, 0);
-    spawnPetal(lx + 4.0f, ly + 1.0f, 10.0f, 8.5f, 0);
-    spawnHeart(lx, ly + 10.0f);
+    spawnPetal(lx - 4.0f, ly + 2.0f, -10.0f, 7.5f, 0);
+    spawnPetal(lx + 4.0f, ly + 2.0f, 10.0f, 8.5f, 0);
+    spawnHeart(lx, clampf(ly + 14.0f, 24.0f, 118.0f));
     int cheered = 0;
     for (int i = 0; i < activeFishCount && cheered < 2; ++i) {
         auto &f = fish[i];

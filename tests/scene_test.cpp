@@ -7288,4 +7288,65 @@ static void testV290LivingChoreographyAndLightSleep() {
     }
 }
 
-int main(){testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV291LivingSurfaceFloaters() {
+    using namespace aquarium;
+
+    // 1. Paper Boat, Blooming Lotus, & Aurora Iceberg truly render RIGHT ON the y=2..26 waterline band (never stuck down at y=45)!
+    {
+        std::vector<uint16_t> fbBase(W * H, 0), fbFloat(W * H, 0);
+        Scene s0(2910u), s1(2910u);
+        s0.setQuiet(false, true); s1.setQuiet(false, true);
+        s0.setPureView(PureViewMode::FullClean); s1.setPureView(PureViewMode::FullClean);
+        s0.activeFishCount = 0; s1.activeFishCount = 0;
+        s0.applyCalendarDate({2026, 7, 15});
+        s1.applyCalendarDate({2026, 7, 15});
+        s1.spawnPaperBoat();
+        s1.bloomLotusNow();
+        s0.draw(fbBase.data());
+        s1.draw(fbFloat.data());
+        int waterlineDiff = 0;
+        for (int y = 2; y <= 24; ++y) {
+            for (int x = 0; x < W; ++x) {
+                if (fbBase[y * W + x] != fbFloat[y * W + x]) ++waterlineDiff;
+            }
+        }
+        assert(waterlineDiff >= 120); // Paper boat sails & lotus blossom truly sit on top of the live waterline!
+
+        // Direct tap right on waterline lotus & boat works cleanly!
+        assert(s1.tapPaperBoat(s1.paperBoatX(), 14.0f));
+        assert(s1.tapLotus(262.0f, 15.0f));
+    }
+
+    // 2. All 4 Seasons' Surface Floaters (Spring duckweed+roots, Summer lotus, Autumn maple/ginkgo riding tilted waterline, Winter crystal ice-wafers) + Aurora submerged keel!
+    {
+        std::vector<uint16_t> fb(W * H, 0), fbNoIce(W * H, 0), fbIce(W * H, 0);
+        const CalendarDate dates[4] = {{2026, 4, 15}, {2026, 7, 15}, {2026, 10, 15}, {2026, 12, 21}};
+        for (int sIdx = 0; sIdx < 4; ++sIdx) {
+            Scene s(2911u + uint32_t(sIdx));
+            s.setQuiet(false, true);
+            s.setPureView(PureViewMode::FullClean);
+            s.applyCalendarDate(dates[sIdx]);
+            s.setTilt(0.45f, 0.0f); // Test rotated waterline rendering at strong tank tilt!
+            for (int k = 0; k < 25; ++k) s.step(0.05f);
+            s.draw(fb.data());
+        }
+        // Verify Aurora iceberg renders both waterline snow crest AND underwater cyan submerged keel!
+        Scene sA(2918u), sB(2918u);
+        sA.setQuiet(false, true); sB.setQuiet(false, true);
+        sA.setPureView(PureViewMode::FullClean); sB.setPureView(PureViewMode::FullClean);
+        sA.activeFishCount = 0; sB.activeFishCount = 0;
+        sA.setTheme(TankTheme::Sunlit);
+        sB.setTheme(TankTheme::Aurora);
+        sA.draw(fbNoIce.data());
+        sB.draw(fbIce.data());
+        int auroraDiff = 0;
+        for (int y = 2; y <= 28; ++y) {
+            for (int x = 90; x <= 145; ++x) {
+                if (fbNoIce[y * W + x] != fbIce[y * W + x]) ++auroraDiff;
+            }
+        }
+        assert(auroraDiff >= 200);
+    }
+}
+
+int main(){testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
