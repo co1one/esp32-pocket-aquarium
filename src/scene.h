@@ -426,6 +426,7 @@ public:
     void startPomodoro(uint8_t minutes);
     void startShortTimer(uint8_t minutes);
     void stopPomodoro();
+    bool isFocusImmersionActive() const { return focusAutoPure || focusAutoAmb; }
     bool shortTimerMode() const { return pomoShortMode; }
     void toggleShortTimerMode() { pomoShortMode = !pomoShortMode; }
     bool activeTimerIsShort() const { return pomoRemaining > 0.0f && pomoIsShort; }
@@ -1136,6 +1137,11 @@ private:
     float musicBeatClock = 0.0f;
     bool pomoShortMode = false;
     bool pomoIsShort = false;
+    bool focusAutoPure = false;
+    bool focusAutoAmb = false;
+    PureViewMode focusSavedPureView = PureViewMode::Off;
+    AmbientMode focusSavedAmbMode = AmbientMode::Off;
+    void restoreFocusImmersion();
     float shortDoneUntil = -1.0f;
     // Shy shell-swapping mini hermit crab (patrols left-center sand x=58..136)
     struct HermitCrab {

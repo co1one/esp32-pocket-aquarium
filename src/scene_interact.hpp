@@ -280,6 +280,23 @@ void Scene::startPomodoro(uint8_t minutes) {
     pomoDoneUntil = 0.0f;
     shortDoneUntil = 0.0f;
     breakDoneUntil = -1.0f;
+    // v23.0 Zen Focus Immersion Auto-Link (for real >=5m Pomodoro sessions, zero UI clutter!):
+    // - Slips PureViewMode::Off -> ClockOnly (clean distraction-free water + centered hourglass pill)
+    // - If soundscape is Off AND NOT manually muted, fades in cozy OceanFlow/RainNight focus ambience
+    // - Always restores original settings cleanly on finish or cancel unless user overrides mid-session!
+    if (minutes >= 5) {
+        if (!focusAutoPure && pureViewMode == PureViewMode::Off) {
+            focusSavedPureView = pureViewMode;
+            focusAutoPure = true;
+            pureViewMode = PureViewMode::ClockOnly;
+            hudPeekUntil = 0.0f;
+        }
+        if (!focusAutoAmb && ambMode == AmbientMode::Off && !manualMuted) {
+            focusSavedAmbMode = ambMode;
+            focusAutoAmb = true;
+            ambMode = quiet ? AmbientMode::RainNight : AmbientMode::OceanFlow;
+        }
+    }
     emitSound(SoundEvent::TapWater);
 }
 
@@ -297,6 +314,17 @@ void Scene::startShortTimer(uint8_t minutes) {
     emitSound(SoundEvent::TapWater);
 }
 
+void Scene::restoreFocusImmersion() {
+    if (focusAutoPure) {
+        pureViewMode = focusSavedPureView;
+        focusAutoPure = false;
+    }
+    if (focusAutoAmb) {
+        if (!manualMuted) ambMode = focusSavedAmbMode;
+        focusAutoAmb = false;
+    }
+}
+
 void Scene::stopPomodoro() {
     pomoTotal = 0.0f;
     pomoRemaining = 0.0f;
@@ -304,6 +332,7 @@ void Scene::stopPomodoro() {
     pomoBreakRemaining = 0.0f;
     activePomoMinutes = 0;
     pomoIsShort = false;
+    restoreFocusImmersion();
 }
 
 uint16_t Scene::pomodoroRemainingSec() const {
@@ -523,16 +552,19 @@ void Scene::setAmbientMode(AmbientMode m) {
     const uint8_t raw = static_cast<uint8_t>(m);
     ambMode = raw <= 5 ? m : AmbientMode::OceanFlow;
     ecoPreset = EcoPreset::Custom;
+    focusAutoAmb = false;
 }
 
 void Scene::cycleAmbientMode() {
     ambMode = static_cast<AmbientMode>((static_cast<uint8_t>(ambMode) + 1) % 6);
+    focusAutoAmb = false;
     emitSound(SoundEvent::TapWater);
 }
 
 void Scene::setPureView(PureViewMode m) {
     const uint8_t raw = static_cast<uint8_t>(m);
     pureViewMode = raw <= 4 ? m : PureViewMode::Off;
+    focusAutoPure = false;
     hudPeekUntil = 0.0f;
     if (pureViewMode == PureViewMode::Nightlight) {
         nightlightBoostUntil = time + 6.0f; // Gentle intro glow when entering Bedside Nightlight!
@@ -546,6 +578,7 @@ void Scene::cyclePureView() {
                  : pureViewMode == PureViewMode::BigClock ? PureViewMode::FullClean
                  : pureViewMode == PureViewMode::FullClean ? PureViewMode::Nightlight
                  : PureViewMode::Off;
+    focusAutoPure = false;
     hudPeekUntil = 0.0f;
     if (pureViewMode == PureViewMode::Nightlight) {
         nightlightBoostUntil = time + 6.0f;
@@ -559,6 +592,7 @@ void Scene::boostNightlight(float sec) {
 
 void Scene::togglePureViewQuick() {
     pureViewMode = (pureViewMode == PureViewMode::Off) ? PureViewMode::BigClock : PureViewMode::Off;
+    focusAutoPure = false;
     hudPeekUntil = 0.0f;
     emitSound(SoundEvent::TapWater);
 }

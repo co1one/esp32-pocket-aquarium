@@ -287,7 +287,7 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
             for (int i = 0; i < len; ++i) {
                 rng = rng * 1664525u + 1013904223u;
                 const float w = (float(int32_t(rng) >> 16) * (1.0f / 32768.0f)) * amp;
-                smooth += (w - smooth) * 0.42f; // Warm nylon pluck!
+                smooth += (w - smooth) * 0.30f; // Warm silky nylon pluck (tames wire twang!)
                 ring[i] = smooth;
             }
             active = true;
@@ -297,30 +297,30 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
             const int next = (pos + 1) % len;
             const float cur = ring[pos];
             const float avg = (cur + ring[next]) * 0.5f * damp;
-            lp += (avg - lp) * 0.72f;
+            lp += (avg - lp) * 0.56f;
             ring[pos] = lp;
             pos = next;
             return cur;
         }
     };
 
-    // 4-voice polyphonic modal electric piano / marimba bank
+    // 4-voice polyphonic warm modal electric piano / rosewood marimba bank (v23.0 zero harsh metallic clang!)
     struct ModalVoice {
-        float freq = 261.63f, p1 = 0.0f, p2 = 0.0f, p3 = 0.0f, amp = 0.0f;
-        float decay = 0.9997f, bellDecay = 0.9985f, bellEnv = 0.0f, harmonicRatio = 2.0f;
+        float freq = 261.63f, p1 = 0.0f, p2 = 0.0f, pSub = 0.0f, amp = 0.0f;
+        float decay = 0.9997f, bellDecay = 0.9968f, bellEnv = 0.0f, harmonicRatio = 2.0f;
         bool active = false;
-        void hit(float f, float a, float dec, float hRatio, float bellA = 0.35f) {
-            freq = f; p1 = 0.0f; p2 = 0.0f; p3 = 0.0f;
+        void hit(float f, float a, float dec, float hRatio, float bellA = 0.24f) {
+            freq = f; p1 = 0.0f; p2 = 0.0f; pSub = 0.0f;
             amp = a; decay = dec; harmonicRatio = hRatio; bellEnv = bellA;
-            bellDecay = 0.9982f; active = true;
+            bellDecay = 0.9968f; active = true;
         }
         float step(float invSr) {
             if (!active) return 0.0f;
             const float d1 = 6.2831853f * freq * invSr;
             p1 += d1; if (p1 >= 6.2831853f) p1 -= 6.2831853f;
             p2 += d1 * harmonicRatio; if (p2 >= 6.2831853f) p2 -= 6.2831853f;
-            p3 += d1 * 3.0f; if (p3 >= 6.2831853f) p3 -= 6.2831853f;
-            const float out = (adpFastSin(p1) * 0.72f + adpFastSin(p2) * (0.28f * bellEnv) + adpFastSin(p3) * 0.08f) * amp;
+            pSub += d1 * 0.5f; if (pSub >= 6.2831853f) pSub -= 6.2831853f;
+            const float out = (adpFastSin(p1) * 0.78f + adpFastSin(pSub) * 0.14f + adpFastSin(p2) * (0.18f * bellEnv)) * amp;
             amp *= decay;
             bellEnv *= bellDecay;
             if (amp < 0.0004f) active = false;
@@ -343,6 +343,7 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
     auto &mv = wk->mv;
     uint32_t revPos = 0;
     float revLp = 0.0f;
+    float masterLp = 0.0f;
     uint32_t rng = 0x31415926u ^ (uint32_t(tr) * 0x9e3779b9u);
     float surfLp1 = 0.0f, surfLp2 = 0.0f;
     float bassPhase = 0.0f, bassFreq = 130.81f, bassEnv = 0.0f;
@@ -372,10 +373,10 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
         {130.81f, 196.00f, 246.94f, 329.63f}, // Cmaj9
     };
     static constexpr float kMarimbaNotes[32] = {
-        523.25f, 659.25f, 783.99f, 659.25f, 880.00f, 783.99f, 659.25f, 523.25f,
-        587.33f, 783.99f, 880.00f, 783.99f, 659.25f, 587.33f, 523.25f, 392.00f,
-        440.00f, 523.25f, 659.25f, 783.99f, 880.00f, 1046.5f, 880.00f, 783.99f,
-        659.25f, 587.33f, 523.25f, 587.33f, 659.25f, 523.25f, 392.00f, 523.25f
+        261.63f, 329.63f, 392.00f, 329.63f, 440.00f, 392.00f, 329.63f, 261.63f,
+        293.66f, 392.00f, 440.00f, 392.00f, 329.63f, 293.66f, 261.63f, 196.00f,
+        220.00f, 261.63f, 329.63f, 392.00f, 440.00f, 523.25f, 440.00f, 392.00f,
+        329.63f, 293.66f, 261.63f, 293.66f, 329.63f, 261.63f, 196.00f, 261.63f
     };
     static constexpr float kDawnArp[28] = {
         261.63f, 329.63f, 392.00f, 493.88f, 523.25f, 659.25f, 783.99f,
@@ -408,11 +409,11 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
                 }
                 if (beat == 0 || beat == 4) {
                     bassFreq = kUkeChords[ch][0] * 0.5f;
-                    bassEnv = 0.34f;
+                    bassEnv = 0.38f;
                 }
                 const float mel = kUkeMel[stepIdx & 31u];
                 if (mel > 1.0f) {
-                    ks[nextKs].pluck(mel, 0.62f, rng, 0.9955f);
+                    ks[nextKs].pluck(mel, 0.50f, rng, 0.9955f);
                     nextKs = (nextKs + 1) & 3;
                 }
                 ++stepIdx;
@@ -435,19 +436,19 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
                 const uint32_t beat = stepIdx & 7u;
                 if (beat == 0) {
                     for (int k = 0; k < 4; ++k) {
-                        mv[k].hit(kRhodesChords[ch][k] * (k == 3 ? 2.0f : 1.0f), 0.24f, 0.99993f, 2.0f, 0.42f);
+                        mv[k].hit(kRhodesChords[ch][k] * (k == 3 ? 2.0f : 1.0f), 0.25f, 0.99993f, 2.0f, 0.26f);
                     }
                     bassFreq = kRhodesChords[ch][0] * 0.5f;
-                    bassEnv = 0.28f;
+                    bassEnv = 0.32f;
                 } else if (beat == 4 || beat == 6) {
                     const float top = kRhodesChords[ch][(beat == 4) ? 2 : 3] * 2.0f;
-                    mv[nextMv].hit(top, 0.20f, 0.99985f, 3.0f, 0.48f);
+                    mv[nextMv].hit(top, 0.19f, 0.99985f, 2.0f, 0.28f);
                     nextMv = (nextMv + 1) & 3;
                 }
                 ++stepIdx;
                 nextEvent = stepIdx * stepLen;
             }
-            const float trem = 0.84f + 0.16f * adpFastSin(tSec * 6.2831853f * 3.2f);
+            const float trem = 0.88f + 0.12f * adpFastSin(tSec * 6.2831853f * 2.8f);
             for (auto &v : mv) { const float s = v.step(invSr) * trem; dry += s * 0.75f; wetIn += s * 0.45f; }
             bassPhase += 6.2831853f * bassFreq * invSr;
             if (bassPhase >= 6.2831853f) bassPhase -= 6.2831853f;
@@ -456,22 +457,22 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
             // Warm cozy rain-on-glass whisper
             rng = rng * 1664525u + 1013904223u;
             const float w = float(int32_t(rng) >> 16) * (1.0f / 32768.0f);
-            surfLp1 += (w - surfLp1) * 0.11f;
-            surfLp2 += (surfLp1 - surfLp2) * 0.07f;
+            surfLp1 += (w - surfLp1) * 0.08f;
+            surfLp2 += (surfLp1 - surfLp2) * 0.055f;
             dry += surfLp2 * 0.085f;
         } else if (tr == BuiltinAudioTrack::JukeMarimba) {
             const uint32_t mStep = AdpSampleRate / 2u;
             if (i >= nextEvent) {
                 const float f = kMarimbaNotes[stepIdx & 31u];
-                mv[nextMv].hit(f, 0.40f, 0.99965f, 3.98f, 0.45f); // Genuine rosewood marimba 4x overtone!
+                mv[nextMv].hit(f, 0.44f, 0.99968f, 2.0f, 0.24f); // v23.0 Warm felt-mallet rosewood marimba (zero 4kHz clang!)
                 nextMv = (nextMv + 1) & 3;
                 if ((stepIdx & 3u) == 0u) {
                     const float bf = (stepIdx < 16u) ? 130.81f : ((stepIdx < 24u) ? 174.61f : 196.00f);
                     bassFreq = bf;
-                    bassEnv = 0.30f;
+                    bassEnv = 0.34f;
                 }
                 if ((stepIdx & 1u) == 1u) {
-                    ks[nextKs].pluck(f * 0.5f, 0.32f, rng, 0.991f);
+                    ks[nextKs].pluck(f, 0.28f, rng, 0.991f);
                     nextKs = (nextKs + 1) & 3;
                 }
                 ++stepIdx;
@@ -489,7 +490,7 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
                 ks[nextKs].pluck(f, 0.58f, rng, 0.9968f);
                 nextKs = (nextKs + 1) & 3;
                 if ((stepIdx % 7u) == 0u) {
-                    mv[nextMv].hit(f * 2.0f, 0.20f, 0.99986f, 2.756f, 0.36f);
+                    mv[nextMv].hit(f, 0.22f, 0.99986f, 2.0f, 0.22f);
                     nextMv = (nextMv + 1) & 3;
                 }
                 ++stepIdx;
@@ -503,11 +504,11 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
             dry += (adpFastSin(padP1) + adpFastSin(padP2) * 0.8f + adpFastSin(padP3) * 0.7f) * padEnv;
             for (auto &s : ks) { const float v = s.step(); dry += v * 0.56f; wetIn += v * 0.45f; }
             for (auto &v : mv) { const float s = v.step(invSr); dry += s * 0.55f; wetIn += s * 0.40f; }
-            // Gentle distant morning seabird chirp around t=3.2s and t=9.4s
+            // Gentle mellow distant morning bird whistle around t=3.2s and t=9.4s
             if ((tSec > 3.1f && tSec < 3.65f) || (tSec > 9.2f && tSec < 9.75f)) {
                 const float bt = (tSec < 6.0f) ? (tSec - 3.1f) : (tSec - 9.2f);
-                const float bEnv = adpFastSin(bt / 0.55f * 3.14159265f) * 0.14f;
-                const float bf = 1580.0f + 420.0f * adpFastSin(bt * 18.0f) - 240.0f * bt;
+                const float bEnv = adpFastSin(bt / 0.55f * 3.14159265f) * 0.08f;
+                const float bf = 960.0f + 240.0f * adpFastSin(bt * 14.0f) - 140.0f * bt;
                 bassPhase += 6.2831853f * bf * invSr;
                 if (bassPhase >= 6.2831853f) bassPhase -= 6.2831853f;
                 const float chirp = adpFastSin(bassPhase) * bEnv;
@@ -542,13 +543,13 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
                 dry += gull; wetIn += gull * 0.72f;
             }
         } else {
-            // SfxFanfare: Sparkling coral celebration marimba + celesta glissando!
-            static constexpr float kFanNotes[8] = {523.25f, 659.25f, 783.99f, 1046.50f, 880.00f, 1046.50f, 1318.51f, 1567.98f};
+            // SfxFanfare: Warm mellow coral celebration marimba + harp glissando (zero shrill >2kHz!)
+            static constexpr float kFanNotes[8] = {261.63f, 329.63f, 392.00f, 523.25f, 440.00f, 523.25f, 659.25f, 783.99f};
             const uint32_t fStep = (AdpSampleRate * 22u) / 100u;
             if (i >= nextEvent && stepIdx < 8u) {
-                mv[nextMv].hit(kFanNotes[stepIdx], 0.44f, 0.99978f, 3.98f, 0.52f);
+                mv[nextMv].hit(kFanNotes[stepIdx], 0.42f, 0.99978f, 2.0f, 0.26f);
                 nextMv = (nextMv + 1) & 3;
-                ks[nextKs].pluck(kFanNotes[stepIdx] * 0.5f, 0.42f, rng, 0.996f);
+                ks[nextKs].pluck(kFanNotes[stepIdx], 0.36f, rng, 0.996f);
                 nextKs = (nextKs + 1) & 3;
                 ++stepIdx;
                 nextEvent = stepIdx * fStep;
@@ -574,7 +575,9 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
         else if (i + FadeSamples > total) edge = float(total - i) / float(FadeSamples);
 
         const float mixed = (dry + revLp * 0.48f) * edge;
-        const float soft = mixed / (1.0f + fabsf(mixed) * 0.32f);
+        // v23.0 Warm analog tape low-pass shaper (~2.3kHz rolloff -> silky speaker playback & cleaner ADPCM SNR!)
+        masterLp += (mixed - masterLp) * 0.44f;
+        const float soft = masterLp / (1.0f + fabsf(masterLp) * 0.32f);
         const int16_t pcm16 = static_cast<int16_t>(std::max(-27000.0f, std::min(27000.0f, soft * 28000.0f)));
         const uint8_t nib = adp.encodeSample(pcm16);
         if ((i & 1u) == 0u) {
@@ -604,7 +607,8 @@ inline uint8_t nextCustomSlotFromMask(uint8_t curIdx, uint8_t slotMask) {
 class AudioFlashStore {
 public:
     static constexpr const char *DirPath = "/audio";
-    static constexpr const char *PackStamp = "/audio/pack_v15.ok";
+    static constexpr const char *LegacyPackStamp = "/audio/pack_v15.ok";
+    static constexpr const char *PackStamp = "/audio/pack_v23.ok";
     static constexpr uint8_t CustomBgmSlots = 3;
     static constexpr const char *CustomBgmPath  = "/audio/custom_bgm.adp";  // Slot 0 (backward compatible!)
     static constexpr const char *CustomBgmPath2 = "/audio/custom_bgm2.adp"; // Slot 1
@@ -690,10 +694,11 @@ public:
         }
         File ok = FFat.open(PackStamp, FILE_WRITE);
         if (ok) {
-            const uint8_t v = 15;
+            const uint8_t v = 23;
             ok.write(&v, 1);
             ok.close();
         }
+        if (FFat.exists(LegacyPackStamp)) FFat.remove(LegacyPackStamp);
         refreshFlags();
         return packBaked;
     }

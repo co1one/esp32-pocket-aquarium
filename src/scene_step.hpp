@@ -1813,6 +1813,7 @@ void Scene::step(float dt) {
                 totalFocusMinutes += doneMins;
                 recordFocusDayMinutes(doneMins);
                 activePomoMinutes = 0;
+                restoreFocusImmersion();
                 if (calDate.valid()) {
                     const uint32_t dc = calDate.code();
                     if (todayFocusDate != dc) { todayFocusDate = dc; todayFocusCount = 0; }

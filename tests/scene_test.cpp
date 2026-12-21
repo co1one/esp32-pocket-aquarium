@@ -6003,4 +6003,83 @@ static void testV221GoldMasterFinale() {
     }
 }
 
-int main(){testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV230ZenFocusStudio() {
+    using namespace aquarium;
+
+    // 1. Zen Focus Immersion Auto-Link (PureView + Ambient auto-link, restore on end/stop, manual mute & user overrides respected!)
+    {
+        Scene s(2301u);
+        s.setQuiet(false, true);
+        s.setPureView(PureViewMode::Off);
+        s.setAmbientMode(AmbientMode::Off);
+        s.setMuted(false);
+        s.startPomodoro(25);
+        assert(s.isFocusImmersionActive());
+        assert(s.pureView() == PureViewMode::ClockOnly);
+        assert(s.ambientMode() == AmbientMode::OceanFlow);
+        s.stopPomodoro();
+        assert(!s.isFocusImmersionActive());
+        assert(s.pureView() == PureViewMode::Off);
+        assert(s.ambientMode() == AmbientMode::Off);
+
+        // Nighttime focus links cozy RainNight; completing focus restores original state cleanly!
+        s.setQuiet(true, true);
+        s.setPureView(PureViewMode::Off);
+        s.setAmbientMode(AmbientMode::Off);
+        s.startPomodoro(5);
+        assert(s.pureView() == PureViewMode::ClockOnly && s.ambientMode() == AmbientMode::RainNight);
+        for (int k = 0; k < 5 * 60 * 10 + 5; ++k) s.step(0.1f);
+        assert(!s.pomodoroActive() && !s.isFocusImmersionActive());
+        assert(s.pureView() == PureViewMode::Off && s.ambientMode() == AmbientMode::Off);
+
+        // Manual mute has TOP priority: focus NEVER overrides manual mute or forces sound on!
+        s.setMuted(true);
+        s.setAmbientMode(AmbientMode::Off);
+        s.startPomodoro(15);
+        assert(s.isMuted() && s.isManualMuted() && s.ambientMode() == AmbientMode::Off);
+        s.stopPomodoro();
+
+        // Explicit user override mid-session is respected after focus ends!
+        s.setMuted(false);
+        s.setPureView(PureViewMode::Off);
+        s.setAmbientMode(AmbientMode::Off);
+        s.startPomodoro(15);
+        s.setPureView(PureViewMode::BigClock);
+        s.setAmbientMode(AmbientMode::MusicBox);
+        s.stopPomodoro();
+        assert(s.pureView() == PureViewMode::BigClock && s.ambientMode() == AmbientMode::MusicBox);
+    }
+
+    // 2. Warm Studio-Remastered Built-in Jukebox Tracks (zero harsh 4-6kHz metallic clang in Marimba & Fanfare!)
+    {
+        for (auto tr : {BuiltinAudioTrack::JukeMarimba, BuiltinAudioTrack::SfxFanfare}) {
+            const size_t cap = sizeof(AdpHeader) + builtinTrackSamples(tr) / 2u + 64u;
+            std::vector<uint8_t> adp(cap, 0);
+            const size_t len = bakeBuiltinAdpTrack(tr, adp.data(), adp.size());
+            assert(len > sizeof(AdpHeader) + 4096u);
+            AdpStreamPlayer pl;
+            pl.setClip(adp.data(), len, false, 1.0f);
+            constexpr size_t N = 22050u; // 1.0 second sample window
+            std::vector<int16_t> pcm(N, 0);
+            assert(pl.decodeBlock(pcm.data(), N) == N);
+            int peak = 0;
+            double diffSum = 0.0, absSum = 0.0;
+            for (size_t i = 1; i < N; ++i) {
+                const int v = std::abs(pcm[i]);
+                if (v > peak) peak = v;
+                absSum += double(v);
+                diffSum += double(std::abs(int(pcm[i]) - int(pcm[i - 1])));
+            }
+            // Warm rosewood marimba / mellow fanfare with tape LP has rich volume and smooth high-freq rolloff (<0.28)!
+            assert(peak > 3000 && peak < 28000);
+            assert(absSum > 1.0 && (diffSum / absSum) < 0.28);
+        }
+
+        std::vector<uint16_t> px(W * H, 0);
+        HardwareDiagView dv{};
+        dv.fps = 34.8f; dv.customAudioCount = 3;
+        drawDiagnosticsCard(px.data(), dv, 1.5f);
+    }
+}
+
+int main(){testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
