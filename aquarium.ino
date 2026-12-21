@@ -1648,7 +1648,7 @@ static void performPhoneStudio() {
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
     char js[1240];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V28.3\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V28.4\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,"
@@ -2302,7 +2302,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V28.3\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V28.4\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
@@ -2913,11 +2913,12 @@ void loop() {
           return;
         }
       }
-      // v28.2 Palm-safe Finger Double-Tap-to-Wake while ScreenOff (low-power ~50ms poll or INT edge, disabled face-down!)
+      // v28.4 Low-power INT-driven Finger Double-Tap-to-Wake (idle fallback 250ms cuts I2C wakeups 80%; 40ms once Tap 1 lands!)
       static uint32_t lastSleepTouchMs = 0;
       const bool sleepArmed = (nowMs - screenOffSinceMs >= 1200UL);
+      const uint32_t touchCadenceMs = touchWake.waitingSecondTap(nowMs) ? 40UL : 250UL;
       if (touchReady && sleepArmed && !motion.faceDownSleeping() &&
-          (digitalRead(CST3530_INT_PIN) == LOW || (nowMs - lastSleepTouchMs >= 50UL))) {
+          (digitalRead(CST3530_INT_PIN) == LOW || (nowMs - lastSleepTouchMs >= touchCadenceMs))) {
         lastSleepTouchMs = nowMs;
         if (Touch2_Read_Data()) {
           uint16_t rx = 0, ry = 0;

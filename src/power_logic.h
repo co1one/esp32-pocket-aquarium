@@ -393,6 +393,11 @@ public:
         tap1X = tap1Y = 0;
     }
 
+    // True while actively awaiting the 2nd tap within the 460ms double-tap window (used for adaptive I2C poll cadence!).
+    bool waitingSecondTap(uint32_t nowMs) const {
+        return tap1Ms != 0 && (nowMs - tap1Ms) <= MaxGapMs;
+    }
+
     bool update(bool pressed, int x, int y, uint32_t nowMs, bool armed, bool faceDown) {
         if (!armed || faceDown) {
             reset();

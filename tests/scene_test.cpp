@@ -6976,9 +6976,12 @@ static void testV282TouchWakeMoonbeamAndStudio() {
         assert(!tw.update(true, 162, 122, 4600, true, false));
         assert(!tw.update(false, 0, 0, 4650, true, false));
         // Clean intentional center double-tap within 210ms wakes immediately!
+        assert(!tw.waitingSecondTap(6000));
         assert(!tw.update(true, 158, 118, 6000, true, false));
+        assert(tw.waitingSecondTap(6050)); // Active fast-poll window while waiting for Tap 2!
         assert(!tw.update(false, 0, 0, 6050, true, false));
         assert(tw.update(true, 164, 122, 6210, true, false));
+        assert(!tw.waitingSecondTap(6220));
         // Post-wake auto-reset prevents triple-tap double fire
         assert(!tw.update(false, 0, 0, 6260, true, false));
         assert(!tw.update(true, 164, 122, 6400, true, false));

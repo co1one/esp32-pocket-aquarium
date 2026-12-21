@@ -4578,13 +4578,20 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
             const int hScaled = int(fish_sprites::sprites[f.species].displayHeight * size *
                                     (isPuffer(f.species) ? (1.0f + 0.94f * clampf(f.puff, 0.0f, 1.55f)) : 1.0f));
+            bool wearingHat = false;
+            int hatTopY = y - hScaled / 2;
             if (f.activity == FishActivity::Swim && affectionStars(f.species) >= 3 && size > 0.72f && fabsf(f.rollAngle) < 0.45f) {
                 const uint8_t hatStyle = speciesHat(f.species);
                 const float effFace = fabsf(f.facing) > 0.001f ? f.facing : (f.vx >= 0 ? 1.0f : -1.0f);
                 const bool hatFlipLeft = effFace < 0.0f;
                 int hatX = x, hatY = y;
                 computeFishHatAnchor(f.species, x, y, size, f.phase, f.puff, effFace, f.smoothPitch, hop, hatX, hatY);
-                drawFishHat(p, hatX, hatY, hatStyle, currentHoliday() == HolidayKind::Christmas, hatFlipLeft);
+                const bool isXmasNow = currentHoliday() == HolidayKind::Christmas;
+                drawFishHat(p, hatX, hatY, hatStyle, isXmasNow, hatFlipLeft);
+                if (hatStyle != 4) {
+                    wearingHat = true;
+                    hatTopY = hatY - ((hatStyle == 5 || (hatStyle == 0 && isXmasNow)) ? 8 : 5);
+                }
                 if (hatStyle != 4 && time < f.crownGlintUntil) {
                     const float gPhase = sinf((f.crownGlintUntil - time) * 14.0f);
                     if (gPhase > -0.2f) {
@@ -4605,19 +4612,22 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
             if (showMood) {
                 const int mx = x + (f.mood == FishMood::Dizzy ? 0 : (f.vx >= 0 ? 10 : -10));
-                const int my = y - hScaled / 2 - (f.mood == FishMood::Dizzy ? 7 : 10);
+                const int baseMy = y - hScaled / 2 - (f.mood == FishMood::Dizzy ? 7 : 10);
+                const int my = wearingHat ? std::max(10, std::min(baseMy, hatTopY - 8)) : baseMy;
                 drawFishMood(p, mx, my, f.mood, time + i * 0.7f, night);
             } else if (f.activity == FishActivity::Swim && (quiet || isLateNightAwake()) &&
                        f.napPose > 0.68f && reactionRem <= 0.0f && f.scareUntil <= time && !vortexActive() &&
                        fmodf(time * 0.45f + i * 0.41f, 1.8f) < 1.0f) {
                 const float cyc = fmodf(time * 0.45f + i * 0.41f, 1.8f);
                 const int zx = x + (f.vx >= 0 ? 7 : -7) + int(sinf(cyc * 6.283f) * 2.5f);
-                const int zy = std::max(18, y - hScaled / 2 - 6 - int(cyc * 12.0f));
+                const int zBase = wearingHat ? std::min(y - hScaled / 2 - 6, hatTopY - 5) : (y - hScaled / 2 - 6);
+                const int zy = std::max(14, zBase - int(cyc * 12.0f));
                 const unsigned za = static_cast<unsigned>(clampf((1.0f - cyc) * 18.0f, 2.0f, 14.0f));
                 drawSleepZ(p, zx, zy, cyc > 0.45f, za, night);
             } else if (f.activity == FishActivity::Swim && f.hunger > 0.72f && reactionRem <= 0.0f &&
                        f.scareUntil <= time && fmodf(time + i * 2.3f, 8.5f) < 2.1f) {
-                drawHungryBubble(p, x + (f.vx >= 0 ? 8 : -8), std::max(14, y - 19), night);
+                const int hy = wearingHat ? std::max(12, std::min(y - 19, hatTopY - 7)) : std::max(14, y - 19);
+                drawHungryBubble(p, x + (f.vx >= 0 ? 8 : -8), hy, night);
             }
             // Draw any 3-star companion Baby Fish right alongside its parent's depth pass!
             for (const auto &b : babies) {

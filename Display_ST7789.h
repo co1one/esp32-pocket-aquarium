@@ -2,7 +2,6 @@
 #include <Arduino.h>
 #include <SPI.h>
 
-#include "Touch_CST328.h"
 #include "Touch_CST3530.h"
 
 
