@@ -663,6 +663,7 @@ bool Scene::tapWater(float x, float y) {
         return true;
     }
     if (shootingStarActive() && wishOnShootingStar(x, y)) return true;
+    if (tapMoonReflection(x, y)) return true;
     // v26.0 Tapping open sandy seabed kicks up golden sand & attracts curious fish/crab!
     if (y >= 204.0f) return pokeSandAt(x, y);
     const float dx = x - lastWaterTapX, dy = y - lastWaterTapY;
@@ -1446,6 +1447,38 @@ bool Scene::triggerFishTrick(FishQuirk trick, int fishIdx) {
             setFishMood(f, FishMood::Heart, 1.85f);
             spawnHeart(f.x, std::max(32.0f, f.y - 14.0f));
             return true;
+        case FishQuirk::TailSplash:
+            // v29.7 Playful surface-crest tail-flick splash crown + ripple + gentle water kiss!
+            v13Rng = v13Rng * 1664525u + 1013904223u;
+            f.quirk = FishQuirk::TailSplash;
+            f.quirkUntil = time + 1.80f;
+            f.trickVariant = uint8_t((v13Rng >> 16) & 1u);
+            f.trickStartDir = fDir;
+            f.quirkAnchorX = clampf(f.x, 38.0f, float(W - 38));
+            f.quirkAnchorY = clampf(f.y, 56.0f, 152.0f);
+            f.trickAnchorZ = clampf(f.z, 0.36f, 0.85f);
+            f.zTarget = 0.78f;
+            f.rollAngle = 0.0f;
+            setFishMood(f, FishMood::Note, 1.80f);
+            return true;
+        case FishQuirk::AnemoneSnuggle:
+            // v29.7 Cozy clownfish / reef-fish cuddle dive into swaying pink sea anemone tentacles!
+            if (!propEnabled(PropAnemone) || anemoneDragged) return false;
+            v13Rng = v13Rng * 1664525u + 1013904223u;
+            f.quirk = FishQuirk::AnemoneSnuggle;
+            f.quirkUntil = time + 2.55f;
+            f.trickVariant = uint8_t((v13Rng >> 16) & 1u);
+            f.trickStartDir = fDir;
+            f.quirkAnchorX = clampf(anemoneX, 34.0f, float(W - 34));
+            f.quirkAnchorY = clampf(anemoneY - 14.0f, 156.0f, 206.0f);
+            f.trickAnchorZ = clampf(f.z, 0.34f, 0.78f);
+            f.zTarget = 0.68f;
+            f.petBlissUntil = std::max(f.petBlissUntil, time + 2.55f);
+            f.rollAngle = 0.0f;
+            anemoneBounce = std::max(anemoneBounce, 0.68f);
+            setFishMood(f, FishMood::Heart, 2.55f);
+            spawnHeart(anemoneX, std::max(34.0f, anemoneY - 26.0f));
+            return true;
         case FishQuirk::BellyFloat:
             f.quirk = FishQuirk::BellyFloat;
             f.quirkUntil = time + 2.10f;
@@ -1708,16 +1741,26 @@ bool Scene::tapAnemone(float x, float y) {
     for (int i = 0; i < 3; ++i) {
         spawnTrailDot(anemoneX + (i - 1) * 7.0f, anemoneY - 16.0f - i * 3.0f, (i - 1) * 5.0f, -15.0f, 3);
     }
-    // Invite any Clownfish (species 3) in the tank to swim happily over to cuddle the anemone!
+    // Invite any Clownfish (species 3) or nearby friendly fish to cuddle right into the swaying anemone!
+    int snugglePick = -1;
     for (int i = 0; i < activeFishCount; ++i) {
-        if (fish[i].species == 3 && fish[i].activity == FishActivity::Swim) {
+        if (fish[i].activity != FishActivity::Swim) continue;
+        if (fish[i].species == 3) {
             fish[i].reactionUntil = std::max(fish[i].reactionUntil, time + 2.4f);
             fish[i].vx = (anemoneX >= fish[i].x ? 26.0f : -26.0f);
             spawnHeart(fish[i].x, fish[i].y - 12.0f);
             rallyX = anemoneX;
             rallyY = anemoneY - 24.0f;
             rallyUntil = time + 3.2f;
+            if (snugglePick < 0 && fabsf(fish[i].x - anemoneX) < 72.0f && fish[i].quirk == FishQuirk::None) {
+                snugglePick = i;
+            }
+        } else if (snugglePick < 0 && fabsf(fish[i].x - anemoneX) < 58.0f && fish[i].y > 142.0f && fish[i].quirk == FishQuirk::None) {
+            snugglePick = i;
         }
+    }
+    if (snugglePick >= 0) {
+        triggerFishTrick(FishQuirk::AnemoneSnuggle, snugglePick);
     }
     return true;
 }
@@ -3096,14 +3139,14 @@ bool Scene::interactFish(float x, float y) {
         return true;
     }
 
-    // v29.0 Fast Double-Tap Single Fish -> Instant Show-Off Swim Pose Showcase (rotates through 7 dazzling moves!)
+    // v29.0 / v29.7 Fast Double-Tap Single Fish -> Instant Show-Off Swim Pose Showcase (rotates through 8 dazzling moves!)
     if (f.tapStreak == 2 && fastDoubleTap && time >= f.glassPeekUntil && f.activity == FishActivity::Swim) {
-        static constexpr FishQuirk showPool[7] = {
-            FishQuirk::SpyHop, FishQuirk::SpiralClimb, FishQuirk::SideWaveDance,
+        static constexpr FishQuirk showPool[8] = {
+            FishQuirk::SpyHop, FishQuirk::SpiralClimb, FishQuirk::SideWaveDance, FishQuirk::TailSplash,
             FishQuirk::DolphinArc, FishQuirk::FigureEight, FishQuirk::HorizontalTwirl, FishQuirk::LoopRoll
         };
-        const FishQuirk chosenTrick = showPool[nextShowOffTrick % 7u];
-        nextShowOffTrick = uint8_t((nextShowOffTrick + 1u) % 7u);
+        const FishQuirk chosenTrick = showPool[nextShowOffTrick % 8u];
+        nextShowOffTrick = uint8_t((nextShowOffTrick + 1u) % 8u);
         triggerFishTrick(chosenTrick, selected);
         f.reactionUntil = std::max(f.reactionUntil, time + 2.2f);
         spawnPopBurst(selRx, selRy - 6.0f, 0);
@@ -5474,6 +5517,37 @@ void Scene::stirWater(float x, float y) {
     tapGlassDewdrop(x, y);
     trimLushPlantAt(x, y, stirVx);
     popBubbleRing(x, y);
+    // v29.7 Interactive Surface Water-Skim: dragging finger along the live wavy waterline pushes real waves,
+    // sprays shimmering droplets, gently rocks floaters & lures a high-water fish into a playful TailSplash!
+    {
+        const float surfY = waterSurfaceYAt(x);
+        if (fabsf(y - surfY) <= 15.0f && fabsf(stirVx) >= 10.0f) {
+            sloshVelocity = clampf(sloshVelocity + clampf(stirVx * 0.24f, -14.0f, 14.0f), -56.0f, 56.0f);
+            spawnMiniRipple(x, std::max(10.0f, surfY));
+            spawnTrailDot(x, std::max(10.0f, surfY + 1.0f), clampf(stirVx * 0.14f, -16.0f, 16.0f), -16.0f, 2);
+            if (boat.active && fabsf(x - boat.x) < 42.0f) {
+                boat.rock = std::max(boat.rock, 0.85f);
+                boat.vx = clampf(boat.vx + (stirVx >= 0.0f ? 10.0f : -10.0f), -28.0f, 28.0f);
+            }
+            if (tankTheme == TankTheme::Aurora && fabsf(x - iceFloeX) < 46.0f) {
+                iceFloeWobble = std::max(iceFloeWobble, 0.72f);
+                iceFloeVx = clampf(iceFloeVx + (stirVx >= 0.0f ? 6.5f : -6.5f), -16.0f, 16.0f);
+            }
+            if (fabsf(x - 262.0f) < 38.0f) lotusWobble = std::max(lotusWobble, 0.72f);
+            if (time >= surfaceSkimSfxUntil) {
+                surfaceSkimSfxUntil = time + 0.38f;
+                emitSoundAt(SoundEvent::SurfaceKiss, x);
+                for (int i = 0; i < activeFishCount; ++i) {
+                    auto &f = fish[i];
+                    if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None) continue;
+                    if (fabsf(f.x - x) < 62.0f && f.y < surfY + 64.0f) {
+                        triggerFishTrick(FishQuirk::TailSplash, i);
+                        break;
+                    }
+                }
+            }
+        }
+    }
     brushSandTreasure(x, y);
     if (y >= 188.0f && (quiet || daylight < 0.38f)) {
         spawnBioSand(x, y, 7.5f);
@@ -6853,6 +6927,59 @@ bool Scene::tapSurfaceLeaf(float x, float y) {
         }
     }
     return false;
+}
+
+__attribute__((noinline))
+void Scene::moonCenter(int &outX, int &outY) const {
+    const bool superMoon = (currentHoliday() == HolidayKind::MidAutumn);
+    const int mr = superMoon ? 13 : 10;
+    const int mcx = std::max(214, std::min(W - 26, 258 + int(slosh * 0.24f)));
+    const int surfMid  = int(waterSurfaceYAt(float(mcx)) + 0.5f);
+    const int surfEdge = std::max(int(waterSurfaceYAt(float(std::max(0, mcx - mr))) + 0.5f),
+                                  int(waterSurfaceYAt(float(std::min(W - 1, mcx + mr))) + 0.5f));
+    const int surfAtMoon = std::max(surfMid, surfEdge);
+    outX = mcx;
+    outY = std::max(48, std::min(108, surfAtMoon + mr + 14));
+}
+
+bool Scene::tapMoonReflection(float x, float y) {
+    const float nightAmt = clampf(1.0f - daylight, 0.0f, 1.0f);
+    if (nightAmt <= 0.18f || !inside(x, y)) return false;
+    int mcx = 258, mcy = 48;
+    moonCenter(mcx, mcy);
+    const float dx = x - float(mcx), dy = y - float(mcy);
+    if (dx * dx + dy * dy > 24.0f * 24.0f) return false;
+    const bool doubleTap = (time - lastMoonTapAt <= 4.0f);
+    lastMoonTapAt = time;
+    moonRippleUntil = time + 2.4f;
+    rippleX = float(mcx);
+    rippleY = float(mcy);
+    rippleTime = 0.55f;
+    spawnShockWave(float(mcx), float(mcy), 38.0f, 0.72f, 2);
+    emitSoundAt(SoundEvent::ChimeBell, float(mcx));
+    for (int k = 0; k < 5; ++k) {
+        const float ox = float(k - 2) * 5.0f;
+        spawnTrailDot(float(mcx) + ox, float(mcy + 6), ox * 1.4f, 10.0f + float(k % 3) * 4.0f, (k & 1) ? 3 : 2);
+    }
+    int charmed = 0;
+    for (int i = 0; i < activeFishCount && charmed < 2; ++i) {
+        auto &f = fish[i];
+        if (f.activity != FishActivity::Swim) continue;
+        const float fdx = float(mcx) - f.x;
+        if (fabsf(fdx) < 150.0f) {
+            f.reactionUntil = std::max(f.reactionUntil, time + 2.2f);
+            f.vx = clampf(fdx * 0.28f, -24.0f, 24.0f);
+            setFishMood(f, FishMood::Note, 2.2f);
+            addAffection(f.species, 2);
+            ++charmed;
+        }
+    }
+    const bool isFullNow = (currentHoliday() == HolidayKind::MidAutumn) || isFullMoonPhase(currentLunarPhase());
+    if ((isFullNow || doubleTap) && !shootingStarActive()) {
+        spawnShootingStar();
+    }
+    completeDailyGoal(DailyPlay);
+    return true;
 }
 
 void Scene::rollFocusWeekToDate(uint32_t todayCode) {

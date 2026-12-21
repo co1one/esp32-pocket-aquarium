@@ -121,6 +121,8 @@ enum class FishQuirk : uint8_t {
     SpyHop,        // v29.0 Curious vertical head-up dolphin spy-hop + 3 playful cheek bubbles!
     SpiralClimb,   // v29.0 Graceful 3D spiral ascent from seabed to surface with trailing bubble ribbon!
     SideWaveDance, // v29.0 Joyful front-glass puppy-tail wiggle dance with rosy blush & floating heart!
+    TailSplash,    // v29.7 Playful surface-crest tail-flick splash crown + ripple + gentle water kiss!
+    AnemoneSnuggle,// v29.7 Cozy clownfish / reef-fish cuddle dive into swaying pink sea anemone tentacles!
 };
 
 enum class BigClockStyle : uint8_t {
@@ -569,6 +571,9 @@ public:
     bool tapLotus(float x, float y);
     bool tapIceFloe(float x, float y);
     bool tapSurfaceLeaf(float x, float y);
+    bool tapMoonReflection(float x, float y);
+    void moonCenter(int &outX, int &outY) const;
+    bool moonRippleActive() const { return time < moonRippleUntil; }
     float iceFloePositionX() const { return iceFloeX; }
     bool lotusDragonflyResting() const { return lotusBlooming && lotusOpenBlend >= 0.65f && time < lotusDflyUntil; }
     void spawnLotusDragonflyNow() { lotusDflyUntil = time + 7.5f; lotusDflyNextIn = 46.0f; }
@@ -1542,6 +1547,14 @@ private:
     } pearl{};
     float pearlBannerUntil = -1.0f;
     uint16_t pearlBounces = 0;
+    // v29.7 Moon-tap ripples, surface water-skim throttle & 4 living reef micro-theater cooldowns!
+    float moonRippleUntil = -1.0f;
+    float lastMoonTapAt = -10.0f;
+    float surfaceSkimSfxUntil = -1.0f;
+    float anemoneSnuggleCooldown = 26.0f;
+    float clamSpontBubbleCooldown = 36.0f;
+    float crabPearlBatCd = 0.0f;
+    float chestPeekCooldown = 14.0f;
     struct BioSand { bool active = false; float x = 0, y = 224.0f, age = 0.0f, r = 6.5f; };
     BioSand bioSand[18]{};
     float bioSandStepCd = 0.0f;

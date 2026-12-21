@@ -2556,9 +2556,19 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     }
 }
 
-static void drawMiniCrown(uint16_t *p, int cx, int cy, unsigned alpha16 = 16u) {
+static inline uint16_t tintHatPixel(uint16_t col,
+                                    const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
+                                    uint16_t fogCol, unsigned fogA16) {
+    col = applyTint(col, rMap, gMap, bMap);
+    if (fogA16 > 0u) blendPixel(col, fogCol, fogA16);
+    return col;
+}
+
+static void drawMiniCrown(uint16_t *p, int cx, int cy, unsigned alpha16 = 16u,
+                          const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr,
+                          uint16_t fogCol = 0, unsigned fogA16 = 0u) {
     if (alpha16 == 0u) return;
-    // v28.0 Plush storybook crayon 13x8 Royal Jewel Crown with pearled peaks, ruby & sapphire gems!
+    // v28.0 / v29.7 Plush storybook crayon 13x8 Royal Jewel Crown with night/sunset tint & 3D water fog!
     static constexpr const char *crown[8] = {
         ".oo..ooo..oo.",
         "o*o.o#*#o.o*o",
@@ -2578,21 +2588,24 @@ static void drawMiniCrown(uint16_t *p, int cx, int cy, unsigned alpha16 = 16u) {
             if (px < 0 || px >= W) continue;
             const char ch = crown[r][c];
             if (ch == '.') continue;
-            const uint16_t col = ch == 'o' ? rgb(54, 42, 68)
-                               : ch == '*' ? rgb(255, 254, 242)
-                               : ch == 'l' ? rgb(255, 244, 148)
-                               : ch == 'd' ? rgb(214, 146, 38)
-                               : ch == 'r' ? rgb(238, 68, 94)
-                               : ch == 'b' ? rgb(78, 208, 236) : rgb(252, 202, 68);
+            uint16_t col = ch == 'o' ? rgb(54, 42, 68)
+                         : ch == '*' ? rgb(255, 254, 242)
+                         : ch == 'l' ? rgb(255, 244, 148)
+                         : ch == 'd' ? rgb(214, 146, 38)
+                         : ch == 'r' ? rgb(238, 68, 94)
+                         : ch == 'b' ? rgb(78, 208, 236) : rgb(252, 202, 68);
+            col = tintHatPixel(col, rMap, gMap, bMap, fogCol, fogA16);
             if (alpha16 >= 16u) p[py * W + px] = col;
             else blendPixel(p[py * W + px], col, alpha16);
         }
     }
 }
 
-static void drawMiniSantaHat(uint16_t *p, int cx, int cy, bool flipLeft = false, unsigned alpha16 = 16u) {
+static void drawMiniSantaHat(uint16_t *p, int cx, int cy, bool flipLeft = false, unsigned alpha16 = 16u,
+                             const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr,
+                             uint16_t fogCol = 0, unsigned fogA16 = 0u) {
     if (alpha16 == 0u) return;
-    // v26.1 Plush curved-cone 15x11 storybook crayon Santa hat with trailing snow pom-pom & scalloped fur cuff!
+    // v26.1 / v29.7 Plush curved-cone 15x11 storybook crayon Santa hat with night/sunset tint & 3D water fog!
     // Base faces RIGHT (drooping velvet cone & plump pom-pom trail gracefully LEFT behind the swimming fish);
     // flipLeft=true mirrors horizontally when the fish swims LEFT!
     static constexpr const char *hat[11] = {
@@ -2618,21 +2631,24 @@ static void drawMiniSantaHat(uint16_t *p, int cx, int cy, bool flipLeft = false,
             // Fur cuff spans cols 4..14 (center col 9), so col 9 aligns directly over forehead cx!
             const int px = cx + (flipLeft ? (9 - c) : (c - 9));
             if (px < 0 || px >= W) continue;
-            const uint16_t col = ch == 'o' ? rgb(52, 34, 58)
-                               : ch == '*' ? rgb(255, 255, 255)
-                               : ch == 'w' ? rgb(254, 248, 238)
-                               : ch == 's' ? rgb(216, 210, 224)
-                               : ch == 'l' ? rgb(255, 118, 108)
-                               : ch == 'r' ? rgb(172, 24, 42) : rgb(228, 44, 56);
+            uint16_t col = ch == 'o' ? rgb(52, 34, 58)
+                         : ch == '*' ? rgb(255, 255, 255)
+                         : ch == 'w' ? rgb(254, 248, 238)
+                         : ch == 's' ? rgb(216, 210, 224)
+                         : ch == 'l' ? rgb(255, 118, 108)
+                         : ch == 'r' ? rgb(172, 24, 42) : rgb(228, 44, 56);
+            col = tintHatPixel(col, rMap, gMap, bMap, fogCol, fogA16);
             if (alpha16 >= 16u) p[py * W + px] = col;
             else blendPixel(p[py * W + px], col, alpha16);
         }
     }
 }
 
-static void drawMiniPinkBow(uint16_t *p, int cx, int cy, unsigned alpha16 = 16u) {
+static void drawMiniPinkBow(uint16_t *p, int cx, int cy, unsigned alpha16 = 16u,
+                            const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr,
+                            uint16_t fogCol = 0, unsigned fogA16 = 0u) {
     if (alpha16 == 0u) return;
-    // v28.0 Plush Silk 15x8 Pink Bow with pastel highlights, rose fold shading, pearl knot & twin ribbon tails!
+    // v28.0 / v29.7 Plush Silk 15x8 Pink Bow with night/sunset tint & 3D water fog!
     static constexpr const char *bow[8] = {
         "..ooo.....ooo..",
         ".o#lloo.ooll#o.",
@@ -2652,19 +2668,22 @@ static void drawMiniPinkBow(uint16_t *p, int cx, int cy, unsigned alpha16 = 16u)
             if (px < 0 || px >= W) continue;
             const char ch = bow[r][c];
             if (ch == '.') continue;
-            const uint16_t col = ch == 'o' ? rgb(64, 38, 68)
-                               : ch == '*' ? rgb(255, 250, 242)
-                               : ch == 'l' ? rgb(255, 204, 228)
-                               : ch == 'd' ? rgb(206, 74, 130) : rgb(248, 124, 174);
+            uint16_t col = ch == 'o' ? rgb(64, 38, 68)
+                         : ch == '*' ? rgb(255, 250, 242)
+                         : ch == 'l' ? rgb(255, 204, 228)
+                         : ch == 'd' ? rgb(206, 74, 130) : rgb(248, 124, 174);
+            col = tintHatPixel(col, rMap, gMap, bMap, fogCol, fogA16);
             if (alpha16 >= 16u) p[py * W + px] = col;
             else blendPixel(p[py * W + px], col, alpha16);
         }
     }
 }
 
-static void drawMiniPirateHat(uint16_t *p, int cx, int cy, bool flipLeft = false, unsigned alpha16 = 16u) {
+static void drawMiniPirateHat(uint16_t *p, int cx, int cy, bool flipLeft = false, unsigned alpha16 = 16u,
+                              const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr,
+                              uint16_t fogCol = 0, unsigned fogA16 = 0u) {
     if (alpha16 == 0u) return;
-    // v28.0 Captain Tricorne 15x8 Pirate Hat with burnished gold trim, ivory emblem & trailing crimson feather plume!
+    // v28.0 / v29.7 Captain Tricorne 15x8 Pirate Hat with night/sunset tint & 3D water fog!
     static constexpr const char *hat[8] = {
         ".oo..ooooo.....",
         "ofrooo###ooo...",
@@ -2684,21 +2703,24 @@ static void drawMiniPirateHat(uint16_t *p, int cx, int cy, bool flipLeft = false
             if (ch == '.') continue;
             const int px = cx + (flipLeft ? (7 - c) : (c - 7));
             if (px < 0 || px >= W) continue;
-            const uint16_t col = ch == 'o' ? rgb(28, 32, 52)
-                               : ch == '*' ? rgb(254, 250, 238)
-                               : ch == 'g' ? rgb(244, 196, 74)
-                               : ch == 'l' ? rgb(255, 242, 164)
-                               : ch == 'f' ? rgb(238, 72, 78)
-                               : ch == 'r' ? rgb(178, 34, 48) : rgb(58, 64, 96);
+            uint16_t col = ch == 'o' ? rgb(28, 32, 52)
+                         : ch == '*' ? rgb(254, 250, 238)
+                         : ch == 'g' ? rgb(244, 196, 74)
+                         : ch == 'l' ? rgb(255, 242, 164)
+                         : ch == 'f' ? rgb(238, 72, 78)
+                         : ch == 'r' ? rgb(178, 34, 48) : rgb(58, 64, 96);
+            col = tintHatPixel(col, rMap, gMap, bMap, fogCol, fogA16);
             if (alpha16 >= 16u) p[py * W + px] = col;
             else blendPixel(p[py * W + px], col, alpha16);
         }
     }
 }
 
-static void drawMiniSprout(uint16_t *p, int cx, int cy, unsigned alpha16 = 16u) {
+static void drawMiniSprout(uint16_t *p, int cx, int cy, unsigned alpha16 = 16u,
+                           const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr,
+                           uint16_t fogCol = 0, unsigned fogA16 = 0u) {
     if (alpha16 == 0u) return;
-    // v28.0 Dewdrop Twin-Leaf 13x8 Baby Sprout with sunlit lime sheen, morning dewdrop & dainty curved stem!
+    // v28.0 / v29.7 Dewdrop Twin-Leaf 13x8 Baby Sprout with night/sunset tint & 3D water fog!
     static constexpr const char *sp[8] = {
         ".oooo...oooo.",
         "o*ll#o.o#ll#o",
@@ -2718,24 +2740,27 @@ static void drawMiniSprout(uint16_t *p, int cx, int cy, unsigned alpha16 = 16u) 
             if (px < 0 || px >= W) continue;
             const char ch = sp[r][c];
             if (ch == '.') continue;
-            const uint16_t col = ch == 'o' ? rgb(36, 64, 54)
-                               : ch == '*' ? rgb(255, 255, 255)
-                               : ch == 'l' ? rgb(198, 248, 136)
-                               : ch == 'd' ? rgb(68, 162, 88)
-                               : ch == 's' ? rgb(94, 178, 92) : rgb(110, 210, 114);
+            uint16_t col = ch == 'o' ? rgb(36, 64, 54)
+                         : ch == '*' ? rgb(255, 255, 255)
+                         : ch == 'l' ? rgb(198, 248, 136)
+                         : ch == 'd' ? rgb(68, 162, 88)
+                         : ch == 's' ? rgb(94, 178, 92) : rgb(110, 210, 114);
+            col = tintHatPixel(col, rMap, gMap, bMap, fogCol, fogA16);
             if (alpha16 >= 16u) p[py * W + px] = col;
             else blendPixel(p[py * W + px], col, alpha16);
         }
     }
 }
 
-static void drawFishHat(uint16_t *p, int cx, int cy, uint8_t style, bool isChristmas, bool flipLeft = false, unsigned alpha16 = 16u) {
+static void drawFishHat(uint16_t *p, int cx, int cy, uint8_t style, bool isChristmas, bool flipLeft = false, unsigned alpha16 = 16u,
+                        const uint8_t *rMap = nullptr, const uint8_t *gMap = nullptr, const uint8_t *bMap = nullptr,
+                        uint16_t fogCol = 0, unsigned fogA16 = 0u) {
     if (style == 4 || alpha16 == 0u) return; // None (kept at index 4 for 100% NVS save compatibility!)
-    if (style == 1) drawMiniPinkBow(p, cx, cy, alpha16);
-    else if (style == 2) drawMiniPirateHat(p, cx, cy, flipLeft, alpha16);
-    else if (style == 3) drawMiniSprout(p, cx, cy, alpha16);
-    else if (style == 5 || (style == 0 && isChristmas)) drawMiniSantaHat(p, cx, cy, flipLeft, alpha16);
-    else drawMiniCrown(p, cx, cy, alpha16);
+    if (style == 1) drawMiniPinkBow(p, cx, cy, alpha16, rMap, gMap, bMap, fogCol, fogA16);
+    else if (style == 2) drawMiniPirateHat(p, cx, cy, flipLeft, alpha16, rMap, gMap, bMap, fogCol, fogA16);
+    else if (style == 3) drawMiniSprout(p, cx, cy, alpha16, rMap, gMap, bMap, fogCol, fogA16);
+    else if (style == 5 || (style == 0 && isChristmas)) drawMiniSantaHat(p, cx, cy, flipLeft, alpha16, rMap, gMap, bMap, fogCol, fogA16);
+    else drawMiniCrown(p, cx, cy, alpha16, rMap, gMap, bMap, fogCol, fogA16);
 }
 
 // v26.1 Computes the exact forehead-crown pixel where a fish wears its Santa hat / crown / bow,
@@ -4291,16 +4316,16 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     }
                 }
             }
-            // Real-Date Lunar Phase underwater reflection (v29.6: seamless radial watercolor halo + tilt-coupled depth & refraction!).
+            // Real-Date Lunar Phase underwater reflection (v29.6/v29.7: watercolor halo + tilt depth + tap ripples!).
             const bool superMoon = (currentHoliday() == HolidayKind::MidAutumn);
             const float phase = superMoon ? 0.50f : currentLunarPhase(); // 0=new, 0.5=full
             const int mr = superMoon ? 13 : 10;
-            const int mcx = std::max(214, std::min(W - 26, 258 + int(slosh * 0.24f)));
-            const int surfMid   = int(waterSurfaceYAt(float(mcx)) + 0.5f);
-            const int surfEdge  = std::max(int(waterSurfaceYAt(float(std::max(0, mcx - mr))) + 0.5f),
-                                           int(waterSurfaceYAt(float(std::min(W - 1, mcx + mr))) + 0.5f));
+            int mcx = 258, mcy = 48;
+            moonCenter(mcx, mcy);
+            const int surfMid  = int(waterSurfaceYAt(float(mcx)) + 0.5f);
+            const int surfEdge = std::max(int(waterSurfaceYAt(float(std::max(0, mcx - mr))) + 0.5f),
+                                          int(waterSurfaceYAt(float(std::min(W - 1, mcx + mr))) + 0.5f));
             const int surfAtMoon = std::max(surfMid, surfEdge);
-            const int mcy = std::max(48, std::min(108, surfAtMoon + mr + 14));
             const float illum = 0.5f * (1.0f - cosf(phase * 6.2831853f)); // 0..1 brightness fraction
             const uint16_t moonCol = superMoon ? rgb(255, 228, 140) : rgb(246, 242, 214);
             const uint16_t haloCol = superMoon ? rgb(255, 206, 114) : rgb(186, 218, 248);
@@ -4420,6 +4445,27 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 const unsigned ba = static_cast<unsigned>(clampf(starVis * (0.35f + 0.65f * illum) * (superMoon ? 7.5f : fullMoonNight ? 6.4f : 5.2f) * (1.0f - b * 0.12f), 1.0f, 7.5f));
                 blendEllipse(p, bx, by, bw + 2, 2, haloCol, std::max(1u, ba / 2u));
                 blendEllipse(p, bx, by, bw, 1, moonCol, ba);
+            }
+            // v29.7 Interactive Moon-Tap Concentric Shimmering Silver Ripples (strictly clipped below tilted waterline!)
+            if (time < moonRippleUntil) {
+                const float rem = clampf((moonRippleUntil - time) / 2.4f, 0.0f, 1.0f);
+                const float prog = 1.0f - rem;
+                const uint16_t ringCol = superMoon ? rgb(255, 236, 172) : rgb(224, 246, 255);
+                for (int ring = 0; ring < 2; ++ring) {
+                    const float rp = clampf(prog * 1.25f - float(ring) * 0.26f, 0.0f, 1.0f);
+                    if (rp <= 0.02f || rp >= 0.99f) continue;
+                    const float rx = float(mr + 2) + rp * 26.0f;
+                    const float ry = float(mr + 2) * 0.82f + rp * 19.0f;
+                    const unsigned ra = static_cast<unsigned>(clampf((1.0f - rp) * 10.5f, 1.0f, 10.0f));
+                    for (int seg = 0; seg < 24; ++seg) {
+                        const float ang = float(seg) * (6.2831853f / 24.0f) + rp * 0.35f;
+                        const int px = mcx + int(fastCos(ang) * rx);
+                        const int py = mcy + int(fastSin(ang) * ry);
+                        if (px >= 1 && px < W - 1 && py >= int(waterSurfaceYAt(float(px))) + 2 && py < H - 22) {
+                            blendPixel(p[py * W + px], ringCol, ra);
+                        }
+                    }
+                }
             }
         }
         for (int m = 0; m < 12; ++m) {
@@ -4690,7 +4736,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const bool happyBliss = (time < f.petBlissUntil || time < f.giggleUntil || f.quirk == FishQuirk::HeadPet ||
                                      f.quirk == FishQuirk::BellyTickle || f.quirk == FishQuirk::LoopRoll ||
                                      f.quirk == FishQuirk::BellyFloat || f.quirk == FishQuirk::HorizontalTwirl ||
-                                     f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc);
+                                     f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc ||
+                                     f.quirk == FishQuirk::TailSplash || f.quirk == FishQuirk::AnemoneSnuggle);
             if (f.quirk == FishQuirk::YawnStretch) {
                 eyeExpr = EyeExpr::Sleepy;
             } else if (f.scareUntil > time || (isPuffer(f.species) && f.puff > 0.18f) ||
@@ -4783,7 +4830,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     hatY = y + int(lx * sr + ly * cr);
                 }
                 const bool isXmasNow = currentHoliday() == HolidayKind::Christmas;
-                drawFishHat(p, hatX, hatY, hatStyle, isXmasNow, hatFlipLeft, hatAlpha16);
+                const unsigned hatFogA16 = static_cast<unsigned>(clampf((0.54f - f.z) * 13.8f, 0.0f, 6.8f));
+                drawFishHat(p, hatX, hatY, hatStyle, isXmasNow, hatFlipLeft, hatAlpha16,
+                            fRed, fGreen, fBlue, fogCol3D, hatFogA16);
                 if (hatStyle != 4 && hatAlpha16 >= 6u) {
                     wearingHat = true;
                     hatTopY = hatY - ((hatStyle == 5 || (hatStyle == 0 && isXmasNow)) ? 8 : 5);
@@ -4792,8 +4841,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     const float gPhase = sinf((f.crownGlintUntil - time) * 14.0f);
                     if (gPhase > -0.2f) {
                         const int gx = hatX + (hatFlipLeft ? -4 : 4), gy = std::max(6, hatY - 4);
-                        const uint16_t gw = rgb(255, 255, 232);
-                        const uint16_t gg = rgb(255, 224, 96);
+                        const uint16_t gw = tintHatPixel(rgb(255, 255, 232), fRed, fGreen, fBlue, fogCol3D, hatFogA16);
+                        const uint16_t gg = tintHatPixel(rgb(255, 224, 96), fRed, fGreen, fBlue, fogCol3D, hatFogA16);
                         if (gx >= 0 && gx < W && gy >= 0 && gy < H) p[gy * W + gx] = gw;
                         if (gx > 1 && gx < W - 2 && gy > 1 && gy < H - 2) {
                             p[gy * W + gx - 1] = p[gy * W + gx + 1] = gg;
