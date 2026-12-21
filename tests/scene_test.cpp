@@ -3205,19 +3205,18 @@ static void testVolumetric3DDepthShadowsAndParallax() {
     for (size_t idx = 0; idx < leftFrame.size(); ++idx) diffPx += (leftFrame[idx] != rightFrame[idx]);
     assert(diffPx > 2000);
 
-    // 5. Real-time seabed cast shadow darkens open sand below a low-swimming fish!
+    // 5. Clean pastel sand bed: swimming fish above no longer casts muddy detached dark ovals on open sand!
     Scene sh(1025u);
     sh.setQuiet(false);
-    sh.applyClockMinutes(12 * 60, true); // high noon -> cast shadow straight down
+    sh.applyClockMinutes(12 * 60, true);
     sh.activeFishCount = 1;
     sh.fish[0].species = 0;
     sh.fish[0].activity = FishActivity::Swim;
-    sh.fish[0].x = 128.0f; sh.fish[0].y = 180.0f; sh.fish[0].z = 0.80f; sh.fish[0].zTarget = 0.80f;
+    sh.fish[0].x = 128.0f; sh.fish[0].y = 140.0f; sh.fish[0].z = 0.80f; sh.fish[0].zTarget = 0.80f;
     std::vector<uint16_t> withFish(W * H, 0), noFish(W * H, 0);
     sh.draw(withFish.data());
     sh.fish[0].activity = FishActivity::Hidden;
     sh.draw(noFish.data());
-    // Sample sand strip y=222..226 around x=128
     int darker = 0;
     for (int sy = 221; sy <= 227; ++sy) {
         for (int sx = 120; sx <= 136; ++sx) {
@@ -3227,7 +3226,7 @@ static void testVolumetric3DDepthShadowsAndParallax() {
             if (lumA < lumB) ++darker;
         }
     }
-    assert(darker >= 12);
+    assert(darker == 0);
 }
 
 static void testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat() {
