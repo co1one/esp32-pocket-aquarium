@@ -158,6 +158,8 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(favGreetBannerUntil, -1.0f);
     shiftUntil(feedAnticipateUntil, -1.0f);
     shiftUntil(snapSavedBannerUntil, -1.0f);
+    shiftUntil(iceFloeTapResetAt, -1.0f);
+    shiftUntil(iceBoopApproachUntil, -1.0f);
     shiftOptionalFuture(stormThunderAt, -1.0f);
     shiftUntil(usbBannerUntil, -1.0f);
     shiftUntil(brightnessOsdUntil, -1.0f);
@@ -419,6 +421,45 @@ void Scene::step(float dt) {
         iceFloeVx = clampf(iceFloeVx + ((restX - iceFloeX) * 0.65f + tiltX * 16.0f) * dt, -26.0f, 26.0f);
         iceFloeVx *= (1.0f - std::min(0.45f, dt * 1.15f));
         iceFloeX = clampf(iceFloeX + iceFloeVx * dt, 70.0f, 246.0f);
+        // v29.5 Aurora Ice Floe x Beluga / Ice Sea Angel SpyHop Keel-Boop Easter Egg!
+        if (iceBoopFishIdx >= 0) {
+            if (iceBoopFishIdx >= activeFishCount || time >= iceBoopApproachUntil ||
+                fish[iceBoopFishIdx].activity != FishActivity::Swim) {
+                iceBoopFishIdx = -1;
+                iceBoopApproachUntil = -1.0f;
+            } else {
+                auto &bf = fish[iceBoopFishIdx];
+                const float iceSurfY = waterSurfaceYAtDepth(iceFloeX, iceFloeZ);
+                const float targetX = clampf(iceFloeX, 34.0f, float(W - 34));
+                const float targetY = clampf(iceSurfY + 22.0f, 38.0f, 120.0f);
+                const float dx = targetX - bf.x, dy = targetY - bf.y;
+                const float dist = hypotf(dx, dy);
+                if (dist > 14.0f) {
+                    const float pull = std::min(1.0f, dt * 4.5f);
+                    bf.vx += (clampf(dx * 1.4f, -48.0f, 48.0f) - bf.vx) * pull;
+                    bf.vy += (clampf(dy * 1.4f, -42.0f, 42.0f) - bf.vy) * pull;
+                    bf.zTarget = clampf(iceFloeZ + 0.15f, 0.35f, 0.88f);
+                } else {
+                    // Arrived right beneath the flat-topped Arctic ice floe: SpyHop head-boop + crystalline Bubble Ring!
+                    triggerFishTrick(FishQuirk::SpyHop, iceBoopFishIdx);
+                    iceFloeWobble = 1.0f;
+                    iceFloeZv = clampf(iceFloeZv - 0.35f, -1.1f, 1.1f);
+                    iceFloeVx = clampf(iceFloeVx + (bf.facing >= 0.0f ? 10.0f : -10.0f), -24.0f, 24.0f);
+                    addAffection(bf.species, 3);
+                    setFishMood(bf, FishMood::Heart, 2.2f);
+                    spawnBubbleRing(clampf(iceFloeX, 32.0f, float(W - 32)), clampf(iceSurfY + 18.0f, 34.0f, 118.0f),
+                                    bf.facing >= 0.0f ? 26.0f : -26.0f);
+                    for (int k = 0; k < 4; ++k) {
+                        spawnTrailDot(clampf(iceFloeX + float(k - 1) * 6.0f, 16.0f, float(W - 16)),
+                                      clampf(iceSurfY + 6.0f, 16.0f, 112.0f), float(k - 1) * 5.0f, 9.0f, 2);
+                    }
+                    emitSoundAt(bf.species == 20 ? SoundEvent::BelugaRing : SoundEvent::SurfaceKiss, iceFloeX);
+                    iceBoopFishIdx = -1;
+                    iceBoopApproachUntil = -1.0f;
+                    iceBoopCooldown = 12.0f;
+                }
+            }
+        }
         if (iceBoopCooldown > 0.0f) iceBoopCooldown = std::max(0.0f, iceBoopCooldown - dt);
         if (!quiet && iceBoopCooldown <= 0.0f) {
             const float iceSurfY = waterSurfaceYAtDepth(iceFloeX, iceFloeZ);
@@ -545,7 +586,8 @@ void Scene::step(float dt) {
             b.vy = clampf(b.vy + 14.0f * dt, -38.0f, 15.0f);
             b.y += b.vy * dt;
             if (b.y > 186.0f) { b.y = 186.0f; b.vy = -18.0f; }
-            if (b.y <= 34.0f) { b.y = 34.0f; b.vy = 10.0f; }
+            const float keepyTop = std::max(34.0f, waterSurfaceYAt(b.x) + b.r + 3.0f);
+            if (b.y <= keepyTop) { b.y = keepyTop; b.vy = 10.0f; }
             // Check playful fish nose-boop!
             if (time >= b.bounceCooldown) {
                 for (int fi = 0; fi < activeFishCount; ++fi) {
@@ -594,8 +636,15 @@ void Scene::step(float dt) {
         }
         b.x = clampf(b.x + (sinf(b.phase) * 9.0f + tiltX * 28.0f + sloshVelocity * 0.08f) * dt, 14, W - 14);
         b.y -= b.vy * dt * (1.0f - 0.45f * quietBlend) * clampf(1.0f - tiltY * 0.25f, 0.72f, 1.32f);
-        // Dissolve cleanly below the top surface band so top-row motion checks stay clean.
-        if (b.y <= 32.0f) b.active = false;
+        // v29.5 Pop cleanly right at the real tilted waterline (never float out into empty air!)
+        const float bSurfY = waterSurfaceYAt(b.x);
+        const float bPopY = std::max(32.0f, bSurfY + b.r * 0.45f + 2.0f);
+        if (b.y <= bPopY) {
+            if (bSurfY > 18.0f && b.x >= 12.0f && b.x <= float(W - 12)) {
+                spawnMiniRipple(b.x, bSurfY + 1.0f);
+            }
+            b.active = false;
+        }
     }
     for (auto &burst : popBursts) {
         if (!burst.active) continue;
@@ -791,7 +840,14 @@ void Scene::step(float dt) {
         if (!b.active) continue;
         b.x += (b.vx + tiltX * 26.0f + fastSin(time * 4.2f + b.y * 0.08f) * 6.0f) * dt;
         b.y += b.vy * dt;
-        if (b.y < 24.0f || b.x < 4.0f || b.x > float(W - 4)) b.active = false;
+        const float aSurfY = waterSurfaceYAt(b.x);
+        const float aPopY = std::max(24.0f, aSurfY + 2.0f);
+        if (b.y < aPopY || b.x < 4.0f || b.x > float(W - 4)) {
+            if (b.y < aPopY && b.r >= 2.3f && aSurfY > 18.0f && b.x >= 8.0f && b.x <= float(W - 8)) {
+                spawnMiniRipple(b.x, aSurfY + 1.0f);
+            }
+            b.active = false;
+        }
     }
     if (propEnabled(PropAirStone) && airStoneMode > 0 && !airStoneDragged) {
         const float liftA = airStoneMode == 2 ? 42.0f : 22.0f;
@@ -2203,6 +2259,24 @@ void Scene::step(float dt) {
             }
             continue;
         }
+        if (pellet.inAir) {
+            // v29.5 Dropped into open air above a tilted waterline: free-fall fast until hitting the real waterline ("plop!")
+            const float surfY = waterSurfaceYAt(pellet.x);
+            pellet.x = clampf(pellet.x + pellet.drift * 0.35f * dt, 18.0f, 302.0f);
+            pellet.y += 84.0f * dt;
+            if (pellet.y >= surfY) {
+                pellet.inAir = false;
+                pellet.y = clampf(surfY + 1.5f, 12.0f, 198.0f);
+                spawnMiniRipple(pellet.x, surfY + 1.0f);
+                spawnTrailDot(clampf(pellet.x - 3.0f, 12.0f, float(W - 12)), surfY + 1.0f, -11.0f, -13.0f, 1);
+                spawnTrailDot(clampf(pellet.x + 3.0f, 12.0f, float(W - 12)), surfY + 1.0f,  11.0f, -13.0f, 1);
+                rippleX = pellet.x;
+                rippleY = clampf(surfY + 1.0f, 10.0f, 108.0f);
+                rippleTime = 0.42f;
+                emitSoundAt(SoundEvent::SurfaceKiss, pellet.x);
+            }
+            continue;
+        }
         float swirlPushX = 0.0f, swirlPushY = 0.0f;
         if (stirEnergy > 0.1f) {
             const float sdx = pellet.x - stirX, sdy = pellet.y - stirY;
@@ -2229,7 +2303,7 @@ void Scene::step(float dt) {
     Food *targets[N]{};
     bool foodAvailable = false;
     for (auto &pellet : food) {
-        if (!pellet.active) continue;
+        if (!pellet.active || pellet.inAir) continue;
         foodAvailable = true;
         if (pellet.owner >= 0 && pellet.owner < activeFishCount &&
             fish[pellet.owner].activity == FishActivity::Swim &&
@@ -2245,7 +2319,7 @@ void Scene::step(float dt) {
     // so fish naturally fan out across a sprinkled scatter instead of clumping noses; Pass 1 assigns remaining pellets!
     for (int pass = 0; pass < 2; ++pass) {
         for (auto &pellet : food) {
-            if (!pellet.active || pellet.owner >= 0) continue;
+            if (!pellet.active || pellet.inAir || pellet.owner >= 0) continue;
             if (pass == 0) {
                 bool crowded = false;
                 for (int j = 0; j < activeFishCount; ++j) {
@@ -3846,7 +3920,10 @@ void Scene::step(float dt) {
         f.vx += (desired - f.vx) * clampf(dt * (1.5f + disturbance * 4), 0, 1);
         f.vy += (clampf((targetY - f.y) * .8f + clampf(avoidY[i], -28, 28) * yield, -36, 36) - f.vy) * clampf(dt * 2, 0, 1);
         f.x = clampf(f.x + f.vx * dt, 18, 302);
-        const float minFishY = std::max(35.0f, waterSurfaceYAt(f.x) + 12.0f);
+        // v29.5 True 3D depth-aware water surface ceiling: far-back fish swim freely up into high back water
+        // while near-glass fish stay cleanly below the lowered front glass waterline when tilted backward!
+        const float ceilSurfY = (surfaceOpenAmount() > 0.02f) ? waterSurfaceYAtDepth(f.x, f.z) : waterSurfaceYAt(f.x);
+        const float minFishY = std::max(35.0f, ceilSurfY + 12.0f);
         f.y = clampf(f.y + f.vy * dt, minFishY, 195.0f);
         if (f.y <= minFishY + 0.5f && f.vy < 0.0f) f.vy *= -0.35f;
         // v10.0 High-speed tail wake micro-bubbles & v25.0 low-skim golden sand tail puffs!

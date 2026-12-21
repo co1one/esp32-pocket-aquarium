@@ -258,6 +258,7 @@ struct Food {
     bool starlight = false;
     float nudgeCooldown = 0;
     bool fairy = false; // Iridescent rainbow fairy treat -> triggers 360° flip + rainbow hearts + full energy!
+    bool inAir = false; // v29.5 Dropped above tilted waterline: accelerates through air and plops into surface!
 };
 
 class Scene {
@@ -1336,6 +1337,10 @@ private:
     float iceFloeZ = 0.56f, iceFloeZv = 0.0f;
     float lotusZ = 0.58f, lotusZv = 0.0f;
     float iceFloeX = 142.0f, iceFloeVx = 0.0f, iceFloeWobble = 0.0f, iceBoopCooldown = 14.0f;
+    uint8_t iceFloeTapStreak = 0;
+    float iceFloeTapResetAt = -1.0f;
+    int8_t iceBoopFishIdx = -1;
+    float iceBoopApproachUntil = -1.0f;
     float lotusDflyUntil = -1.0f, lotusDflyNextIn = 32.0f;
     float rippleX = 0, rippleY = 0, rippleTime = 0;
     float rallyX = 0, rallyY = 0, rallyUntil = 0;

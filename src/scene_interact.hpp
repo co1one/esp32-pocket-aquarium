@@ -2209,9 +2209,12 @@ static bool inside(float x, float y) {
 bool Scene::addPellet(float x, float y, float drift, float sink, bool starlight, bool fairy) {
     for (auto &pellet : food) {
         if (pellet.active) continue;
-        // Match the fishes' reachable water volume; never put food under the sand.
-        const float depth = clampf(y, 24, 175);
-        pellet = {clampf(x, 18, 302), depth, true, -1, drift, sink, time, -1.0f, starlight || fairy, 0.0f, fairy};
+        // Match the fishes' reachable water volume; if dropped in open air above a tilted waterline, fall & plop in!
+        const float px = clampf(x, 18.0f, 302.0f);
+        const float surfY = waterSurfaceYAt(px);
+        const bool aboveWater = (y < surfY - 2.0f);
+        const float depth = aboveWater ? clampf(y, 6.0f, std::max(6.0f, surfY - 2.0f)) : clampf(y, 24.0f, 175.0f);
+        pellet = {px, depth, true, -1, drift, sink, time, -1.0f, starlight || fairy, 0.0f, fairy, aboveWater};
         return true;
     }
     return false;
@@ -2741,8 +2744,10 @@ bool Scene::feed(float x, float y) {
     begAttentionIdx = -1;
     maybeTriggerDailyFortune(x, y);
     completeDailyGoal(DailyFeed);
-    splash(x, y);
-    emitSoundAt(SoundEvent::TapWater, x);
+    if (y >= waterSurfaceYAt(x) - 2.0f) {
+        splash(x, y);
+        emitSoundAt(SoundEvent::TapWater, x);
+    }
     startleDeepSchool(x);
     return true;
 }
@@ -6752,6 +6757,31 @@ bool Scene::tapIceFloe(float x, float y) {
     iceFloeWobble = 1.0f;
     iceFloeVx = clampf(iceFloeVx + (x < ix ? 18.0f : -18.0f), -26.0f, 26.0f);
     iceFloeZv = clampf(iceFloeZv - 0.30f, -1.1f, 1.1f);
+    // v29.5 Aurora Ice Floe x Beluga / Ice Sea Angel SpyHop Easter Egg (2nd tap within 3.2s summons a SpyHop keel-boop!)
+    if (time <= iceFloeTapResetAt) {
+        ++iceFloeTapStreak;
+    } else {
+        iceFloeTapStreak = 1;
+    }
+    iceFloeTapResetAt = time + 3.2f;
+    if (iceFloeTapStreak >= 2) {
+        iceFloeTapStreak = 0;
+        int chosen = -1;
+        int bestPri = -1;
+        for (int i = 0; i < activeFishCount; ++i) {
+            if (fish[i].activity != FishActivity::Swim) continue;
+            const int pri = (fish[i].species == 20) ? 3 : (fish[i].species == 21 ? 2 : 1);
+            if (pri > bestPri || (pri == bestPri && chosen >= 0 &&
+                fabsf(fish[i].x - iceFloeX) < fabsf(fish[chosen].x - iceFloeX))) {
+                bestPri = pri;
+                chosen = i;
+            }
+        }
+        if (chosen >= 0) {
+            iceBoopFishIdx = int8_t(chosen);
+            iceBoopApproachUntil = time + 4.8f;
+        }
+    }
     rippleX = ix;
     rippleY = clampf(surfY + 4.0f, 12.0f, 108.0f);
     rippleTime = 0.52f;

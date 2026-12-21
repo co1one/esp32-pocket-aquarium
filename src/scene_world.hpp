@@ -4079,10 +4079,12 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
         }
     }
-    // Time-shifting underwater sunlit God Rays (silky multi-tier feathered conical beams; diffused away on overcast/rainy days!).
+    // Time-shifting underwater sunlit God Rays (silky multi-tier feathered conical beams coupled to tilted waterline refraction!).
     if (daylight > 0.38f && !quiet && wonder.type != WonderType::RainRainbow && liveWeather != WeatherKind::Cloudy) {
         const float sunPhase = clockMin >= 0 ? clampf((float(clockMin) - 360.0f) / 780.0f, 0.0f, 1.0f) : 0.45f;
-        const float slant = (0.5f - sunPhase) * 64.0f + (fabsf(0.5f - sunPhase) < 0.12f ? 18.0f : 0.0f);
+        const float liquidRefract = slosh * 0.42f + sloshVelocity * 0.08f;
+        const float slant = (0.5f - sunPhase) * 64.0f + (fabsf(0.5f - sunPhase) < 0.12f ? 18.0f : 0.0f) + liquidRefract;
+        const int pitchWidthBoost = int(clampf(-pitchSlosh * 0.14f, -2.0f, 3.0f));
         const bool sunnyBoost = (liveWeather == WeatherKind::Clear);
         const bool overcastDim = (liveWeather == WeatherKind::Cloudy);
         const uint16_t rayCol = warm > 0.25f ? rgb(255, 224, 174)
@@ -4097,13 +4099,15 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         for (int r = 0; r < 3; ++r) {
             const float sway = fastSin(ambientTime * 0.42f + r * 2.1f) * 9.0f;
             const float maxIntensity = overcastDim ? 1.3f : (sunnyBoost ? 3.2f : 2.5f);
-            for (int y = 24; y < 186; y += 2) {
-                const float frac = float(y - 24) * (1.0f / 162.0f);
+            const int yStart = std::max(24, std::min(96, int(waterSurfaceYAt(float(baseX[r])) + 2.0f) & ~1));
+            const float spanInv = 1.0f / float(std::max(32, 186 - yStart));
+            for (int y = yStart; y < 186; y += 2) {
+                const float frac = float(y - yStart) * spanInv;
                 const float envTop = frac < 0.10f ? (frac / 0.10f) : 1.0f;
                 const float envBot = (1.0f - frac) * (1.0f - frac * 0.45f);
                 float fAlpha = maxIntensity * envTop * envBot;
                 const int cx = int(baseX[r] + sway + slant * frac);
-                const int hw = 6 + int(frac * 16.0f);
+                const int hw = std::max(4, 6 + pitchWidthBoost + int(frac * 16.0f));
                 if (whaleShadow && fabsf(float(cx) - wonder.x) < 156.0f && float(y) > wonder.y - 36.0f) {
                     fAlpha *= 0.35f;
                 }
@@ -4368,7 +4372,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     const int ultraFgPx = int(parallaxX * -13.0f);
     const int ultraFgPy = int(parallaxY * -8.5f);
     const float sunPhase3D = clockMin >= 0 ? clampf((float(clockMin) - 360.0f) / 780.0f, 0.0f, 1.0f) : 0.45f;
-    const float sunSlant3D = (0.5f - sunPhase3D) * 56.0f;
+    const float sunSlant3D = (0.5f - sunPhase3D) * 56.0f + slosh * 0.42f + sloshVelocity * 0.08f;
     const uint16_t fogCol3D = tankTheme == TankTheme::Sakura
         ? sceneColor(178, 178, 212)
         : tankTheme == TankTheme::Aurora ? sceneColor(94, 152, 186)
@@ -4744,15 +4748,16 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
     };
 
-    // Glossy round hand-drawn bubbles rising lazily through the tank (sway gently with gravity tilt & deep parallax!).
+    // Glossy round hand-drawn bubbles rising lazily through the tank (strictly below live tilted waterline!).
     for (int i = 0; i < 14; ++i) {
         const int x = (i * 73 + 21 + bgPx + int(sinf(ambientTime * 1.1f + i * 1.4f) * 3.5f + slosh * 0.45f) + W * 2) % (W - 12) + 6;
         const int y = 204 + bgPy - int(fmodf(ambientTime * (6.5f + (i % 4) * 1.4f) + i * 31, 186));
-        if (y < 22 || y > 212) continue;
         const int radius = (i % 5 == 0) ? 4 : (i % 2 == 0) ? 3 : 2;
+        const int minSurfY = std::max(22, int(waterSurfaceYAt(float(x))) + radius + 1);
+        if (y < minSurfY || y > 212) continue;
         drawBubble(p, x, y, radius, night);
     }
-    // Delicate Underwater Marine Snow (translucent sunlit motes drifting across 3D parallax layers!).
+    // Delicate Underwater Marine Snow (translucent sunlit motes drifting across 3D parallax layers, strictly underwater!).
     {
         const int moteCount = batteryEcoActive ? 6 : 12;
         const uint16_t moteCol = night > 0.5f ? rgb(176, 224, 248)
@@ -4764,7 +4769,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const int mPy = int((0.5f - mz) * parallaxY * 10.0f);
             const int mx = (17 + m * 29 + mPx + int(fastSin(ambientTime * (0.28f + (m % 4) * 0.07f) + m * 1.7f) * 10.0f + slosh * (0.18f + mz * 0.25f)) + W * 2) % (W - 12) + 6;
             const int my = 34 + ((m * 37 + int(fmodf(ambientTime * (2.2f + (m % 3) * 0.9f), 156.0f))) % 156) + mPy;
-            if (my < 30 || my >= 198) continue;
+            const int minMoteY = std::max(30, int(waterSurfaceYAtDepth(float(mx), mz)) + 2);
+            if (my < minMoteY || my >= 198) continue;
             const float tw = 0.45f + 0.55f * fastSin(ambientTime * (1.5f + (m % 3) * 0.4f) + m * 2.3f);
             const unsigned ma = static_cast<unsigned>(clampf((3.0f + mz * 3.8f) * tw * (1.0f - night * 0.35f), 1.0f, 7.0f));
             blendPixel(p[my * W + mx], moteCol, ma);
@@ -5260,14 +5266,14 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const uint16_t caCol = tankTheme == TankTheme::Aurora ? rgb(198, 248, 255)
                              : tankTheme == TankTheme::Sakura ? rgb(255, 238, 242) : rgb(255, 250, 214);
         const uint32_t caPack = packRgb565(caCol) * caA + 0x01004008u;
-        const float waveT = ambientTime * 1.45f;
+        const float waveT = ambientTime * 1.45f + sloshVelocity * 0.008f;
         for (int cy = 204; cy <= 234; cy += 3) {
             const int ry = cy + fgSandPy;
             if (ry < 200 || ry >= H) continue;
             uint16_t *row = p + ry * W;
-            const float rowPh = float(cy - 204) * 0.24f;
+            const float rowPh = float(cy - 204) * 0.24f + pitchSlosh * 0.03f;
             for (int k = 0; k < 3; ++k) {
-                const float baseX = 56.0f + float(k) * 98.0f + float(fgSandPx) + fastSin(waveT + rowPh + float(k) * 2.1f) * 22.0f + slosh * 0.65f;
+                const float baseX = 56.0f + float(k) * 98.0f + float(fgSandPx) + fastSin(waveT + rowPh + float(k) * 2.1f) * 22.0f + slosh * 0.85f;
                 const int halfW = 11 + int(fastCos(waveT * 0.85f + float(k) * 1.7f - rowPh) * 5.0f);
                 const int x0 = std::max(10, int(baseX) - halfW);
                 const int x1 = std::min(W - 11, int(baseX) + halfW);
@@ -5671,7 +5677,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         if (!ab.active) continue;
         const int bx = int(ab.x + 0.5f) + fgSandPx;
         const int by = int(ab.y + 0.5f) + fgSandPy;
-        if (bx >= 3 && bx < W - 3 && by >= 24 && by < H - 4) {
+        const int minAirY = std::max(24, int(waterSurfaceYAt(ab.x)) + 2);
+        if (bx >= 3 && bx < W - 3 && by >= minAirY && by < H - 4) {
             if (ab.golden) {
                 const int br = std::max(2, int(ab.r + 0.5f));
                 blendEllipse(p, bx, by, br + 2, br + 2, rgb(255, 224, 132), night > 0.4f ? 4u : 3u);
@@ -6489,8 +6496,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 }
             }
         }
-        // v29.1/v29.4 True 3D Depth-Gliding Surface Floaters (coupled to syBackArr..syArr by real depth Z,
-        // sliding smoothly backward toward the far wall with perspective foreshortening when tilted backward!)
+        // v29.1/v29.5 True 3D Depth-Sorted Surface Floaters (all 6 floater kinds dynamically sorted back-to-front by
+        // real depth Z, gliding smoothly across syBackArr..syArr with perspective scaling & vanishing-point convergence!)
         const float waterSlopeAngle = clampf(atan2f(-2.0f * slosh, float(W - 1)), -0.36f, 0.36f);
         const float openAmt = surfaceOpenAmount();
         const auto sampleSurfY = [&](int px, float z) -> int {
@@ -6499,107 +6506,14 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             return int(float(syBackArr[ci]) + f * float(int(syArr[ci]) - int(syBackArr[ci])) + 0.5f);
         };
         const uint8_t curSeason = currentSeason();
+        static constexpr int dwBaseX[4] = {46, 126, 208, 276};
+        static constexpr int8_t dwCount[4] = {3, 2, 4, 3};
+        static constexpr float dwZOff[4] = {-0.12f, 0.08f, -0.06f, 0.12f};
+        static constexpr int wfBaseX[3] = {54, 178, 272};
+        static constexpr int wfHalfW[3] = {9, 7, 9};
+        static constexpr float wfZOff[3] = {-0.10f, 0.04f, 0.09f};
 
-        // (A) Spring (Mar-May): 4 organic floating Duckweed Clusters sliding in 3D surface depth with hair-roots!
-        if (curSeason == 0) {
-            const uint16_t dwInk = night > 0.45f ? rgb(30, 56, 66) : rgb(44, 86, 68);
-            const uint16_t dwMid = night > 0.45f ? rgb(76, 146, 114) : rgb(112, 206, 124);
-            const uint16_t dwHi  = night > 0.45f ? rgb(118, 184, 146) : rgb(186, 244, 152);
-            const uint16_t dwRoot = night > 0.45f ? rgb(66, 126, 112) : rgb(108, 184, 134);
-            static constexpr int dwBaseX[4] = {46, 126, 208, 276};
-            static constexpr int8_t dwCount[4] = {3, 2, 4, 3};
-            static constexpr float dwZOff[4] = {-0.12f, 0.08f, -0.06f, 0.12f};
-            for (int c = 0; c < 4; ++c) {
-                const float rawCx = clampf(float(dwBaseX[c]) + fastSin(ambientTime * 0.72f + float(c) * 1.9f) * 7.5f + slosh * 0.42f, 16.0f, float(W - 18));
-                const float cZ = clampf(floaterZ + dwZOff[c], 0.05f, 0.96f);
-                const float cScale = surfacePerspectiveScale(cZ);
-                const int cx = int(clampf(surfacePerspectiveX(rawCx, cZ), 14.0f, float(W - 16)) + 0.5f);
-                const int baseSy = sampleSurfY(cx, cZ);
-                const int n = dwCount[c];
-                // Delicate translucent underwater hair-roots swaying softly beneath the cluster
-                for (int r = 0; r < n; ++r) {
-                    const int rx0 = cx + int(float((r - 1) * 5) * cScale);
-                    const int rootLen = std::max(3, int(float(4 + ((c + r) % 3)) * cScale));
-                    for (int k = 1; k <= rootLen; ++k) {
-                        const int px = rx0 + int(fastSin(ambientTime * 2.1f + float(c * 3 + r) + float(k) * 0.45f) * 1.2f);
-                        const int py = baseSy + 1 + k;
-                        if (px >= 1 && px < W - 1 && py >= 0 && py < H) {
-                            blendPixel(p[py * W + px], dwRoot, std::max(2u, 7u - unsigned(k)));
-                        }
-                    }
-                }
-                // Plump organic round-oval crayon duckweed pads hugging their 3D surface plane depth
-                for (int k = 0; k < n; ++k) {
-                    const int rawOx = (k == 0) ? 0 : (k == 1 ? 6 : (k == 2 ? -5 : 10));
-                    const int px = cx + int(float(rawOx) * cScale);
-                    if (px < 6 || px >= W - 6) continue;
-                    const int py = sampleSurfY(px, cZ) + ((k & 1) ? 1 : 0);
-                    const int rw = std::max(2, int(float((k == 0) ? 4 : 3) * cScale + 0.5f));
-                    const int rh = 2;
-                    ellipse(p, px, py, rw + 1, rh, dwInk);
-                    ellipse(p, px, py, rw, rh - 1, (k & 1) ? dwHi : dwMid);
-                    if (py - 1 >= 0 && px - 1 >= 0) blendPixel(p[(py - 1) * W + (px - 1)], rgb(236, 255, 212), 11u);
-                }
-                // Occasional tiny cream spring micro-blossom on cluster 0 & 2
-                if ((c & 1) == 0 && baseSy >= 2 && cx + 2 < W - 2) {
-                    p[(baseSy - 1) * W + (cx + 1)] = rgb(255, 250, 224);
-                    blendPixel(p[(baseSy - 2) * W + (cx + 1)], rgb(255, 232, 182), 10u);
-                }
-                drawWaterlineMeniscus(p, syArr, syBackArr, cx + 1, std::max(4, int(float(7 + n) * cScale)), cZ, foam, 7u, 1);
-            }
-        }
-
-        // (B) Winter (Dec-Feb): 3 dainty crystalline Frost Ice-Wafers gliding across the 3D surface plane!
-        if (curSeason == 3) {
-            const uint16_t iceEdge = night > 0.45f ? rgb(86, 152, 198)  : rgb(118, 192, 224);
-            const uint16_t iceFill = night > 0.45f ? rgb(172, 224, 250) : rgb(228, 249, 255);
-            const uint16_t iceRim  = night > 0.45f ? rgb(228, 248, 255) : rgb(255, 255, 255);
-            const uint16_t iceSub  = night > 0.45f ? rgb(78, 156, 206)  : rgb(138, 218, 244);
-            const bool xmasSparkle = (currentHoliday() == HolidayKind::Christmas || currentHoliday() == HolidayKind::NewYear);
-            static constexpr int wfBaseX[3] = {54, 178, 272};
-            static constexpr int wfHalfW[3] = {9, 7, 9};
-            static constexpr float wfZOff[3] = {-0.10f, 0.04f, 0.09f};
-            for (int i = 0; i < 3; ++i) {
-                // Keep Aurora's centerpiece rounded flat-topped Arctic ice floe cleanly unobstructed!
-                if (tankTheme == TankTheme::Aurora && i == 1) continue;
-                const float rawWx = clampf(float(wfBaseX[i]) + fastSin(ambientTime * 0.48f + float(i) * 2.2f) * 10.0f + slosh * 0.55f, 18.0f, float(W - 18));
-                const float wZ = clampf(floaterZ + wfZOff[i], 0.06f, 0.96f);
-                const float wScale = surfacePerspectiveScale(wZ);
-                const int wx = int(clampf(surfacePerspectiveX(rawWx, wZ), 14.0f, float(W - 14)) + 0.5f);
-                const int wy = sampleSurfY(wx, wZ);
-                const int hw = std::max(4, int(float(wfHalfW[i]) * wScale + 0.5f));
-                // Translucent submerged cyan ice keel shimmer just below the floating wafer
-                blendEllipse(p, wx, wy + std::max(2, int(4.0f * wScale)), std::max(2, hw - 1), 2, iceSub, 7u);
-                blendEllipse(p, wx, wy + std::max(3, int(5.0f * wScale)), std::max(2, hw / 2), 2, iceSub, 5u);
-                // Crisp storybook faceted frost wafer riding its true 3D surface waterline
-                for (int dx = -hw; dx <= hw; ++dx) {
-                    const int px = wx + dx;
-                    if (px < 1 || px >= W - 1) continue;
-                    const int sy = sampleSurfY(px, wZ);
-                    const int edge = hw - std::abs(dx);
-                    if (sy - 2 >= 0 && edge >= 4) blendPixel(p[(sy - 2) * W + px], iceRim, 13u);
-                    if (sy - 1 >= 0 && edge >= 1) blendPixel(p[(sy - 1) * W + px], edge >= 3 ? iceRim : iceFill, 14u);
-                    if (sy >= 0 && sy < H) blendPixel(p[sy * W + px], edge >= 2 ? iceFill : iceEdge, 14u);
-                    if (sy + 1 < H && edge >= 1) blendPixel(p[(sy + 1) * W + px], iceEdge, 11u);
-                }
-                // Crisp diamond star sparkle on crest (warm champagne gold during Christmas / New Year!)
-                if (wy >= 3 && wx >= 3 && wx < W - 3) {
-                    const uint16_t glint = (xmasSparkle && (i & 1)) ? rgb(255, 240, 174) : rgb(255, 255, 255);
-                    const float tw = 0.5f + 0.5f * fastSin(ambientTime * 3.2f + float(i) * 2.4f);
-                    const unsigned ga = static_cast<unsigned>(clampf(8.0f + tw * 8.0f, 8.0f, 16.0f));
-                    blendPixel(p[(wy - 2) * W + (wx - 2)], glint, ga);
-                    if (ga >= 12u) {
-                        blendPixel(p[(wy - 3) * W + (wx - 2)], glint, ga / 2u);
-                        blendPixel(p[(wy - 2) * W + (wx - 3)], glint, ga / 2u);
-                        blendPixel(p[(wy - 2) * W + (wx - 1)], glint, ga / 2u);
-                    }
-                }
-            }
-        }
-
-        // (C) Summer Water Lilies & Blooming/Sleeping Lotus: pull back smoothly on flexible underwater stems with 3D scale!
-        const auto drawWaterlineLotus = [&](float rawLx, bool flipX, bool openLotus, float wobbleAmt) {
-            const float lZ = clampf(lotusZ + (flipX ? -0.06f : 0.0f), 0.18f, 0.92f);
+        const auto drawWaterlineLotus = [&](float rawLx, bool flipX, bool openLotus, float wobbleAmt, float lZ) {
             const float lScale = surfacePerspectiveScale(lZ);
             const int lx = int(clampf(surfacePerspectiveX(rawLx, lZ), 20.0f, float(W - 20)) + 0.5f);
             const int surfY = sampleSurfY(lx, lZ);
@@ -6607,7 +6521,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                                        fastSin(time * 16.0f) * wobbleAmt * 1.8f);
             const float lAngle = clampf(waterSlopeAngle * 0.72f + fastSin(time * 14.0f) * wobbleAmt * 0.13f, -0.28f, 0.28f);
 
-            // 1. Slender swaying underwater lotus stem & wispy roots (angles softly as pad pulls back on tilt!)
             const uint16_t stemCol = night > 0.45f ? rgb(46, 108, 86) : rgb(78, 162, 102);
             const uint16_t rootCol = night > 0.45f ? rgb(62, 128, 108) : rgb(118, 194, 134);
             const int stemLen = std::max(10, int(16.0f * lScale + 0.5f));
@@ -6629,13 +6542,11 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     if (r2 >= 1 && r2 < W - 1 && sy < H) blendPixel(p[sy * W + r2], rootCol, ra);
                 }
             }
-            // Soft translucent water shadow & pastel petal reflection beneath the pad
             blendEllipse(p, lx, ly + std::max(2, int(4.0f * lScale)), std::max(8, int(14.0f * lScale)), 2, rgb(28, 72, 92), 4u);
             if (openLotus) {
                 blendEllipse(p, lx + (flipX ? -3 : 3), ly + std::max(3, int(5.0f * lScale)), std::max(5, int(8.0f * lScale)), 2,
                              night > 0.45f ? rgb(216, 142, 174) : rgb(255, 198, 222), 4u);
                 drawV4SpriteSurface(p, v4_sprites::lilypad_lotus, lx, ly, lAngle, flipX, pRed, pGreen, pBlue, lScale);
-                // Sunlit golden pollen mote drifting gently above the open flower heart
                 const int gx = lx + (flipX ? -4 : 4) + int(fastSin(time * 2.4f) * 1.8f);
                 const int gy = ly - std::max(6, int(10.0f * lScale)) - int(fastSin(time * 3.1f) * 1.0f);
                 if (gx >= 2 && gx < W - 2 && gy >= 1 && gy < H - 2) {
@@ -6643,7 +6554,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     blendPixel(p[gy * W + (gx - 1)], rgb(255, 224, 152), 7u);
                     blendPixel(p[gy * W + (gx + 1)], rgb(255, 224, 152), 7u);
                 }
-                // v29.3 Dainty Resting Pastel Dragonfly perched on the blooming lotus petal rim (moves with pad depth!)
                 if (!flipX && lotusDragonflyResting()) {
                     const int dx = lx + std::max(4, int(6.0f * lScale + 0.5f));
                     const int dy = std::max(6, ly - std::max(6, int(8.0f * lScale + 0.5f)));
@@ -6676,7 +6586,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     }
                 }
             } else {
-                // Redesigned plush Dusk/Night Sleeping Lotus Bud: curved emerald notched pad + layered rose bud + moon dewdrop!
                 const uint16_t padEdge = rgb(36, 86, 72);
                 const uint16_t padDark = rgb(58, 132, 94);
                 const uint16_t padMid  = rgb(86, 168, 114);
@@ -6723,59 +6632,254 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     }
                 }
             }
-            // Delicate local waterline meniscus shimmer wrapping around the lilypad at its true 3D surface depth!
             drawWaterlineMeniscus(p, syArr, syBackArr, lx, std::max(8, int(13.0f * lScale)), lZ, foam, 9u, 2);
         };
+
+        // Zero-allocation back-to-front depthZ sort across all active surface floaters!
+        enum class SurfKind : uint8_t { Duckweed, FrostWafer, SummerLotus, BloomLotus, Boat, IceFloe, AutumnLeaf };
+        struct SurfItem { SurfKind kind; uint8_t idx; float z; int sortKey; };
+        SurfItem sItems[20]{};
+        int sCount = 0;
+        const auto pushSurf = [&](SurfKind k, uint8_t idx, float z, int tie) {
+            if (sCount >= 20) return;
+            sItems[sCount++] = {k, idx, z, int(z * 1000.0f) * 32 + tie};
+        };
+        if (curSeason == 0) {
+            for (int c = 0; c < 4; ++c) pushSurf(SurfKind::Duckweed, uint8_t(c), clampf(floaterZ + dwZOff[c], 0.05f, 0.96f), c);
+        }
+        if (curSeason == 3) {
+            for (int i = 0; i < 3; ++i) {
+                if (tankTheme == TankTheme::Aurora && i == 1) continue;
+                pushSurf(SurfKind::FrostWafer, uint8_t(i), clampf(floaterZ + wfZOff[i], 0.06f, 0.96f), 4 + i);
+            }
+        }
         if (curSeason == 1) {
-            const int summerXs[2] = {92, 262};
             for (int i = 0; i < 2; ++i) {
                 if (i == 1 && lotusBlooming) continue;
-                const float rawLx = clampf(float(summerXs[i]) + fastSin(ambientTime * 0.9f + float(i) * 2.3f) * 5.0f + slosh * 0.45f, 26.0f, float(W - 26));
-                drawWaterlineLotus(rawLx, i == 0, night < 0.55f, 0.0f);
+                pushSurf(SurfKind::SummerLotus, uint8_t(i), clampf(lotusZ + (i == 0 ? -0.06f : 0.0f), 0.18f, 0.92f), 7 + i);
             }
         }
-        if (lotusBlooming) {
-            const float rawLx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
-            drawWaterlineLotus(rawLx, false, lotusOpenBlend >= 0.35f, lotusWobble);
+        if (lotusBlooming) pushSurf(SurfKind::BloomLotus, 0, clampf(lotusZ, 0.18f, 0.92f), 9);
+        if (boat.active) pushSurf(SurfKind::Boat, 0, floaterZ, 10);
+        if (tankTheme == TankTheme::Aurora) pushSurf(SurfKind::IceFloe, 0, iceFloeZ, 11);
+        for (int li = 0; li < int(sizeof(autumnLeaves) / sizeof(autumnLeaves[0])); ++li) {
+            if (!autumnLeaves[li].active) continue;
+            pushSurf(SurfKind::AutumnLeaf, uint8_t(li), clampf(floaterZ + (autumnLeaves[li].hue ? 0.08f : -0.07f), 0.05f, 0.96f), 12 + li);
         }
-
-        // (D) v7.0/v29.4 Origami Paper Boat gliding across 3D water depth with perspective scaling, V-wake & local meniscus!
-        if (boat.active) {
-            const float bZ = floaterZ;
-            const float bScale = surfacePerspectiveScale(bZ);
-            const int bx = int(clampf(surfacePerspectiveX(boat.x, bZ), 14.0f, float(W - 14)) + 0.5f);
-            const int rockY = int(fastSin(boat.phase * 1.4f) * (0.9f + boat.rock * 2.2f));
-            const int hopOff = int(boat.hopY * bScale + 0.5f);
-            const int surfY = sampleSurfY(bx, bZ);
-            const int baseBy = std::min(124, std::max(6, surfY - 1 + rockY));
-            const int by = std::max(4, baseBy - hopOff);
-            const float boatDir = boat.vx < -0.5f ? -1.0f : 1.0f;
-            const float rockTilt = fastSin(boat.phase * 1.4f) * (0.05f + boat.rock * 0.16f);
-            const float hopPitch = clampf(-boat.hopVy * 0.0024f * boatDir, -0.18f, 0.18f);
-            const float boatAngle = clampf(waterSlopeAngle * 0.85f + rockTilt + hopPitch, -0.32f, 0.32f);
-            // Soft translucent underwater hull reflection & V-wake ripples along the boat's depth plane
-            const uint32_t bRefPack = packRgb565(foam) * 5u + 0x01004008u;
-            const int wakeW = std::max(8, int(float(14 + (hopOff > 2 ? 5 : 0)) * bScale));
-            if (surfY + 4 < H) {
-                blendSpanFast(p + (surfY + 4) * W, std::max(2, bx - wakeW), std::min(W - 3, bx + wakeW), bRefPack, 11u);
+        for (int a = 1; a < sCount; ++a) {
+            const SurfItem key = sItems[a];
+            int b = a - 1;
+            while (b >= 0 && sItems[b].sortKey > key.sortKey) {
+                sItems[b + 1] = sItems[b];
+                --b;
             }
-            if (surfY + 6 < H) {
-                const int w2 = std::max(5, int(9.0f * bScale));
-                blendSpanFast(p + (surfY + 6) * W, std::max(2, bx - w2), std::min(W - 3, bx + w2), packRgb565(foam) * 3u + 0x01004008u, 13u);
-            }
-            if (fabsf(boat.vx) > 3.0f && hopOff < 2) {
-                const int sternX = bx - int(boatDir * 15.0f * bScale);
-                const int wY = surfY + 2;
-                if (wY >= 0 && wY + 1 < H && sternX >= 6 && sternX < W - 6) {
-                    const int s0 = std::max(2, std::min(sternX, sternX - int(boatDir * 10.0f * bScale)));
-                    const int s1 = std::min(W - 3, std::max(sternX, sternX - int(boatDir * 10.0f * bScale)));
-                    blendSpanFast(p + wY * W, s0, s1, packRgb565(foam) * 6u + 0x01004008u, 10u);
+            sItems[b + 1] = key;
+        }
+        for (int si = 0; si < sCount; ++si) {
+            const auto &it = sItems[si];
+            switch (it.kind) {
+                case SurfKind::Duckweed: {
+                    const int c = int(it.idx);
+                    const uint16_t dwInk = night > 0.45f ? rgb(30, 56, 66) : rgb(44, 86, 68);
+                    const uint16_t dwMid = night > 0.45f ? rgb(76, 146, 114) : rgb(112, 206, 124);
+                    const uint16_t dwHi  = night > 0.45f ? rgb(118, 184, 146) : rgb(186, 244, 152);
+                    const uint16_t dwRoot = night > 0.45f ? rgb(66, 126, 112) : rgb(108, 184, 134);
+                    const float rawCx = clampf(float(dwBaseX[c]) + fastSin(ambientTime * 0.72f + float(c) * 1.9f) * 7.5f + slosh * 0.42f, 16.0f, float(W - 18));
+                    const float cZ = it.z;
+                    const float cScale = surfacePerspectiveScale(cZ);
+                    const int cx = int(clampf(surfacePerspectiveX(rawCx, cZ), 14.0f, float(W - 16)) + 0.5f);
+                    const int baseSy = sampleSurfY(cx, cZ);
+                    const int n = dwCount[c];
+                    for (int r = 0; r < n; ++r) {
+                        const int rx0 = cx + int(float((r - 1) * 5) * cScale);
+                        const int rootLen = std::max(3, int(float(4 + ((c + r) % 3)) * cScale));
+                        for (int k = 1; k <= rootLen; ++k) {
+                            const int px = rx0 + int(fastSin(ambientTime * 2.1f + float(c * 3 + r) + float(k) * 0.45f) * 1.2f);
+                            const int py = baseSy + 1 + k;
+                            if (px >= 1 && px < W - 1 && py >= 0 && py < H) {
+                                blendPixel(p[py * W + px], dwRoot, std::max(2u, 7u - unsigned(k)));
+                            }
+                        }
+                    }
+                    for (int k = 0; k < n; ++k) {
+                        const int rawOx = (k == 0) ? 0 : (k == 1 ? 6 : (k == 2 ? -5 : 10));
+                        const int px = cx + int(float(rawOx) * cScale);
+                        if (px < 6 || px >= W - 6) continue;
+                        const int py = sampleSurfY(px, cZ) + ((k & 1) ? 1 : 0);
+                        const int rw = std::max(2, int(float((k == 0) ? 4 : 3) * cScale + 0.5f));
+                        const int rh = 2;
+                        ellipse(p, px, py, rw + 1, rh, dwInk);
+                        ellipse(p, px, py, rw, rh - 1, (k & 1) ? dwHi : dwMid);
+                        if (py - 1 >= 0 && px - 1 >= 0) blendPixel(p[(py - 1) * W + (px - 1)], rgb(236, 255, 212), 11u);
+                    }
+                    if ((c & 1) == 0 && baseSy >= 2 && cx + 2 < W - 2) {
+                        p[(baseSy - 1) * W + (cx + 1)] = rgb(255, 250, 224);
+                        blendPixel(p[(baseSy - 2) * W + (cx + 1)], rgb(255, 232, 182), 10u);
+                    }
+                    drawWaterlineMeniscus(p, syArr, syBackArr, cx + 1, std::max(4, int(float(7 + n) * cScale)), cZ, foam, 7u, 1);
+                    break;
+                }
+                case SurfKind::FrostWafer: {
+                    const int i = int(it.idx);
+                    const uint16_t iceEdge = night > 0.45f ? rgb(86, 152, 198)  : rgb(118, 192, 224);
+                    const uint16_t iceFill = night > 0.45f ? rgb(172, 224, 250) : rgb(228, 249, 255);
+                    const uint16_t iceRim  = night > 0.45f ? rgb(228, 248, 255) : rgb(255, 255, 255);
+                    const uint16_t iceSub  = night > 0.45f ? rgb(78, 156, 206)  : rgb(138, 218, 244);
+                    const bool xmasSparkle = (currentHoliday() == HolidayKind::Christmas || currentHoliday() == HolidayKind::NewYear);
+                    const float rawWx = clampf(float(wfBaseX[i]) + fastSin(ambientTime * 0.48f + float(i) * 2.2f) * 10.0f + slosh * 0.55f, 18.0f, float(W - 18));
+                    const float wZ = it.z;
+                    const float wScale = surfacePerspectiveScale(wZ);
+                    const int wx = int(clampf(surfacePerspectiveX(rawWx, wZ), 14.0f, float(W - 14)) + 0.5f);
+                    const int wy = sampleSurfY(wx, wZ);
+                    const int hw = std::max(4, int(float(wfHalfW[i]) * wScale + 0.5f));
+                    blendEllipse(p, wx, wy + std::max(2, int(4.0f * wScale)), std::max(2, hw - 1), 2, iceSub, 7u);
+                    blendEllipse(p, wx, wy + std::max(3, int(5.0f * wScale)), std::max(2, hw / 2), 2, iceSub, 5u);
+                    for (int dx = -hw; dx <= hw; ++dx) {
+                        const int px = wx + dx;
+                        if (px < 1 || px >= W - 1) continue;
+                        const int sy = sampleSurfY(px, wZ);
+                        const int edge = hw - std::abs(dx);
+                        if (sy - 2 >= 0 && edge >= 4) blendPixel(p[(sy - 2) * W + px], iceRim, 13u);
+                        if (sy - 1 >= 0 && edge >= 1) blendPixel(p[(sy - 1) * W + px], edge >= 3 ? iceRim : iceFill, 14u);
+                        if (sy >= 0 && sy < H) blendPixel(p[sy * W + px], edge >= 2 ? iceFill : iceEdge, 14u);
+                        if (sy + 1 < H && edge >= 1) blendPixel(p[(sy + 1) * W + px], iceEdge, 11u);
+                    }
+                    if (wy >= 3 && wx >= 3 && wx < W - 3) {
+                        const uint16_t glint = (xmasSparkle && (i & 1)) ? rgb(255, 240, 174) : rgb(255, 255, 255);
+                        const float tw = 0.5f + 0.5f * fastSin(ambientTime * 3.2f + float(i) * 2.4f);
+                        const unsigned ga = static_cast<unsigned>(clampf(8.0f + tw * 8.0f, 8.0f, 16.0f));
+                        blendPixel(p[(wy - 2) * W + (wx - 2)], glint, ga);
+                        if (ga >= 12u) {
+                            blendPixel(p[(wy - 3) * W + (wx - 2)], glint, ga / 2u);
+                            blendPixel(p[(wy - 2) * W + (wx - 3)], glint, ga / 2u);
+                            blendPixel(p[(wy - 2) * W + (wx - 1)], glint, ga / 2u);
+                        }
+                    }
+                    break;
+                }
+                case SurfKind::SummerLotus: {
+                    static constexpr int summerXs[2] = {92, 262};
+                    const int i = int(it.idx);
+                    const float rawLx = clampf(float(summerXs[i]) + fastSin(ambientTime * 0.9f + float(i) * 2.3f) * 5.0f + slosh * 0.45f, 26.0f, float(W - 26));
+                    drawWaterlineLotus(rawLx, i == 0, night < 0.55f, 0.0f, it.z);
+                    break;
+                }
+                case SurfKind::BloomLotus: {
+                    const float rawLx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
+                    drawWaterlineLotus(rawLx, false, lotusOpenBlend >= 0.35f, lotusWobble, it.z);
+                    break;
+                }
+                case SurfKind::Boat: {
+                    const float bZ = it.z;
+                    const float bScale = surfacePerspectiveScale(bZ);
+                    const int bx = int(clampf(surfacePerspectiveX(boat.x, bZ), 14.0f, float(W - 14)) + 0.5f);
+                    const int rockY = int(fastSin(boat.phase * 1.4f) * (0.9f + boat.rock * 2.2f));
+                    const int hopOff = int(boat.hopY * bScale + 0.5f);
+                    const int surfY = sampleSurfY(bx, bZ);
+                    const int baseBy = std::min(124, std::max(6, surfY - 1 + rockY));
+                    const int by = std::max(4, baseBy - hopOff);
+                    const float boatDir = boat.vx < -0.5f ? -1.0f : 1.0f;
+                    const float rockTilt = fastSin(boat.phase * 1.4f) * (0.05f + boat.rock * 0.16f);
+                    const float hopPitch = clampf(-boat.hopVy * 0.0024f * boatDir, -0.18f, 0.18f);
+                    const float boatAngle = clampf(waterSlopeAngle * 0.85f + rockTilt + hopPitch, -0.32f, 0.32f);
+                    const uint32_t bRefPack = packRgb565(foam) * 5u + 0x01004008u;
+                    const int wakeW = std::max(8, int(float(14 + (hopOff > 2 ? 5 : 0)) * bScale));
+                    if (surfY + 4 < H) {
+                        blendSpanFast(p + (surfY + 4) * W, std::max(2, bx - wakeW), std::min(W - 3, bx + wakeW), bRefPack, 11u);
+                    }
+                    if (surfY + 6 < H) {
+                        const int w2 = std::max(5, int(9.0f * bScale));
+                        blendSpanFast(p + (surfY + 6) * W, std::max(2, bx - w2), std::min(W - 3, bx + w2), packRgb565(foam) * 3u + 0x01004008u, 13u);
+                    }
+                    if (fabsf(boat.vx) > 3.0f && hopOff < 2) {
+                        const int sternX = bx - int(boatDir * 15.0f * bScale);
+                        const int wY = surfY + 2;
+                        if (wY >= 0 && wY + 1 < H && sternX >= 6 && sternX < W - 6) {
+                            const int s0 = std::max(2, std::min(sternX, sternX - int(boatDir * 10.0f * bScale)));
+                            const int s1 = std::min(W - 3, std::max(sternX, sternX - int(boatDir * 10.0f * bScale)));
+                            blendSpanFast(p + wY * W, s0, s1, packRgb565(foam) * 6u + 0x01004008u, 10u);
+                        }
+                    }
+                    drawV4SpriteSurface(p, v4_sprites::paper_boat, bx, by, boatAngle, boat.vx < -0.5f, fRed, fGreen, fBlue, bScale);
+                    if (hopOff <= 2) drawWaterlineMeniscus(p, syArr, syBackArr, bx, std::max(8, int(13.0f * bScale)), bZ, foam, 10u, 1);
+                    break;
+                }
+                case SurfKind::IceFloe: {
+                    const float iceX = clampf(iceFloeX, 64.0f, 226.0f);
+                    const float iZ = it.z;
+                    const float iScale = surfacePerspectiveScale(iZ);
+                    const int ix = int(clampf(surfacePerspectiveX(iceX, iZ), 26.0f, float(W - 26)) + 0.5f);
+                    const int surfY = sampleSurfY(ix, iZ);
+                    const float wob = iceFloeWobble;
+                    const int iy = std::max(6, surfY - std::max(1, int(2.0f * iScale + 0.5f)) +
+                                            int(fastSin(ambientTime * 1.9f) * 0.9f + fastSin(time * 14.0f) * wob * 1.8f));
+                    const float iceAngle = clampf(waterSlopeAngle * 0.72f + fastSin(time * 13.0f) * wob * 0.14f, -0.32f, 0.32f);
+                    const uint16_t keelOuter = night > 0.45f ? rgb(56, 152, 198)  : rgb(104, 212, 238);
+                    const uint16_t keelCore  = night > 0.45f ? rgb(98, 196, 232)  : rgb(166, 238, 252);
+                    const uint16_t keelShade = night > 0.45f ? rgb(34, 108, 156)  : rgb(68, 174, 212);
+                    const int keelRows = std::max(7, int(12.0f * iScale + 0.5f));
+                    for (int r = 1; r <= keelRows; ++r) {
+                        const int py = surfY + r;
+                        if (py < 0 || py >= H) continue;
+                        const int hw = std::max(3, int(float(19 - (r * 13) / keelRows) * iScale));
+                        const int shift = int(fastSin(float(r) * 0.35f + waterWavePhase * 0.6f) * 0.7f - iceAngle * float(r) * 0.9f);
+                        const int x0 = std::max(1, ix + shift - hw);
+                        const int x1 = std::min(W - 2, ix + shift + hw);
+                        const unsigned a = static_cast<unsigned>(clampf(8.5f - float(r) * (6.2f / float(keelRows)), 2.0f, 8.0f));
+                        const int midX = ix + shift - hw / 4;
+                        if (x0 <= midX) blendSpanFast(p + py * W, x0, midX, packRgb565(keelCore) * a + 0x01004008u, 16u - a);
+                        if (midX + 1 <= x1) blendSpanFast(p + py * W, midX + 1, x1, packRgb565(r > keelRows / 2 ? keelShade : keelOuter) * a + 0x01004008u, 16u - a);
+                    }
+                    drawV4SpriteSurface(p, v4_sprites::theme_ice_floe, ix, iy, iceAngle, false, fRed, fGreen, fBlue, iScale);
+                    drawWaterlineMeniscus(p, syArr, syBackArr, ix, std::max(12, int(20.0f * iScale)), iZ, foam, 11u, 1);
+                    break;
+                }
+                case SurfKind::AutumnLeaf: {
+                    const auto &lf = autumnLeaves[it.idx];
+                    const float lfZ = it.z;
+                    const float lfScale = surfacePerspectiveScale(lfZ);
+                    const int lx = int(surfacePerspectiveX(lf.x, lfZ) + 0.5f);
+                    if (lx < 7 || lx >= W - 7) break;
+                    const int ly = std::max(4, std::min(H - 20, sampleSurfY(lx, lfZ) + int(fastSin(lf.phase) * 0.9f)));
+                    const uint16_t ink  = applyTint(rgb(54, 42, 62), fRed, fGreen, fBlue);
+                    const uint16_t lCol = lf.hue == 0 ? applyTint(rgb(234, 86, 62), fRed, fGreen, fBlue)
+                                                      : applyTint(rgb(248, 198, 68), fRed, fGreen, fBlue);
+                    const uint16_t lHi  = lf.hue == 0 ? applyTint(rgb(255, 162, 108), fRed, fGreen, fBlue)
+                                                      : applyTint(rgb(255, 240, 148), fRed, fGreen, fBlue);
+                    const uint16_t lSh  = lf.hue == 0 ? applyTint(rgb(184, 54, 44), fRed, fGreen, fBlue)
+                                                      : applyTint(rgb(208, 150, 42), fRed, fGreen, fBlue);
+                    blendEllipse(p, lx, ly + 3, std::max(4, int(6.0f * lfScale)), 1, lCol, 4u);
+                    const auto setPx = [&](int px, int py, uint16_t col) {
+                        if (px >= 0 && px < W && py >= 0 && py < H) p[py * W + px] = col;
+                    };
+                    if (lf.hue == 0) {
+                        const int wing = std::max(3, int(4.0f * lfScale + 0.5f));
+                        ellipse(p, lx, ly, wing, 2, ink);
+                        ellipse(p, lx - wing, ly, 2, 1, ink);
+                        ellipse(p, lx + wing, ly, 2, 1, ink);
+                        ellipse(p, lx, ly - 2, 2, 1, ink);
+                        ellipse(p, lx, ly, std::max(2, wing - 1), 1, lCol);
+                        setPx(lx - wing, ly, lCol); setPx(lx - wing + 1, ly - 1, lHi);
+                        setPx(lx + wing, ly, lSh);  setPx(lx + wing - 1, ly - 1, lCol);
+                        setPx(lx, ly - 2, lHi);  setPx(lx - 1, ly - 1, lHi); setPx(lx, ly, lHi);
+                        setPx(lx + wing + 1, ly + 1, ink); setPx(lx + wing + 2, ly + 1, lSh);
+                    } else {
+                        const int spW = std::max(2, int(3.0f * lfScale + 0.4f));
+                        ellipse(p, lx - 2, ly - 1, spW, 2, ink);
+                        ellipse(p, lx + 2, ly - 1, spW, 2, ink);
+                        ellipse(p, lx, ly + 1, spW, 1, ink);
+                        ellipse(p, lx - 2, ly - 1, std::max(1, spW - 1), 1, lHi);
+                        ellipse(p, lx + 2, ly - 1, std::max(1, spW - 1), 1, lCol);
+                        setPx(lx, ly, lSh); setPx(lx - 1, ly, lCol); setPx(lx + 1, ly, lSh);
+                        blendPixel(p[std::max(0, ly - 2) * W + lx], foam, 11u);
+                        setPx(lx, ly + 2, ink); setPx(lx + 1, ly + 3, lSh);
+                    }
+                    drawWaterlineMeniscus(p, syArr, syBackArr, lx, std::max(4, int(6.0f * lfScale)), lfZ, foam, 7u, 1);
+                    break;
                 }
             }
-            drawV4SpriteSurface(p, v4_sprites::paper_boat, bx, by, boatAngle, boat.vx < -0.5f, fRed, fGreen, fBlue, bScale);
-            if (hopOff <= 2) drawWaterlineMeniscus(p, syArr, syBackArr, bx, std::max(8, int(13.0f * bScale)), bZ, foam, 10u, 1);
         }
-        // v10.0 Golden-Hour Water-Skimming Pastel Dragonfly!
+        // v10.0 Golden-Hour Water-Skimming Pastel Dragonfly gliding gracefully above all floaters!
         if (dfly.active) {
             const int dx = int(dfly.x + 0.5f);
             const int dy = int(dfly.y + 0.5f);
@@ -6797,81 +6901,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 p[dy * W + dx + dir * 4] = rgb(255, 255, 255);
             }
         }
-        // (E) v8.0/v29.4 Interactive Aurora Flat-Topped Arctic Ice Floe Slab: glides backward into 3D depth with keel inertia!
-        if (tankTheme == TankTheme::Aurora) {
-            const float iceX = clampf(iceFloeX, 64.0f, 226.0f);
-            const float iZ = iceFloeZ;
-            const float iScale = surfacePerspectiveScale(iZ);
-            const int ix = int(clampf(surfacePerspectiveX(iceX, iZ), 26.0f, float(W - 26)) + 0.5f);
-            const int surfY = sampleSurfY(ix, iZ);
-            const float wob = iceFloeWobble;
-            const int iy = std::max(6, surfY - std::max(1, int(2.0f * iScale + 0.5f)) +
-                                    int(fastSin(ambientTime * 1.9f) * 0.9f + fastSin(time * 14.0f) * wob * 1.8f));
-            const float iceAngle = clampf(waterSlopeAngle * 0.72f + fastSin(time * 13.0f) * wob * 0.14f, -0.32f, 0.32f);
-            // Wide translucent faceted cyan-teal submerged underwater ice shelf scaling cleanly with 3D depth!
-            const uint16_t keelOuter = night > 0.45f ? rgb(56, 152, 198)  : rgb(104, 212, 238);
-            const uint16_t keelCore  = night > 0.45f ? rgb(98, 196, 232)  : rgb(166, 238, 252);
-            const uint16_t keelShade = night > 0.45f ? rgb(34, 108, 156)  : rgb(68, 174, 212);
-            const int keelRows = std::max(7, int(12.0f * iScale + 0.5f));
-            for (int r = 1; r <= keelRows; ++r) {
-                const int py = surfY + r;
-                if (py < 0 || py >= H) continue;
-                const int hw = std::max(3, int(float(19 - (r * 13) / keelRows) * iScale));
-                const int shift = int(fastSin(float(r) * 0.35f + waterWavePhase * 0.6f) * 0.7f - iceAngle * float(r) * 0.9f);
-                const int x0 = std::max(1, ix + shift - hw);
-                const int x1 = std::min(W - 2, ix + shift + hw);
-                const unsigned a = static_cast<unsigned>(clampf(8.5f - float(r) * (6.2f / float(keelRows)), 2.0f, 8.0f));
-                const int midX = ix + shift - hw / 4;
-                if (x0 <= midX) blendSpanFast(p + py * W, x0, midX, packRgb565(keelCore) * a + 0x01004008u, 16u - a);
-                if (midX + 1 <= x1) blendSpanFast(p + py * W, midX + 1, x1, packRgb565(r > keelRows / 2 ? keelShade : keelOuter) * a + 0x01004008u, 16u - a);
-            }
-            drawV4SpriteSurface(p, v4_sprites::theme_ice_floe, ix, iy, iceAngle, false, fRed, fGreen, fBlue, iScale);
-            // Crisp icy foam collar wrapping right along the ice floe's true 3D depth waterline!
-            drawWaterlineMeniscus(p, syArr, syBackArr, ix, std::max(12, int(20.0f * iScale)), iZ, foam, 11u, 1);
-        }
-        // (F) v18.0/v29.4 Autumn Floating Crayon 5-Point Red Maple & Fan-Shaped Golden Ginkgo Leaves gliding in 3D depth!
-        for (const auto &lf : autumnLeaves) {
-            if (!lf.active) continue;
-            const float lfZ = clampf(floaterZ + (lf.hue ? 0.08f : -0.07f), 0.05f, 0.96f);
-            const float lfScale = surfacePerspectiveScale(lfZ);
-            const int lx = int(surfacePerspectiveX(lf.x, lfZ) + 0.5f);
-            if (lx < 7 || lx >= W - 7) continue;
-            const int ly = std::max(4, std::min(H - 20, sampleSurfY(lx, lfZ) + int(fastSin(lf.phase) * 0.9f)));
-            const uint16_t ink  = applyTint(rgb(54, 42, 62), fRed, fGreen, fBlue);
-            const uint16_t lCol = lf.hue == 0 ? applyTint(rgb(234, 86, 62), fRed, fGreen, fBlue)
-                                              : applyTint(rgb(248, 198, 68), fRed, fGreen, fBlue);
-            const uint16_t lHi  = lf.hue == 0 ? applyTint(rgb(255, 162, 108), fRed, fGreen, fBlue)
-                                              : applyTint(rgb(255, 240, 148), fRed, fGreen, fBlue);
-            const uint16_t lSh  = lf.hue == 0 ? applyTint(rgb(184, 54, 44), fRed, fGreen, fBlue)
-                                              : applyTint(rgb(208, 150, 42), fRed, fGreen, fBlue);
-            blendEllipse(p, lx, ly + 3, std::max(4, int(6.0f * lfScale)), 1, lCol, 4u);
-            const auto setPx = [&](int px, int py, uint16_t col) {
-                if (px >= 0 && px < W && py >= 0 && py < H) p[py * W + px] = col;
-            };
-            if (lf.hue == 0) {
-                const int wing = std::max(3, int(4.0f * lfScale + 0.5f));
-                ellipse(p, lx, ly, wing, 2, ink);
-                ellipse(p, lx - wing, ly, 2, 1, ink);
-                ellipse(p, lx + wing, ly, 2, 1, ink);
-                ellipse(p, lx, ly - 2, 2, 1, ink);
-                ellipse(p, lx, ly, std::max(2, wing - 1), 1, lCol);
-                setPx(lx - wing, ly, lCol); setPx(lx - wing + 1, ly - 1, lHi);
-                setPx(lx + wing, ly, lSh);  setPx(lx + wing - 1, ly - 1, lCol);
-                setPx(lx, ly - 2, lHi);  setPx(lx - 1, ly - 1, lHi); setPx(lx, ly, lHi);
-                setPx(lx + wing + 1, ly + 1, ink); setPx(lx + wing + 2, ly + 1, lSh);
-            } else {
-                const int spW = std::max(2, int(3.0f * lfScale + 0.4f));
-                ellipse(p, lx - 2, ly - 1, spW, 2, ink);
-                ellipse(p, lx + 2, ly - 1, spW, 2, ink);
-                ellipse(p, lx, ly + 1, spW, 1, ink);
-                ellipse(p, lx - 2, ly - 1, std::max(1, spW - 1), 1, lHi);
-                ellipse(p, lx + 2, ly - 1, std::max(1, spW - 1), 1, lCol);
-                setPx(lx, ly, lSh); setPx(lx - 1, ly, lCol); setPx(lx + 1, ly, lSh);
-                blendPixel(p[std::max(0, ly - 2) * W + lx], foam, 11u);
-                setPx(lx, ly + 2, ink); setPx(lx + 1, ly + 3, lSh);
-            }
-            drawWaterlineMeniscus(p, syArr, syBackArr, lx, std::max(4, int(6.0f * lfScale)), lfZ, foam, 7u, 1);
-        }
         // v29.4 Foreground Glass Waterline Rim Pass: when leaning backward opens the 3D water plane,
         // softly glaze the front-glass lip (syArr) IN FRONT of any distant receding floater's submerged keel/stem!
         if (openAmt > 0.14f) {
@@ -6888,9 +6917,11 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             for (int sw = 0; sw < 10; ++sw) {
                 const int sx = (18 + sw * 31 + int(fastSin(ambientTime * 0.55f + float(sw) * 1.4f) * 14.0f) + W) % W;
                 const int sy = 28 + ((sw * 29 + int(ambientTime * (5.5f + float(sw % 3) * 1.6f))) % 148);
+                const int minSy = std::max(28, int(syArr[std::max(0, std::min(159, sx >> 1))]) + 4);
+                if (sy < minSy) continue;
                 const unsigned sa = night > 0.45f ? 7u : 5u;
                 blendPixel(p[sy * W + sx], snowCol, sa + 3u);
-                if (sx > 1 && sx < W - 2 && sy > 26 && sy < H - 4) {
+                if (sx > 1 && sx < W - 2 && sy > minSy && sy < H - 4) {
                     blendPixel(p[sy * W + (sx - 1)], snowCol, sa);
                     blendPixel(p[sy * W + (sx + 1)], snowCol, sa);
                     blendPixel(p[(sy - 1) * W + sx], snowCol, sa);
@@ -6906,13 +6937,14 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 drawBubble(p, bpx, bpy, 4, night);
             }
         }
-        // Short-lived glossy bubbles rise from the sand when the tank is shaken.
+        // Short-lived glossy bubbles rise from the sand when the tank is shaken (clipped cleanly below live waterline!).
         if (disturbance > .02f) {
             for (int i = 0; i < 14; ++i) {
                 const float age = 1 - disturbance;
                 const int x = 25 + (i * 71) % 259 + static_cast<int>(slosh);
                 const int y = 203 - (i % 4) * 6 - static_cast<int>(age * (49 + i * 2));
-                drawBubble(p, x, y, 2 + i % 3, night);
+                const int minY = std::max(22, int(syArr[std::max(0, std::min(159, x >> 1))]) + 3);
+                if (x >= 4 && x < W - 4 && y >= minY) drawBubble(p, x, y, 2 + i % 3, night);
             }
         }
     }
@@ -6957,7 +6989,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const float spd = 0.24f + float(bm % 3) * 0.08f;
             const int bx = (28 + bm * 52 + ultraFgPx + int(fastSin(ambientTime * spd + float(bm) * 1.9f) * 14.0f + slosh * 0.42f) + W * 2) % (W - 24) + 12;
             const int by = 48 + ((bm * 31 + int(fmodf(ambientTime * (1.8f + float(bm & 1) * 0.8f), 138.0f))) % 138) + ultraFgPy;
-            if (by < 34 || by > 202) continue;
+            const int minBy = std::max(34, int(waterSurfaceYAt(float(bx))) + 5);
+            if (by < minBy || by > 202) continue;
             const float pulse = 0.45f + 0.55f * fastSin(ambientTime * (1.2f + float(bm) * 0.25f) + float(bm) * 2.1f);
             const unsigned ba = static_cast<unsigned>(clampf((3.2f + pulse * 2.4f) * (night > 0.45f ? 0.85f : 1.0f), 1.0f, 5.0f));
             blendEllipse(p, bx, by, 2 + (bm & 1), 2, bokehCol, ba);

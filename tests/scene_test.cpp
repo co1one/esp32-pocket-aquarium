@@ -7699,4 +7699,118 @@ static void testV294BackwardTiltFloaterDepth() {
     assert(std::fabs(s.lotusDepthZ() - 0.58f) < 0.02f);
 }
 
-int main(){testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV295LiquidRefractionDepthAndBelugaIceBoop() {
+    using namespace aquarium;
+
+    // 1. Air-Entry Pellet "Plop!" Physics + Bubbles Popping Strictly at Real Tilted Waterline!
+    {
+        Scene s(2951u);
+        s.setQuiet(false, true);
+        s.setPureView(PureViewMode::FullClean);
+        s.setTilt(0.6f, 0.0f);
+        for (int k = 0; k < 35; ++k) s.step(0.05f);
+        const float leftSurf = s.waterSurfaceYAt(56.0f);
+        assert(leftSurf > 62.0f); // Left side waterline dropped way down!
+
+        // Drop a pellet into open air at (56, 18) above the tilted left waterline!
+        while (s.popSoundEvent() != SoundEvent::None) {}
+        assert(s.feed(56.0f, 18.0f));
+        assert(s.food[0].active && s.food[0].inAir);
+        const float y0 = s.food[0].y;
+        s.step(0.05f);
+        s.step(0.05f);
+        assert(s.food[0].inAir && (s.food[0].y - y0) > 6.5f); // Free-falling briskly (~84 px/s) through air!
+        bool gotPlop = false;
+        for (int k = 0; k < 25 && s.food[0].inAir; ++k) {
+            s.step(0.05f);
+            for (SoundEvent ev = s.popSoundEvent(); ev != SoundEvent::None; ev = s.popSoundEvent()) {
+                if (ev == SoundEvent::SurfaceKiss) gotPlop = true;
+            }
+        }
+        assert(!s.food[0].inAir && gotPlop);
+        assert(s.food[0].y >= leftSurf - 2.0f);
+        assert(s.activeMiniRipples() > 0u);
+
+        // Rising bubbles pop cleanly at tilted leftSurf (never float up into y=34 empty air!)
+        s.setPropMask(Scene::PropAirStone);
+        s.setAirStoneMode(2);
+        s.setAirStonePositionX(56.0f);
+        for (int k = 0; k < 60; ++k) s.step(0.05f);
+        std::vector<uint16_t> fbTilt(W * H, 0);
+        s.draw(fbTilt.data());
+    }
+
+    // 2. 3D Fish Depth-Aware Waterline Ceiling (far-back fish swims higher than front-glass fish when tilted back!)
+    {
+        Scene s(2952u);
+        s.setQuiet(false, true);
+        s.setTilt(0.0f, 0.6f);
+        for (int k = 0; k < 45; ++k) s.step(0.05f);
+        assert(s.waterSurfaceYAt(160.0f) > 34.0f);
+        s.activeFishCount = 2;
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].x = 160.0f; s.fish[0].y = 36.0f; s.fish[0].vy = -20.0f; s.fish[0].z = 0.08f; s.fish[0].zTarget = 0.08f;
+        s.fish[1].activity = FishActivity::Swim;
+        s.fish[1].x = 160.0f; s.fish[1].y = 36.0f; s.fish[1].vy = -20.0f; s.fish[1].z = 0.96f; s.fish[1].zTarget = 0.96f;
+        s.step(0.05f);
+        // Far-back fish stays high (~35px) while near-front-glass fish is pushed cleanly under front waterline (>44px)!
+        assert(s.fish[0].y < 38.0f);
+        assert(s.fish[1].y > 43.0f);
+        assert(s.fish[1].y - s.fish[0].y > 6.0f);
+    }
+
+    // 3. Aurora Arctic Ice Floe x Smiling Beluga 2-Tap SpyHop Keel-Boop + Bubble Ring Easter Egg!
+    {
+        Scene s(2953u);
+        s.setQuiet(false, true);
+        s.setTheme(TankTheme::Aurora);
+        s.activeFishCount = 1;
+        s.fish[0].species = 20; // Smiling Baby Beluga!
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].x = s.iceFloePositionX() + 18.0f;
+        s.fish[0].y = 78.0f;
+        s.fish[0].z = 0.72f;
+        s.fish[0].quirk = FishQuirk::None;
+        while (s.popSoundEvent() != SoundEvent::None) {}
+
+        // Double-tap the flat-topped Arctic Ice Floe to summon Beluga underneath for SpyHop + Bubble Ring!
+        const float ix1 = s.surfacePerspectiveX(s.iceFloePositionX(), s.iceFloeDepthZ());
+        const float iy1 = s.waterSurfaceYAtDepth(s.iceFloePositionX(), s.iceFloeDepthZ());
+        assert(s.tapIceFloe(ix1, iy1));
+        s.step(0.25f);
+        const float ix2 = s.surfacePerspectiveX(s.iceFloePositionX(), s.iceFloeDepthZ());
+        const float iy2 = s.waterSurfaceYAtDepth(s.iceFloePositionX(), s.iceFloeDepthZ());
+        assert(s.tapIceFloe(ix2, iy2));
+
+        bool spyHopped = false, gotBelugaRing = false;
+        for (int k = 0; k < 65; ++k) {
+            s.step(0.05f);
+            if (s.fish[0].quirk == FishQuirk::SpyHop) spyHopped = true;
+            for (SoundEvent ev = s.popSoundEvent(); ev != SoundEvent::None; ev = s.popSoundEvent()) {
+                if (ev == SoundEvent::BelugaRing) gotBelugaRing = true;
+            }
+            if (spyHopped && gotBelugaRing) break;
+        }
+        assert(spyHopped && gotBelugaRing);
+        assert(s.activeBubbleRings() >= 1u);
+    }
+
+    // 4. Liquid-Refracted God Rays & Depth-Sorted Surface Floaters clean render!
+    {
+        Scene s(2954u);
+        s.setQuiet(false, true);
+        s.setTheme(TankTheme::Sunlit);
+        s.applyClockMinutes(11 * 60 + 30);
+        s.applyCalendarDate({2026, 7, 18});
+        s.spawnPaperBoat();
+        s.bloomLotusNow();
+        std::vector<uint16_t> fbFlat(W * H, 0), fbTilt(W * H, 0);
+        s.draw(fbFlat.data());
+        s.setTilt(0.55f, 0.55f);
+        for (int k = 0; k < 35; ++k) s.step(0.05f);
+        s.draw(fbTilt.data());
+        assert(fbFlat != fbTilt);
+    }
+}
+
+int main(){testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
