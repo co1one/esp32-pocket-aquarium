@@ -1,4 +1,10 @@
-// Convert the source RGBA artwork into compact RGB565 + 4-bit-alpha arrays.
+// Convert the source RGBA artwork into compact RGB565 + 4-bit-alpha + 12-bit 2D-SDF 3D Normal/Thickness arrays.
+// Bit layout per uint32_t pixel (0 extra Flash, 0 extra RAM!):
+//   bits  0..15: RGB565 color
+//   bits 16..19: 4-bit alpha (0..15); transparent pixels are strictly 0x00000000u
+//   bits 20..23: 4-bit signed 3D surface normal nx (encoded 0..14 -> -7..+7, +x = head/right)
+//   bits 24..27: 4-bit signed 3D surface normal ny (encoded 0..14 -> -7..+7, -y = dorsal top, +y = belly)
+//   bits 28..31: 4-bit SDF body thickness h (0..15: 0..3 = thin veil fins/rim, 11..15 = plump belly dome)
 // Requires ImageMagick `convert`; generated data is compiled into ESP32 flash.
 const { execFileSync } = require('node:child_process');
 const { writeFileSync } = require('node:fs');
@@ -53,13 +59,144 @@ for (const [name, displayHeight] of fish) {
     throw new Error(`Unexpected RGBA size for ${name}: ${rgba.length}`);
   }
   out.push(`constexpr uint32_t ${name.replaceAll('-', '_')}Pixels[] = {`);
+  const nPix = width * sourceHeight;
+  const alphas = new Uint8Array(nPix);
+  for (let i = 0; i < nPix; ++i) {
+    alphas[i] = Math.round(rgba[i * 4 + 3] * 15 / 255);
+  }
+  // Exact 2D Euclidean Distance Field (SDF) from silhouette boundary for plump clay-3D dome normals!
+  const boundaryX = [];
+  const boundaryY = [];
+  for (let y = -1; y <= sourceHeight; ++y) {
+    for (let x = -1; x <= width; ++x) {
+      if (x < 0 || x >= width || y < 0 || y >= sourceHeight) {
+        if ((x === -1 || x === width) && (y >= 0 && y < sourceHeight)) {
+          if (alphas[y * width + (x < 0 ? 0 : width - 1)] >= 2) { boundaryX.push(x); boundaryY.push(y); }
+        } else if ((y === -1 || y === sourceHeight) && (x >= 0 && x < width)) {
+          if (alphas[(y < 0 ? 0 : sourceHeight - 1) * width + x] >= 2) { boundaryX.push(x); boundaryY.push(y); }
+        }
+        continue;
+      }
+      if (alphas[y * width + x] <= 1) {
+        let touchesOpaque = false;
+        for (let oy = -1; oy <= 1 && !touchesOpaque; ++oy) {
+          const ny = y + oy;
+          if (ny < 0 || ny >= sourceHeight) continue;
+          for (let ox = -1; ox <= 1; ++ox) {
+            const nx = x + ox;
+            if (nx >= 0 && nx < width && alphas[ny * width + nx] >= 2) { touchesOpaque = true; break; }
+          }
+        }
+        if (touchesOpaque) { boundaryX.push(x); boundaryY.push(y); }
+      }
+    }
+  }
+  const dist = new Float32Array(nPix);
+  const bLen = boundaryX.length;
+  for (let y = 0; y < sourceHeight; ++y) {
+    for (let x = 0; x < width; ++x) {
+      const idx = y * width + x;
+      if (alphas[idx] <= 1) { dist[idx] = 0; continue; }
+      let bestD2 = 1e9;
+      for (let b = 0; b < bLen; ++b) {
+        const dx = x - boundaryX[b];
+        const dy = y - boundaryY[b];
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) bestD2 = d2;
+      }
+      dist[idx] = Math.sqrt(bestD2);
+    }
+  }
+  // 2 passes of 3x3 Gaussian blur inside silhouette for silky organic clay-like 3D curvature (no ridge creases!)
+  let curD = dist;
+  for (let pass = 0; pass < 2; ++pass) {
+    const nextD = new Float32Array(nPix);
+    for (let y = 0; y < sourceHeight; ++y) {
+      for (let x = 0; x < width; ++x) {
+        const idx = y * width + x;
+        if (alphas[idx] === 0) { nextD[idx] = 0; continue; }
+        let sum = 0, wSum = 0;
+        for (let oy = -1; oy <= 1; ++oy) {
+          const ny = y + oy;
+          const wy = oy === 0 ? 2 : 1;
+          for (let ox = -1; ox <= 1; ++ox) {
+            const nx = x + ox;
+            const wt = wy * (ox === 0 ? 2 : 1);
+            const v = (nx >= 0 && nx < width && ny >= 0 && ny < sourceHeight) ? curD[ny * width + nx] : 0;
+            sum += v * wt;
+            wSum += wt;
+          }
+        }
+        nextD[idx] = sum / wSum;
+      }
+    }
+    curD = nextD;
+  }
+  let maxD = 1.0;
+  for (let i = 0; i < nPix; ++i) if (curD[i] > maxD) maxD = curD[i];
+  // Locate core plump torso centroid & half-extents (weighted by core pixels smoothD >= 0.45*maxD)
+  let sumX = 0, sumY = 0, sumW = 0;
+  let minCX = width, maxCX = 0, minCY = sourceHeight, maxCY = 0;
+  for (let y = 0; y < sourceHeight; ++y) {
+    for (let x = 0; x < width; ++x) {
+      const d = curD[y * width + x];
+      if (d >= maxD * 0.42) {
+        const w = d * d;
+        sumX += x * w; sumY += y * w; sumW += w;
+        if (x < minCX) minCX = x;
+        if (x > maxCX) maxCX = x;
+        if (y < minCY) minCY = y;
+        if (y > maxCY) maxCY = y;
+      }
+    }
+  }
+  const coreCX = sumW > 0 ? (sumX / sumW) : width * 0.5;
+  const coreCY = sumW > 0 ? (sumY / sumW) : sourceHeight * 0.5;
+  const coreRX = Math.max(4.0, (maxCX - minCX) * 0.55 + maxD * 0.55);
+  const coreRY = Math.max(4.0, (maxCY - minCY) * 0.55 + maxD * 0.55);
+
+  const hField = new Float32Array(nPix);
+  for (let i = 0; i < nPix; ++i) {
+    if (alphas[i] === 0) { hField[i] = 0; continue; }
+    const r = Math.min(1.0, Math.max(0.0, curD[i] / maxD));
+    hField[i] = Math.sqrt(Math.max(0.0, 2.0 * r - r * r)) * maxD * 0.88;
+  }
+
+  const clampI = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const values = [];
-  for (let i = 0; i < rgba.length; i += 4) {
-    const red = Math.round(rgba[i] * 31 / 255);
-    const green = Math.round(rgba[i + 1] * 63 / 255);
-    const blue = Math.round(rgba[i + 2] * 31 / 255);
-    const alpha = Math.round(rgba[i + 3] * 15 / 255);
-    values.push('0x' + ((alpha << 16) | (red << 11) | (green << 5) | blue).toString(16).padStart(6, '0'));
+  for (let y = 0; y < sourceHeight; ++y) {
+    for (let x = 0; x < width; ++x) {
+      const idx = y * width + x;
+      const alpha = alphas[idx];
+      if (alpha === 0) {
+        values.push('0x00000000u');
+        continue;
+      }
+      const red = Math.round(rgba[idx * 4] * 31 / 255);
+      const green = Math.round(rgba[idx * 4 + 1] * 63 / 255);
+      const blue = Math.round(rgba[idx * 4 + 2] * 31 / 255);
+      const sampleH = (sx, sy) => (sx >= 0 && sx < width && sy >= 0 && sy < sourceHeight) ? hField[sy * width + sx] : 0;
+      const gx = ((sampleH(x + 1, y - 1) + 2 * sampleH(x + 1, y) + sampleH(x + 1, y + 1)) -
+                  (sampleH(x - 1, y - 1) + 2 * sampleH(x - 1, y) + sampleH(x - 1, y + 1))) * 0.125;
+      const gy = ((sampleH(x - 1, y + 1) + 2 * sampleH(x, y + 1) + sampleH(x + 1, y + 1)) -
+                  (sampleH(x - 1, y - 1) + 2 * sampleH(x, y - 1) + sampleH(x + 1, y - 1))) * 0.125;
+      const r = Math.min(1.0, Math.max(0.0, curD[idx] / maxD));
+      const snx = -gx * 0.78;
+      const sny = -gy * 0.78;
+      const mnx = Math.max(-0.88, Math.min(0.88, (x - coreCX) / coreRX));
+      const mny = Math.max(-0.92, Math.min(0.92, (y - coreCY) / coreRY));
+      const mW = 0.26 + 0.34 * r;
+      let nx = snx * (1.0 - mW) + mnx * mW * 1.12;
+      let ny = sny * (1.0 - mW) + mny * mW * 1.24;
+      let nz = Math.max(0.24, 1.05 - 0.36 * (nx * nx + ny * ny));
+      const invLen = 1.0 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+      nx *= invLen; ny *= invLen;
+      const qnX = clampI(Math.round(nx * 7.0) + 7, 0, 14);
+      const qnY = clampI(Math.round(ny * 7.0) + 7, 0, 14);
+      const qH  = clampI(Math.round(r * 15.0), 0, 15);
+      const packed = (((qH << 28) | (qnY << 24) | (qnX << 20) | (alpha << 16) | (red << 11) | (green << 5) | blue) >>> 0);
+      values.push('0x' + packed.toString(16).padStart(8, '0') + 'u');
+    }
   }
   for (let i = 0; i < values.length; i += 10) {
     out.push('    ' + values.slice(i, i + 10).join(', ') + ',');

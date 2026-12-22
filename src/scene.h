@@ -245,9 +245,11 @@ struct Fish {
     bool quirkMidFired = false;  // Tracks one-shot midpoint cues (burp bubble, yawn bubble, bubble pop)
     float z = 0.52f;             // Continuous 3D depth in [0.0=far back .. 1.0=front glass]
     float zTarget = 0.52f;       // Smooth target 3D depth for organic weaving between foliage layers
+    float zVel = 0.0f;           // v30.0 Smooth Z-axis cruising velocity for 3D keystone perspective warp
     float nextZChange = 3.5f;    // Countdown until next gentle 3D depth cruise change
     float morningYawnAt = 0.0f;  // v24.0 Staggered morning wake-up yawn & stretch ritual timestamp
     uint8_t trickVariant = 0;    // v25.2 Per-trick direction/style variant (0=up/CW, 1=down/CCW)
+    int8_t turnSide = 1;         // v30.0 +1=near-turn toward front glass (3/4 face), -1=far-turn into deep tank
     float trickAnchorZ = 0.52f;  // Starting Z-depth anchor for 3D horizontal left-right twirls
     float trickStartDir = 1.0f;  // Locked initial heading (+1/-1) during left-right horizontal turns
 };
@@ -405,7 +407,7 @@ public:
     float lotusDepthZ() const { return lotusZ; }
     float parallaxOffsetX() const { return parallaxX; }
     float parallaxOffsetY() const { return parallaxY; }
-    static float fishDepthScale(float z) { return 0.70f + 0.50f * (z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z)); }
+    static float fishDepthScale(float z) { return 0.68f + 0.54f * (z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z)); }
     bool crabScavenging() const { return crabTargetFood >= 0; }
     bool triggerGlassPeek(int fishIdx = -1);
     bool triggerFishLoopRoll(int fishIdx = -1);

@@ -4149,7 +4149,10 @@ void Scene::step(float dt) {
             }
         }
         const float zRate = (time < f.glassPeekUntil || f.quirk == FishQuirk::PlantWeave || f.quirk == FishQuirk::HeadPet) ? 2.4f : 1.38f;
+        const float prevZ = f.z;
         f.z = clampf(f.z + (f.zTarget - f.z) * std::min(1.0f, dt * zRate), 0.0f, 1.0f);
+        const float rawZVel = (dt > 0.001f) ? clampf((f.z - prevZ) / dt, -1.2f, 1.2f) : 0.0f;
+        f.zVel += (rawZVel - f.zVel) * std::min(1.0f, dt * 6.5f);
 
         // v25.0 Spring-Damped Foliage Physics + Brushed-Leaf Oxygen Micro-Bubbles!
         if (fabsf(f.vx) > 4.0f) {
@@ -4278,6 +4281,11 @@ void Scene::step(float dt) {
         if (wantTurn) {
             const float prevFacing = f.facing;
             const float targetFace = f.vx >= 0.0f ? 1.0f : -1.0f;
+            if (fabsf(prevFacing) > 0.88f && (prevFacing * targetFace < 0.0f)) {
+                // v30.0 Pick coherent 3D turn arc direction (+1 = toward front glass showing 3/4 face, -1 = toward back)
+                v13Rng = v13Rng * 1664525u + 1013904223u;
+                f.turnSide = (f.z < 0.35f) ? 1 : (f.z > 0.82f ? -1 : ((((v13Rng >> 16) % 5u) < 3u) ? 1 : -1));
+            }
             const float stepFace = dt * 7.2f;
             if (f.facing < targetFace) f.facing = std::min(targetFace, f.facing + stepFace);
             else if (f.facing > targetFace) f.facing = std::max(targetFace, f.facing - stepFace);
@@ -4287,10 +4295,10 @@ void Scene::step(float dt) {
                 f.phase += 0.85f;
                 f.swimEffort = std::max(f.swimEffort, 0.72f);
                 if (f.quirk == FishQuirk::None && !target && time >= f.glassPeekUntil) {
-                    // v29.9 Graceful 3D diagonal depth sweep on turnaround (isolated v13Rng -> 100% deterministic tests!)
+                    // v29.9/v30.0 Graceful 3D diagonal depth sweep matched to turnSide (isolated v13Rng!)
                     v13Rng = v13Rng * 1664525u + 1013904223u;
                     const float zDelta = 0.24f + float((v13Rng >> 16) % 24u) * 0.01f;
-                    const bool goCloser = (f.z < 0.42f) ? true : (f.z > 0.76f ? false : (((v13Rng >> 24) & 1u) != 0u));
+                    const bool goCloser = (f.z < 0.35f) ? true : (f.z > 0.80f ? false : (f.turnSide > 0));
                     f.zTarget = clampf(f.z + (goCloser ? zDelta : -zDelta), 0.10f, 0.94f);
                 }
                 if (fabsf(desired) > 18.0f && (random() % 2 == 0)) {
