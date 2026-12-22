@@ -2,7 +2,11 @@
 
 本项目按实机迭代打标，每版均经主机 ASan/UBSan 全套单元测试、SDL2 桌面冒烟、ESP32-S3 零警告编译及实机串口/画面验证。完整逐次工程笔记见 [PROGRESS.md](PROGRESS.md)。
 
-## v31.x — 真 3D 实时立体游鱼引擎、双写实海洋鲸鱼与月影/灯笼鱼打磨
+## v31.x — 兼顾手绘萌态与 3D 立体感、浑圆 3D 球形河豚、双写实鲸鱼与静水碎银月影
+- **`v31.1-cute-3d-relief-shatter-moon`**：
+  - **方案 A · 「静水圆月，浪起碎银」（正宗水中月倒影）**（[scene_interact.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/scene_interact.hpp)、[scene_world.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/scene_world.hpp)）：彻底锚定月轮圆心 `(258, 48)`（零随浪平移、零上下坠落）；水面静止时呈现边缘柔润、纹丝不动的静谧圆月与极轻柔微澜（彻底去除静止果冻抖动）；晃缸、倾斜起浪、轻点或划水时，`waveEnergy` 驱动圆月**原地化散成闪烁横向碎银水纹**，浪平后重新聚圆；下方银鳞紧贴月轮正下方按每条独立贴合实时倾斜水面裁剪，绝不再被推离月轮或渗入空气区。
+  - **100% 保留手绘蜡笔萌态 + 强化 3D 菲涅尔立体雕塑光影（全 22 种鱼）**（[scene_world.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/scene_world.hpp)、[fish_3d.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/fish_3d.hpp)）：全 22 种常游萌宠全面回归 44×44 高清手绘蜡笔原图（完整保留斗鱼水彩褶皱纱鳍、孔雀鱼彩绘马赛克尾、金鱼圆润双叉纱尾、小白鲸弯嘴腮红与全部动态萌眼），同时升级 `blendSrcPixelSDF3D` 接入**真 3D 上缘菲涅尔轮廓光（Fresnel Rim）**、昼夜双模式饱满明暗核影与湿润穹顶高光、随 `yaw3D` 转身滑动的 3D 受光角、按物种标定厚度的 **3D 椭球防压扁转身（`0.60–0.88×`）**与球面经度卷曲、更可爱的 3/4 转身对侧亮眼腮红，以及 **Q16 定点增量 + 32 档尾波 LUT 无畸变刚体斜游旋转**（斜上游彻底零拉扯且保持灵动摆尾）。
+  - **全 360° 浑圆可爱 3D 球形气鼓鼓河豚（彻底根治转身“扁脸”）**（[fish_3d.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/fish_3d.hpp)）：河豚受击膨胀（`puffAmt > 0.22`）时切换为数学级浑圆的 **3D 解析球体渲染**（全 360° 保持 `≥ 96%` 圆润球形，绝不塌脸扁平），表面直接贴合经去墨去眼净化的原生 44×44 手绘斑点/珊瑚条纹/奶油肚皮皮肤，配备随 3D 球面丝滑游走的**双只水灵圆睁大眼 + 双颊粉红腮红 + 居中嘟嘟小 `'o'` 嘴**、左右对称轻扇小翅鳍与 **14 根前后分层绕球公转的胖乎乎奶油金 3D 蜡笔河豚刺**。
 - **`v31.0-true-3d-fish-whales-moon`**：
   - **真 3D 实时放样立体游鱼引擎（[src/fish_3d.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/fish_3d.hpp)）**：全新自研嵌入式实时 3D 软光栅引擎，覆盖全 16 种双侧对称鱼类与小白鲸（金鱼、蓝倒吊、斗鱼、小丑鱼、珍珠马甲、孔雀鱼、刚果河豚、霓虹灯鱼、神仙鱼、七彩神仙、狮子鱼、金斑河豚、珊瑚河豚、黄色小木瓜圆润 3D 立方体、丹顶鲤、微笑小白鲸含水平鲸尾）；采用 `9×8` 对称脊柱弯曲放样网格、每鱼独立 `72×72` 深度缓冲（`Z-buffer`）、自动从原生蜡笔精灵提取的无黑边去眼无缝 `32×20` 蜡笔 UV 纹理、5 段柔美圆扇尾鳍、14 根立体十字圆锥河豚刺、左右对称双侧 3D 胸鳍、随头转动自然透视的 3D 双球面亮眼与嘟嘟嘴、实时 3D 额头帽饰锚点输出、昼夜双模式 3D Phong/Fresnel/三点光影与 1-Pass 方向性蜡笔外轮廓描边；借助 OPI PSRAM 缓冲与定点增量扫描线光栅、预计算静息体型表与脏区局部 Z-buffer 清零，实现内部 DRAM 零膨胀且实机稳态 **26–29 FPS @ 240 MHz**；6 种精巧异形生物（海马、水母、美西螈、小章鱼、小海龟、叶海龙）保留高精度 2D-SDF 法线立绘并同步升级为真刚体旋转。
   - **彻底消除斜上游与伸展时的斜切拉扯变形**：摒弃会导致平行四边形拉扯的纵向错切变换 `(u-0.5)*pitch*width`，3D 鱼经由真实 3D 局部俯仰旋转 `R_roll * R_yaw * R_pitch` 优雅抬头俯冲，6 种异形生物全面切换真刚体 2D 旋转，并柔化 `hopStretch` / `yawnStretch` 比例，无论大倾角斜上冲刺还是舒展打哈欠均保持圆润饱满不拉形。

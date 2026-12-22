@@ -6950,9 +6950,9 @@ bool Scene::tapSurfaceLeaf(float x, float y) {
 
 __attribute__((noinline))
 void Scene::moonCenter(int &outX, int &outY) const {
-    // v31.0 Serene sky-anchored lunar reflection (barely breathes +/-3px with slosh; NEVER drops 60px like a floating ball!)
-    outX = std::max(246, std::min(270, 258 + int(slosh * 0.045f)));
-    outY = std::max(46, std::min(58, 48 + int(pitchSlosh * 0.10f)));
+    // v31.1 Plan A ("静水圆月，浪起碎银"): strictly sky-anchored lunar reflection — NEVER drifts or bobs with water slosh!
+    outX = 258;
+    outY = 48;
 }
 
 bool Scene::tapMoonReflection(float x, float y) {
