@@ -7,7 +7,8 @@ const path = require('node:path');
 // [name, targetHeight] carefully scaled for 320x240 landscape storybook proportions.
 const wonders = [
   ['mermaid', 54],
-  ['whale', 80],
+  ['whale', 64],
+  ['humpback', 78],
   ['manta', 56],
   ['submarine', 34],
   ['bottle', 24],

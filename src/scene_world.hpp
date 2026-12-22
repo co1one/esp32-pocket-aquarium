@@ -1255,11 +1255,13 @@ static void drawAnimatedCrab(uint16_t *p, const prop_sprites::PropSprite &sp, in
 static void drawLeviathanWhale(uint16_t *p, const wonder_sprites::WonderSprite &sprite,
                                int cx, int cy, bool flipX, float night,
                                uint16_t mistColor, float elapsed,
-                               const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap) {
+                               const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
+                               bool isHumpback = false) {
     if (!p) return;
     const int srcW = sprite.width, srcH = sprite.height;
-    const int dstW = srcW * 2; // 376px wide (> full 320px glass!)
-    const int dstH = srcH * 2; // 160px tall colossal deep-ocean silhouette!
+    // Blue Whale (237x64 -> 408x110 sleek colossal leviathan) & Humpback (199x78 -> 368x144 long-finned giant)!
+    const int dstW = isHumpback ? int(float(srcW) * 1.85f) : int(float(srcW) * 1.72f);
+    const int dstH = isHumpback ? int(float(srcH) * 1.85f) : int(float(srcH) * 1.72f);
     const int left = cx - dstW / 2, top = cy - dstH / 2;
     const int x0 = std::max(0, left), x1 = std::min(W - 1, left + dstW - 1);
     const int y0 = std::max(26, top - 16), y1 = std::min(208, top + dstH + 16);
@@ -1268,24 +1270,27 @@ static void drawLeviathanWhale(uint16_t *p, const wonder_sprites::WonderSprite &
     // Precompute slow majestic tail-fluke & spine heave per visible screen column (static BSS, 0 stack!).
     int8_t *const colWaveY = reinterpret_cast<int8_t *>(sharedDrawScratch);
     const float invDstW = 1.0f / float(dstW);
-    const float flukeBeat = elapsed * 1.15f;
+    const float flukeBeat = elapsed * (isHumpback ? 1.05f : 1.15f);
     for (int sx = x0; sx <= x1; ++sx) {
         const float uScreen = float(sx - left) * invDstW;
-        const float u = flipX ? (1.0f - uScreen) : uScreen; // u=0 tail fluke, u=1 giant brow!
+        const float u = flipX ? (1.0f - uScreen) : uScreen; // u=0 tail fluke, u=1 rostrum!
         float wave = 0.0f;
-        if (u < 0.38f) {
-            const float tail = (0.38f - u) / 0.38f;
-            wave = sinf(flukeBeat + tail * 3.4f) * tail * tail * 14.5f;
-        } else if (u < 0.74f) {
-            wave = sinf(flukeBeat + (1.0f - u) * 2.2f) * 2.0f;
+        if (u < 0.36f) {
+            const float tail = (0.36f - u) / 0.36f;
+            wave = sinf(flukeBeat + tail * 3.2f) * tail * tail * 13.5f;
+        } else if (u < 0.72f) {
+            wave = sinf(flukeBeat + (1.0f - u) * 2.0f) * 1.8f;
         }
         colWaveY[sx] = int8_t(clampf(wave, -20.0f, 20.0f));
     }
 
-    // Slow sweeping pectoral flipper scalars (calibrated to whale.png u=0.42..0.66, sv>0.56).
-    const float flipPhase = elapsed * 0.85f;
-    const float flipMoveX = -cosf(flipPhase) * 3.6f;
-    const float flipMoveY = sinf(flipPhase) * 3.0f;
+    // Slow sweeping pectoral flipper scalars (calibrated separately for realistic Blue Whale & long-finned Humpback!)
+    const float flipPhase = elapsed * (isHumpback ? 0.78f : 0.85f);
+    const float flipMoveX = -cosf(flipPhase) * (isHumpback ? 4.8f : 3.2f);
+    const float flipMoveY = sinf(flipPhase) * (isHumpback ? 4.2f : 2.6f);
+    const float flipSvStart = isHumpback ? 0.46f : 0.54f;
+    const float flipU0 = isHumpback ? 0.40f : 0.48f;
+    const float flipU1 = isHumpback ? 0.72f : 0.72f;
 
     const unsigned mistR = (mistColor >> 11) & 31;
     const unsigned mistG = (mistColor >> 5) & 63;
@@ -1311,9 +1316,9 @@ static void drawLeviathanWhale(uint16_t *p, const wonder_sprites::WonderSprite &
             float fSrcX = u * float(srcW);
             float fSrcY = sv * float(srcH);
             // Gentle 2D oar-like sweep on the colossal pectoral flipper!
-            if (sv > 0.56f && u >= 0.42f && u <= 0.68f) {
-                const float fW = clampf((sv - 0.56f) / 0.36f, 0.0f, 1.0f) *
-                                 clampf(std::min((u - 0.42f) * 7.5f, (0.68f - u) * 7.5f), 0.0f, 1.0f);
+            if (sv > flipSvStart && u >= flipU0 && u <= flipU1) {
+                const float fW = clampf((sv - flipSvStart) / 0.38f, 0.0f, 1.0f) *
+                                 clampf(std::min((u - flipU0) * 7.5f, (flipU1 - u) * 7.5f), 0.0f, 1.0f);
                 fSrcX -= flipMoveX * fW;
                 fSrcY -= flipMoveY * fW;
             }
@@ -1358,18 +1363,22 @@ void Scene::drawBackgroundWonder(uint16_t *p, float night, const uint8_t *rMap,
     const uint16_t mistCol = rgb(int(98 - 64 * night), int(172 - 96 * night), int(196 - 68 * night));
     if (wonder.type == WonderType::Whale) {
         const bool flipX = wonder.dir < 0;
+        const bool isHumpback = (wonder.variant == 1u);
         const int wx = int(wonder.x), wy = int(wonder.y);
-        // Wide luminous surface shimmer glow overhead as the giant whale displaces deep water!
+        // Wide luminous surface shimmer glow overhead clipped strictly below live tilted waterline!
         for (int dx = -112; dx <= 112; dx += 2) {
             const int px = wx + dx;
             if (px >= 0 && px < W) {
-                const unsigned a = static_cast<unsigned>(clampf((1.0f - fabsf(float(dx)) / 116.0f) * 5.5f, 0.0f, 5.5f));
-                blendPixel(p[16 * W + px], rgb(224, 250, 248), a);
-                blendPixel(p[17 * W + px], rgb(206, 244, 246), a);
+                const int sySurf = std::max(16, int(waterSurfaceYAt(float(px)) + 2.0f));
+                if (sySurf < H - 4) {
+                    const unsigned a = static_cast<unsigned>(clampf((1.0f - fabsf(float(dx)) / 116.0f) * 5.5f, 0.0f, 5.5f));
+                    blendPixel(p[sySurf * W + px], rgb(224, 250, 248), a);
+                    blendPixel(p[(sySurf + 1) * W + px], rgb(206, 244, 246), a);
+                }
             }
         }
-        drawLeviathanWhale(p, wonder_sprites::whale, wx, wy, flipX, night, mistCol,
-                           wonder.elapsed, rMap, gMap, bMap);
+        drawLeviathanWhale(p, isHumpback ? wonder_sprites::humpback : wonder_sprites::whale, wx, wy, flipX, night, mistCol,
+                           wonder.elapsed, rMap, gMap, bMap, isHumpback);
         // Slow-rising deep-sea micro-bubble curtain peeling off the giant whale's brow & dorsal ridge!
         const int blowX = wx + (flipX ? -82 : 82);
         const int blowY = wy - 58;
@@ -1727,6 +1736,8 @@ struct FishLighting {
     uint16_t inkRimCol = 0;     // v30.0 Sunlit/moonlit top-ridge outline softening tint
 };
 
+#include "fish_3d.hpp"
+
 static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                      float size, float phase, bool blink, float puff = 0,
                      float reaction = 0, float scared = 0, float vy = 0,
@@ -1746,10 +1757,61 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                      float camoAmt = 0.0f, bool rosyBlush = false,
                      float stretchAmt = 0.0f,
                      const FishLighting *lit = nullptr,
-                     float perspTilt = 0.0f, int8_t turnSide = 1) {
+                     float perspTilt = 0.0f, int8_t turnSide = 1,
+                     float yaw3D = 99.0f, int *outHatX = nullptr, int *outHatY = nullptr) {
     if (!p || id >= TotalSpeciesCount) return;
     const auto &sprite = fish_sprites::sprites[id];
     const float puffAmt = isPuffer(id) ? clampf(puff, 0, 1.55f) : 0.0f;
+    // v31.0 Route all 16 bilateral fish & cetacean species in live tank (lit != nullptr) to TRUE 3D Volumetric Engine!
+    if (lit != nullptr && lit->enabled && fish3d::Specs[id].enabled && camoAmt < 0.02f) {
+        const float effFace = fabsf(facing) > 0.001f ? clampf(facing, -1.0f, 1.0f) : (direction >= 0 ? 1.0f : -1.0f);
+        float useYaw = yaw3D;
+        if (useYaw > 50.0f || (fabsf(effFace) > 0.50f && fastCos(useYaw) * effFace < -0.15f)) {
+            const float baseY = acosf(effFace);
+            useYaw = (turnSide >= 0 ? baseY : -baseY);
+            if (glassPeek) useYaw = (effFace >= 0.0f) ? 1.18f : 1.96f;
+            else if (fabsf(perspTilt) > 0.04f && fabsf(effFace) > 0.85f) {
+                useYaw += clampf(perspTilt * 1.15f, -0.58f, 0.58f) * (effFace >= 0.0f ? 1.0f : -1.0f);
+            }
+        }
+        const float giggleAmp3 = clampf(giggleRem, 0.0f, 1.0f);
+        const float giggleWave3 = giggleAmp3 > 0.01f ? fastSin(phase * 15.5f) * giggleAmp3 : 0.0f;
+        const float rawPitch3 = (smoothPitch < 50.0f) ? smoothPitch : clampf(vy * 0.0065f, -0.18f, 0.18f);
+        // True rigid 3D pitch rotation (+pitch tilts nose UP cleanly for both left & right, ZERO parallelogram shear!)
+        const float pitch3D = clampf(-rawPitch3 * 1.45f, -0.44f, 0.44f);
+        const float roll3D = rollAngle + giggleWave3 * 0.16f;
+        const float af3 = fastSin(clampf(fabsf(effFace), 0.0f, 1.0f) * 1.5707963f);
+        const float turnAmt3 = clampf(1.0f - af3, 0.0f, 1.0f);
+        const float turnCurl3 = (turnAmt3 > 0.04f) ? (float(turnSide) * turnAmt3 * 1.15f) : 0.0f;
+        EyeExpr resolvedEye = eyeExpr;
+        if (resolvedEye == EyeExpr::Normal) {
+            if (scared > 0.0f || puffAmt > 0.18f) resolvedEye = EyeExpr::Surprised;
+            else if (reaction > 0.35f) resolvedEye = EyeExpr::Happy;
+            else if (blink) resolvedEye = EyeExpr::Blink;
+        }
+        const int jx3 = (isPuffer(id) && puffAmt > 1.05f) ? int(fastSin(phase * 22.0f) * 1.8f)
+                      : giggleAmp3 > 0.01f ? int(giggleWave3 * 2.0f) : 0;
+        const int jy3 = (isPuffer(id) && puffAmt > 1.05f) ? int(fastCos(phase * 19.0f) * 1.5f)
+                      : giggleAmp3 > 0.01f ? int(fabsf(giggleWave3) * -1.6f) : 0;
+        fish3d::drawFish3D(p, id, x + jx3, y + jy3, size, useYaw, pitch3D, roll3D,
+                           phase, swimEffort, turnWhip, turnCurl3, puffAmt, breathePhase,
+                           chompPulse, cStart, stretchAmt, hop, stuffed, reaction,
+                           resolvedEye, gazeX, gazeY, rosyBlush, eatOpen, chewRem, sipRem, glassPeek,
+                           rMap, gMap, bMap, lit, outHatX, outHatY);
+        // Species reaction sparkle/dash overlays preserved!
+        if (id == 7 && (reaction > 0 || quirk == FishQuirk::NeonFlash)) {
+            const bool flashBit = (int(phase * 7.0f) & 1) == 0;
+            blendEllipse(p, x, y, int(14.0f * size), int(7.0f * size), flashBit ? rgb(120, 248, 255) : rgb(255, 126, 148), 5);
+        } else if (id == 0 && reaction > 0) {
+            const auto sparkle = rgb(255, 240, 164);
+            for (int si = 0; si < 3; ++si) {
+                const int sx = x + (si - 1) * 8, sy = y - int(12.0f * size) - 4 - (si % 2) * 3;
+                line(p, sx - 2, sy, sx + 2, sy, sparkle);
+                line(p, sx, sy - 2, sx, sy + 2, sparkle);
+            }
+        }
+        return;
+    }
     // v29.9/v30.0 Plump 2.5D S-Curve Articulated Turnaround + Near/Far Arc Depth Swell!
     float turnScaleX = 1.0f;
     float turnPlumpY = 1.0f;
@@ -1807,16 +1869,17 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         jellySquish = (octoPulse * (1.0f - 0.70f * napPose)) + tapBoing;
     }
     const float puffBounce = puffAmt > 0.01f ? 1.0f + 0.055f * std::min(1.2f, puffAmt) * fastSin(phase * (puffAmt > 1.05f ? 7.5f : 3.4f)) : 1.0f;
-    const float hopStretch = hop > 0.01f ? fastSin(hop * 3.14159f) * 0.16f : 0.0f;
+    // v31.0 Softened, volume-preserving stretch (eliminates rubbery/taffy distortion on diagonal hops & yawns!)
+    const float hopStretch = hop > 0.01f ? fastSin(hop * 3.14159f) * 0.07f : 0.0f;
     const float tuckScale = (id == 17 && quirk == FishQuirk::TurtleTuck) ? 0.92f : 1.0f;
     const float flareScale = ((id == 11 || id == 2) && quirk != FishQuirk::SulkyPout &&
                               (reaction > 0 || quirk == FishQuirk::TerritorialFlare)) ? 1.13f : 1.0f;
     const float octoNapX = (id == 16) ? (1.0f + 0.07f * napPose) : 1.0f;
     const float octoNapY = (id == 16) ? (1.0f - 0.05f * napPose) : 1.0f;
-    const float yawnX = 1.0f + 0.13f * clampf(stretchAmt, 0.0f, 1.0f);
-    const float yawnY = 1.0f - 0.10f * clampf(stretchAmt, 0.0f, 1.0f);
+    const float yawnX = 1.0f + 0.06f * clampf(stretchAmt, 0.0f, 1.0f);
+    const float yawnY = 1.0f - 0.04f * clampf(stretchAmt, 0.0f, 1.0f);
     const float growthY = (1.0f + .94f * puffAmt) * puffBounce * flareScale * tuckScale * turnPlumpY * turnDepthScale * chompY * cStartY * octoNapY * yawnY * (1.0f + hopStretch + jellySquish + breathWave) * (stuffed ? 1.06f : 1.0f);
-    const float growthX = (1.0f + .94f * puffAmt) * (2.0f - puffBounce) * flareScale * tuckScale * turnDepthScale * chompX * cStartX * octoNapX * yawnX * (1.0f - hopStretch * 0.6f - jellySquish * 0.92f - breathWave * 0.45f) * turnScaleX * (stuffed ? 1.03f : 1.0f);
+    const float growthX = (1.0f + .94f * puffAmt) * (2.0f - puffBounce) * flareScale * tuckScale * turnDepthScale * chompX * cStartX * octoNapX * yawnX * (1.0f - hopStretch * 0.45f - jellySquish * 0.92f - breathWave * 0.45f) * turnScaleX * (stuffed ? 1.03f : 1.0f);
     const int height = std::max(1, int(sprite.displayHeight * size * growthY + .5f));
     const int width = std::max(1, int(sprite.width * sprite.displayHeight * size * growthX / sprite.height + .5f));
     const bool wingSwimmer = false;                           // Reserved
@@ -1828,28 +1891,29 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                       : id == 21 ? int(fastSin(phase * 0.95f) * 1.9f)
                       : uprightSwimmer ? int(fastSin(phase * 1.25f) * 1.8f)
                       : hoverSwimmer ? int(fastSin(phase * 1.35f) * 1.2f) : 0;
-    // Mega-balloon tremble right before puffer BOOM + shy shell wobble for tucked Baby Sea Turtle + belly-tickle giggle shimmy!
-    const float giggleAmp = clampf(giggleRem, 0.0f, 1.0f);
-    const float giggleWave = giggleAmp > 0.01f ? fastSin(phase * 15.5f) * giggleAmp : 0.0f;
-    const float effRoll = rollAngle + giggleWave * 0.16f;
-    const int jitterX = (isPuffer(id) && puffAmt > 1.05f) ? int(fastSin(phase * 22.0f) * 1.8f)
-                      : (id == 17 && quirk == FishQuirk::TurtleTuck) ? int(fastSin(phase * 14.0f) * 1.4f)
-                      : giggleAmp > 0.01f ? int(giggleWave * 2.2f) : 0;
-    const int jitterY = (isPuffer(id) && puffAmt > 1.05f) ? int(fastCos(phase * 19.0f) * 1.5f)
-                      : giggleAmp > 0.01f ? int(fabsf(giggleWave) * -1.8f) : 0;
-    const int drawX = x + jitterX;
-    const int drawY = y - int(hopStretch * 16.0f) + swimBob + turnDipY + jitterY;
-    const int left = drawX - width / 2, top = drawY - height / 2;
-    const uint16_t ink = rgb(39, 47, 78);
-    // Smooth velocity-coupled pitch shear (uses smoothPitch when supplied, fallback to vy for babies/guests!).
+    // Smooth velocity-coupled pitch (v31.0: use TRUE rigid 2D rotation instead of ugly parallelogram shear!)
     const float rawPitch = (smoothPitch < 50.0f) ? smoothPitch
                          : (id == 16 || wingSwimmer || uprightSwimmer) ? 0.0f
                          : id == 14 ? clampf(vy * 0.004f, -0.09f, 0.09f)
                          : hoverSwimmer ? (sinf(phase * 0.9f) * 0.05f)
                          : (clampf(vy * (glideSwimmer ? 0.0085f : 0.0065f), -0.18f, 0.18f) +
                             (glideSwimmer ? sinf(phase * 0.65f) * 0.055f : 0.0f));
-    const float pitch = (id == 14) ? (direction * 0.07f + rawPitch)
-                      : (rawPitch * (direction >= 0 ? 1.0f : -1.0f));
+    const bool useRigidPitch = (fabsf(rawPitch) > 0.055f && id != 10 && id != 16);
+    const float giggleAmp = clampf(giggleRem, 0.0f, 1.0f);
+    const float giggleWave = giggleAmp > 0.01f ? fastSin(phase * 15.5f) * giggleAmp : 0.0f;
+    const float effRoll = rollAngle + giggleWave * 0.16f + (useRigidPitch ? (rawPitch * (direction >= 0 ? 1.0f : -1.0f)) : 0.0f);
+    const int jitterX = (isPuffer(id) && puffAmt > 1.05f) ? int(fastSin(phase * 22.0f) * 1.8f)
+                      : (id == 17 && quirk == FishQuirk::TurtleTuck) ? int(fastSin(phase * 14.0f) * 1.4f)
+                      : giggleAmp > 0.01f ? int(giggleWave * 2.2f) : 0;
+    const int jitterY = (isPuffer(id) && puffAmt > 1.05f) ? int(fastCos(phase * 19.0f) * 1.5f)
+                      : giggleAmp > 0.01f ? int(fabsf(giggleWave) * -1.8f) : 0;
+    const int drawX = x + jitterX;
+    const int drawY = y - int(hopStretch * 28.0f) + swimBob + turnDipY + jitterY;
+    const int left = drawX - width / 2, top = drawY - height / 2;
+    const uint16_t ink = rgb(39, 47, 78);
+    const float pitch = useRigidPitch ? 0.0f
+                      : (id == 14) ? (direction * 0.05f + clampf(rawPitch, -0.055f, 0.055f))
+                      : (clampf(rawPitch, -0.055f, 0.055f) * (direction >= 0 ? 1.0f : -1.0f));
 
     // Smooth multi-step feathered bioluminescent pastel halo behind Starlight Jellyfish!
     if (id == 14) {
@@ -4635,10 +4699,11 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     if (night > 0.12f) {
         if (night > 0.18f) {
             const float starVis = clampf((night - 0.18f) * 1.45f, 0.0f, 1.0f);
-            // Soft twinkling starry reflection through upper surface glass (gently drifts with slosh).
+            // Soft twinkling starry reflection through upper surface glass (serene sky-anchored, gentle wave shimmer).
             for (int s = 0; s < 14; ++s) {
-                const int sx = (16 + s * 22 + int(fastSin(ambientTime * 0.55f + s * 1.7f) * 3.0f + slosh * 0.28f) + W) % W;
+                const int sx = (16 + s * 22 + int(fastSin(ambientTime * 0.55f + s * 1.7f) * 2.2f + slosh * 0.06f) + W) % W;
                 const int sy = 15 + ((s * 17) % 58);
+                if (sy < int(waterSurfaceYAt(float(sx)) + 2.0f)) continue;
                 const float tw = 0.42f + 0.58f * fastSin(ambientTime * (1.7f + (s % 3) * 0.5f) + s * 2.4f);
                 const unsigned sa = static_cast<unsigned>(clampf(starVis * tw * 10.0f, 0.0f, 10.0f));
                 if (sa >= 2 && sx >= 1 && sx < W - 1 && sy >= 12 && sy < 86) {
@@ -4699,38 +4764,46 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     if (ha > 0u) blendPixel(row[px], haloCol, ha);
                 }
             }
-            const int minHaloY = std::max(12, surfAtMoon + 2);
             const float cosP = cosf(phase * 6.2831853f); // +1 new, 0 quarter, -1 full
             const bool waxing = phase <= 0.5f;
             const float fLitA = clampf(starVis * (superMoon ? 12.5f : 10.0f), 2.0f, 12.5f);
             const float fDimA = clampf(starVis * 2.2f, 1.0f, 3.0f);
             const float fMr = float(mr);
+            // v31.0 Sky-anchored moon reflection: naturally cropped by live tilted waterline & softly rippled by waves!
+            const float waveRippleAmp = 1.15f + clampf(fabsf(sloshVelocity) * 0.025f, 0.0f, 1.8f);
             for (int dy = -mr; dy <= mr; ++dy) {
                 const int py = mcy + dy;
-                if (py < minHaloY || py >= H - 20) continue;
+                if (py < 12 || py >= H - 20) continue;
                 const float halfW = sqrtf(float(std::max(0, mr * mr - dy * dy)));
                 const float termX = halfW * cosP; // terminator X inside [-halfW, +halfW]
-                const int rippleDx = int(fastSin(float(py) * 0.42f - ambientTime * 1.8f) * 1.25f);
+                const int rippleDx = int(fastSin(float(py) * 0.42f - ambientTime * 1.8f) * waveRippleAmp);
                 const int iHW = int(halfW);
                 for (int dx = -iHW; dx <= iHW; ++dx) {
                     const int px = mcx + dx + rippleDx;
                     if (px < 0 || px >= W) continue;
+                    const int localSurfY = (px >= hX0 && px <= hX1 && (px - hX0) < 64)
+                        ? int(haloMinY[px - hX0]) : std::max(12, surfAtMoon + 2);
+                    if (py < localSurfY) continue;
                     const float dist = sqrtf(float(dx * dx + dy * dy));
-                    const float edgeF = clampf((fMr + 0.4f - dist) * 0.55f, 0.22f, 1.0f);
+                    const float surfSoft = (py < localSurfY + 3) ? (0.35f + 0.22f * float(py - localSurfY)) : 1.0f;
+                    const float edgeF = clampf((fMr + 0.4f - dist) * 0.55f, 0.22f, 1.0f) * surfSoft;
                     const bool lit = waxing ? (float(dx) >= termX) : (float(dx) <= -termX);
                     const unsigned pa = std::max(1u, static_cast<unsigned>((lit ? fLitA : fDimA) * edgeF + 0.5f));
                     blendPixel(p[py * W + px], lit ? moonCol : haloCol, pa);
                 }
             }
-            // Soft shimmering moonlight veil & tilt-coupled water-reflection ripples beneath the moon!
+            // Serene shimmering moonlight veil & gentle water-reflection ripples anchored cleanly below the live waterline!
             const bool fullMoonNight = superMoon || isFullMoonPhase(phase);
-            const float beamSlant = -18.0f + slosh * 0.36f + sloshVelocity * 0.06f;
+            const float beamSlant = -14.0f + slosh * 0.11f + sloshVelocity * 0.02f;
+            const int surfAtMoonSpan = std::max(surfAtMoon, std::max(
+                int(waterSurfaceYAt(float(std::max(0, mcx - 24))) + 0.5f),
+                int(waterSurfaceYAt(float(std::min(W - 1, mcx + 24))) + 0.5f)));
             if (fullMoonNight) {
-                // v29.8 Stripe-Free 2D-Dithered 3-Tier Silver-Pearl Moonbeam Veil (refracts with slosh, seamless bottom fade!)
+                // v29.8/v31.0 Stripe-Free 2D-Dithered 3-Tier Silver-Pearl Moonbeam Veil (calm subtle wave refraction!)
                 const uint16_t beamCol = superMoon ? rgb(255, 224, 152) : rgb(206, 232, 255);
                 const uint32_t beamPack = packRgb565(beamCol);
                 const float pulse = 0.82f + 0.18f * fastSin(ambientTime * 0.85f);
-                const int yBeamStart = mcy + mr + 2;
+                const int yBeamStart = std::max(mcy + mr + 2, surfAtMoonSpan + 4);
                 const int yBeamEnd = std::min(H - 18, 218);
                 const float spanInv = 1.0f / float(std::max(32, yBeamEnd - yBeamStart));
                 const float pitchWiden = clampf(-pitchSlosh * 0.12f, -1.5f, 3.5f);
@@ -4744,7 +4817,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     const int outerHalf = std::max(4, int(float(mr) * (1.22f + frac * 1.72f) + pitchWiden));
                     const int midHalf   = std::max(3, int(float(mr) * (0.76f + frac * 1.12f) + pitchWiden * 0.6f));
                     const int coreHalf  = std::max(2, int(float(mr) * (0.38f + frac * 0.58f)));
-                    const int cxBeam = mcx + int(frac * beamSlant) + int(fastSin(ambientTime * 0.95f + frac * 2.4f) * 2.2f);
+                    const int cxBeam = mcx + int(frac * beamSlant) + int(fastSin(ambientTime * 0.95f + frac * 2.4f) * 1.8f);
                     const int ox0 = std::max(6, cxBeam - outerHalf), ox1 = std::min(W - 7, cxBeam + outerHalf);
                     const int mx0 = std::max(ox0, cxBeam - midHalf),  mx1 = std::min(ox1, cxBeam + midHalf);
                     const int ix0 = std::max(mx0, cxBeam - coreHalf), ix1 = std::min(mx1, cxBeam + coreHalf);
@@ -4758,14 +4831,15 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     if (ix0 <= ix1) blendSpanDither2D(row, ix0, ix1, sy, beamPack, fCore);
                 }
             }
-            const float ripStretch = 1.0f + surfaceOpenAmount() * 0.34f;
+            const float ripStretch = 1.0f + surfaceOpenAmount() * 0.34f + clampf(fabsf(slosh) * 0.008f, 0.0f, 0.35f);
             const int bands = superMoon ? 7 : fullMoonNight ? 6 : 5;
+            const int ripBaseY = std::max(mcy + mr + 5, surfAtMoonSpan + 5);
             for (int b = 0; b < bands; ++b) {
-                const int by = mcy + mr + 5 + int(float(b) * 6.0f * (1.0f + surfaceOpenAmount() * 0.22f));
+                const int by = ripBaseY + int(float(b) * 6.0f * (1.0f + surfaceOpenAmount() * 0.22f));
                 if (by >= H - 30) break;
                 const float bFrac = float(b) / float(std::max(1, bands));
                 const int bw = std::max(3, int((float(mr) * (1.12f - b * 0.13f)) * (0.45f + 0.55f * illum) * ripStretch));
-                const int bx = mcx + int(beamSlant * bFrac * 0.35f) + int(fastSin(ambientTime * 2.0f + b * 1.35f) * (3.0f + b * 0.65f));
+                const int bx = mcx + int(beamSlant * bFrac * 0.28f) + int(fastSin(ambientTime * 2.0f + b * 1.35f) * (2.8f + b * 0.60f));
                 const unsigned ba = static_cast<unsigned>(clampf(starVis * (0.35f + 0.65f * illum) * (superMoon ? 7.5f : fullMoonNight ? 6.4f : 5.2f) * (1.0f - b * 0.12f), 1.0f, 7.5f));
                 blendEllipse(p, bx, by, bw + 2, 2, haloCol, std::max(1u, ba / 2u));
                 blendEllipse(p, bx, by, bw, 1, moonCol, ba);
@@ -5137,6 +5211,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const float fishPerspTilt = (f.activity == FishActivity::Swim)
                 ? clampf(f.zVel * 0.45f + (1.0f - fabsf(f.facing)) * float(f.turnSide) * 0.24f + (isGlassPeek ? 0.18f : 0.0f), -0.30f, 0.30f)
                 : 0.0f;
+            int hat3DX = -1, hat3DY = -1;
             drawFish(p, f.species, x, y, f.vx >= 0 ? 1 : -1, size, f.phase,
                      blinking, f.puff,
                      reactionRem, f.scareUntil - time, f.vy, hop,
@@ -5145,10 +5220,10 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                      f.facing, eyeExpr, gazeX, gazeY, chewRem, time < f.fullUntil,
                      f.swimEffort, f.smoothPitch, f.turnWhip, f.eatOpen, f.chompPulse,
                      f.finDrag, f.cStartTimer, f.breathePhase, f.napPose, sipRem, isGlassPeek,
-                     f.rollAngle, giggleRem, camoAmt, rosyBlush, stretchAmt, &fishLit,
-                     fishPerspTilt, f.turnSide);
-            // v11.0/v26.0 Sunbeam & Foreground Near-Glass Dorsal Water-Caustic Ripple Highlights!
-            if (night < 0.45f && f.activity == FishActivity::Swim && f.y < 176.0f && fabsf(f.rollAngle) < 0.35f) {
+                     f.rollAngle + f.bankRoll, giggleRem, camoAmt, rosyBlush, stretchAmt, &fishLit,
+                     fishPerspTilt, f.turnSide, f.yaw3D, &hat3DX, &hat3DY);
+            // v11.0/v26.0/v31.0 Subtle Sunbeam Dorsal Water-Caustic Shimmer (only for non-3D exotic creatures; 3D mesh fish self-shade!)
+            if (!fish3d::Specs[f.species].enabled && night < 0.45f && f.activity == FishActivity::Swim && f.y < 176.0f && fabsf(f.rollAngle) < 0.35f) {
                 const float beamShift = (f.y - 24.0f) * 0.28f + slosh * 0.45f;
                 const float dBeam0 = fabsf(f.x - (74.0f + beamShift));
                 const float dBeam1 = fabsf(f.x - (168.0f + beamShift));
@@ -5184,12 +5259,17 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 const float effFace = fabsf(f.facing) > 0.001f ? f.facing : (f.vx >= 0 ? 1.0f : -1.0f);
                 const bool hatFlipLeft = effFace < 0.0f;
                 int hatX = x, hatY = y;
-                computeFishHatAnchor(f.species, x, y, size, f.phase, f.puff, effFace, f.smoothPitch, hop, hatX, hatY);
-                if (fabsf(f.rollAngle) > 0.025f) {
-                    const float cr = cosf(f.rollAngle), sr = sinf(f.rollAngle);
-                    const float lx = float(hatX - x), ly = float(hatY - y);
-                    hatX = x + int(lx * cr - ly * sr);
-                    hatY = y + int(lx * sr + ly * cr);
+                if (hat3DX >= 0 && hat3DY >= 0) {
+                    hatX = hat3DX;
+                    hatY = hat3DY;
+                } else {
+                    computeFishHatAnchor(f.species, x, y, size, f.phase, f.puff, effFace, f.smoothPitch, hop, hatX, hatY);
+                    if (fabsf(f.rollAngle) > 0.025f) {
+                        const float cr = cosf(f.rollAngle), sr = sinf(f.rollAngle);
+                        const float lx = float(hatX - x), ly = float(hatY - y);
+                        hatX = x + int(lx * cr - ly * sr);
+                        hatY = y + int(lx * sr + ly * cr);
+                    }
                 }
                 const bool isXmasNow = currentHoliday() == HolidayKind::Christmas;
                 const unsigned hatFogA16 = static_cast<unsigned>(clampf((0.68f - f.z) * 14.5f, 0.0f, 9.0f));
@@ -5333,8 +5413,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const float mPhase = superMoon ? 0.50f : currentLunarPhase();
             if (superMoon || isFullMoonPhase(mPhase)) {
                 const uint32_t mPack = packRgb565(superMoon ? rgb(255, 224, 152) : rgb(206, 232, 255));
-                const float mSlant = -18.0f + slosh * 0.36f + sloshVelocity * 0.06f;
-                const int yStart = mcy + 14;
+                const float mSlant = -14.0f + slosh * 0.11f + sloshVelocity * 0.02f;
+                const int yStart = std::max(mcy + 14, int(waterSurfaceYAt(float(mcx)) + 4.0f));
                 const float spanInv = 1.0f / float(std::max(32, 196 - yStart));
                 for (int sy = yStart; sy < 196; sy += 2) {
                     const float frac = float(sy - yStart) * spanInv;

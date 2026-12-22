@@ -84,6 +84,7 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(nextEelRelocateAt, 0.0f);
     shiftUntil(lantern.pulseUntil, -1.0f);
     shiftUntil(lantern.stayUntil, -1.0f);
+    shiftUntil(lantern.nextDepthAt, 0.0f);
     wrapPhase(lantern.phase);
     shiftUntil(chestOpenUntil, -1.0f);
     shiftUntil(chestBannerUntil, -1.0f);
@@ -725,7 +726,15 @@ void Scene::step(float dt) {
     if (lantern.active) {
         lantern.phase += dt * 3.8f;
         lantern.x += lantern.vx * dt;
-        lantern.y = clampf(lantern.y + sinf(lantern.phase * 0.65f) * 6.0f * dt, 78.0f, 174.0f);
+        // v31.0 Smooth full-depth undulating cruise across upper, mid, and deep water!
+        const float minLanternY = std::max(58.0f, waterSurfaceYAt(clampf(lantern.x, 12.0f, float(W - 12))) + 16.0f);
+        if (time >= lantern.nextDepthAt) {
+            v13Rng = v13Rng * 1664525u + 1013904223u;
+            lantern.targetY = clampf(62.0f + float((v13Rng >> 16) % 108u), minLanternY, 172.0f);
+            lantern.nextDepthAt = time + 4.5f + float((v13Rng >> 24) % 4u);
+        }
+        const float dyGlide = (lantern.targetY - lantern.y) * std::min(1.0f, dt * 0.48f);
+        lantern.y = clampf(lantern.y + dyGlide + sinf(lantern.phase * 0.48f) * 8.5f * dt, minLanternY, 174.0f);
         if (time < lantern.stayUntil) {
             if (lantern.x < 34.0f && lantern.vx < 0.0f) lantern.vx = -lantern.vx;
             else if (lantern.x > W - 34.0f && lantern.vx > 0.0f) lantern.vx = -lantern.vx;
@@ -4309,6 +4318,31 @@ void Scene::step(float dt) {
             // Finish any half-completed turn cleanly instead of freezing sideways.
             const float finishDir = f.facing >= 0.0f ? 1.0f : -1.0f;
             f.facing = finishDir > 0.0f ? std::min(1.0f, f.facing + dt * 7.2f) : std::max(-1.0f, f.facing - dt * 7.2f);
+        }
+        // v31.0 Continuous 360-deg 3D heading yaw3D + subtle turn-banking roll (real 3D U-turns & diagonal glass approaches!)
+        {
+            constexpr float Pi = 3.1415926f;
+            float goalYaw = f.yaw3D;
+            const float absF = fabsf(f.facing);
+            if (time < f.glassPeekUntil) {
+                goalYaw = (f.vx >= 0.0f) ? 1.18f : 1.96f; // Curious 3/4 front face looking right at user!
+            } else if (absF < 0.96f) {
+                const float arcYaw = acosf(clampf(f.facing, -1.0f, 1.0f)); // 0 (right) -> pi/2 (front) -> pi (left)
+                goalYaw = (f.turnSide >= 0) ? arcYaw : -arcYaw;
+            } else {
+                const float vxRef = (f.facing >= 0.0f) ? std::max(12.0f, fabsf(f.vx)) : -std::max(12.0f, fabsf(f.vx));
+                const float vz3D = clampf(f.zVel * 26.0f, -20.0f, 20.0f);
+                goalYaw = atan2f(vz3D, vxRef);
+            }
+            float dYaw = goalYaw - f.yaw3D;
+            while (dYaw > Pi) dYaw -= 2.0f * Pi;
+            while (dYaw < -Pi) dYaw += 2.0f * Pi;
+            const float yawStep = std::min(1.0f, dt * (absF < 0.96f ? 9.5f : 5.2f));
+            f.yaw3D += dYaw * yawStep;
+            while (f.yaw3D > Pi) f.yaw3D -= 2.0f * Pi;
+            while (f.yaw3D < -Pi) f.yaw3D += 2.0f * Pi;
+            const float goalBank = clampf(dYaw * 0.22f, -0.20f, 0.20f);
+            f.bankRoll += (goalBank - f.bankRoll) * std::min(1.0f, dt * 6.0f);
         }
         // Subtle lively micro-wake bubble when sprinting eagerly (+ glowing Blue Tears starlight trail at night!).
         if (f.swimEffort > 0.80f && !quiet && (random() % 45) == 0) {

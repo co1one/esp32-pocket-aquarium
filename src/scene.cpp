@@ -1,6 +1,7 @@
 #ifdef ARDUINO
 #pragma GCC optimize("O2")
 #include <esp_attr.h>
+#include <esp_heap_caps.h>
 #define AQ_IRAM IRAM_ATTR
 #else
 #define AQ_IRAM

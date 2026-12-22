@@ -246,6 +246,8 @@ struct Fish {
     float z = 0.52f;             // Continuous 3D depth in [0.0=far back .. 1.0=front glass]
     float zTarget = 0.52f;       // Smooth target 3D depth for organic weaving between foliage layers
     float zVel = 0.0f;           // v30.0 Smooth Z-axis cruising velocity for 3D keystone perspective warp
+    float yaw3D = 0.0f;          // v31.0 Continuous 360-deg 3D yaw (0=+X right, +pi/2=front glass, pi=-X left, -pi/2=away)
+    float bankRoll = 0.0f;       // v31.0 Organic gentle 3D banking lean into turns
     float nextZChange = 3.5f;    // Countdown until next gentle 3D depth cruise change
     float morningYawnAt = 0.0f;  // v24.0 Staggered morning wake-up yawn & stretch ritual timestamp
     uint8_t trickVariant = 0;    // v25.2 Per-trick direction/style variant (0=up/CW, 1=down/CCW)
@@ -991,6 +993,8 @@ public:
     float rainAudioLevel() const;
     float whaleAudioPresence() const;
     bool rainbowActive() const;
+    uint8_t wonderVariant() const { return wonder.variant; }
+    void setWonderVariant(uint8_t v) { wonder.variant = v; }
     bool blueTearsActive() const { return wonder.type == WonderType::BlueTears; }
     unsigned activeBioGlows() const;
     void stirWater(float x, float y);
@@ -1060,6 +1064,7 @@ private:
     struct WonderState {
         WonderType type = WonderType::None;
         uint8_t stage = 0; // Mermaid: 0=approach, 1=peek, 2=happy-leave, 3=scared-flee; Rain: 0=rain, 1=rainbow
+        uint8_t variant = 0; // v31.0 Whale variant: 0=Realistic Blue Whale, 1=Realistic Humpback Whale
         int8_t dir = 1;    // +1 left->right, -1 right->left
         float x = 0, y = 0, baseY = 0, vx = 0;
         float elapsed = 0, duration = 0, stageTime = 0, auxTimer = 0;
@@ -1237,10 +1242,12 @@ private:
     float tankTrickCooldown = 0.0f;
     uint8_t lastAutoTrick = 255;
     float nextEelRelocateAt = 32.0f;
-    // Night-exclusive Lanternfish glowing visitor
+    // Night-exclusive Lanternfish glowing visitor (v31.0: full-depth random spawn & graceful undulating vertical cruise!)
     struct LanternVisitor {
         bool active = false;
-        float x = -34.0f, y = 136.0f, vx = 13.0f;
+        float x = -34.0f, y = 116.0f, vx = 13.0f;
+        float targetY = 116.0f;
+        float nextDepthAt = 5.0f;
         float phase = 0.0f;
         uint8_t bulbColor = 0; // 0=Gold, 1=Sakura Pink, 2=Ice Cyan
         float pulseUntil = -1.0f;

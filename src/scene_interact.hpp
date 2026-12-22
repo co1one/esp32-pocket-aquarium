@@ -30,6 +30,7 @@ Scene::Scene(uint32_t seed) : randomState(seed ? seed : 0x1d5a0be5) {
                    float(i % 2 ? -12 - i : 12 + i), float(i * 1.8), 0, .35f, pool[i]};
         fish[i].nextRest = 10 + i * 5 + random() % 7;
         fish[i].facing = fish[i].vx >= 0 ? 1.0f : -1.0f;
+        fish[i].yaw3D = fish[i].vx >= 0 ? 0.0f : 3.1415926f;
         fish[i].gaitPhase = float(i) * 0.93f;
         fish[i].breathePhase = float(i) * 1.37f;
         fish[i].z = fish[i].zTarget = initZ[i % N];
@@ -3679,12 +3680,14 @@ bool Scene::spawnWonder(WonderType type) {
     else if (type == WonderType::RainRainbow) unlockCharm(2);                    // 四叶海草
     switch (type) {
         case WonderType::Whale:
-            // Colossal 376x160px Leviathan scale (wider than the 320px glass!): slow epic underwater-tunnel crossing!
-            wonder.x = wonder.dir > 0 ? -196.0f : float(W + 196);
-            wonder.baseY = 104.0f + float(random() % 18);
+            // v31.0 Colossal Realistic Blue Whale (60%) & Realistic Humpback Whale (40%), randomly alternating!
+            v13Rng = (v13Rng ^ randomState) * 1664525u + 1013904223u;
+            wonder.variant = uint8_t(((v13Rng >> 16) % 5u) < 3u ? 0u : 1u);
+            wonder.x = wonder.dir > 0 ? -212.0f : float(W + 212);
+            wonder.baseY = (wonder.variant == 1u ? 108.0f : 102.0f) + float(random() % 18);
             wonder.y = wonder.baseY;
             wonder.vx = wonder.dir * 13.0f;
-            wonder.duration = 58.0f;
+            wonder.duration = 60.0f;
             queueFfatSfx(0); // Lush FFat deep-sea whale choir!
             break;
         case WonderType::Manta:
@@ -3782,7 +3785,13 @@ bool Scene::spawnLanternfish() {
     const bool fromLeft = (random() & 1) == 0;
     lantern.active = true;
     lantern.x = fromLeft ? -26.0f : float(W + 26);
-    lantern.y = 118.0f + float(random() % 42);
+    // v31.0 Full-depth random cruising height across upper, mid, and deep water (64..167, safely below tilted waterline!)
+    v13Rng = (v13Rng ^ randomState) * 1664525u + 1013904223u;
+    const float minSurf = std::max(60.0f, waterSurfaceYAt(fromLeft ? 32.0f : float(W - 32)) + 16.0f);
+    lantern.y = clampf(64.0f + float((v13Rng >> 16) % 104u), minSurf, 168.0f);
+    v13Rng = v13Rng * 1664525u + 1013904223u;
+    lantern.targetY = clampf(62.0f + float((v13Rng >> 16) % 106u), minSurf, 168.0f);
+    lantern.nextDepthAt = time + 4.5f + float((v13Rng >> 24) % 4u);
     lantern.vx = fromLeft ? 13.5f : -13.5f;
     lantern.phase = 0.0f;
     lantern.bulbColor = uint8_t(random() % 3);
@@ -6941,15 +6950,9 @@ bool Scene::tapSurfaceLeaf(float x, float y) {
 
 __attribute__((noinline))
 void Scene::moonCenter(int &outX, int &outY) const {
-    const bool superMoon = (currentHoliday() == HolidayKind::MidAutumn);
-    const int mr = superMoon ? 13 : 10;
-    const int mcx = std::max(214, std::min(W - 26, 258 + int(slosh * 0.24f)));
-    const int surfMid  = int(waterSurfaceYAt(float(mcx)) + 0.5f);
-    const int surfEdge = std::max(int(waterSurfaceYAt(float(std::max(0, mcx - mr))) + 0.5f),
-                                  int(waterSurfaceYAt(float(std::min(W - 1, mcx + mr))) + 0.5f));
-    const int surfAtMoon = std::max(surfMid, surfEdge);
-    outX = mcx;
-    outY = std::max(48, std::min(108, surfAtMoon + mr + 14));
+    // v31.0 Serene sky-anchored lunar reflection (barely breathes +/-3px with slosh; NEVER drops 60px like a floating ball!)
+    outX = std::max(246, std::min(270, 258 + int(slosh * 0.045f)));
+    outY = std::max(46, std::min(58, 48 + int(pitchSlosh * 0.10f)));
 }
 
 bool Scene::tapMoonReflection(float x, float y) {
