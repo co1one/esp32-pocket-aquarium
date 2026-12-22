@@ -2,6 +2,13 @@
 
 本项目按实机迭代打标，每版均经主机 ASan/UBSan 全套单元测试、SDL2 桌面冒烟、ESP32-S3 零警告编译及实机串口/画面验证。完整逐次工程笔记见 [PROGRESS.md](PROGRESS.md)。
 
+## v32.x — 图鉴 3D 旋转展台、全 22 物种正面精修、孔雀鱼灵动纱尾与 3D 圣诞帽小螃蟹
+- **`v32.0-turntable-3d-guide-guppy-crab-frontfaces`**：
+  - **图鉴 3D 立体展台 & 手指左滑 3D 旋转查看（松手自动回正、单击仍播特效）**（[fish_guide.h](file:///home/chaoyi/projects/embedded_chip/aquarium/src/fish_guide.h)、[scene_ui.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/scene_ui.hpp)、[aquarium.ino](file:///home/chaoyi/projects/embedded_chip/aquarium/aquarium.ino)、[simulator/main.cpp](file:///home/chaoyi/projects/embedded_chip/aquarium/simulator/main.cpp)）：全面升级图鉴预览鱼为**全套 3D 工作室光照 + 柔和落地投影 + 极简 3D 弧形转盘刻度 `< • >`**，同步呈现 3D 菲涅尔立体光影、3D 球形气鼓鼓河豚、灵动孔雀鱼纱尾与随 3D 额头同步旋转的 3★ 帽饰；在右侧鱼展台区域内**手指左滑**即可平滑把默认朝右的小鱼转至正面对准自己（再滑可看 3/4 侧面/背面，且绝不误触翻页），**松手后经弹性阻尼弹簧自动回正朝右**；短按单击展台依然播放物种专属动作特效与音效（河豚单击膨胀延长至 `2.6s`，方便点鼓后再左滑 360° 赏玩）；在下方文字卡或左半区域左右滑动仍顺滑翻页。
+  - **全 22 物种正面与 3/4 转身逐一精修（彻底告别切尾与奇怪正脸）**（[fish_3d.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/fish_3d.hpp)、[scene_world.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/scene_world.hpp)）：将 3D 解析椭球/圆角立方体/球体正面引擎推广至全部 **16 种双侧鱼类与小白鲸**（仅占 `32 KB` OPI PSRAM、`+0 B` 内部 DRAM），为每种鱼定制独立身材比例、去墨净化手绘皮肤与专属 3D 细节——蓝倒吊纯正宝蓝脸颊+亮黄小翅鳍、小丑鱼饱满橙白条纹与光泽萌眼、孔雀鱼与斗鱼身后自然侧摆的半透明彩纱/紫粉飘尾、珍珠马甲柔细外弯半透明胡须、神仙鱼柔美弧形长帆、丹顶鲤雪白额头标志红点、小木瓜圆润 3D 立方体嘟嘟嘴、微笑小白鲸瓷白圆额与招牌甜笑、河豚 14 根前后绕球胖刺；同时修复 2D 侧游转身公式改用严格单调圆柱卷曲（彻底根治截断鱼尾）并移除 6 种异形生物嘴边/下巴多余远侧小点。
+  - **孔雀鱼灵动双谐波彩虹纱尾大升级**（[scene_world.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/scene_world.hpp)）：孔雀鱼（`id=5`）常驻 44×44 高清原图并适度放大 `+10%` 存在感、`pad=5` 防裁切，升级**双谐波行进丝带波浪 + 上下尾叶反相蓬松呼吸舒展**，并在扇尾波浪后缘叠加柔和珠光蜜桃金与天青色半透明细光缕，摆动如水下轻纱般灵动华美。
+  - **立体饱满 3D 小螃蟹 + 节日圣诞帽**（[scene_world.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/scene_world.hpp)）：为 `drawAnimatedCrab` 新增蟹壳与双钳解析 3D 球面法线光照（顶光柔晕 + 3D 菲涅尔上壳缘光 + 左上瓷釉高光 + 腹部深影 + 沙滩暖反光 + 接地微阴影），昼夜皆立体饱满；并在圣诞季（或缸内小鱼佩戴圣诞帽时）为小螃蟹戴上随横行/跳跃/举钳同步律动且昼夜同色的小圣诞帽（害羞钻沙时自动隐藏）。
+
 ## v31.x — 兼顾手绘萌态与 3D 立体感、浑圆 3D 球形河豚、双写实鲸鱼与静水碎银月影
 - **`v31.1-cute-3d-relief-shatter-moon`**：
   - **方案 A · 「静水圆月，浪起碎银」（正宗水中月倒影）**（[scene_interact.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/scene_interact.hpp)、[scene_world.hpp](file:///home/chaoyi/projects/embedded_chip/aquarium/src/scene_world.hpp)）：彻底锚定月轮圆心 `(258, 48)`（零随浪平移、零上下坠落）；水面静止时呈现边缘柔润、纹丝不动的静谧圆月与极轻柔微澜（彻底去除静止果冻抖动）；晃缸、倾斜起浪、轻点或划水时，`waveEnergy` 驱动圆月**原地化散成闪烁横向碎银水纹**，浪平后重新聚圆；下方银鳞紧贴月轮正下方按每条独立贴合实时倾斜水面裁剪，绝不再被推离月轮或渗入空气区。

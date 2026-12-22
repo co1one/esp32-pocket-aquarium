@@ -251,7 +251,7 @@ int main(int argc, char **argv) {
             dv.fps = 60.0f; dv.touchOk = true; dv.usbPowered = true; dv.vbat = 4.18f; dv.batPct = 99;
             aquarium::drawDiagnosticsCard(pixels.data(), dv, scene.time);
         } else if (guide.opened()) {
-            aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), 0, guide.guideGridOpened(), guide.sceneryTab());
+            aquarium::drawFishGuide(pixels.data(), guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), 0, guide.guideGridOpened(), guide.sceneryTab(), guide.previewYaw(), guide.previewPitch(), guide.previewSpinning());
         } else if (guide.settingsOpened()) {
             aquarium::drawSettingsMenu(pixels.data(), scene, simPower, guide.settingsTab(), editClockMin,
                                        guide.clearCacheStage(), guide.clearCacheTimeFrac(), guide.touchShutdownHold());

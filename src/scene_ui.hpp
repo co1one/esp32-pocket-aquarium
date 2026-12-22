@@ -1558,7 +1558,8 @@ void drawShutdownAnimation(uint16_t *p, float progress, float time, const Scene 
 }
 
 static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
-                          const Scene *scene, float previewReact) {
+                          const Scene *scene, float previewReact,
+                          float previewYaw = 0.0f, float previewPitch = 0.0f, bool previewSpinning = false) {
     const auto *card = guide_text::cards[page];
     const uint16_t ink = rgb(39, 47, 78);
     const uint16_t aquaBg = rgb(174, 228, 238);
@@ -1577,19 +1578,63 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
         const int by = 124 - int(fmodf(time * 7 + i * 11, 68));
         drawBubble(p, bubbleX, by, 2 + (i % 2), 0.0f);
     }
+    // v32.0 Subtle 3D Studio Stage floor shadow + interactive 3D turntable arc cue (< • >)!
+    const int stageCx = x + 236;
+    blendEllipse(p, stageCx, 114, 26, 4, rgb(104, 174, 192), 6u);
+    {
+        const uint16_t arcCol = previewSpinning ? rgb(246, 174, 62) : rgb(102, 174, 190);
+        const unsigned arcA = previewSpinning ? 14u : 8u;
+        for (int ox = -24; ox <= 24; ox += 2) {
+            const int ax = stageCx + ox;
+            const int ay = 122 - (ox * ox) / 140;
+            if (ax >= x + 168 && ax < x + 302 && ax >= 0 && ax < W && ay >= 40 && ay < H) {
+                blendPixel(p[ay * W + ax], arcCol, arcA);
+            }
+        }
+        // Tiny '<' and '>' turntable hints + live angle dot sliding smoothly with previewYaw!
+        const int dotX = stageCx - int(clampf(previewYaw / 2.4f, -1.0f, 1.0f) * 20.0f);
+        const int dotY = 122 - ((dotX - stageCx) * (dotX - stageCx)) / 140;
+        if (dotX >= 2 && dotX < W - 2 && dotY >= 40 && dotY < H - 2) {
+            blendEllipse(p, dotX, dotY, previewSpinning ? 2 : 1, 1, previewSpinning ? rgb(252, 186, 68) : rgb(52, 132, 152), 14u);
+        }
+    }
+    // Warm crisp 3D Studio Showcase Lighting (gives every Guide fish full 3D Fresnel relief & 3D spherical Puffers!)
+    FishLighting studioLit{};
+    studioLit.enabled = true;
+    studioLit.depthZ = 0.94f;
+    studioLit.rayLit = 0.65f;
+    studioLit.nightAmt = 0.0f;
+    studioLit.causticPhase = time * 1.1f;
+    studioLit.lightDirX = clampf(-0.34f - fastSin(previewYaw) * 0.36f, -0.72f, 0.72f);
+    studioLit.rimCol = rgb(246, 255, 242);
+    studioLit.shadeCol = rgb(54, 108, 138);
+    studioLit.fogCol = aquaBg;
+    studioLit.sandBounce = 0.36f;
+    studioLit.sandBounceCol = rgb(232, 252, 248);
+    studioLit.sssCol = rgb(255, 244, 206);
+    studioLit.inkRimCol = rgb(128, 174, 188);
+
     const float puffPreview = (isPuffer(page) && previewReact > 0.0f)
-        ? clampf(previewReact * 0.9f, 0.0f, 1.0f) : 0.0f;
-    const float hopPreview = previewReact > 1.15f ? (1.6f - previewReact) / 0.45f : 0.0f;
-    const int prevY = 88 + int(sinf(time * 2.2f) * 2.5f);
+        ? clampf(previewReact * 0.62f, 0.0f, 1.08f) : 0.0f;
+    const float hopPreview = (!isPuffer(page) && previewReact > 1.15f) ? (1.6f - previewReact) / 0.45f : 0.0f;
+    const int prevY = 86 + int(sinf(time * 2.2f) * 2.5f);
     const float prevPhase = time * (previewReact > 0 ? 6.5f : 3.0f);
-    drawFish(p, page, x + 236, prevY, 1, 1.44f,
+    const float facingPrev = fastCos(previewYaw);
+    const int8_t turnSidePrev = (previewYaw >= 0.0f) ? 1 : -1;
+    const float perspPrev = clampf(fastSin(previewYaw) * 0.24f, -0.26f, 0.26f);
+    const float exoticRollPrev = (!fish3d::FrontSpecs[page].enabled) ? clampf(-fastSin(previewYaw) * 0.14f, -0.16f, 0.16f) : 0.0f;
+    int hatX = stageCx, hatY = prevY - 16;
+    drawFish(p, page, stageCx, prevY, facingPrev >= 0.0f ? 1 : -1, 1.42f,
              prevPhase, false, puffPreview,
-             previewReact > 0 ? previewReact + 1.0f : 0.0f, 0.0f, 0.0f, hopPreview);
+             previewReact > 0 ? previewReact + 1.0f : 0.0f, 0.0f, 0.0f, hopPreview,
+             nullptr, nullptr, nullptr, nullptr, 0, 0, FishQuirk::None, false,
+             facingPrev, EyeExpr::Normal, 0, 0, 0.0f, false, 0.48f,
+             previewPitch, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, time * 1.4f, 0.0f, 0.0f,
+             fabsf(previewYaw) > 0.95f && previewYaw > 0.0f, exoticRollPrev, 0.0f, 0.0f, false, 0.0f,
+             &studioLit, perspPrev, turnSidePrev, previewYaw, &hatX, &hatY);
     if (stars >= 3 && scene) {
-        int hatX = x + 236, hatY = prevY - 16;
-        computeFishHatAnchor(uint8_t(page), x + 236, prevY, 1.44f, prevPhase, puffPreview, 1.0f, 0.0f, hopPreview, hatX, hatY);
         drawFishHat(p, hatX, std::max(46, hatY), scene->speciesHat(page),
-                    scene->currentHoliday() == HolidayKind::Christmas, false);
+                    scene->currentHoliday() == HolidayKind::Christmas, facingPrev < 0.0f);
     }
     // Custom pet nickname ribbon tag neatly centered under the preview fish when assigned from Phone Studio 2.0!
     if (scene) {
@@ -2420,13 +2465,14 @@ void drawPhoneStudioOverlay(uint16_t *p, float time, const char *urlText, const 
 }
 
 static void drawGuidePage(uint16_t *p, unsigned page, float time, int x,
-                          const Scene *scene, float previewReact, int8_t selectedWonder, uint8_t sceneryTab = 0) {
+                          const Scene *scene, float previewReact, int8_t selectedWonder, uint8_t sceneryTab = 0,
+                          float previewYaw = 0.0f, float previewPitch = 0.0f, bool previewSpinning = false) {
     if (page == WonderScrapbookPage) { drawWonderScrapbookCard(p, time, x, scene, selectedWonder); return; }
     if (page == CharmShelfPage) { drawCharmShelfCard(p, time, x, scene, sceneryTab); return; }
     if (page == ArchivePage) { drawArchiveCard(p, time, x, scene); return; }
     const int hSlot = hiddenSlotForSpecies(page);
     const bool unlocked = hSlot < 0 || (scene && scene->isUnlocked(page));
-    if (unlocked) drawGuideCard(p, page, time, x, scene, previewReact);
+    if (unlocked) drawGuideCard(p, page, time, x, scene, previewReact, previewYaw, previewPitch, previewSpinning);
     else drawMysteryCard(p, unsigned(hSlot), time, x, scene);
 }
 
@@ -2437,7 +2483,8 @@ static unsigned wrapGuidePage(int page) {
 
 void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
                    const Scene *scene, float previewReact, int8_t selectedWonder,
-                   uint8_t albumCount, bool gridOpen, uint8_t sceneryTab) {
+                   uint8_t albumCount, bool gridOpen, uint8_t sceneryTab,
+                   float previewYaw, float previewPitch, bool previewSpinning) {
     static_assert(sizeof(guide_text::cards) / sizeof(guide_text::cards[0]) == TotalSpeciesCount);
     if (page >= GuidePageCount) return;
     const uint16_t ink = rgb(39, 47, 78);
@@ -2556,10 +2603,12 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
     const unsigned left = wrapGuidePage(rawLeft);
     const float fraction = cursor - rawLeft;
     const int offset = -lroundf(fraction * W);
-    drawGuidePage(p, left, time, offset, scene, left == page ? previewReact : 0.0f, selectedWonder, sceneryTab);
+    drawGuidePage(p, left, time, offset, scene, left == page ? previewReact : 0.0f, selectedWonder, sceneryTab,
+                  left == page ? previewYaw : 0.0f, left == page ? previewPitch : 0.0f, left == page && previewSpinning);
     if (offset != 0) {
         const unsigned rightPage = wrapGuidePage(rawLeft + 1);
-        drawGuidePage(p, rightPage, time, offset + W, scene, rightPage == page ? previewReact : 0.0f, selectedWonder, sceneryTab);
+        drawGuidePage(p, rightPage, time, offset + W, scene, rightPage == page ? previewReact : 0.0f, selectedWonder, sceneryTab,
+                      rightPage == page ? previewYaw : 0.0f, rightPage == page ? previewPitch : 0.0f, rightPage == page && previewSpinning);
     }
 
     // Bottom navigation pills, crisp real page number (e.g. "1/18"), & 18 color-coded page dots!
@@ -2867,7 +2916,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V31.1 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V32.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

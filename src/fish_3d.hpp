@@ -1,91 +1,177 @@
 #pragma once
-// Cute-3D Volumetric Fish Helpers & 100% Spherical 3D Puffed Puffer Engine (v31.1)
-// Preserves 100% of our hand-drawn 44x44 crayon sprites & adorable details across all 22 species,
-// while providing species-calibrated 3D ellipsoid plumpness, 14 real 3D orbiting crayon spines,
-// and a mathematically round (ZERO flat-face!) 3D spherical inflated Puffer using real hand-drawn skin!
+// Cute-3D Volumetric Fish Helpers, Universal 16-Species Cute-3D Front/Rear Ellipsoid Engine,
+// & 100% Spherical 3D Puffed Puffer Engine (v32.0)
+// Preserves 100% of our hand-drawn 44x44 crayon sprites in side/3/4 swimming while rendering every
+// bilateral species as a plump, adorable, species-authentic 3D ellipsoid/cube/sphere during front/rear
+// turnarounds and interactive Fish Guide 3D turntable drags (only 32 KB PSRAM, +0 B internal DRAM!).
 
 namespace fish3d {
-
-// Species-calibrated 3D lateral thickness ratio (prevents paper-flat squashing on turns; puffed puffers stay 0.96 round!)
-static inline float thickRatio(unsigned id, float puffAmt) {
-    if (isPuffer(id)) return 0.78f + clampf(puffAmt, 0.0f, 1.0f) * 0.18f; // 0.78 resting -> 0.96 true 3D sphere when puffed!
-    switch (id) {
-        case 14: return 0.88f; // Starlight Jellyfish umbrella dome
-        case 18: return 0.82f; // Yellow Boxfish plump rounded 3D cube
-        case 20: return 0.80f; // Smiling Baby Beluga chubby melon torso
-        case 0:  return 0.72f; // Goldfish chubby belly
-        case 3:  return 0.70f; // Clownfish plump oval
-        case 9:  return 0.68f; // Discus sculpted disc
-        case 11: return 0.68f; // Lionfish full torso
-        case 16: return 0.72f; // Coral Octopus round mantle
-        case 17: return 0.72f; // Baby Sea Turtle domed shell
-        case 19: return 0.70f; // Tancho Kohaku Koi muscular torso
-        case 1:  return 0.64f; // Blue Tang
-        case 4:  return 0.64f; // Pearl Gourami
-        case 8:  return 0.62f; // Angelfish
-        case 15: return 0.66f; // Sakura Axolotl
-        default: return 0.60f; // Betta, Guppy, Neon Tetra, Seahorse, Leafy Seadragon
-    }
-}
 
 static constexpr uint16_t f3Rgb(int r, int g, int b) {
     return uint16_t(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | ((b & 0xF8) >> 3));
 }
 
+enum class FrontFinKind : uint8_t {
+    Normal = 0,     // Cozy rounded crest + classic tail
+    VeilSilk,       // Flowing translucent Betta/Goldfish/Koi silk veil crest & tail halo
+    GuppyMosaic,    // Shimmering rainbow mosaic fan tail billowing behind shoulders
+    TallAngel,      // Majestic tall Angelfish dorsal & anal sails
+    DiscusRim,      // Circular turquoise-coral rimmed dorsal/ventral arc
+    LionSpikes,     // Dramatic radiating Lionfish spiky plumes
+    BelugaNone,     // Smooth porcelain Beluga dome (no dorsal fin) + horizontal fluke
+    PufferBall,     // Plump mochi Puffer (14 orbiting 3D spines when inflated!)
+};
+
+struct FrontSpec {
+    bool enabled;       // True for all 16 bilateral fish & cetaceans
+    float rxBase;       // Base 3D front-view horizontal half-width at 1.0x scale
+    float ryBase;       // Base 3D front-view vertical half-height at 1.0x scale
+    float boxyExp;      // 0 = smooth ellipsoid, 1 = rounded superellipse cube (Yellow Boxfish!)
+    float uBody0;       // Solid torso U start in 44x44 sprite
+    float uBody1;       // Solid torso U end in 44x44 sprite
+    float eyeLat;       // Eye vertical ratio (-up, +down)
+    float eyeSpreadZ;   // Eye lateral separation on 3D cheeks [0.46..0.64]
+    float eyeR;         // Base chibi eye radius at 1.0x scale
+    float pecLen;       // Paired 3D pectoral fin half-width
+    float pecH;         // Paired 3D pectoral fin half-height
+    FrontFinKind finKind;
+    uint16_t finColA;   // Primary fin base RGB565
+    uint16_t finColB;   // Secondary fin highlight/accent RGB565
+};
+
+static constexpr FrontSpec FrontSpecs[TotalSpeciesCount] = {
+    // 0: Goldfish — chubby orange-gold dome + lush twin ruffled veil tail & curved dorsal crest!
+    {true,  9.6f, 10.0f, 0.0f, 0.36f, 0.92f, -0.10f, 0.56f, 2.2f, 4.8f, 2.6f, FrontFinKind::VeilSilk,    f3Rgb(244, 134, 48), f3Rgb(255, 222, 146)},
+    // 1: Blue Tang — sleek cobalt-blue oval + iconic bright canary-yellow flaring paddles!
+    {true,  7.8f,  9.8f, 0.0f, 0.24f, 0.90f, -0.14f, 0.56f, 2.1f, 5.2f, 2.4f, FrontFinKind::Normal,      f3Rgb(255, 216, 56), f3Rgb(255, 244, 144)},
+    // 2: Betta — graceful slender torso + dramatic ruffled pastel lavender-rose silk veil!
+    {true,  7.0f,  8.4f, 0.0f, 0.48f, 0.92f, -0.12f, 0.56f, 2.0f, 5.2f, 3.0f, FrontFinKind::VeilSilk,    f3Rgb(152, 174, 252), f3Rgb(250, 178, 232)},
+    // 3: Clownfish — plump orange-white banded oval + warm orange fins with cozy dark trim!
+    {true,  8.8f,  9.4f, 0.0f, 0.24f, 0.92f, -0.10f, 0.56f, 2.1f, 4.8f, 2.6f, FrontFinKind::Normal,      f3Rgb(242, 122, 50), f3Rgb(255, 202, 132)},
+    // 4: Pearl Gourami — graceful tall rose-pearl oval + delicate wispy chin feelers!
+    {true,  7.2f,  9.6f, 0.0f, 0.26f, 0.92f, -0.14f, 0.56f, 2.1f, 4.6f, 2.4f, FrontFinKind::VeilSilk,    f3Rgb(236, 188, 202), f3Rgb(255, 236, 232)},
+    // 5: Guppy — dainty turquoise-mint oval + shimmering fluttering rainbow mosaic ribbon tail behind!
+    {true,  6.4f,  7.2f, 0.0f, 0.50f, 0.92f, -0.12f, 0.56f, 1.9f, 4.2f, 2.2f, FrontFinKind::GuppyMosaic, f3Rgb(255, 152, 74), f3Rgb(104, 188, 254)},
+    // 6: Congo Puffer — chubby pastel sage-mint sphere (expands with 14 mochi spines when puffed!)
+    {true,  9.8f,  9.8f, 0.0f, 0.28f, 0.88f, -0.14f, 0.58f, 2.3f, 4.0f, 2.5f, FrontFinKind::PufferBall,  f3Rgb(248, 212, 118), f3Rgb(255, 240, 186)},
+    // 7: Neon Tetra — dainty electric-cyan & ruby streamlined torpedo!
+    {true,  5.6f,  6.0f, 0.0f, 0.26f, 0.92f, -0.12f, 0.58f, 1.8f, 3.6f, 1.8f, FrontFinKind::Normal,      f3Rgb(136, 238, 255), f3Rgb(255, 124, 148)},
+    // 8: Angelfish — stately tall sculpted silver-gold diamond + sweeping angel sails!
+    {true,  6.4f, 11.2f, 0.0f, 0.26f, 0.90f, -0.12f, 0.54f, 2.1f, 4.4f, 2.4f, FrontFinKind::TallAngel,   f3Rgb(244, 228, 174), f3Rgb(186, 220, 244)},
+    // 9: Discus — majestic tall turquoise-coral sculpted round disc!
+    {true,  7.2f, 11.6f, 0.0f, 0.22f, 0.90f, -0.12f, 0.54f, 2.1f, 4.6f, 2.6f, FrontFinKind::DiscusRim,   f3Rgb(126, 224, 228), f3Rgb(255, 184, 144)},
+    // 10: Seahorse — upright exotic sprite
+    {false, 0,0,0,0,0,0,0,0,0,0, FrontFinKind::Normal, 0, 0},
+    // 11: Lionfish — plump candy-striped torso + dramatic radiating spiky crown plumes!
+    {true,  8.4f,  9.4f, 0.0f, 0.28f, 0.90f, -0.14f, 0.56f, 2.1f, 6.0f, 3.2f, FrontFinKind::LionSpikes,  f3Rgb(248, 152, 114), f3Rgb(255, 238, 214)},
+    // 12: Golden Puffer — chubby sunny buttercup-gold sphere!
+    {true,  9.8f,  9.8f, 0.0f, 0.28f, 0.88f, -0.14f, 0.58f, 2.3f, 4.0f, 2.5f, FrontFinKind::PufferBall,  f3Rgb(255, 220, 104), f3Rgb(255, 246, 188)},
+    // 13: Coral Puffer — chubby pastel peach-coral & mint sphere!
+    {true,  9.8f,  9.8f, 0.0f, 0.28f, 0.88f, -0.14f, 0.58f, 2.2f, 4.0f, 2.5f, FrontFinKind::PufferBall,  f3Rgb(255, 168, 178), f3Rgb(172, 232, 236)},
+    // 14: Starlight Jellyfish — already symmetric front-facing sprite
+    {false, 0,0,0,0,0,0,0,0,0,0, FrontFinKind::Normal, 0, 0},
+    // 15: Sakura Axolotl — already 3/4 front-facing smiling sprite
+    {false, 0,0,0,0,0,0,0,0,0,0, FrontFinKind::Normal, 0, 0},
+    // 16: Coral Octopus — already symmetric front-facing sprite
+    {false, 0,0,0,0,0,0,0,0,0,0, FrontFinKind::Normal, 0, 0},
+    // 17: Baby Sea Turtle — exotic articulated sprite
+    {false, 0,0,0,0,0,0,0,0,0,0, FrontFinKind::Normal, 0, 0},
+    // 18: Yellow Boxfish — adorable rounded 3D CUBE with sunny polka dots & kissy 'o' lips!
+    {true,  9.4f,  9.2f, 1.0f, 0.26f, 0.88f, -0.14f, 0.58f, 2.2f, 3.8f, 2.4f, FrontFinKind::Normal,      f3Rgb(255, 236, 132), f3Rgb(255, 250, 210)},
+    // 19: Tancho Kohaku Koi — porcelain-white plump oval + iconic crimson Tancho crown dot & silky fins!
+    {true,  8.8f,  9.0f, 0.0f, 0.28f, 0.92f, -0.12f, 0.56f, 2.1f, 5.4f, 2.8f, FrontFinKind::VeilSilk,    f3Rgb(252, 246, 236), f3Rgb(255, 198, 178)},
+    // 20: Smiling Baby Beluga — chubby milky-porcelain melon + iconic upward smile + horizontal fluke!
+    {true, 10.2f,  9.6f, 0.0f, 0.26f, 0.92f,  0.00f, 0.56f, 2.0f, 5.6f, 2.8f, FrontFinKind::BelugaNone,  f3Rgb(224, 238, 250), f3Rgb(246, 252, 255)},
+    // 21: Ice Leafy Seadragon — exotic frost-frond sprite
+    {false, 0,0,0,0,0,0,0,0,0,0, FrontFinKind::Normal, 0, 0},
+};
+
+// Species-calibrated 3D lateral thickness ratio (prevents paper-flat squashing on ALL 22 species!)
+static inline float thickRatio(unsigned id, float puffAmt) {
+    if (isPuffer(id)) return 0.78f + clampf(puffAmt, 0.0f, 1.0f) * 0.18f;
+    switch (id) {
+        case 14: return 0.90f; // Starlight Jellyfish umbrella dome
+        case 16: return 0.86f; // Coral Octopus round mantle
+        case 15: return 0.82f; // Sakura Axolotl chubby smiling head
+        case 18: return 0.84f; // Yellow Boxfish plump 3D cube
+        case 20: return 0.82f; // Smiling Baby Beluga chubby melon
+        case 17: return 0.78f; // Baby Sea Turtle domed shell
+        case 10: return 0.76f; // Golden Seahorse (never skinny stick!)
+        case 21: return 0.76f; // Ice Leafy Seadragon
+        case 0:  return 0.72f; // Goldfish
+        case 3:  return 0.70f; // Clownfish
+        case 9:  return 0.68f; // Discus
+        case 11: return 0.68f; // Lionfish
+        case 19: return 0.70f; // Tancho Koi
+        case 1:  return 0.64f; // Blue Tang
+        case 4:  return 0.64f; // Pearl Gourami
+        case 8:  return 0.62f; // Angelfish
+        default: return 0.62f; // Betta, Guppy, Neon Tetra
+    }
+}
+
 static inline bool isDarkOutline(uint16_t c) {
-    // Reject dark crayon contour/eye/fin ink (r<13, g<26, b<17 in 5/6/5) so puffer skin stays velvety clean!
     return ((c >> 11) < 13u && ((c >> 5) & 63u) < 26u && (c & 31u) < 17u);
 }
 
-static inline int pufferSlot(unsigned id) {
-    return (id == 6) ? 0 : (id == 12) ? 1 : (id == 13) ? 2 : -1;
+static inline int skinSlot(unsigned id) {
+    static constexpr int8_t map[TotalSpeciesCount] = {
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 10, 11, 12, -1, -1, -1, -1, 13, 14, 15, -1
+    };
+    return id < TotalSpeciesCount ? int(map[id]) : -1;
 }
 
 constexpr int SkinDim = 32;
+constexpr int SkinSlotCount = 16;
 
-struct PufferSkinCache {
-    uint16_t skin[3][SkinDim * SkinDim];
-    bool ready[3];
+struct BodySkinCache {
+    uint16_t skin[SkinSlotCount][SkinDim * SkinDim];
+    bool ready[SkinSlotCount];
 };
 
-static PufferSkinCache *gPufCache = nullptr;
+static BodySkinCache *gSkinCache = nullptr;
 
-static PufferSkinCache *getPufferCache() {
-    if (__builtin_expect(gPufCache != nullptr, 1)) return gPufCache;
+static BodySkinCache *getSkinCache() {
+    if (__builtin_expect(gSkinCache != nullptr, 1)) return gSkinCache;
 #ifdef ARDUINO
-    gPufCache = static_cast<PufferSkinCache *>(heap_caps_calloc(1, sizeof(PufferSkinCache), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (!gPufCache) gPufCache = static_cast<PufferSkinCache *>(calloc(1, sizeof(PufferSkinCache)));
+    gSkinCache = static_cast<BodySkinCache *>(heap_caps_calloc(1, sizeof(BodySkinCache), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!gSkinCache) gSkinCache = static_cast<BodySkinCache *>(calloc(1, sizeof(BodySkinCache)));
 #else
-    static PufferSkinCache hostCache{};
-    gPufCache = &hostCache;
+    static BodySkinCache hostCache{};
+    gSkinCache = &hostCache;
 #endif
-    return gPufCache;
+    return gSkinCache;
 }
 
-// Extract clean, ink-free, eye-inpainted 32x32 hand-drawn Puffer skin (spots, coral stripes, creamy belly!)
-// directly from fish_sprites::sprites[6 / 12 / 13] so the inflated 3D sphere stays 100% true to our crayon art!
-static void ensurePufferSkin(unsigned id) {
-    const int slot = pufferSlot(id);
-    PufferSkinCache *cache = getPufferCache();
-    if (slot < 0 || !cache || cache->ready[slot]) return;
+// Extract spotless, dark-outline-free, eye/mouth/pectoral-fin-inpainted 32x32 hand-drawn crayon skin
+// directly from fish_sprites::sprites[id] for any of the 16 bilateral species (32 KB total in OPI PSRAM!).
+static void ensureBodySkin(unsigned id) {
+    const int slot = skinSlot(id);
+    BodySkinCache *cache = getSkinCache();
+    if (slot < 0 || !cache || cache->ready[slot] || !FrontSpecs[id].enabled) return;
     cache->ready[slot] = true;
     const auto &spr = fish_sprites::sprites[id];
     const auto &spMeta = species[id];
+    const auto &fs = FrontSpecs[id];
     const int sw = int(spr.width), sh = int(spr.height);
     uint16_t *dst = cache->skin[slot];
     const uint16_t fallback = spMeta.body;
+    // Preserve intentional bold dark body markings on Clownfish (3), Angelfish (8), Lionfish (11)
+    // while keeping Blue Tang (1) front cheeks lush vibrant royal-cobalt without dark mouth-beard artifacts!
+    const bool keepInteriorBands = (id == 3 || id == 8 || id == 11);
 
-    // Sample interior solid torso columns (u in [0.28..0.88]) with clean ink/eye/mouth/fin removal!
     for (int tx = 0; tx < SkinDim; ++tx) {
         const float uFrac = (float(tx) + 0.5f) / float(SkinDim);
-        const float u = 0.28f + uFrac * 0.60f;
+        const float u = fs.uBody0 + uFrac * (fs.uBody1 - fs.uBody0);
         const int sx = std::max(0, std::min(sw - 1, int(u * float(sw))));
         int yTop = sh, yBot = -1;
+        const int minH = (uFrac > 0.12f && uFrac < 0.88f) ? 3 : 2;
         for (int sy = 0; sy < sh; ++sy) {
             const uint32_t px = spr.pixels[sy * sw + sx];
             if ((px & 0xF0000u) < 0xA0000u) continue;
             const int hQ = int((px >> 28) & 15u);
-            if (hQ < 3 || isDarkOutline(uint16_t(px))) continue;
+            if (hQ < minH) continue;
+            if ((!keepInteriorBands || hQ <= 3) && isDarkOutline(uint16_t(px))) continue;
             if (sy < yTop) yTop = sy;
             if (sy > yBot) yBot = sy;
         }
@@ -98,7 +184,7 @@ static void ensurePufferSkin(unsigned id) {
                 if (sy > yBot) yBot = sy;
             }
         }
-        if (yBot > yTop + 6) { yTop += 2; yBot -= 2; } // Step cleanly inside dorsal/belly contour ink!
+        if (yBot > yTop + 6) { yTop += 2; yBot -= 2; }
         if (yBot < yTop) {
             for (int ty = 0; ty < SkinDim; ++ty) dst[ty * SkinDim + tx] = fallback;
             continue;
@@ -108,29 +194,31 @@ static void ensurePufferSkin(unsigned id) {
             const float vFrac = (float(ty) + 0.5f) / float(SkinDim);
             int sy = std::max(yTop, std::min(yBot, yTop + int(vFrac * spanY)));
             const float vNorm = float(sy) / float(sh);
-            // Generously mask baked 2D side eye, side mouth, AND side pectoral fin crease -> spotless crayon skin!
             const float edx = u - spMeta.eyeU, edy = vNorm - spMeta.eyeV;
             const float mdx = u - spMeta.mouthU, mdy = vNorm - spMeta.mouthV;
-            const float fdx = u - 0.52f, fdy = vNorm - 0.62f;
+            const float fdx = u - 0.54f, fdy = vNorm - 0.62f;
             int sampleY = sy;
             if ((edx * edx + edy * edy) < 0.024f) {
                 const int eyeCy = int(spMeta.eyeV * float(sh));
                 sampleY = std::max(yTop, std::min(yBot, sy + (sy <= eyeCy ? -8 : 8)));
             } else if ((mdx * mdx + mdy * mdy) < 0.018f) {
                 sampleY = std::max(yTop, std::min(yBot, sy - 6));
-            } else if ((fdx * fdx * 0.9f + fdy * fdy * 1.4f) < 0.018f) {
+            } else if ((isPuffer(id) || id == 18 || id == 20) && (fdx * fdx * 0.9f + fdy * fdy * 1.4f) < 0.018f) {
                 sampleY = std::max(yTop, std::min(yBot, sy - 6));
             }
             uint32_t px = spr.pixels[sampleY * sw + sx];
             uint16_t c = uint16_t(px);
-            if ((px & 0xF0000u) < 0xA0000u || isDarkOutline(c)) {
+            const int hQ = int((px >> 28) & 15u);
+            const bool badDark = isDarkOutline(c) && (!keepInteriorBands || hQ <= 3);
+            if ((px & 0xF0000u) < 0xA0000u || badDark) {
                 const int midY = (yTop + yBot) >> 1;
                 const int step = (sampleY < midY) ? 1 : -1;
                 bool ok = false;
                 for (int k = 1; k <= 10; ++k) {
                     const int ny = std::max(yTop, std::min(yBot, sampleY + step * k));
                     const uint32_t npx = spr.pixels[ny * sw + sx];
-                    if ((npx & 0xF0000u) >= 0xA0000u && !isDarkOutline(uint16_t(npx))) {
+                    const bool nBad = isDarkOutline(uint16_t(npx)) && (!keepInteriorBands || int((npx >> 28) & 15u) <= 3);
+                    if ((npx & 0xF0000u) >= 0xA0000u && !nBad) {
                         c = uint16_t(npx); ok = true; break;
                     }
                 }
@@ -139,15 +227,25 @@ static void ensurePufferSkin(unsigned id) {
             dst[ty * SkinDim + tx] = c;
         }
     }
-    // Second pass: replace any remaining isolated dark specks & smooth snout/rear caps cleanly!
     for (int ty = 0; ty < SkinDim; ++ty) {
-        for (int tx = 0; tx < SkinDim; ++tx) {
-            if (isDarkOutline(dst[ty * SkinDim + tx])) {
-                dst[ty * SkinDim + tx] = (tx > 0) ? dst[ty * SkinDim + (tx - 1)] : fallback;
+        if (!keepInteriorBands) {
+            for (int tx = 0; tx < SkinDim; ++tx) {
+                if (isDarkOutline(dst[ty * SkinDim + tx])) {
+                    dst[ty * SkinDim + tx] = (tx > 0) ? dst[ty * SkinDim + (tx - 1)] : fallback;
+                }
             }
         }
+        // Always ensure front nose cap (tx = SkinDim-2..SkinDim-1) & rear cap (tx = 0) are spotless pigment!
+        if (isDarkOutline(dst[ty * SkinDim + (SkinDim - 2)])) dst[ty * SkinDim + (SkinDim - 2)] = dst[ty * SkinDim + (SkinDim - 3)];
         dst[ty * SkinDim + (SkinDim - 1)] = dst[ty * SkinDim + (SkinDim - 2)];
-        dst[ty * SkinDim + 0] = dst[ty * SkinDim + 1];
+        if (isDarkOutline(dst[ty * SkinDim + 0])) dst[ty * SkinDim + 0] = dst[ty * SkinDim + 1];
+        // Blue Tang (1): keep lower front chin pure vibrant royal cobalt (never pale white beard!)
+        if (id == 1 && ty > SkinDim * 3 / 5) {
+            for (int tx = SkinDim / 2; tx < SkinDim; ++tx) {
+                const uint16_t c = dst[ty * SkinDim + tx];
+                if (((c >> 11) & 31u) > 16u && (((c >> 5) & 63u) > 36u)) dst[ty * SkinDim + tx] = fallback;
+            }
+        }
     }
 }
 
@@ -181,7 +279,6 @@ static void drawPufferSpines3D(uint16_t *p, int cx, int cy, float rx, float ry, 
     }
     for (int s = 0; s < 14; ++s) {
         const float lx = PufferSpineDirs[s][0], ly = PufferSpineDirs[s][1], lz = PufferSpineDirs[s][2];
-        // Rotate by R_roll * R_yaw * R_pitch
         const float px = lx * cpitch + ly * spitch;
         const float py = -lx * spitch + ly * cpitch;
         const float pz = lz;
@@ -196,7 +293,6 @@ static void drawPufferSpines3D(uint16_t *p, int cx, int cy, float rx, float ry, 
         if (isFront != frontPass) continue;
 
         if (!frontPass) {
-            // Chubby rounded mochi-style crayon rim spines (warm cream-gold triangle inside crisp soft crayon outline!)
             const float radial = sqrtf(wx * wx + wy * wy);
             if (radial < 0.25f) continue;
             const float bx = float(cx) + wx * (rx * 0.85f);
@@ -208,7 +304,6 @@ static void drawPufferSpines3D(uint16_t *p, int cx, int cy, float rx, float ry, 
             triangle(p, {int(bx + nx * halfBase), int(by + ny * halfBase)},
                         {int(bx - nx * halfBase), int(by - ny * halfBase)},
                         {int(tx), int(ty)}, inkCol);
-            // Lush inner cream-gold fill triangle so spines look plump & adorable instead of thin black needles!
             const float inBase = std::max(1.2f, halfBase - 1.15f);
             const float inTipX = bx + (tx - bx) * 0.76f;
             const float inTipY = by + (ty - by) * 0.76f;
@@ -216,7 +311,6 @@ static void drawPufferSpines3D(uint16_t *p, int cx, int cy, float rx, float ry, 
                         {int(bx - nx * inBase), int(by - ny * inBase)},
                         {int(inTipX), int(inTipY)}, fillCol);
         } else {
-            // Front hemisphere cute chubby belly nub spines (keep central face zone completely clear!)
             if (lx > 0.25f && ly > -0.52f && ly < 0.48f) continue;
             const int bx = cx + int(wx * rx * 0.78f);
             const int by = cy + int(wy * ry * 0.78f);
@@ -242,26 +336,29 @@ static void drawPufferSpines3D(uint16_t *p, int cx, int cy, float rx, float ry, 
     }
 }
 
-// 100% Mathematically Round, ZERO-Flat-Face 3D Spherical Inflated Puffer Renderer!
-// Textured directly from our hand-drawn 44x44 crayon Puffer art, with twin chibi eyes, twin rosy cheeks,
-// cute centered 'o' mouth, symmetric flapping fins, and 14 3D orbiting spines across ALL 360 deg turns!
+// Universal Cute-3D Analytic Ellipsoid / Cube / Sphere Front-to-Rear Renderer for ALL 16 Bilateral Species!
+// Guarantees ZERO flat face, ZERO guillotined tail, 100% symmetric adorable chibi eyes/blush/smile,
+// flaring paired 3D pectoral fins, species-iconic dorsal/tail accents, and full 3D Fresnel/Phong shading!
 __attribute__((noinline))
-static bool drawPuffedPufferSphere3D(uint16_t *p, unsigned id, int cx, int cy, float scale,
-                                     float yawRad, float pitchRad, float rollRad,
-                                     float phase, float puffAmt, float breathePhase,
-                                     float chompPulse, float cStart, float hop, bool stuffed,
-                                     EyeExpr eyeExpr, int8_t gazeX, int8_t gazeY, bool rosyBlush,
-                                     float eatOpen, float chewRem, bool glassPeek,
-                                     const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
-                                     const FishLighting *lit,
-                                     int *outHatX = nullptr, int *outHatY = nullptr) {
-    const int slot = pufferSlot(id);
-    PufferSkinCache *cache = getPufferCache();
-    if (!p || slot < 0 || !cache) return false;
-    ensurePufferSkin(id);
+static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale,
+                           float yawRad, float pitchRad, float rollRad,
+                           float phase, float puffAmt, float breathePhase,
+                           float chompPulse, float cStart, float hop, bool stuffed, float reaction,
+                           EyeExpr eyeExpr, int8_t gazeX, int8_t gazeY, bool rosyBlush,
+                           float eatOpen, float chewRem, bool glassPeek,
+                           const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
+                           const FishLighting *lit,
+                           int *outHatX = nullptr, int *outHatY = nullptr) {
+    const int slot = skinSlot(id);
+    BodySkinCache *cache = getSkinCache();
+    if (!p || slot < 0 || !cache || !FrontSpecs[id].enabled) return false;
+    ensureBodySkin(id);
+    const auto &fs = FrontSpecs[id];
 
+    const bool inflatedPuffer = isPuffer(id) && puffAmt > 0.22f;
     const float puffGrow = 1.0f + 0.88f * puffAmt;
-    const float puffBounce = 1.0f + 0.048f * std::min(1.2f, puffAmt) * fastSin(phase * (puffAmt > 1.05f ? 7.5f : 3.4f));
+    const float puffBounce = puffAmt > 0.02f
+        ? (1.0f + 0.048f * std::min(1.2f, puffAmt) * fastSin(phase * (puffAmt > 1.05f ? 7.5f : 3.4f))) : 1.0f;
     float chompX = 1.0f, chompY = 1.0f;
     if (chompPulse > 0.001f) {
         const float cp = clampf(chompPulse / 0.28f, 0.0f, 1.0f);
@@ -275,18 +372,21 @@ static bool drawPuffedPufferSphere3D(uint16_t *p, unsigned id, int cx, int cy, f
         cStartX = 1.0f - 0.06f * w;
         cStartY = 1.0f + 0.04f * w;
     }
-    const float breathW = fastSin(breathePhase) * 0.032f;
+    const float breathW = fastSin(breathePhase) * (isPuffer(id) ? 0.030f : 0.018f);
     const float hopLift = hop > 0.01f ? fastSin(hop * 3.1415926f) : 0.0f;
     const int drawY = cy - int(hopLift * 13.0f);
 
-    // Mathematically round chubby sphere: width stays >= 96% of height at EVERY 360-deg angle!
     const float cyaw = fastCos(yawRad), syaw = fastSin(yawRad);
     const float cpitch = fastCos(pitchRad), spitch = fastSin(pitchRad);
     const float croll = fastCos(rollRad), sroll = fastSin(rollRad);
-    const float baseR = 10.6f * scale * puffGrow * (stuffed ? 1.05f : 1.0f);
-    const float roundX = 0.96f + 0.08f * fabsf(cyaw); // 1.04 side -> 0.96 dead-on front: ALWAYS chubby & round!
-    const float rx = std::min(29.0f, baseR * roundX * (2.0f - puffBounce) * chompX * cStartX);
-    const float ry = std::min(29.0f, baseR * puffBounce * chompY * cStartY * (1.0f + breathW));
+
+    // Smoothly morph ellipsoid width from sleek side-3/4 to authentic front cross-section!
+    const float absCy = fabsf(cyaw);
+    const float sideElong = inflatedPuffer ? (0.96f + 0.08f * absCy) : (1.0f + 0.34f * absCy * absCy);
+    const float baseRx = (inflatedPuffer ? 10.6f : fs.rxBase) * scale * puffGrow * sideElong * (stuffed ? 1.04f : 1.0f);
+    const float baseRy = (inflatedPuffer ? 10.6f : fs.ryBase) * scale * puffGrow * (stuffed ? 1.05f : 1.0f);
+    const float rx = std::min(29.0f, std::max(4.0f, baseRx * (2.0f - puffBounce) * chompX * cStartX));
+    const float ry = std::min(29.0f, std::max(4.0f, baseRy * puffBounce * chompY * cStartY * (1.0f + breathW)));
 
     const auto rot3D = [&](float lx, float ly, float lz, float &wx, float &wy, float &wz) {
         const float px = lx * cpitch + ly * spitch;
@@ -300,59 +400,150 @@ static bool drawPuffedPufferSphere3D(uint16_t *p, unsigned id, int cx, int cy, f
 
     const bool litOn = (lit != nullptr && lit->enabled);
     const float nightAmt = litOn ? lit->nightAmt : 0.0f;
-    const float depthZ = litOn ? lit->depthZ : 0.65f;
-    const float rayLit = litOn ? lit->rayLit : 0.0f;
+    const float depthZ = litOn ? lit->depthZ : 0.72f;
+    const float rayLit = litOn ? lit->rayLit : 0.25f;
     const unsigned fogA16 = litOn ? static_cast<unsigned>(clampf((0.68f - depthZ) * 14.5f, 0.0f, 9.0f)) : 0u;
     const uint16_t fogCol = litOn ? lit->fogCol : f3Rgb(122, 184, 206);
 
-    const uint16_t finBase = applyTint(species[id].fins, rMap, gMap, bMap);
+    const uint16_t finColA = applyTint(fs.finColA, rMap, gMap, bMap);
+    const uint16_t finColB = applyTint(fs.finColB, rMap, gMap, bMap);
     const uint16_t inkCol = applyTint(f3Rgb(39, 47, 78), rMap, gMap, bMap);
     const uint16_t inkTopCol = litOn && lit->inkRimCol ? lit->inkRimCol
                              : (nightAmt > 0.45f ? f3Rgb(96, 144, 188) : f3Rgb(124, 162, 178));
 
-    // Helper: draw cute translucent fluttering pectoral fin OR tail fin!
-    const auto drawWingFin = [&](bool frontSide) {
-        // 1. Cute tiny fluttering tail fin at rear (-X)
-        {
-            const float wag = fastSin(phase * 4.2f) * 0.24f;
+    const auto tintFin = [&](uint16_t c, bool darkBack) -> uint16_t {
+        if (darkBack && litOn) blendPixel(c, lit->shadeCol, 5u);
+        if (fogA16 > 0u) blendPixel(c, fogCol, fogA16);
+        return c;
+    };
+
+    // Species-iconic 3D Tail, Dorsal/Ventral Crest & Paired Pectoral Fins (depth-sorted back vs front!)
+    const auto drawSpeciesFins = [&](bool frontSide) {
+        const bool isFrontTurn = (syaw >= 0.0f);
+        // 1. Caudal Tail Fin (peeks gracefully behind on front turn, sweeps proudly across foreground on rear turn!)
+        const bool tailInFront = !isFrontTurn;
+        if (tailInFront == frontSide) {
+            const float wag = fastSin(phase * (id == 18 ? 4.4f : 2.2f)) * 0.48f;
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
-            rot3D(-1.02f, 0.02f, wag, wx, wy, wz);
-            if ((wz >= 0.0f) == frontSide) {
-                const int tx = cx + int(wx * rx);
-                const int ty = drawY + int(wy * ry);
-                const int tw = std::max(2, int((3.8f + 1.4f * fabsf(cyaw)) * scale));
-                const int th = std::max(2, int(4.4f * scale));
-                uint16_t tc = finBase;
-                if (wz < 0.0f && litOn) blendPixel(tc, lit->shadeCol, 5u);
-                if (fogA16 > 0u) blendPixel(tc, fogCol, fogA16);
-                blendEllipse(p, tx, ty, tw + 1, th + 1, inkCol, 9u);
-                blendEllipse(p, tx, ty, tw, th, tc, 14u);
+            rot3D(-1.12f, 0.0f, wag, wx, wy, wz);
+            const int tx = cx + int(wx * rx * 0.92f) + int(wag * rx * 0.42f);
+            const int ty = drawY + int(wy * ry * 0.90f);
+            uint16_t tA = tintFin(finColA, !frontSide);
+            if (fs.finKind == FrontFinKind::GuppyMosaic) {
+                // Ethereal swaying rainbow mosaic silk ribbon tail peeking gracefully to the side behind Guppy's shoulders!
+                // (NEVER darkened to muddy brown — stays luminous translucent sunset-orange, gold & sky-blue!)
+                const uint16_t mOrange = tintFin(f3Rgb(255, 162, 78), false);
+                const uint16_t mGold   = tintFin(f3Rgb(255, 224, 114), false);
+                const uint16_t mBlue   = tintFin(f3Rgb(108, 186, 252), false);
+                const int sideBias = (fastSin(phase * 1.9f) >= 0.0f ? 1 : -1);
+                const int swayX = int(fastSin(phase * 1.9f) * 6.5f * scale) + sideBias * int(rx * 0.55f);
+                const int swayY = int(fastCos(phase * 1.6f) * 2.2f * scale);
+                const int fw = std::max(4, int(rx * 0.92f + 2.2f * scale));
+                const int fh = std::max(6, int(ry * 1.24f + 2.5f * scale));
+                blendEllipse(p, tx + swayX, ty + swayY, fw + 1, fh + 1, inkCol, 7u);
+                blendEllipse(p, tx + swayX, ty + swayY, fw, fh, mOrange, 11u);
+                blendEllipse(p, tx + swayX + sideBias * 2, ty + swayY - fh / 3, std::max(2, fw * 2 / 3), std::max(2, fh / 3), mBlue, 12u);
+                blendEllipse(p, tx + swayX + sideBias, ty + swayY + fh / 4, std::max(2, fw * 2 / 3), std::max(2, fh / 3), mGold, 12u);
+            } else if (fs.finKind == FrontFinKind::VeilSilk) {
+                // Graceful swaying translucent silk ribbon tail peeking organically to one side behind shoulders!
+                const uint16_t vA = tintFin(finColA, false);
+                const uint16_t vB = tintFin(finColB, false);
+                const int swayX = int(fastSin(phase * 1.75f) * 6.0f * scale) + int(rx * 0.42f * (fastSin(phase * 1.75f) >= 0.0f ? 1.0f : -1.0f));
+                const int fw = std::max(4, int((id == 2 ? rx * 0.98f : rx * 0.78f) + 1.8f * scale));
+                const int fh = std::max(5, int((id == 2 ? ry * 1.12f : ry * 0.88f) + 1.8f * scale));
+                blendEllipse(p, tx + swayX, ty, fw + 1, fh + 1, inkCol, 7u);
+                blendEllipse(p, tx + swayX, ty, fw, fh, vA, 11u);
+                blendEllipse(p, tx + swayX, ty - fh / 3, std::max(2, fw * 2 / 3), std::max(2, fh / 2), vB, 11u);
+            } else if (fs.finKind == FrontFinKind::BelugaNone) {
+                // Smiling Baby Beluga horizontal whale fluke waving up/down gently!
+                const int flY = ty + int(fastSin(phase * 1.8f) * 2.5f * scale);
+                const int fw = std::max(4, int(rx * 0.72f));
+                const int fh = std::max(2, int(2.6f * scale));
+                blendEllipse(p, tx, flY, fw + 1, fh + 1, inkCol, frontSide ? 11u : 8u);
+                blendEllipse(p, tx, flY, fw, fh, tA, frontSide ? 14u : 12u);
+            } else {
+                const int tw = std::max(2, int((3.6f + 1.4f * absCy) * scale));
+                const int th = std::max(3, int(ry * 0.56f));
+                blendEllipse(p, tx, ty, tw + 1, th + 1, inkCol, frontSide ? 11u : 8u);
+                blendEllipse(p, tx, ty, tw, th, tA, frontSide ? 14u : 12u);
             }
         }
-        // 2. Paired left (+Z) & right (-Z) adorable tiny side wing-fins!
+        // 2. Dorsal & Anal Centerline Crests (drawn behind front dome on front turn so forehead & hats stay crisp!)
+        if (!frontSide && fs.finKind != FrontFinKind::BelugaNone && !inflatedPuffer) {
+            const float swayD = fastSin(phase * 1.9f) * 2.0f * scale;
+            uint16_t dA = tintFin(finColA, false);
+            uint16_t dB = tintFin(finColB, false);
+            if (fs.finKind == FrontFinKind::TallAngel) {
+                // Sleek, soft tapered Angelfish dorsal & anal sails (graceful translucent pearlescent fins!)
+                const int sailH = int(7.5f * scale);
+                const int baseW = std::max(2, int(2.8f * scale));
+                blendEllipse(p, cx + int(swayD * 0.5f), std::max(28, drawY - int(ry) - sailH / 2 + 1), baseW, sailH / 2 + 1, dA, 12u);
+                blendEllipse(p, cx - int(swayD * 0.5f), std::min(H - 3, drawY + int(ry) + sailH / 2 - 1), baseW, sailH / 2 + 1, dB, 12u);
+                line(p, cx, drawY - int(ry * 0.9f), cx + int(swayD), std::max(27, drawY - int(ry) - sailH), inkCol);
+                line(p, cx, drawY + int(ry * 0.9f), cx - int(swayD), std::min(H - 2, drawY + int(ry) + sailH), inkCol);
+            } else if (fs.finKind == FrontFinKind::LionSpikes) {
+                for (int k = -3; k <= 3; ++k) {
+                    const float ang = -1.5708f + float(k) * 0.42f;
+                    const float ca = fastCos(ang), sa = fastSin(ang);
+                    const int bx = cx + int(ca * rx * 0.85f);
+                    const int by = drawY + int(sa * ry * 0.85f);
+                    const int tipX = cx + int(ca * (rx + 6.5f * scale));
+                    const int tipY = drawY + int(sa * (ry + 6.5f * scale));
+                    line(p, bx, by, tipX, tipY, (k & 1) ? dB : dA);
+                    if (tipX >= 1 && tipX < W - 1 && tipY >= 27 && tipY < H - 1) p[tipY * W + tipX] = inkCol;
+                }
+            } else if (fs.finKind == FrontFinKind::VeilSilk || fs.finKind == FrontFinKind::GuppyMosaic) {
+                const int dH = int((id == 2 ? 5.0f : 3.6f) * scale);
+                const int dW = std::max(2, int((id == 2 ? 3.8f : 2.8f) * scale));
+                blendEllipse(p, cx + int(swayD), std::max(28, drawY - int(ry) - dH / 3), dW + 1, dH + 1, inkCol, 8u);
+                blendEllipse(p, cx + int(swayD), std::max(28, drawY - int(ry) - dH / 3), dW, dH, dB, 12u);
+                if (id == 4) {
+                    // Pearl Gourami delicate wispy outward-curving translucent chin feelers (never blocky white legs!)
+                    const int fy0 = drawY + int(ry * 0.88f);
+                    for (int sgn = -1; sgn <= 1; sgn += 2) {
+                        for (int k = 1; k <= 4; ++k) {
+                            const int fxW = cx + sgn * (1 + k) + int(swayD * 0.4f);
+                            const int fyW = fy0 + k;
+                            if (fxW >= 0 && fxW < W && fyW >= 27 && fyW < H) blendPixel(p[fyW * W + fxW], dB, 9u - unsigned(k));
+                        }
+                    }
+                }
+            } else if (fs.finKind == FrontFinKind::DiscusRim) {
+                blendEllipse(p, cx, std::max(28, drawY - int(ry)), int(3.2f * scale), int(2.6f * scale), dA, 12u);
+                blendEllipse(p, cx, std::min(H - 2, drawY + int(ry)), int(3.2f * scale), int(2.6f * scale), dB, 12u);
+            } else {
+                const int dH = std::max(2, int(3.0f * scale));
+                blendEllipse(p, cx + int(swayD * 0.6f), std::max(28, drawY - int(ry) - 1), std::max(2, int(2.5f * scale)), dH, dA, 12u);
+            }
+        }
+        // 3. Paired Left (+Z) & Right (-Z) 3D Pectoral Fins flaring symmetrically outward!
         for (int side = -1; side <= 1; side += 2) {
-            const float flap = fastSin(phase * 5.6f + (side < 0 ? 1.6f : 0.0f));
+            const float pFreq = (id == 18 || isPuffer(id)) ? 5.8f : 3.2f;
+            const float flap = fastSin(phase * pFreq + (side < 0 ? 1.5f : 0.0f));
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
-            rot3D(0.06f, 0.16f + flap * 0.08f, float(side) * 1.03f, wx, wy, wz);
-            if ((wz >= 0.0f) == frontSide) {
-                const int fx = cx + int(wx * rx);
+            rot3D(0.08f, 0.20f + flap * 0.10f, float(side) * 1.04f, wx, wy, wz);
+            if ((wz >= -0.05f) == frontSide) {
+                const int fx = cx + int(wx * (rx + fs.pecLen * 0.36f * scale));
                 const int fy = drawY + int(wy * ry);
-                const int fw = std::max(2, int((3.6f + fabsf(syaw) * 1.5f) * scale));
-                const int fh = std::max(2, int(2.6f * scale));
-                uint16_t fc = finBase;
-                if (wz < 0.0f && litOn) blendPixel(fc, lit->shadeCol, 6u);
-                if (fogA16 > 0u) blendPixel(fc, fogCol, fogA16);
-                blendEllipse(p, fx, fy, fw + 1, fh + 1, inkCol, 8u);
-                blendEllipse(p, fx, fy, fw, fh, fc, 14u);
+                const int fw = std::max(2, int((fs.pecLen * (0.68f + 0.34f * fabsf(syaw))) * scale));
+                const int fh = std::max(1, int(fs.pecH * scale));
+                uint16_t fc = tintFin(finColA, wz < 0.0f);
+                blendEllipse(p, fx, fy, fw + 1, fh + 1, inkCol, 9u);
+                blendEllipse(p, fx, fy, fw, fh, fc, (id == 20 ? 15u : 13u));
+                if (fw >= 3 && fy >= 27 && fy < H && fx >= 1 && fx < W - 1) {
+                    blendPixel(p[fy * W + fx], tintFin(finColB, false), 10u);
+                }
             }
         }
     };
 
-    // 1. Back-hemisphere 3D spines + far-side fluttering fins/tail!
-    drawPufferSpines3D(p, cx, drawY, rx, ry, puffAmt, yawRad, pitchRad, rollRad, false, rMap, gMap, bMap, lit);
-    drawWingFin(false);
+    // 1. Back-hemisphere spines (for inflated Puffers) & far-side fins/crests!
+    if (inflatedPuffer) {
+        drawPufferSpines3D(p, cx, drawY, rx, ry, puffAmt, yawRad, pitchRad, rollRad, false, rMap, gMap, bMap, lit);
+    }
+    drawSpeciesFins(false);
 
-    // 2. 100% Analytically Round 3D Sphere textured from our hand-drawn crayon Puffer skin!
+    // 2. Smooth Analytic 3D Ellipsoid / Rounded Cube / Sphere Body wrapped in spotless hand-drawn crayon skin!
     const float wLx = litOn ? clampf(lit->lightDirX, -0.70f, 0.70f) : -0.35f;
     const float wLy = -0.84f, wLz = 0.46f;
     const float invL = 1.0f / sqrtf(wLx * wLx + wLy * wLy + wLz * wLz);
@@ -381,35 +572,38 @@ static bool drawPuffedPufferSphere3D(uint16_t *p, unsigned id, int cx, int cy, f
     const int iRy = int(ceilf(ry)) + 1;
     const float invRx = 1.0f / std::max(1.0f, rx);
     const float invRy = 1.0f / std::max(1.0f, ry);
+    const bool isBoxy = (fs.boxyExp > 0.5f);
 
     for (int dy = -iRy; dy <= iRy; ++dy) {
         const int sy = drawY + dy;
         if (sy < 26 || sy >= H) continue;
         const float ny = float(dy) * invRy;
+        const float nyAbs = fabsf(ny);
         const float ny2 = ny * ny;
-        if (ny2 > 1.08f) continue;
+        if (ny2 > 1.12f) continue;
         uint16_t *dstRow = p + sy * W;
-        const float maxNx = sqrtf(std::max(0.0f, 1.08f - ny2));
-        const int xLim = std::min(iRx, int(ceilf(maxNx * rx)));
+        const int xLim = iRx;
         for (int dx = -xLim; dx <= xLim; ++dx) {
             const int sx = cx + dx;
             if (unsigned(sx) >= unsigned(W)) continue;
             const float nx = float(dx) * invRx;
-            const float r2 = nx * nx + ny2;
-            if (r2 > 1.08f) continue;
+            // Smooth ellipsoid or Yellow Boxfish rounded cube superellipse!
+            const float rShape = isBoxy
+                ? (nx * nx * sqrtf(fabsf(nx) + 0.001f) + ny2 * sqrtf(nyAbs + 0.001f)) // |x|^2.5 + |y|^2.5
+                : (nx * nx + ny2);
+            if (rShape > 1.08f) continue;
 
-            // Soft directional 1px storybook crayon contour right around the smooth round sphere!
-            if (r2 > 0.87f) {
+            // Soft directional 1px storybook crayon contour right around the curved 3D body!
+            if (rShape > 0.87f) {
                 const bool topEdge = (ny < -0.18f);
                 uint32_t ip = topEdge ? inkTopPack : inkBotPack;
                 if (fogA16 > 0u) ip = ((ip * (16u - fogA16) + fogPack * fogA16 + 0x01004008u) >> 4) & 0x07E0F81Fu;
-                const unsigned edgeA = (r2 > 0.99f) ? (topEdge ? 6u : 8u) : (topEdge ? 11u : 14u);
+                const unsigned edgeA = (rShape > 0.99f) ? (topEdge ? 6u : 8u) : (topEdge ? 11u : 14u);
                 blendPixel(dstRow[sx], uint16_t(ip | (ip >> 16)), edgeA);
                 continue;
             }
 
-            const float nz = sqrtf(std::max(0.001f, 1.0f - r2));
-            // Inverse rotate world normal (nx, ny, nz) by R_pitch^T * R_yaw^T * R_roll^T into fish-local frame!
+            const float nz = sqrtf(std::max(0.001f, 1.0f - std::min(0.995f, rShape)));
             const float ux = nx * croll + ny * sroll;
             const float uy = -nx * sroll + ny * croll;
             const float uz = nz;
@@ -418,7 +612,6 @@ static bool drawPuffedPufferSphere3D(uint16_t *p, unsigned id, int cx, int cy, f
             const float lxLoc = lx1 * cpitch - ly1 * spitch;
             const float lyLoc = lx1 * spitch + ly1 * cpitch;
 
-            // Seamless spherical latitude/longitude UV lookup into hand-drawn 32x32 crayon Puffer skin!
             const int tu = std::max(0, std::min(SkinDim - 1, int((0.50f + 0.44f * lxLoc) * float(SkinDim - 1) + 0.5f)));
             const int tv = std::max(0, std::min(SkinDim - 1, int((0.50f + 0.47f * lyLoc) * float(SkinDim - 1) + 0.5f)));
             uint16_t col = skinTex[tv * SkinDim + tu];
@@ -429,31 +622,31 @@ static bool drawPuffedPufferSphere3D(uint16_t *p, unsigned id, int cx, int cy, f
             }
             uint32_t s = packRgb565(col);
 
-            // True 3D spherical Phong + Fresnel upper rim + velvety belly shadow + warm sand bounce!
+            // Rich, vivid, un-bleached 3D sculptural shading (preserves saturated orange/blue/aqua/lavender pigments!)
             const float ndotl = nx * Lx + ny * Ly + nz * Lz;
-            const float fres = (ny < 0.22f) ? ((1.0f - nz) * (1.0f - nz) * clampf(0.45f - ny * 0.70f, 0.0f, 0.90f) * 0.72f) : 0.0f;
-            if (ndotl > 0.08f) {
-                const unsigned da = std::min(10u, static_cast<unsigned>(clampf((ndotl - 0.08f) * keyGain + fres, 0.0f, 1.0f) * 10.0f));
+            const float fres = (ny < 0.18f) ? ((1.0f - nz) * (1.0f - nz) * clampf(0.40f - ny * 0.65f, 0.0f, 0.85f) * 0.65f) : 0.0f;
+            if (ndotl > 0.14f) {
+                const unsigned da = std::min(5u, static_cast<unsigned>(clampf((ndotl - 0.14f) * keyGain * 0.62f + fres * 0.72f, 0.0f, 1.0f) * 6.0f));
                 if (da > 0u) s = ((s * (16u - da) + rimPack * da + 0x01004008u) >> 4) & 0x07E0F81Fu;
             } else {
-                const unsigned sa = std::min(10u, static_cast<unsigned>(clampf((0.08f - ndotl) * shadeGain, 0.0f, 0.94f) * 9.5f));
+                const unsigned sa = std::min(8u, static_cast<unsigned>(clampf((0.14f - ndotl) * shadeGain * 0.82f, 0.0f, 0.88f) * 8.5f));
                 if (sa > 0u) s = ((s * (16u - sa) + shadePack * sa + 0x01004008u) >> 4) & 0x07E0F81Fu;
-                if (fres > 0.14f && ny < 0.0f) {
-                    const unsigned fa = std::min(5u, static_cast<unsigned>(fres * 7.0f));
+                if (fres > 0.16f && ny < 0.0f) {
+                    const unsigned fa = std::min(4u, static_cast<unsigned>(fres * 5.5f));
                     if (fa > 0u) s = ((s * (16u - fa) + rimPack * fa + 0x01004008u) >> 4) & 0x07E0F81Fu;
                 }
             }
-            if (bounceGain > 0.02f && ny > 0.30f) {
-                const unsigned ba = std::min(7u, static_cast<unsigned>((ny - 0.30f) * 1.45f * bounceGain * 7.5f));
+            if (bounceGain > 0.02f && ny > 0.32f) {
+                const unsigned ba = std::min(6u, static_cast<unsigned>((ny - 0.32f) * 1.40f * bounceGain * 6.5f));
                 if (ba > 0u) s = ((s * (16u - ba) + bouncePack * ba + 0x01004008u) >> 4) & 0x07E0F81Fu;
             }
-            if (ny < 0.32f) {
+            if (ny < 0.25f) {
                 const float ndoth = nx * Hx + ny * Hy + nz * Hz;
-                if (ndoth > 0.72f) {
+                if (ndoth > 0.84f) {
                     const float sp2 = ndoth * ndoth;
                     const float sp4 = sp2 * sp2;
                     const float sp8 = sp4 * sp4;
-                    const unsigned ga = std::min(11u, static_cast<unsigned>(clampf(sp8 * sp4 * 1.55f * specGain, 0.0f, 1.0f) * 11.0f));
+                    const unsigned ga = std::min(8u, static_cast<unsigned>(clampf(sp8 * sp8 * 1.65f * specGain, 0.0f, 1.0f) * 8.0f));
                     if (ga > 0u) s = ((s * (16u - ga) + specPack * ga + 0x01004008u) >> 4) & 0x07E0F81Fu;
                 }
             }
@@ -462,39 +655,57 @@ static bool drawPuffedPufferSphere3D(uint16_t *p, unsigned id, int cx, int cy, f
         }
     }
 
-    // 3. Adorable 3D Spherical Chibi Face (BOTH eyes, twin rosy cheeks, cute centered 'o' mouth — ALWAYS round & cute!)
+    // Species signature forehead marking: Tancho Koi (#19) iconic crimson crown spot right on its white 3D forehead!
+    if (id == 19) {
+        float kx = 0.0f, ky = 0.0f, kz = 0.0f;
+        rot3D(0.72f, -0.52f, 0.0f, kx, ky, kz);
+        if (kz > 0.15f) {
+            const int tx = cx + int(kx * rx * 0.90f), ty = drawY + int(ky * ry * 0.90f);
+            uint16_t redCrown = applyTint(f3Rgb(236, 72, 58), rMap, gMap, bMap);
+            if (fogA16 > 0u) blendPixel(redCrown, fogCol, fogA16);
+            blendEllipse(p, tx, ty, std::max(2, int(2.6f * scale)), std::max(1, int(2.0f * scale)), redCrown, 14u);
+        }
+    }
+
+    // 3. Adorable 3D Spherical Chibi Face (BOTH glossy chibi eyes, twin rosy cheeks, cute centered snout smile!)
     const uint16_t eyeWhite = applyTint(f3Rgb(255, 254, 248), rMap, gMap, bMap);
     const uint16_t starGold = applyTint(f3Rgb(255, 236, 118), rMap, gMap, bMap);
     const bool mega = puffAmt > 1.05f;
-    const uint16_t blushCol = applyTint(mega ? f3Rgb(255, 114, 134) : f3Rgb(252, 152, 165), rMap, gMap, bMap);
-    const uint16_t mouthFill = applyTint(f3Rgb(255, 212, 198), rMap, gMap, bMap);
-    const int rEye = std::max(2, std::min(4, int(ry * 0.19f + 0.5f)));
+    const uint16_t blushCol = applyTint(mega ? f3Rgb(255, 114, 134) : f3Rgb(255, 146, 168), rMap, gMap, bMap);
+    const uint16_t mouthFill = applyTint(f3Rgb(255, 206, 196), rMap, gMap, bMap);
+    const int rEye = inflatedPuffer
+        ? std::max(2, std::min(4, int(ry * 0.19f + 0.5f)))
+        : std::max(1, std::min(3, int(fs.eyeR * scale + 0.35f)));
 
     for (int side = -1; side <= 1; side += 2) {
         float wx = 0.0f, wy = 0.0f, wz = 0.0f;
-        rot3D(0.66f, -0.14f, float(side) * 0.58f, wx, wy, wz);
-        if (wz < 0.06f) continue; // Eye rotated cleanly behind the 3D sphere!
-        const int ex = cx + int(wx * rx * 0.96f);
-        const int ey = drawY + int(wy * ry * 0.96f);
+        rot3D(0.66f, fs.eyeLat, float(side) * fs.eyeSpreadZ, wx, wy, wz);
+        if (wz < 0.08f) continue;
+        const int ex = cx + int(wx * rx * 0.94f);
+        const int ey = drawY + int(wy * ry * 0.94f);
         if (ex < 3 || ex >= W - 3 || ey < 28 || ey >= H - 3) continue;
-        const int erx = std::max(1, int(float(rEye) * clampf(0.45f + wz * 0.65f, 0.45f, 1.05f) + 0.35f));
+        const int erx = std::max(1, int(float(rEye) * clampf(0.48f + wz * 0.62f, 0.48f, 1.05f) + 0.30f));
         const int ery = rEye;
 
-        // Twin glowing rosy cheeks right below each eye!
+        // Twin glowing rosy cheek blushes right beneath both eyes!
         {
             float bxW = 0.0f, byW = 0.0f, bzW = 0.0f;
-            rot3D(0.60f, 0.14f, float(side) * 0.64f, bxW, byW, bzW);
-            if (bzW > 0.08f) {
-                const int bx = cx + int(bxW * rx * 0.95f);
-                const int by = drawY + int(byW * ry * 0.95f);
-                const int brx = std::max(2, int((mega ? 4.2f : 3.4f) * clampf(0.55f + bzW * 0.55f, 0.55f, 1.0f)));
-                blendEllipse(p, bx, by, brx, mega ? 3 : 2, blushCol, (mega || rosyBlush || glassPeek) ? 12u : 10u);
+            rot3D(0.60f, fs.eyeLat + 0.26f, float(side) * (fs.eyeSpreadZ + 0.06f), bxW, byW, bzW);
+            if (bzW > 0.10f) {
+                const int bx = cx + int(bxW * rx * 0.93f);
+                const int by = drawY + int(byW * ry * 0.93f);
+                const int brx = std::max(1, int((inflatedPuffer ? (mega ? 4.0f : 3.2f) : (2.2f * scale)) * clampf(0.55f + bzW * 0.55f, 0.55f, 1.0f)));
+                const int bry = inflatedPuffer ? (mega ? 3 : 2) : 1;
+                const unsigned ba = (inflatedPuffer || rosyBlush || glassPeek || reaction > 0.25f) ? 11u : 7u;
+                blendEllipse(p, bx, by, brx, bry, blushCol, ba);
             }
         }
 
-        if (eyeExpr == EyeExpr::Happy || eyeExpr == EyeExpr::Blink || eyeExpr == EyeExpr::Sleepy) {
+        const bool coralRestingSmile = (id == 13 && !inflatedPuffer && eyeExpr == EyeExpr::Normal);
+        if (coralRestingSmile || eyeExpr == EyeExpr::Happy || eyeExpr == EyeExpr::Blink || eyeExpr == EyeExpr::Sleepy) {
+            const bool happyArc = (coralRestingSmile || eyeExpr == EyeExpr::Happy);
             for (int ox = -erx; ox <= erx; ++ox) {
-                const int curve = (eyeExpr == EyeExpr::Happy) ? (std::abs(ox) == erx ? 1 : (ox == 0 ? -1 : 0))
+                const int curve = happyArc ? (std::abs(ox) == erx ? 1 : (ox == 0 ? -1 : 0))
                                 : (eyeExpr == EyeExpr::Sleepy) ? (std::abs(ox) == erx ? 0 : 1)
                                 : (ox == 0 ? 1 : 0);
                 if (ex + ox >= 0 && ex + ox < W && ey + curve >= 27 && ey + curve < H) {
@@ -508,8 +719,8 @@ static bool drawPuffedPufferSphere3D(uint16_t *p, unsigned id, int cx, int cy, f
             if (ex + 1 < W) p[ey * W + ex + 1] = starGold;
             if (ey > 27) p[(ey - 1) * W + ex] = starGold;
             if (ey + 1 < H) p[(ey + 1) * W + ex] = starGold;
-        } else {
-            // Adorable big wide kawaii anime puffed-puffer eyes (clean white sclera ring + crisp dark pupil + bright sparkle!)
+        } else if (inflatedPuffer || eyeExpr == EyeExpr::Surprised) {
+            // Big comical wide anime white-sclera surprised eyes for inflated Puffer & startled reactions!
             blendEllipse(p, ex, ey, erx + 1, ery + 1, inkCol, 12u);
             blendEllipse(p, ex, ey, erx, ery, eyeWhite, 15u);
             const int px = ex + int(clampf(float(gazeX), -1.0f, 1.0f));
@@ -518,36 +729,64 @@ static bool drawPuffedPufferSphere3D(uint16_t *p, unsigned id, int cx, int cy, f
             blendEllipse(p, px, py, prx, pry, inkCol, 15u);
             if (ey - 1 >= 27 && ex - 1 >= 0) p[(ey - 1) * W + (ex - 1)] = eyeWhite;
             if (erx >= 3 && ey - 1 >= 27 && ex >= 0) blendPixel(p[(ey - 1) * W + ex], eyeWhite, 12u);
+        } else {
+            // Irresistibly cute storybook glossy dark chibi eyes (matches 2D hand-drawn sprites seamlessly!)
+            blendEllipse(p, ex, ey, erx, ery, inkCol, 15u);
+            // Crisp glossy white top-left catchlight + subtle lower-right sparkle!
+            const int hxE = ex - (erx >= 2 ? 1 : 0);
+            const int hyE = ey - (ery >= 2 ? 1 : 0);
+            if (hxE >= 0 && hxE < W && hyE >= 27 && hyE < H) p[hyE * W + hxE] = eyeWhite;
+            if (erx >= 2 && ery >= 2 && ex + 1 < W && ey + 1 < H) blendPixel(p[(ey + 1) * W + (ex + 1)], eyeWhite, 10u);
         }
     }
 
-    // Adorable centered round Puffer 'O' mouth gliding smoothly across the spherical front snout!
+    // Adorable centered front snout smile / kissy 'o' mouth gliding smoothly across the 3D snout!
     {
+        const float mLat = (id == 20) ? 0.24f : 0.16f;
         float mxW = 0.0f, myW = 0.0f, mzW = 0.0f;
-        rot3D(0.95f, 0.14f, 0.0f, mxW, myW, mzW);
-        if (mzW > 0.04f) {
-            const int mx = cx + int(mxW * rx * 0.94f);
-            const int my = drawY + int(myW * ry * 0.94f);
+        rot3D(0.95f, mLat, 0.0f, mxW, myW, mzW);
+        if (mzW > 0.08f) {
+            const int mx = cx + int(mxW * rx * 0.93f);
+            const int my = drawY + int(myW * ry * 0.93f);
             if (mx >= 3 && mx < W - 3 && my >= 28 && my < H - 3) {
-                const bool openWide = (mega || eatOpen > 0.25f || (chewRem > 0.02f && fastSin(chewRem * 26.0f) > 0.15f));
-                const int mrx = std::max(1, int((openWide ? 3.0f : 2.3f) * clampf(0.55f + mzW * 0.50f, 0.55f, 1.0f) + 0.3f));
-                const int mry = openWide ? 3 : 2;
-                ellipse(p, mx, my, mrx, mry, inkCol);
-                ellipse(p, mx, my, std::max(1, mrx - 1), std::max(1, mry - 1), mouthFill);
+                const bool openO = inflatedPuffer || id == 18 || eatOpen > 0.20f ||
+                                   (chewRem > 0.02f && fastSin(chewRem * 26.0f) > 0.15f);
+                if (openO) {
+                    const bool wide = (mega || eatOpen > 0.55f);
+                    const int mrx = std::max(1, int((wide ? 2.8f : (inflatedPuffer ? 2.2f : 1.7f)) * clampf(0.55f + mzW * 0.50f, 0.55f, 1.0f) + 0.3f));
+                    const int mry = wide ? 3 : (inflatedPuffer ? 2 : 1);
+                    ellipse(p, mx, my, mrx, mry, inkCol);
+                    if (mrx >= 2 || mry >= 2) ellipse(p, mx, my, std::max(1, mrx - 1), std::max(1, mry - 1), mouthFill);
+                    else p[my * W + mx] = mouthFill;
+                } else if (id == 20) {
+                    // Smiling Baby Beluga iconic wide gentle curved storybook smile!
+                    for (int ox = -3; ox <= 3; ++ox) {
+                        const int curve = (std::abs(ox) >= 3) ? -1 : (std::abs(ox) <= 1 ? 1 : 0);
+                        blendPixel(p[(my + curve) * W + (mx + ox)], inkCol, 14u);
+                    }
+                } else {
+                    // Sweet tiny storybook 'u' / 'w' smile with soft rosy center!
+                    blendPixel(p[(my + 1) * W + mx], inkCol, 14u);
+                    blendPixel(p[my * W + (mx - 1)], inkCol, 12u);
+                    blendPixel(p[my * W + (mx + 1)], inkCol, 12u);
+                    if (glassPeek || reaction > 0.25f) blendPixel(p[my * W + mx], mouthFill, 12u);
+                }
             }
         }
     }
 
-    // 4. Front-hemisphere fluttering fins + front 3D orbiting belly spines!
-    drawWingFin(true);
-    drawPufferSpines3D(p, cx, drawY, rx, ry, puffAmt, yawRad, pitchRad, rollRad, true, rMap, gMap, bMap, lit);
+    // 4. Front-hemisphere fins & front 3D orbiting spines!
+    drawSpeciesFins(true);
+    if (inflatedPuffer) {
+        drawPufferSpines3D(p, cx, drawY, rx, ry, puffAmt, yawRad, pitchRad, rollRad, true, rMap, gMap, bMap, lit);
+    }
 
-    // 5. Exact 3D forehead hat anchor right on top of the round Puffer crown!
+    // 5. Exact 3D forehead hat anchor right on top of the 3D crown!
     if (outHatX && outHatY) {
         float hxW = 0.0f, hyW = 0.0f, hzW = 0.0f;
         rot3D(0.28f, -0.96f, 0.0f, hxW, hyW, hzW);
         *outHatX = cx + int(hxW * rx);
-        *outHatY = drawY + int(hyW * ry) - 1;
+        *outHatY = std::max(9, drawY + int(hyW * ry) - 1);
     }
     return true;
 }

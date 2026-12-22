@@ -1164,11 +1164,18 @@ static void drawAnimatedMermaid(uint16_t *p, int cx, int cy, bool flipX, uint8_t
 
 static void drawAnimatedCrab(uint16_t *p, const prop_sprites::PropSprite &sp, int cx, int bottomY,
                              bool walking, bool waving, bool shy, float walkPhase, float time,
-                             const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap) {
+                             const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
+                             float night = 0.0f, float lightDirX = -0.35f, bool lifted = false) {
     const int w = sp.width, h = sp.height;
     const int left = cx - w / 2, top = bottomY - h;
     constexpr int pad = 4;
     const float invW = 1.0f / float(w), invH = 1.0f / float(h);
+    // Grounded soft 3D sand contact micro-shadow directly under the crab's belly (fades when picked up/shy)!
+    if (!shy && !lifted && bottomY - 2 >= 26 && bottomY - 2 < H) {
+        const uint16_t sandSh = applyTint(night > 0.45f ? rgb(34, 52, 82) : rgb(148, 122, 84), rMap, gMap, bMap);
+        blendEllipse(p, cx, bottomY - 1, w / 3 + 2, 3, sandSh, night > 0.45f ? 5u : 6u);
+        blendEllipse(p, cx, bottomY - 1, w / 4, 2, sandSh, night > 0.45f ? 7u : 8u);
+    }
     const float stride = walking ? sinf(walkPhase * 12.0f) : 0.0f;
     const float strideC = walking ? cosf(walkPhase * 12.0f) : 0.0f;
     const float lLegY = walking ? (-std::max(0.0f, stride) * 2.3f) : 0.0f;
@@ -1180,7 +1187,20 @@ static void drawAnimatedCrab(uint16_t *p, const prop_sprites::PropSprite &sp, in
     const float lClawX = waving ? (cosf(time * 15.0f) * 1.1f) : 0.0f;
     const float rClawX = waving ? (-cosf(time * 15.0f + 1.5f) * 1.1f) : 0.0f;
 
-    // Zero stack arrays: stream su incrementally across each scanline; rigid torso core uses direct integer indexing!
+    // v32.0 Analytic 3D Rounded-Carapace & Pincer Dome Lighting (makes the little crab plump & glossy day & night!)
+    const float wLx = clampf(lightDirX, -0.65f, 0.65f);
+    const float wLy = -0.84f, wLz = 0.46f;
+    const float invL = 1.0f / sqrtf(wLx * wLx + wLy * wLy + wLz * wLz);
+    const float Lx = wLx * invL, Ly = wLy * invL, Lz = wLz * invL;
+    const float Hx0 = Lx, Hy0 = Ly, Hz0 = Lz + 1.0f;
+    const float invHVec = 1.0f / sqrtf(Hx0 * Hx0 + Hy0 * Hy0 + Hz0 * Hz0);
+    const float Hx = Hx0 * invHVec, Hy = Hy0 * invHVec, Hz = Hz0 * invHVec;
+    const uint32_t rimPack = packRgb565(night > 0.45f ? rgb(196, 232, 255) : rgb(255, 242, 214));
+    const uint32_t specPack = packRgb565(night > 0.45f ? rgb(236, 250, 255) : rgb(255, 255, 248));
+    const uint32_t shadePack = packRgb565(night > 0.45f ? rgb(26, 46, 86) : rgb(124, 54, 58));
+    const uint32_t bouncePack = packRgb565(night > 0.45f ? rgb(104, 152, 198) : rgb(255, 234, 174));
+    const uint32_t inkTopPack = packRgb565(night > 0.45f ? rgb(118, 154, 194) : rgb(172, 118, 108));
+
     const float fW = float(w), fH = float(h);
     const float startSu = (-pad + 0.5f) * invW;
     for (int dy = -pad; dy < h + pad; ++dy) {
@@ -1225,7 +1245,56 @@ static void drawAnimatedCrab(uint16_t *p, const prop_sprites::PropSprite &sp, in
                 if (srcX < 0 || srcX >= w || srcY < 0 || srcY >= h) continue;
             }
             const uint32_t packed = sp.pixels[srcY * w + srcX];
-            if (packed >= 0x10000u) blendSrcPixel(dstRow[sx], packed, rMap, gMap, bMap);
+            const unsigned alpha = (packed >> 16) & 15u;
+            if (!alpha) continue;
+            uint16_t col = applyTint(uint16_t(packed), rMap, gMap, bMap);
+            const bool isDarkInk = ((col >> 11) < 9u && ((col >> 5) & 63u) < 18u && (col & 31u) < 14u);
+            // Analytic 3D dome coordinates on rounded coral shell (or mini-domes on waving pincers!)
+            float gx = (su - 0.50f) * 2.85f;
+            float gy = (sv - 0.48f) * 3.10f;
+            if (!inLegBand && su < 0.26f) { gx = (su - 0.16f) * 7.0f; gy = (sv - 0.34f) * 5.2f; }
+            else if (!inLegBand && su > 0.74f) { gx = (su - 0.84f) * 7.0f; gy = (sv - 0.34f) * 5.2f; }
+            const float g2 = gx * gx + gy * gy;
+            if (isDarkInk) {
+                if (gy < -0.35f && g2 < 1.15f) {
+                    const uint32_t s = packRgb565(col);
+                    const uint32_t m = ((s * 12u + inkTopPack * 4u + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                    col = uint16_t(m | (m >> 16));
+                }
+            } else {
+                const float gClamp = std::min(0.94f, g2);
+                const float nx = clampf(gx, -0.95f, 0.95f);
+                const float ny = clampf(gy, -0.95f, 0.95f);
+                const float nz = sqrtf(std::max(0.06f, 1.0f - gClamp));
+                const float ndotl = nx * Lx + ny * Ly + nz * Lz;
+                const float fres = (ny < 0.15f) ? ((1.0f - nz) * (1.0f - nz) * clampf(0.42f - ny * 0.65f, 0.0f, 0.85f)) : 0.0f;
+                uint32_t s = packRgb565(col);
+                if (ndotl > 0.10f) {
+                    const unsigned da = std::min(9u, static_cast<unsigned>(clampf((ndotl - 0.10f) * 0.82f + fres * 0.70f, 0.0f, 1.0f) * 9.0f));
+                    if (da > 0u) s = ((s * (16u - da) + rimPack * da + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                } else {
+                    const unsigned sa = std::min(9u, static_cast<unsigned>(clampf((0.10f - ndotl) * 0.90f, 0.0f, 0.92f) * 9.0f));
+                    if (sa > 0u) s = ((s * (16u - sa) + shadePack * sa + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                }
+                // Warm beach sand bounce along underside of crab shell!
+                if (ny > 0.36f && g2 < 1.15f) {
+                    const unsigned ba = std::min(5u, static_cast<unsigned>((ny - 0.36f) * 7.5f));
+                    if (ba > 0u) s = ((s * (16u - ba) + bouncePack * ba + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                }
+                // Juicy curved glossy porcelain highlight on top-left carapace crown!
+                if (ny < 0.12f && g2 < 0.78f && su >= 0.24f && su <= 0.76f) {
+                    const float ndoth = nx * Hx + ny * Hy + nz * Hz;
+                    if (ndoth > 0.84f) {
+                        const float sp2 = ndoth * ndoth;
+                        const float sp4 = sp2 * sp2;
+                        const unsigned ga = std::min(9u, static_cast<unsigned>(clampf(sp4 * sp4 * 1.45f, 0.0f, 1.0f) * 9.0f));
+                        if (ga > 0u) s = ((s * (16u - ga) + specPack * ga + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                    }
+                }
+                col = uint16_t(s | (s >> 16));
+            }
+            if (alpha == 15u) dstRow[sx] = col;
+            else blendPixel(dstRow[sx], col, alpha + (alpha >> 3));
         }
     }
     // Expressive crab eyes at (0.36, 0.45) & (0.64, 0.45): cheerful '^ ^' when waving, natural cute blinks!
@@ -1757,9 +1826,9 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     if (!p || id >= TotalSpeciesCount) return;
     const auto &sprite = fish_sprites::sprites[id];
     const float puffAmt = isPuffer(id) ? clampf(puff, 0, 1.55f) : 0.0f;
-    // v31.1 Inflated Puffers (puffAmt > 0.22f) render as a 100% mathematically round, ZERO-flat-face 3D sphere
-    // wrapped in their authentic hand-drawn crayon skin + twin cute eyes + rosy cheeks + 14 orbiting 3D spines!
-    // Meanwhile ALL 22 swimming species preserve 100% of our adorable 44x44 hand-drawn crayon sprites + 3D Fresnel relief!
+    // v32.0 Route ALL 16 bilateral fish & cetaceans to our spotless Cute-3D Analytic Ellipsoid/Cube/Sphere
+    // whenever turning through Front/Rear view (|cos(yaw)| < 0.56) OR when a Puffer is inflated (puffAmt > 0.22)!
+    // During normal side & 3/4 swimming (|cos(yaw)| >= 0.56), 100% of our adorable 44x44 hand-drawn sprites shine!
     const float effFaceIn = fabsf(facing) > 0.001f ? clampf(facing, -1.0f, 1.0f) : (direction >= 0 ? 1.0f : -1.0f);
     float resolvedYaw = yaw3D;
     if (resolvedYaw > 50.0f || (fabsf(effFaceIn) > 0.50f && fastCos(resolvedYaw) * effFaceIn < -0.15f)) {
@@ -1767,7 +1836,9 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         resolvedYaw = (turnSide >= 0 ? baseY : -baseY);
         if (glassPeek) resolvedYaw = (effFaceIn >= 0.0f) ? 1.18f : 1.96f;
     }
-    if (isPuffer(id) && puffAmt > 0.22f && lit != nullptr && lit->enabled && camoAmt < 0.02f) {
+    const bool useCuteFront3D = lit != nullptr && lit->enabled && fish3d::FrontSpecs[id].enabled && camoAmt < 0.02f &&
+                                ((isPuffer(id) && puffAmt > 0.22f) || fabsf(fastCos(resolvedYaw)) < 0.56f);
+    if (useCuteFront3D) {
         const float giggleAmp3 = clampf(giggleRem, 0.0f, 1.0f);
         const float giggleWave3 = giggleAmp3 > 0.01f ? fastSin(phase * 15.5f) * giggleAmp3 : 0.0f;
         const float rawPitch3 = (smoothPitch < 50.0f) ? smoothPitch : clampf(vy * 0.0065f, -0.18f, 0.18f);
@@ -1779,14 +1850,14 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
             else if (reaction > 0.35f) resolvedEye = EyeExpr::Happy;
             else if (blink) resolvedEye = EyeExpr::Blink;
         }
-        const int jx3 = (puffAmt > 1.05f) ? int(fastSin(phase * 22.0f) * 1.8f)
+        const int jx3 = (isPuffer(id) && puffAmt > 1.05f) ? int(fastSin(phase * 22.0f) * 1.8f)
                       : giggleAmp3 > 0.01f ? int(giggleWave3 * 2.0f) : 0;
-        const int jy3 = (puffAmt > 1.05f) ? int(fastCos(phase * 19.0f) * 1.5f)
+        const int jy3 = (isPuffer(id) && puffAmt > 1.05f) ? int(fastCos(phase * 19.0f) * 1.5f)
                       : giggleAmp3 > 0.01f ? int(fabsf(giggleWave3) * -1.6f) : 0;
-        fish3d::drawPuffedPufferSphere3D(p, id, x + jx3, y + jy3, size, resolvedYaw, pitch3D, roll3D,
-                                         phase, puffAmt, breathePhase, chompPulse, cStart, hop, stuffed,
-                                         resolvedEye, gazeX, gazeY, rosyBlush, eatOpen, chewRem, glassPeek,
-                                         rMap, gMap, bMap, lit, outHatX, outHatY);
+        fish3d::drawCute3DBody(p, id, x + jx3, y + jy3, size, resolvedYaw, pitch3D, roll3D,
+                               phase, puffAmt, breathePhase, chompPulse, cStart, hop, stuffed, reaction,
+                               resolvedEye, gazeX, gazeY, rosyBlush, eatOpen, chewRem, glassPeek,
+                               rMap, gMap, bMap, lit, outHatX, outHatY);
         return;
     }
     // v31.1 Species-calibrated 3D Ellipsoid Plump Turnaround (NEVER squashes paper-flat!) + Near/Far Arc Depth Swell!
@@ -1857,8 +1928,10 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     const float octoNapY = (id == 16) ? (1.0f - 0.05f * napPose) : 1.0f;
     const float yawnX = 1.0f + 0.06f * clampf(stretchAmt, 0.0f, 1.0f);
     const float yawnY = 1.0f - 0.04f * clampf(stretchAmt, 0.0f, 1.0f);
-    const float growthY = (1.0f + .94f * puffAmt) * puffBounce * flareScale * tuckScale * turnPlumpY * turnDepthScale * chompY * cStartY * octoNapY * yawnY * (1.0f + hopStretch + jellySquish + breathWave) * (stuffed ? 1.06f : 1.0f);
-    const float growthX = (1.0f + .94f * puffAmt) * (2.0f - puffBounce) * flareScale * tuckScale * turnDepthScale * chompX * cStartX * octoNapX * yawnX * (1.0f - hopStretch * 0.45f - jellySquish * 0.92f - breathWave * 0.45f) * turnScaleX * (stuffed ? 1.03f : 1.0f);
+    // v32.0 Guppy graceful +10% showcase bloom so its wide rainbow mosaic silk fan tail shines crisply!
+    const float guppyGrace = (id == 5) ? 1.10f : 1.0f;
+    const float growthY = (1.0f + .94f * puffAmt) * puffBounce * flareScale * tuckScale * turnPlumpY * turnDepthScale * chompY * cStartY * octoNapY * yawnY * guppyGrace * (1.0f + hopStretch + jellySquish + breathWave) * (stuffed ? 1.06f : 1.0f);
+    const float growthX = (1.0f + .94f * puffAmt) * (2.0f - puffBounce) * flareScale * tuckScale * turnDepthScale * chompX * cStartX * octoNapX * yawnX * guppyGrace * (1.0f - hopStretch * 0.45f - jellySquish * 0.92f - breathWave * 0.45f) * turnScaleX * (stuffed ? 1.03f : 1.0f);
     const int height = std::max(1, int(sprite.displayHeight * size * growthY + .5f));
     const int width = std::max(1, int(sprite.width * sprite.displayHeight * size * growthX / sprite.height + .5f));
     const bool wingSwimmer = false;                           // Reserved
@@ -1926,9 +1999,10 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     // Stack-safe compact int16_t scratch arrays (< 560 bytes total on stack for ESP32-S3 loopTask!).
     constexpr int MaxFishW = 128;
     const int clampedW = std::min(width, MaxFishW);
-    // Keep near-glass close-ups (size > 1.15f) on high-res 44px sprite.pixels for optical DoF crispness!
+    // Keep near-glass close-ups (size > 1.15f) AND Guppy mosaic veil tail (id == 5, size >= 0.85f) on high-res 44px art!
     const bool useCache = (cachedPixels != nullptr && cachedW > 0 && cachedH > 0 &&
-                           size <= 1.15f && puffAmt < 0.05f && flareScale <= 1.02f);
+                           size <= 1.15f && puffAmt < 0.05f && flareScale <= 1.02f &&
+                           !(id == 5 && size >= 0.85f));
     const bool articulated2D = (size >= 0.72f) &&
                                (id == 0 || id == 2 || id == 4 || id == 5 || id == 8 ||
                                 id == 10 || id == 11 || id == 14 || id == 15 ||
@@ -2058,12 +2132,16 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
             const float su0 = (float(b) + 0.5f) * (1.0f / 32.0f);
             float suC = su0;
             if (turnAmt > 0.04f) {
-                suC = clampf(su0 - turnAmt * ((su0 - 0.5f) * (1.0f - su0) * 0.26f - (1.0f - su0) * (1.0f - su0) * 0.08f), 0.0f, 0.999f);
+                // Strictly monotonic [0..1] -> [0..1] cylindrical wrap (ZERO tail guillotine clipping!)
+                suC = clampf(su0 - turnAmt * 0.34f * su0 * (1.0f - su0) * (su0 - 0.5f), 0.0f, 0.999f);
             }
             rotSxMap[b] = int16_t(std::min(srcW - 1, int(suC * float(srcW))));
-            if (rotTailWave && su0 < 0.46f) {
-                const float tW = (0.46f - su0) / 0.46f;
-                const float wVal = fastSin(phase * (hoverSwimmer ? 2.4f : 1.15f) + tW * 4.2f) * tW;
+            if (rotTailWave && su0 < (id == 5 ? 0.56f : 0.46f)) {
+                const float spanU = (id == 5) ? 0.56f : 0.46f;
+                const float tW = (spanU - su0) / spanU;
+                const float wVal = (id == 5)
+                    ? (fastSin(phase * 1.85f + tW * 5.2f) * 1.35f + fastSin(phase * 3.50f - tW * 3.1f) * 0.48f) * tW
+                    : (fastSin(phase * (hoverSwimmer ? 2.4f : 1.15f) + tW * 4.2f) * tW);
                 rotWaveSy[b] = int16_t(roundf(wVal * rotWaveAmp + whipKick * tW * tW * 2.2f));
                 rotWaveSh[b] = static_cast<int8_t>(clampf(wVal * 2.6f, -3.0f, 3.0f));
             }
@@ -2115,7 +2193,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         const uint32_t *srcPix = useCache ? cachedPixels : sprite.pixels;
         const int srcW = useCache ? cachedW : int(sprite.width);
         const int srcH = useCache ? cachedH : int(sprite.height);
-        const int pad = (id == 17 || id == 16 || id == 14 || id == 21 || id == 15 || id == 20) ? 3 : 2;
+        const int pad = (id == 5) ? 5 : ((id == 17 || id == 16 || id == 14 || id == 21 || id == 15 || id == 20) ? 3 : 2);
         const float invW = 1.0f / float(width);
         const float invH = 1.0f / float(height);
         const float sc = float(srcH) / 24.0f;
@@ -2182,8 +2260,16 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                     const float t = (0.42f - suInit) / 0.42f;
                     w = (fastSin(phase * 1.10f + t * 3.8f) * 2.2f * effortAmp + whipKick * 2.4f) * t * sc;
                 }
+            } else if (id == 5) {
+                // v32.0 Fancy Guppy Ethereal Dual-Harmonic Traveling Silk-Ribbon Tail Wave!
+                if (suInit < 0.58f) {
+                    const float t = (0.58f - suInit) / 0.58f;
+                    const float silk1 = fastSin(phase * 1.85f + t * 5.2f) * 2.20f;
+                    const float silk2 = fastSin(phase * 3.45f - t * 3.1f) * 0.85f;
+                    w = (silk1 + silk2) * t * effortAmp * sc + whipKick * t * t * 3.1f * sc;
+                }
             } else if (isVeilFish || id == 4 || id == 11) {
-                const float start = (id == 19) ? 0.42f : (id == 2 ? 0.58f : (id == 5 ? 0.50f : 0.48f));
+                const float start = (id == 19) ? 0.42f : (id == 2 ? 0.58f : 0.48f);
                 if (suInit < start) {
                     const float t = (start - suInit) / start;
                     w = fastSin(phase + t * 4.4f) * t * waveAmp + whipKick * t * t * 2.8f * sc;
@@ -2193,13 +2279,15 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                 ? (-turnAmt * (0.5f - suInit) * (0.5f - suInit) * 3.6f * sc) : 0.0f;
             const float cw = w + turnArcY + (u - 0.5f) * pitchScale;
             colTmpA[ci] = int16_t(cw * 16.0f);
-            float colShiftX = (isVeilFish && suInit < 0.46f) ? (veilTailCoeff * (0.46f - suInit)) : 0.0f;
+            float colShiftX = (isVeilFish && suInit < (id == 5 ? 0.54f : 0.46f))
+                ? (veilTailCoeff * ((id == 5 ? 0.54f : 0.46f) - suInit)) : 0.0f;
             if (zTailSwimmer && suInit >= 0.0f && suInit < 0.38f) {
                 const float tZ = (0.38f - suInit) / 0.38f;
                 colShiftX -= zTailSquash * tZ * float(srcW) * 0.24f;
             }
             if (turnAmt > 0.04f && suInit >= 0.0f && suInit <= 1.0f) {
-                colShiftX += turnAmt * ((suInit - 0.5f) * (1.0f - suInit) * 0.24f - (1.0f - suInit) * (1.0f - suInit) * 0.09f) * float(srcW);
+                // Strictly monotonic [0..1] -> [0..1] cylindrical surface wrap (ZERO tail guillotine cut-off!)
+                colShiftX += turnAmt * 0.34f * suInit * (1.0f - suInit) * (suInit - 0.5f) * float(srcW);
             }
             colTmpB[ci] = int16_t(colShiftX * 16.0f);
             int8_t sh = 0;
@@ -2233,8 +2321,8 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                 const float tW = clampf((sv - 0.50f) / 0.48f, 0.0f, 1.0f);
                 rowWaveX = (fastSin(phase * 1.55f - tW * 4.4f) * 3.1f - (1.4f + finDrag * 1.6f) * direction) * tW * sc;
             }
-            // Expanded fixed-point integer fast path covering 60-80% of torso scanlines across 12 articulated species!
-            const bool rigidRow = (isVeilFish && sv >= 0.32f && sv <= 0.68f) ||
+            // Expanded fixed-point integer fast path (exclude Fancy Guppy id==5 so EVERY scanline of its rainbow veil tail billows!)
+            const bool rigidRow = (isVeilFish && id != 5 && sv >= 0.32f && sv <= 0.68f) ||
                                   (id == 4 && sv >= 0.28f && sv <= 0.72f) ||
                                   (id == 10 && sv <= 0.70f) ||
                                   (id == 11 && sv >= 0.36f && sv <= 0.70f) ||
@@ -2294,6 +2382,8 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
             const float veilTopY = veilSin * 1.10f * vTopSv;
             const float veilBotX = (-veilCos * 1.35f - dragPull * 1.05f) * vBotSv;
             const float veilBotY = veilSin * 1.10f * vBotSv;
+            const float gupRowPhase = (id == 5) ? fastSin(phase * 2.45f + (sv - 0.50f) * 4.6f) * sc : 0.0f;
+            const float gupFanBloom = (id == 5) ? (sv - 0.50f) * (0.14f + 0.10f * fastCos(phase * 2.15f)) * fSrcH : 0.0f;
             float su = startSu;
             float bSx = startSx;
             for (int ci = 0; ci < totalCols; ++ci, su += suStep, bSx += sxStep) {
@@ -2302,7 +2392,19 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                 float visX = float(colTmpB[ci]) * 0.0625f;
                 float visY = float(colTmpA[ci]) * 0.0625f;
 
-                if (isVeilFish) {
+                if (id == 5) {
+                    // v32.0 Fancy Guppy opposing upper/lower chiffon lobe billow + graceful vertical fan bloom!
+                    if (su < 0.54f) {
+                        const float tG = (0.54f - su) / 0.54f;
+                        const float tG2 = tG * tG;
+                        visX += (gupRowPhase * 1.65f - dragPull * 0.95f) * tG;
+                        visY += (gupRowPhase * 1.15f + gupFanBloom * 0.42f) * tG2;
+                    } else if (vTopSv > 0.0f && su < 0.72f) {
+                        const float uW = clampf((0.72f - su) * 4.5f, 0.0f, 1.0f);
+                        visX += (veilCos * 1.35f - dragPull * 0.85f) * vTopSv * uW;
+                        visY += veilSin * 1.25f * vTopSv * uW;
+                    }
+                } else if (isVeilFish) {
                     if (vTopSv > 0.0f && su < 0.74f) {
                         const float uW = clampf((0.74f - su) * 4.0f, 0.0f, 1.0f);
                         visX += veilTopX * uW; visY += veilTopY * uW;
@@ -2436,7 +2538,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                 suSample = clampf(su + zTailSquash * tZ * 0.22f, 0.0f, 0.999f);
             }
             if (turnAmt > 0.04f) {
-                suSample = clampf(suSample - turnAmt * ((su - 0.5f) * (1.0f - su) * 0.24f - (1.0f - su) * (1.0f - su) * 0.09f), 0.0f, 0.999f);
+                suSample = clampf(suSample - turnAmt * 0.34f * su * (1.0f - su) * (su - 0.5f), 0.0f, 0.999f);
             }
             const int sx = std::min(int(suSample * float(cachedW)), cachedW - 1);
             colTmpB[dx] = int16_t(sx);
@@ -2503,7 +2605,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                 suSample = clampf(su + zTailSquash * tZ * 0.22f, 0.0f, 0.999f);
             }
             if (turnAmt > 0.04f) {
-                suSample = clampf(suSample - turnAmt * ((su - 0.5f) * (1.0f - su) * 0.24f - (1.0f - su) * (1.0f - su) * 0.09f), 0.0f, 0.999f);
+                suSample = clampf(suSample - turnAmt * 0.34f * su * (1.0f - su) * (su - 0.5f), 0.0f, 0.999f);
             }
             const int sourceX = std::min(int(suSample * float(sprite.width)), int(sprite.width) - 1);
             colTmpB[dx] = int16_t(sourceX);
@@ -2726,8 +2828,8 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         };
         drawOneEye(sp.eyeU, sp.eyeV, true);
         if (sp.eye2U > 0.0f) drawOneEye(sp.eye2U, sp.eye2V, true);
-        // v31.1 Enhanced Near-Turn & Curious Glass-Peek "3/4 Front Face": adorable peeking far eye + far blush + snout 'o'!
-        if (sp.eye2U <= 0.0f && id != 14 && id != 16 && id != 10 && puffAmt < 0.25f && fabsf(effRoll) < 0.26f) {
+        // v32.0 Clean 3/4 Near-Turn & Curious Glass-Peek Far Eye (bilateral fish only; NEVER slaps stray dots on Turtle/Seadragon/Seahorse!)
+        if (sp.eye2U <= 0.0f && fish3d::FrontSpecs[id].enabled && puffAmt < 0.25f && fabsf(effRoll) < 0.26f) {
             const float nearTurnPeek = (turnSide >= 0 && turnAmt > 0.20f) ? clampf((turnAmt - 0.20f) / 0.50f, 0.0f, 1.0f) : 0.0f;
             const float frontFaceAmt = glassPeek ? std::max(nearTurnPeek, 0.82f) : nearTurnPeek;
             if (frontFaceAmt > 0.12f && width >= 12) {
@@ -2816,6 +2918,27 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         blendEllipse(p, cheekX, cheekY, mega ? 5 : 4, mega ? 3 : 2, mega ? rgb(255, 114, 134) : rgb(252, 152, 165), mega ? 13 : 11);
         ellipse(p, mouthX, mouthY, mega ? 3 : 2, mega ? 3 : 2, ink);
         ellipse(p, mouthX, mouthY, mega ? 2 : 1, mega ? 2 : 1, rgb(255, 224, 198));
+    }
+    if (id == 5 && size >= 0.72f) {
+        // v32.0 Fancy Guppy Iridescent Gossamer Silk Shimmer Trailing Its Billowing Mosaic Fan Tail!
+        const int tailCenterX = drawX - direction * (width * 2 / 5);
+        const float wTop = fastSin(phase * 1.85f + 4.4f) * 2.8f * size;
+        const float wBot = fastSin(phase * 1.85f + 5.7f) * 2.8f * size;
+        const uint16_t silkGold = applyTint(rgb(255, 232, 152), rMap, gMap, bMap);
+        const uint16_t silkAqua = applyTint(rgb(154, 236, 255), rMap, gMap, bMap);
+        const uint16_t silkRose = applyTint(rgb(255, 192, 174), rMap, gMap, bMap);
+        const int sx0 = tailCenterX - direction * 2;
+        const int sy0 = drawY - int(height * 0.26f) + int(wTop);
+        const int sy1 = drawY + int(height * 0.24f) + int(wBot);
+        if (sx0 >= 3 && sx0 < W - 3) {
+            if (sy0 >= 28 && sy0 < H - 3) blendEllipse(p, sx0, sy0, 2, 1, silkGold, reaction > 0 ? 11u : 6u);
+            if (sy1 >= 28 && sy1 < H - 3) blendEllipse(p, sx0, sy1, 2, 1, silkAqua, reaction > 0 ? 11u : 6u);
+            const int sxMid = tailCenterX - direction * (4 + int(fastCos(phase * 2.6f) * 1.5f));
+            const int syMid = drawY + int(fastSin(phase * 2.3f + 2.0f) * 3.0f);
+            if (sxMid >= 2 && sxMid < W - 2 && syMid >= 28 && syMid < H - 2) {
+                blendPixel(p[syMid * W + sxMid], silkRose, reaction > 0 ? 12u : 8u);
+            }
+        }
     }
     if (id == 14) {
         // Starlight Jellyfish subtle golden starlight crown shimmer (new crayon sprite already has rosy cheeks!).
@@ -6364,8 +6487,26 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     const int shyDuck = shy ? 6 : 0;
                     const int cx = int(crabX + 0.5f) + fgSandPx;
                     const int bottomY = int(crabY + 0.5f) + fgSandPy - walkBob - hopLift + shyDuck;
-                    drawAnimatedCrab(p, getProp(6, prop_sprites::crab), cx, bottomY,
-                                     walking, waving, shy, crabWalk, time, fRed, fGreen, fBlue);
+                    const auto &crabSp = getProp(6, prop_sprites::crab);
+                    drawAnimatedCrab(p, crabSp, cx, bottomY,
+                                     walking, waving, shy, crabWalk, time, fRed, fGreen, fBlue,
+                                     night, lightDirX3D, lifted);
+                    // v32.0 Little Crab wears a festive Santa Hat during Christmas season (or whenever any tank fish wears one)!
+                    if (!shy) {
+                        bool crabSanta = (currentHoliday() == HolidayKind::Christmas);
+                        if (!crabSanta) {
+                            for (int fi = 0; fi < activeFishCount; ++fi) {
+                                if (affectionStars(fish[fi].species) >= 3 && speciesHat(fish[fi].species) == 5) {
+                                    crabSanta = true; break;
+                                }
+                            }
+                        }
+                        if (crabSanta) {
+                            const int hatY = std::max(28, bottomY - int(crabSp.height) + 4);
+                            const bool flipHat = (crabDir < 0.0f);
+                            drawMiniSantaHat(p, cx, hatY, flipHat, 16u, fRed, fGreen, fBlue, fogCol3D, 0u);
+                        }
+                    }
                     if (shy) {
                         blendEllipse(p, cx, CrabBottomY - 1 + fgSandPy, 17, 5, sceneColor(246, 224, 178), 15);
                         blendEllipse(p, cx, CrabBottomY - 3 + fgSandPy, 13, 3, sceneColor(252, 236, 198), 11);

@@ -68,7 +68,7 @@ public:
     uint8_t chosenSceneryProp() const { return scnPropIdx; }
     int8_t selectedWonderSlot() const { return wonderSlot; }
     void clearSelectedWonder() { wonderSlot = -1; }
-    void close() { open = false; guideGrid = false; bookBtnPress = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); resetTouchShutdown(); popup = Popup::None; popupTimer = 0; visual = selected; }
+    void close() { open = false; guideGrid = false; bookBtnPress = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); resetTouchShutdown(); resetPreviewSpin(); popup = Popup::None; popupTimer = 0; visual = selected; }
     void closePopup() { popup = Popup::None; popupTimer = 0; }
     void openPopup(Popup p) {
         if (open || settingsOpen) return;
@@ -85,6 +85,7 @@ public:
         selected = page % GuidePageCount;
         if (selected < TotalSpeciesCount) lastFishPage = selected;
         visual = static_cast<float>(selected);
+        resetPreviewSpin();
     }
     bool wristFlipGuide(int delta) {
         if (!open || guideGrid || delta == 0) return false;
@@ -96,10 +97,29 @@ public:
         brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = volNextPress = false;
         soundPress = quietPress = settingsPress = clockPress = bigClockSwipeArmed = pomoBtnPress = hudPeekPress = dismissPress = false;
         soundLongSent = pinchSent = false;
+        previewSpinPress = previewSpinActive = false;
         resetTouchShutdown();
     }
     void step(float dt) {
-        if (dt > 0) previewReact = std::max(0.0f, previewReact - dt);
+        if (dt > 0) {
+            previewReact = std::max(0.0f, previewReact - dt);
+            // v32.0 Silky damped spring-back to facing right (0 deg) once finger lifts from 3D turntable!
+            if (!previewSpinActive) {
+                const float dtCl = std::min(dt, 0.05f);
+                if (std::fabs(previewYawRad) > 0.004f || std::fabs(previewYawVel) > 0.01f) {
+                    previewYawVel += (-72.0f * previewYawRad - 13.5f * previewYawVel) * dtCl;
+                    previewYawRad += previewYawVel * dtCl;
+                    if (std::fabs(previewYawRad) < 0.006f && std::fabs(previewYawVel) < 0.04f) {
+                        previewYawRad = 0.0f;
+                        previewYawVel = 0.0f;
+                    }
+                }
+                if (std::fabs(previewPitchRad) > 0.004f) {
+                    previewPitchRad += (0.0f - previewPitchRad) * std::min(1.0f, dtCl * 12.0f);
+                    if (std::fabs(previewPitchRad) < 0.005f) previewPitchRad = 0.0f;
+                }
+            }
+        }
         if (clearConfirmStage > 0 && dt > 0) {
             clearConfirmTimer -= dt;
             if (clearConfirmTimer <= 0.0f) resetClearCacheConfirm();
@@ -128,6 +148,7 @@ public:
         selected = static_cast<unsigned>(candidate);
         if (selected < TotalSpeciesCount) lastFishPage = selected;
         previewReact = 0.0f;
+        resetPreviewSpin();
     }
 
     TouchPoint feedingPoint() const { return start; }
@@ -145,7 +166,10 @@ public:
     bool pinchSprinkling() const { return held && waterPress && pinchSent; }
     TouchPoint touchPosition() const { return end; }
     float previewReaction() const { return previewReact; }
-    void triggerPreviewReact() { previewReact = 1.6f; }
+    float previewYaw() const { return previewYawRad; }
+    float previewPitch() const { return previewPitchRad; }
+    bool previewSpinning() const { return previewSpinActive; }
+    void triggerPreviewReact() { previewReact = (selected == 6 || selected == 12 || selected == 13) ? 2.6f : 1.6f; }
 
     // Valid null reports debounce release. Callers skip failed I2C reads.
     Action sample(const TouchPoint *point, uint32_t nowMs, bool hudHidden = false,
@@ -342,6 +366,16 @@ public:
                 return Action::None;
             }
             if (startedInGuide && open && !guideGrid) {
+                // v32.0 Interactive 3D Fish Turntable: drag left/right right on the preview box to inspect 3D front/rear!
+                if (previewSpinPress) {
+                    if (previewSpinActive || std::abs(dx) >= 6 || std::abs(dy) >= 12) {
+                        previewSpinActive = true;
+                        previewYawRad = std::max(-2.55f, std::min(2.55f, spinStartYaw - float(dx) * 0.030f));
+                        previewPitchRad = std::max(-0.28f, std::min(0.28f, float(dy) * 0.007f));
+                        previewYawVel = 0.0f;
+                    }
+                    return Action::None;
+                }
                 // Hold < or > nav pills >= 360ms for snappy continuous rapid page flipping across 25 pages!
                 if (!dragging && !moved && start.y >= H - 37 && (start.x < 58 || start.x >= W - 58)) {
                     const uint32_t heldMs = nowMs - startedMs;
@@ -379,10 +413,19 @@ public:
         startedInSettings = !diagOpen && !albumOpen && settingsOpen;
         startedMs = lastRepeatMs = nowMs;
         moved = waterStir = pinchSent = soundLongSent = guideRepeated = false;
+        previewSpinPress = previewSpinActive = false;
         resetTouchShutdown();
         brightPress = brightSliderPress = volSliderPress = volMutePress = volAmbientPress = volNextPress = false;
         soundPress = quietPress = settingsPress = clockPress = bigClockSwipeArmed = pomoBtnPress = hudPeekPress = waterPress = dismissPress = bookBtnPress = false;
         dragFrom = visual;
+
+        if (startedInGuide && open && !guideGrid && selected < TotalSpeciesCount &&
+            point->x >= 166 && point->x <= 306 && point->y >= 40 && point->y <= 136) {
+            previewSpinPress = true;
+            previewSpinActive = false;
+            spinStartYaw = previewYawRad;
+            return Action::None;
+        }
 
         if (startedInSettings && settingsOpen && tab == 0 &&
             point->x >= 236 && point->x <= 308 && point->y >= 86 && point->y <= 120) {
@@ -531,7 +574,18 @@ private:
     float popupTimer = 0.0f;
     float popupAnim = 1.0f;
     float sliderVal = 0.5f;
+    void resetPreviewSpin() {
+        previewYawRad = 0.0f;
+        previewYawVel = 0.0f;
+        previewPitchRad = 0.0f;
+        spinStartYaw = 0.0f;
+        previewSpinPress = false;
+        previewSpinActive = false;
+    }
+
     float visual = 0, dragFrom = 0, previewReact = 0;
+    float previewYawRad = 0.0f, previewYawVel = 0.0f, previewPitchRad = 0.0f, spinStartYaw = 0.0f;
+    bool previewSpinPress = false, previewSpinActive = false;
     bool dragging = false, moved = false;
     bool open = false, guideGrid = false, settingsOpen = false, albumOpen = false, albumSlide = false, albumConfirmDel = false, diagOpen = false;
     bool held = false, startedInGuide = false, startedInSettings = false, startedInAlbum = false, startedInDiag = false;
@@ -578,6 +632,18 @@ private:
         if (!open) return Action::None;
         const int dx = end.x - start.x;
         const int dy = end.y - start.y;
+        // v32.0 Release from 3D Fish Preview Turntable: drag springs smoothly back to 0 deg; short tap still plays reaction!
+        if (previewSpinPress) {
+            const bool wasSpinning = previewSpinActive;
+            previewSpinPress = false;
+            previewSpinActive = false;
+            if (wasSpinning) return Action::None;
+            if (!moved && std::abs(dx) < 10 && std::abs(dy) < 10 && selected < TotalSpeciesCount) {
+                previewReact = (selected == 6 || selected == 12 || selected == 13) ? 2.6f : 1.6f;
+                return Action::GuidePoke;
+            }
+            return Action::None;
+        }
         // v12.0 22-Fish One-Screen Quick-Jump Grid (6 columns x 4 rows, x=12..308, y=42..214)
         if (guideGrid) {
             if (moved || std::abs(dx) >= 14 || std::abs(dy) >= 14) return Action::None;
@@ -813,7 +879,8 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
                   float popupEase = 1.0f);
 void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -999,
                    const Scene *scene = nullptr, float previewReact = 0, int8_t selectedWonder = -1,
-                   uint8_t albumCount = 0, bool gridOpen = false, uint8_t sceneryTab = 0);
+                   uint8_t albumCount = 0, bool gridOpen = false, uint8_t sceneryTab = 0,
+                   float previewYaw = 0.0f, float previewPitch = 0.0f, bool previewSpinning = false);
 void drawPolaroidAlbum(uint16_t *pixels, const PolaroidAlbumView &view, float time);
 void drawDiagnosticsCard(uint16_t *pixels, const HardwareDiagView &diag, float time);
 void drawBootProgressScreen(uint16_t *pixels, float progress, uint8_t stage);
