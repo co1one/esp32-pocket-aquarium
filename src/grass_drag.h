@@ -88,6 +88,7 @@ public:
         tappedTarget = Target::None;
         clamLongPressed = false;
         caveLongPressed = false;
+        crabLongPressed = false;
         if (target != Target::None) {
             if (point) {
                 emptySamples = 0;
@@ -104,7 +105,13 @@ public:
                     caveLongPressed = true;
                     return true;
                 }
-                if (!isDragging && !clamLongSent && !caveLongSent && dragThreshold) {
+                if (!isDragging && target == Target::Crab && !crabLongSent && !dragThreshold &&
+                    nowMs > 0 && startedMs > 0 && nowMs - startedMs >= 460) {
+                    crabLongSent = true;
+                    crabLongPressed = true;
+                    return true;
+                }
+                if (!isDragging && !clamLongSent && !caveLongSent && !crabLongSent && dragThreshold) {
                     if (target == Target::Cave) isDragging = scene.beginCaveDrag(anchor.x, anchor.y);
                     else if (target == Target::Clam) isDragging = scene.beginClamDrag(anchor.x, anchor.y);
                     else if (target == Target::Anemone) isDragging = scene.beginAnemoneDrag(anchor.x, anchor.y);
@@ -127,7 +134,7 @@ public:
                     else if (target == Target::Snail) scene.dragSnailTo(point->x, point->y);
                 }
             } else if (++emptySamples >= 3) {
-                if (!isDragging && !clamLongSent && !caveLongSent &&
+                if (!isDragging && !clamLongSent && !caveLongSent && !crabLongSent &&
                     (target == Target::Cave || target == Target::Clam ||
                      target == Target::Anemone || target == Target::Crab ||
                      target == Target::Charm || target == Target::Chest ||
@@ -148,6 +155,7 @@ public:
             isDragging = false;
             clamLongSent = false;
             caveLongSent = false;
+            crabLongSent = false;
             anchor = *point;
             startedMs = nowMs;
             emptySamples = 0;
@@ -207,12 +215,18 @@ public:
         caveLongPressed = false;
         return true;
     }
+    bool consumeCrabLongPress() {
+        if (!crabLongPressed) return false;
+        crabLongPressed = false;
+        return true;
+    }
 
     void cancel(Scene &scene) {
         release(scene);
         tappedTarget = Target::None;
         clamLongPressed = clamLongSent = false;
         caveLongPressed = caveLongSent = false;
+        crabLongPressed = crabLongSent = false;
         emptySamples = 0;
     }
 
@@ -234,6 +248,7 @@ private:
         isDragging = false;
         clamLongSent = false;
         caveLongSent = false;
+        crabLongSent = false;
     }
     uint8_t emptySamples = 0;
     Target target = Target::None;
@@ -242,6 +257,8 @@ private:
     bool clamLongPressed = false;
     bool caveLongSent = false;
     bool caveLongPressed = false;
+    bool crabLongSent = false;
+    bool crabLongPressed = false;
     uint32_t startedMs = 0;
     TouchPoint anchor{};
     TouchPoint tapPoint{};

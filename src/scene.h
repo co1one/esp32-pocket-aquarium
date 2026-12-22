@@ -843,9 +843,14 @@ public:
     uint8_t currentSeason() const; // 0=Spring, 1=Summer, 2=Autumn, 3=Winter, 255=unset
     // Stage 3: 3-Star Hat Wardrobe, Underwater Laser Dot Toy, 4-7-8 Breathing Guide Halo!
     static constexpr uint8_t HatStyleCount = 6; // 0=Crown(auto-Xmas), 1=PinkBow, 2=Pirate, 3=Sprout, 4=None, 5=Santa(year-round!)
+    bool hasAny3StarSpecies() const;
     uint8_t speciesHat(unsigned sp) const { return sp < TotalSpeciesCount ? speciesHats[sp] : 0; }
     void setSpeciesHat(unsigned sp, uint8_t style);
     uint8_t cycleSpeciesHat(unsigned sp);
+    uint8_t crabHat() const { return crabHatStyle; }
+    void setCrabHat(uint8_t style);
+    uint8_t cycleCrabHat();
+    void restoreCrabHat(uint8_t style);
     const uint8_t *allSpeciesHats() const { return speciesHats; }
     void restoreSpeciesHats(const uint8_t *hats, unsigned count);
     bool hatsDirty = false;
@@ -1307,6 +1312,7 @@ private:
     float starWishBannerUntil = -1.0f;
     // Stage 3: 3-star per-species hat wardrobe, laser dot toy, 4-7-8 breathing halo
     uint8_t speciesHats[TotalSpeciesCount]{};
+    uint8_t crabHatStyle = 0; // v33.1 Unified 6-style hat wardrobe for Little Crab (same enum as speciesHats!)
     float laserX = 160.0f, laserY = 116.0f, laserVx = 92.0f, laserVy = 64.0f;
     float laserUntil = -1.0f, laserZigIn = 0.9f, laserBumpCd = 0.0f;
     float laserTrailX[4]{}, laserTrailY[4]{};

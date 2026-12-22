@@ -2030,10 +2030,10 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     // Stack-safe compact int16_t scratch arrays (< 560 bytes total on stack for ESP32-S3 loopTask!).
     constexpr int MaxFishW = 128;
     const int clampedW = std::min(width, MaxFishW);
-    // Keep near-glass close-ups (size > 1.15f), Guppy silk tail (id == 5), & Starlight Jellyfish gossamer tendrils (id == 14) on high-res 44px art!
+    // Keep near-glass close-ups (size > 1.15f), Guppy silk tail (5), Jellyfish tendrils (14), & Sea Turtle rigid flippers (17) on high-res 44px art!
     const bool useCache = (cachedPixels != nullptr && cachedW > 0 && cachedH > 0 &&
                            size <= 1.15f && puffAmt < 0.05f && flareScale <= 1.02f &&
-                           !((id == 5 || id == 14) && size >= 0.80f));
+                           !((id == 5 || id == 14 || id == 17) && size >= 0.80f));
     const bool articulated2D = (size >= 0.72f) &&
                                (id == 0 || id == 2 || id == 4 || id == 5 || id == 8 ||
                                 id == 10 || id == 11 || id == 14 || id == 15 ||
@@ -2229,7 +2229,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         const uint32_t *srcPix = useCache ? cachedPixels : sprite.pixels;
         const int srcW = useCache ? cachedW : int(sprite.width);
         const int srcH = useCache ? cachedH : int(sprite.height);
-        const int pad = (id == 5 || id == 14) ? 5 : ((id == 17 || id == 16 || id == 21 || id == 15 || id == 20) ? 4 : 2);
+        const int pad = (id == 5 || id == 14 || id == 17) ? 5 : ((id == 16 || id == 21 || id == 15 || id == 20) ? 4 : 2);
         const float invW = 1.0f / float(width);
         const float invH = 1.0f / float(height);
         const float sc = float(srcH) / 24.0f;
@@ -2243,34 +2243,24 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         const float startSx = startSu * fSrcW;
 
         // Precompute species-specific limb/fin scalars ONCE per fish per frame (zero libm sinf/cosf)!
-        // v33.0 Sea Turtle asymmetric "underwater flight" figure-8 stroke (power down-sweep -> serene glide -> feathered lift!)
-        const float tRaw = phase * 0.145f;
-        const float tFc = tRaw - floorf(tRaw);
-        float tSwingX = 0.0f, tSwingY = 0.0f;
-        if (tFc < 0.38f) {
-            const float u = tFc / 0.38f;
-            tSwingX = -fastCos(u * 3.1415926f);       // sweeps backward on power stroke
-            tSwingY = fastSin(u * 3.1415926f) * 1.15f; // presses down cleanly
-        } else if (tFc < 0.72f) {
-            const float u = (tFc - 0.38f) / 0.34f;
-            tSwingX = 0.85f - 0.45f * u;              // serene coasting glide
-            tSwingY = -0.35f + 0.15f * u;
-        } else {
-            const float u = (tFc - 0.72f) / 0.28f;
-            tSwingX = 0.40f - 1.40f * u;              // graceful feathered recovery forward
-            tSwingY = -0.20f - 0.55f * fastSin(u * 3.1415926f);
-        }
-        const float turtleAng = phase * 0.65f;
+        // v33.1 Baby Sea Turtle TRUE 2D Rigid Joint-Pivot Flipper Rotation (ZERO rubber stretching, ZERO chopped tip!):
+        // Smooth C-infinity sea-turtle gliding cycle around exact shoulder/hip anatomical joints in 76x44 art!
         const bool turtleTuck = (id == 17 && quirk == FishQuirk::TurtleTuck);
         const float tNap = (id == 17 && !turtleTuck) ? napPose * 0.72f : 0.0f;
-        const float tFlX = turtleTuck ? -0.9f * sc : ((tSwingX * 4.5f * (1.0f - tNap) - 1.1f * tNap) * sc);
-        const float tFlY = turtleTuck ? -3.1f * sc : ((tSwingY * 3.1f * (1.0f - tNap) - 2.6f * tNap) * sc);
-        const float tFarX = turtleTuck ? -1.9f * sc : ((tSwingX * 3.3f * (1.0f - tNap) - 1.6f * tNap) * sc);
-        const float tFarY = turtleTuck ? -2.4f * sc : ((tSwingY * 2.2f * (1.0f - tNap) - 2.1f * tNap) * sc);
-        const float tRearX = turtleTuck ? 2.0f * sc : ((-fastCos(turtleAng + 2.30f) * 2.4f * (1.0f - tNap) + 1.6f * tNap) * sc);
-        const float tRearY = turtleTuck ? -2.0f * sc : ((fastSin(turtleAng + 2.30f) * 1.7f * (1.0f - tNap) - 1.6f * tNap) * sc);
-        const float tHeadX = turtleTuck ? -3.6f * sc : ((tSwingY * 0.75f * (1.0f - tNap) - 2.0f * tNap) * sc);
-        const float tHeadY = turtleTuck ? 1.2f * sc : ((-tSwingY * 0.55f * (1.0f - tNap) + 0.8f * tNap) * sc);
+        const float tGlideA = fastSin(phase * 0.85f);
+        const float tGlideB = fastSin(phase * 1.70f - 0.60f);
+        const float tAngNear = turtleTuck ? 0.34f : ((tGlideA * 0.22f + tGlideB * 0.05f) * (1.0f - tNap) + 0.14f * tNap);
+        const float tAngFar  = turtleTuck ? 0.24f : ((fastSin(phase * 0.85f + 0.28f) * 0.17f + fastSin(phase * 1.70f - 0.32f) * 0.04f) * (1.0f - tNap) + 0.10f * tNap);
+        const float tAngRear = turtleTuck ? -0.26f : (fastSin(phase * 0.85f + 2.15f) * 0.12f * (1.0f - tNap) - 0.10f * tNap);
+        const float tCNear = fastCos(tAngNear), tSNear = fastSin(tAngNear);
+        const float tCFar  = fastCos(tAngFar),  tSFar  = fastSin(tAngFar);
+        const float tCRear = fastCos(tAngRear), tSRear = fastSin(tAngRear);
+        const float tPivNearX = 0.590f * fSrcW, tPivNearY = 0.535f * fSrcH;
+        const float tPivFarX  = 0.785f * fSrcW, tPivFarY  = 0.495f * fSrcH;
+        const float tPivRearX = 0.215f * fSrcW, tPivRearY = 0.535f * fSrcH;
+        const float tInvSrcW  = 1.0f / fSrcW,   tInvSrcH  = 1.0f / fSrcH;
+        const float tHeadX = turtleTuck ? -3.0f * sc : ((tGlideA * 0.45f * (1.0f - tNap) - 1.4f * tNap) * sc);
+        const float tHeadY = turtleTuck ? 0.9f * sc  : ((-tGlideA * 0.35f * (1.0f - tNap) + 0.6f * tNap) * sc);
 
         const float dumboTent = fastSin(phase * 0.90f - 0.7f) * (1.0f - 0.65f * napPose);
         const float dumboSway = fastSin(phase * 1.35f) * (1.0f - 0.65f * napPose);
@@ -2463,28 +2453,77 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                         visX += veilBotX * uW; visY += veilBotY * uW;
                     }
                 } else if (id == 17) {
-                    // Calibrated to refined soulful Baby Sea Turtle (front flipper 0.36..0.68, far 0.68..0.86, rear <0.28, head >0.68)
-                    if (sv > 0.54f && su >= 0.36f && su <= 0.68f) {
-                        const float arm = clampf((sv - 0.54f) / 0.40f, 0.0f, 1.0f);
-                        const float hW = clampf(std::min((su - 0.36f) * 6.5f, (0.68f - su) * 6.5f), 0.0f, 1.0f);
-                        const float w = arm * hW;
-                        visX += tFlX * w; visY += tFlY * w;
-                    } else if (sv > 0.50f && su > 0.68f && su <= 0.86f) {
-                        const float arm = clampf((sv - 0.50f) / 0.36f, 0.0f, 1.0f);
-                        const float hW = clampf(std::min((su - 0.68f) * 7.5f, (0.86f - su) * 7.5f), 0.0f, 1.0f);
-                        const float w = arm * hW;
-                        visX += tFarX * w; visY += tFarY * w;
-                    } else if (sv > 0.54f && su < 0.28f) {
-                        const float arm = clampf((sv - 0.54f) / 0.36f, 0.0f, 1.0f);
-                        const float hW = clampf((0.28f - su) * 5.0f, 0.0f, 1.0f);
-                        const float w = arm * hW;
-                        visX += tRearX * w; visY += tRearY * w;
+                    // v33.1 True 3-Layer Anatomical Rigid Joint-Pivot Articulation for Baby Sea Turtle (76x44):
+                    // Layer 1 (Top): Near Front Flipper pivoting rigidly around shoulder (0.59, 0.535)
+                    // Layer 2 (Mid): Solid domed carapace + gentle nodding head (never splits shoulder seam!)
+                    // Layer 3 (Back): Far Front Flipper (0.785, 0.495) & Rear Hind Paddle (0.215, 0.535)
+                    const float qx = bSx - visX;
+                    const float qy = (hasKeystone ? (float(halfSrcHArt) + float(relYArt) * float(colStepYQ8[ci]) * (1.0f / 256.0f)) : baseSy) - visY;
+                    uint32_t packedT = 0u;
+                    // 1. Near front flipper (drawn on top of shell belly!)
+                    {
+                        const float dx = qx - tPivNearX, dy = qy - tPivNearY;
+                        const float rx = tPivNearX + dx * tCNear + dy * tSNear;
+                        const float ry = tPivNearY - dx * tSNear + dy * tCNear;
+                        if (rx >= 0.0f && rx < fSrcW && ry >= 0.0f && ry < fSrcH) {
+                            const float ru = rx * tInvSrcW, rv = ry * tInvSrcH;
+                            const float axisU = 0.605f - (rv - 0.54f) * 0.54f;
+                            if (rv >= 0.54f && ru <= 0.705f && fabsf(ru - axisU) <= 0.145f) {
+                                const uint32_t cand = srcPix[int(ry) * srcW + int(rx)];
+                                if (cand >= 0x10000u) packedT = cand;
+                            }
+                        }
                     }
-                    if (sv <= 0.52f && su > 0.68f) {
-                        const float hw = clampf((su - 0.68f) / 0.14f, 0.0f, 1.0f) *
-                                         clampf((0.52f - sv) / 0.14f, 0.0f, 1.0f);
-                        visX += tHeadX * hw; visY += tHeadY * hw;
+                    // 2. Rigid domed shell + gently nodding head (masking out limbs only below their joint overlap!)
+                    if (packedT == 0u) {
+                        float hx = qx, hy = qy;
+                        if (sv <= 0.50f && su > 0.68f) {
+                            const float hw = clampf((su - 0.68f) / 0.14f, 0.0f, 1.0f) *
+                                             clampf((0.50f - sv) / 0.14f, 0.0f, 1.0f);
+                            hx -= tHeadX * hw; hy -= tHeadY * hw;
+                        }
+                        if (hx >= 0.0f && hx < fSrcW && hy >= 0.0f && hy < fSrcH) {
+                            const float bu = hx * tInvSrcW, bv = hy * tInvSrcH;
+                            const float axisU = 0.605f - (bv - 0.54f) * 0.54f;
+                            const bool inNearBody = (bv >= 0.585f && bu <= 0.705f && fabsf(bu - axisU) <= 0.148f);
+                            const bool inFarBody  = (bv >= 0.535f && bu >= 0.715f && bu <= 0.905f);
+                            const bool inRearBody = (bv >= 0.525f && bu <= 0.228f);
+                            if (!inNearBody && !inFarBody && !inRearBody) {
+                                const uint32_t cand = srcPix[int(hy) * srcW + int(hx)];
+                                if (cand >= 0x10000u) packedT = cand;
+                            }
+                        }
                     }
+                    // 3. Far front flipper & rear hind paddle (tucked naturally behind shell!)
+                    if (packedT == 0u) {
+                        const float dxF = qx - tPivFarX, dyF = qy - tPivFarY;
+                        const float rxF = tPivFarX + dxF * tCFar + dyF * tSFar;
+                        const float ryF = tPivFarY - dxF * tSFar + dyF * tCFar;
+                        if (rxF >= 0.0f && rxF < fSrcW && ryF >= 0.0f && ryF < fSrcH) {
+                            const float ru = rxF * tInvSrcW, rv = ryF * tInvSrcH;
+                            if (rv >= 0.495f && ru >= 0.715f && ru <= 0.905f) {
+                                const uint32_t cand = srcPix[int(ryF) * srcW + int(rxF)];
+                                if (cand >= 0x10000u) packedT = cand;
+                            }
+                        }
+                    }
+                    if (packedT == 0u) {
+                        const float dxR = qx - tPivRearX, dyR = qy - tPivRearY;
+                        const float rxR = tPivRearX + dxR * tCRear + dyR * tSRear;
+                        const float ryR = tPivRearY - dxR * tSRear + dyR * tCRear;
+                        if (rxR >= 0.0f && rxR < fSrcW && ryR >= 0.0f && ryR < fSrcH) {
+                            const float ru = rxR * tInvSrcW, rv = ryR * tInvSrcH;
+                            if (rv >= 0.50f && ru <= 0.255f) {
+                                const uint32_t cand = srcPix[int(ryR) * srcW + int(rxR)];
+                                if (cand >= 0x10000u) packedT = cand;
+                            }
+                        }
+                    }
+                    if (packedT >= 0x10000u) {
+                        if (litOn) blendSrcPixelSDF3D(dstRow[screenX], packedT, rMap, gMap, bMap, sdf, colShade[ci]);
+                        else blendSrcPixel(dstRow[screenX], packedT, rMap, gMap, bMap);
+                    }
+                    continue;
                 } else if (id == 16) {
                     // Earless Baby Coral Octopus: 6 lively curling tentacles waving + velocity trail + cozy sand-mushroom nap tuck!
                     if (sv > 0.48f) {
@@ -6784,21 +6823,14 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     drawAnimatedCrab(p, crabSp, cx, bottomY,
                                      walking, waving, shy, crabWalk, time, fRed, fGreen, fBlue,
                                      night, lightDirX3D, lifted);
-                    // v32.0 Little Crab wears a festive Santa Hat during Christmas season (or whenever any tank fish wears one)!
-                    if (!shy) {
-                        bool crabSanta = (currentHoliday() == HolidayKind::Christmas);
-                        if (!crabSanta) {
-                            for (int fi = 0; fi < activeFishCount; ++fi) {
-                                if (affectionStars(fish[fi].species) >= 3 && speciesHat(fish[fi].species) == 5) {
-                                    crabSanta = true; break;
-                                }
-                            }
-                        }
-                        if (crabSanta) {
-                            const int hatY = std::max(28, bottomY - int(crabSp.height) + 4);
-                            const bool flipHat = (crabDir < 0.0f);
-                            drawMiniSantaHat(p, cx, hatY, flipHat, 16u, fRed, fGreen, fBlue, fogCol3D, 0u);
-                        }
+                    // v33.1 Unified 3-Star Hat Wardrobe for Little Crab (100% identical to all 22 fish!):
+                    // Unlocks once any resident reaches 3-star companionship; uses drawFishHat(crabHatStyle, isChristmas)
+                    // supporting all 6 styles (0=Crown/auto-Xmas, 1=Bow, 2=Pirate, 3=Sprout, 4=None, 5=Santa), cycled by long-pressing Crab!
+                    if (!shy && hasAny3StarSpecies() && crabHatStyle != 4u) {
+                        const int hatY = std::max(28, bottomY - int(crabSp.height) + 4);
+                        const bool flipHat = (crabDir < 0.0f);
+                        const bool isXmasNow = (currentHoliday() == HolidayKind::Christmas);
+                        drawFishHat(p, cx, hatY, crabHatStyle, isXmasNow, flipHat, 16u, fRed, fGreen, fBlue, fogCol3D, 0u);
                     }
                     if (shy) {
                         const int shyY = int(crabY + 0.5f) + crPy;

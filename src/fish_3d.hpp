@@ -815,21 +815,9 @@ static bool drawSeaTurtle3D(uint16_t *p, int cx, int cy, float scale,
     const float cpitch = fastCos(pitchRad), spitch = fastSin(pitchRad);
     const float croll = fastCos(rollRad), sroll = fastSin(rollRad);
 
-    // Graceful asymmetric sea-turtle "underwater flight" cycle:
-    // 0.00..0.38: strong downward-sweeping power stroke -> 0.38..0.72: serene coasting glide -> 0.72..1.00: feathered recovery!
-    const float rawCyc = phase * 0.145f;
-    const float fc = rawCyc - floorf(rawCyc);
-    float wingStroke = 0.0f;
-    if (fc < 0.38f) {
-        wingStroke = fastCos((fc / 0.38f) * 3.1415926f); // +1.0 (up) -> -1.0 (power down)
-    } else if (fc < 0.72f) {
-        const float u = (fc - 0.38f) / 0.34f;
-        wingStroke = -0.82f + 0.36f * u; // serene outstretched glide
-    } else {
-        const float u = (fc - 0.72f) / 0.28f;
-        wingStroke = -0.46f + 1.46f * (0.5f - 0.5f * fastCos(u * 3.1415926f)); // gentle feathered lift
-    }
-    if (tucked) wingStroke = 0.15f;
+    // Smooth C-infinity sea-turtle gliding wing-beat (matches side-view rigid joint stroke — serene & unhurried!)
+    const float wingStroke = tucked ? 0.15f
+        : (fastSin(phase * 0.85f) * 0.76f + fastSin(phase * 1.70f - 0.60f) * 0.18f);
 
     const float tuckScale = tucked ? 0.92f : 1.0f;
     const float breathW = fastSin(breathePhase) * 0.016f;
@@ -900,15 +888,15 @@ static bool drawSeaTurtle3D(uint16_t *p, int cx, int cy, float scale,
             float shX = 0.0f, shY = 0.0f, shZ = 0.0f;
             rot3D(0.24f, 0.26f, float(side) * 0.86f, shX, shY, shZ);
             if ((shZ >= -0.04f) != frontSide) continue;
-            // Wingtip curves gently backward & arches smoothly with wingStroke!
-            const float tipLx = 0.14f - (0.34f + wingStroke * 0.16f) * spreadMul;
-            const float tipLy = 0.34f - wingStroke * 0.50f * spreadMul;
-            const float tipLz = float(side) * (0.86f + 0.98f * spreadMul);
+            // Wingtip sweeps calmly & gracefully with wingStroke (zero jerky flapping!)
+            const float tipLx = 0.14f - (0.30f + wingStroke * 0.12f) * spreadMul;
+            const float tipLy = 0.30f - wingStroke * 0.34f * spreadMul;
+            const float tipLz = float(side) * (0.86f + 0.94f * spreadMul);
             float tpX = 0.0f, tpY = 0.0f, tpZ = 0.0f;
             rot3D(tipLx, tipLy, tipLz, tpX, tpY, tpZ);
             const float sx0 = float(cx) + shX * rx, sy0 = float(drawY) + shY * ry;
             const float sx1 = float(cx) + tpX * rx, sy1 = float(drawY) + tpY * ry;
-            const float archY = -wingStroke * 2.2f * scale * spreadMul;
+            const float archY = -wingStroke * 1.6f * scale * spreadMul;
             const uint16_t fBody = shadeC(f3Rgb(158, 214, 144), shZ < 0.0f);
             const uint16_t fHi   = shadeC(f3Rgb(204, 236, 178), shZ < 0.0f);
             // Ink pass then pastel mint fill pass so segments merge into one silky sweeping sea-turtle wing!

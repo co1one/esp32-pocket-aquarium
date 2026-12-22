@@ -52,6 +52,8 @@ int main(int argc, char **argv) {
     const auto touch = [&](const aquarium::TouchPoint *point) {
         if (dragGesture.sample(scene, point, !guide.overlayOpen(), SDL_GetTicks())) {
             if (dragGesture.consumeClamLongPress()) scene.triggerMusicBubbles();
+            if (dragGesture.consumeCaveLongPress()) scene.startHideSeekGame();
+            if (dragGesture.consumeCrabLongPress()) scene.cycleCrabHat();
             aquarium::AquariumDragGesture::Target tapWhich{};
             aquarium::TouchPoint propTap{};
             if (dragGesture.consumePropTap(tapWhich, propTap)) {

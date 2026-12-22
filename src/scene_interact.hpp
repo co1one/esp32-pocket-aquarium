@@ -5030,6 +5030,13 @@ uint8_t Scene::currentSeason() const {
     return 3; // Winter (12, 1, 2)
 }
 
+bool Scene::hasAny3StarSpecies() const {
+    for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+        if (affectionStars(sp) >= 3) return true;
+    }
+    return false;
+}
+
 void Scene::setSpeciesHat(unsigned sp, uint8_t style) {
     if (sp >= TotalSpeciesCount) return;
     const uint8_t next = style < HatStyleCount ? style : 0;
@@ -5046,6 +5053,38 @@ uint8_t Scene::cycleSpeciesHat(unsigned sp) {
     hatsDirty = true;
     emitSound(SoundEvent::MusicNote4);
     return next;
+}
+
+void Scene::setCrabHat(uint8_t style) {
+    const uint8_t next = style < HatStyleCount ? style : 0;
+    if (crabHatStyle != next) {
+        crabHatStyle = next;
+        hatsDirty = true;
+    }
+}
+
+uint8_t Scene::cycleCrabHat() {
+    if (!hasAny3StarSpecies()) {
+        // Not unlocked yet (needs any 3-star species, same as fish!) -> cute happy claw wave!
+        crabShyUntil = 0.0f;
+        crabWaveUntil = time + 1.6f;
+        crabHop = 0.72f;
+        emitSoundAt(SoundEvent::TapWater, crabX);
+        return crabHatStyle;
+    }
+    crabHatStyle = uint8_t((crabHatStyle + 1u) % HatStyleCount);
+    hatsDirty = true;
+    crabShyUntil = 0.0f;
+    crabWaveUntil = time + 2.0f;
+    crabHop = 0.90f;
+    spawnPopBurst(crabX, crabY - 20.0f, 0);
+    spawnHeart(crabX, crabY - 24.0f);
+    emitSoundAt(SoundEvent::MusicNote4, crabX);
+    return crabHatStyle;
+}
+
+void Scene::restoreCrabHat(uint8_t style) {
+    crabHatStyle = style < HatStyleCount ? style : 0;
 }
 
 void Scene::restoreSpeciesHats(const uint8_t *hats, unsigned count) {

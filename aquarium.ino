@@ -475,6 +475,10 @@ static void pollTouch() {
       scene.startHideSeekGame();
       Serial.printf("aquarium hide-and-seek started hidden=%u\n", unsigned(scene.hideSeekTotalCount()));
     }
+    if (dragGesture.consumeCrabLongPress()) {
+      const uint8_t st = scene.cycleCrabHat();
+      Serial.printf("aquarium crab hat cycled style=%u\n", unsigned(st));
+    }
     aquarium::AquariumDragGesture::Target tapWhich{};
     aquarium::TouchPoint propTap{};
     if (dragGesture.consumePropTap(tapWhich, propTap)) {
@@ -1056,6 +1060,7 @@ static bool loadProgress() {
         scene.restoreSpeciesHats(savedHats, aquarium::TotalSpeciesCount);
       }
     }
+    scene.restoreCrabHat(progressStore.getUChar("crab_hat", 0));
     for (int ni = 0; ni < aquarium::Scene::MaxBottleNotes; ++ni) {
       char key[10];
       snprintf(key, sizeof(key), "bnote%d", ni);
@@ -1238,6 +1243,7 @@ static void saveProgressIfDue(uint32_t now, bool force = false) {
   }
   if (scene.hatsDirty) {
     progressStore.putBytes("hats", scene.allSpeciesHats(), aquarium::TotalSpeciesCount);
+    progressStore.putUChar("crab_hat", scene.crabHat());
     scene.hatsDirty = false;
   }
   if (scene.bottleNotesDirty) {
@@ -1657,7 +1663,7 @@ static void performPhoneStudio() {
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
     char js[1240];
     int pos = snprintf(js, sizeof(js),
-             "{\"fw\":\"V33.0\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
+             "{\"fw\":\"V33.1\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
              "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,"
@@ -2175,6 +2181,7 @@ static void performSoftCacheReset() {
     progressStore.remove("f_tod_c");
     progressStore.remove("f_tod_d");
     progressStore.remove("hats");
+    progressStore.remove("crab_hat");
     for (int ni = 0; ni < aquarium::Scene::MaxBottleNotes; ++ni) {
       char key[10];
       snprintf(key, sizeof(key), "bnote%d", ni);
@@ -2311,7 +2318,7 @@ static void pollImuCalibration() {
     // v24.0 Instant PC Companion Hardware & Ecosystem Telemetry Query ("Q")
     const auto pwr = power.status();
     Serial.printf(
-        "aquarium status {\"fw\":\"V33.0\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
+        "aquarium status {\"fw\":\"V33.1\",\"fps\":%.1f,\"cpu\":%lu,\"vbat\":%.2f,\"pct\":%d,\"usb\":%d,\"eco\":%d,"
         "\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"temp\":%d,\"days\":%u,\"meals\":%lu,\"fish\":%u,"
         "\"heap\":%u,\"psram\":%u}\n",
         double(diagFps), static_cast<unsigned long>(currentCpuMhz), double(pwr.voltage), int(pwr.percent),
