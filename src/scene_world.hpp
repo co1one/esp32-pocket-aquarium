@@ -832,6 +832,40 @@ static inline void blendSrcPixelLit(uint16_t &destination, uint32_t packed,
     destination = uint16_t(res | (res >> 16));
 }
 
+// v29.9 2D Volumetric Row+Column Spherical & Z-Tail Shading Blender (keeps crayon ink crisp!)
+static inline void blendSrcPixelLit2D(uint16_t &destination, uint32_t packed,
+                                      const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
+                                      uint32_t mixColMul, unsigned invMix16, bool preserveDarkInk,
+                                      int8_t colBias, uint32_t rimPack, uint32_t shadePack) {
+    const unsigned alpha = (packed >> 16) & 15;
+    if (!alpha) return;
+    uint16_t source = applyTint(packed & 0xffff, rMap, gMap, bMap);
+    const bool isDarkInk = ((source >> 11) < 9u && ((source >> 5) & 63u) < 18u && (source & 31u) < 14u);
+    if ((!preserveDarkInk || !isDarkInk) && invMix16 < 16u) {
+        const uint32_t s = packRgb565(source);
+        const uint32_t m = ((s * invMix16 + mixColMul) >> 4) & 0x07E0F81Fu;
+        source = uint16_t(m | (m >> 16));
+    }
+    if (colBias != 0 && !isDarkInk) {
+        const uint32_t s = packRgb565(source);
+        if (colBias > 0) {
+            const unsigned ca = std::min(4u, unsigned(colBias));
+            const uint32_t m = ((s * (16u - ca) + rimPack * ca + 0x01004008u) >> 4) & 0x07E0F81Fu;
+            source = uint16_t(m | (m >> 16));
+        } else {
+            const unsigned ca = std::min(3u, unsigned(-colBias));
+            const uint32_t m = ((s * (16u - ca) + shadePack * ca + 0x01004008u) >> 4) & 0x07E0F81Fu;
+            source = uint16_t(m | (m >> 16));
+        }
+    }
+    if (alpha == 15) { destination = source; return; }
+    const unsigned a16 = alpha + (alpha >> 3);
+    const uint32_t s = packRgb565(source);
+    const uint32_t d = packRgb565(destination);
+    const uint32_t res = ((s * a16 + d * (16u - a16) + 0x01004008u) >> 4) & 0x07E0F81Fu;
+    destination = uint16_t(res | (res >> 16));
+}
+
 static void drawAnimatedManta(uint16_t *p, int cx, int cy, bool flipX,
                               unsigned opacity16, uint16_t mistCol, unsigned mistBlend16,
                               float phase, const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
@@ -1609,6 +1643,8 @@ struct FishLighting {
     uint16_t shadeCol = 0;
     float clamGlow = 0.0f;
     uint16_t clamCol = 0;
+    float sandBounce = 0.0f;
+    uint16_t sandBounceCol = 0;
 };
 
 static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
@@ -1633,16 +1669,18 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     if (!p || id >= TotalSpeciesCount) return;
     const auto &sprite = fish_sprites::sprites[id];
     const float puffAmt = isPuffer(id) ? clampf(puff, 0, 1.55f) : 0.0f;
-    // Graceful 2.5D S-curve turnaround (~0.28s) with volume-preserving 3D plumpness & subtle banking dip!
+    // v29.9 Plump 2.5D S-Curve Articulated Turnaround (never crushes into a 34% paper card!)
     float turnScaleX = 1.0f;
     float turnPlumpY = 1.0f;
+    float turnAmt = 0.0f;
     int turnDipY = 0;
     if (fabsf(facing) > 0.001f) {
         direction = facing >= 0.0f ? 1 : -1;
         const float af = fastSin(clampf(fabsf(facing), 0.0f, 1.0f) * 1.5707963f);
-        turnScaleX = (id == 14) ? (0.76f + 0.24f * af) : (0.34f + 0.66f * af);
-        turnPlumpY = (id == 14) ? 1.0f : (1.0f + 0.085f * (1.0f - af));
-        turnDipY = (id == 14) ? 0 : int((1.0f - af) * 2.6f);
+        turnAmt = (id == 14) ? 0.0f : clampf(1.0f - af, 0.0f, 1.0f);
+        turnScaleX = (id == 14) ? (0.78f + 0.22f * af) : (0.54f + 0.46f * af);
+        turnPlumpY = (id == 14) ? 1.0f : (1.0f + 0.11f * turnAmt);
+        turnDipY = (id == 14) ? 0 : int(turnAmt * 2.2f);
     }
     // Elastic bite squash-and-stretch recoil right on chomp impact (stretch forward -> happy plump recoil!).
     float chompX = 1.0f, chompY = 1.0f;
@@ -1785,32 +1823,43 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
 
     int16_t *const colTmpA = sharedDrawScratch;
     int16_t *const colTmpB = sharedDrawScratch + (MaxFishW + 12);
+    int8_t colShade[MaxFishW + 12]{};
     const float effortAmp = 0.80f + 0.75f * clampf(swimEffort, 0.0f, 1.0f);
     const float whipKick = clampf(turnWhip, -1.0f, 1.0f);
+    const bool hasPairedPecFin = (id == 0 || id == 1 || id == 2 || id == 3 || id == 4 || id == 5 ||
+                                  id == 6 || id == 7 || id == 8 || id == 9 || id == 12 || id == 13 ||
+                                  id == 18 || id == 19 || id == 20);
+    const bool zTailSwimmer = (id != 14 && id != 16 && id != 10 && id != 18);
+    const float zTailSwing = zTailSwimmer ? fastSin(phase * 1.15f) : 0.0f;
+    const float zTailSquash = zTailSwing * zTailSwing * 0.14f * effortAmp;
 
-    // Far-side pectoral fin drawn BEHIND torso (paired with brighter near-side fin in front -> instant 3D body thickness!).
-    if (size >= 0.72f && fabsf(turnScaleX) > 0.56f && puffAmt < 0.25f && fabsf(effRoll) < 0.025f &&
-        (id == 0 || id == 1 || id == 3 || id == 5 || id == 6 || id == 7 || id == 9 || id == 12 || id == 13 || id == 18 || id == 19)) {
+    // v29.9 Far-Side Curved Fan Pectoral Fin drawn BEHIND torso (peeks wider on 3/4 turns -> instant 3D body thickness!)
+    if (size >= 0.70f && fabsf(turnScaleX) > 0.44f && puffAmt < 0.25f && fabsf(effRoll) < 0.08f && hasPairedPecFin) {
         const bool hovering = (swimEffort < 0.38f || napPose > 0.25f || reaction > 0.2f);
-        const float pFreq = (id == 18) ? 6.8f : (hovering ? 5.2f : 2.6f);
-        const float flapFar = fastSin(phase * pFreq + 1.55f);
-        const int fxFar = left + int((direction >= 0 ? 0.62f : 0.38f) * width) + direction * 2 - direction * int(flapFar * 1.4f);
-        const int fyFar = top + int(0.68f * height) + 2 + int(fastCos(phase * pFreq + 1.55f) * 1.1f);
-        if (fxFar >= 2 && fxFar < W - 2 && fyFar >= 28 && fyFar < H - 2) {
-            const int rxF = (id == 7 || id == 5) ? 2 : 3;
-            blendEllipse(p, fxFar, fyFar, rxF, 2, applyTint(ink, rMap, gMap, bMap), 7);
-            const uint16_t farCol = applyTint(species[id].fins, rMap, gMap, bMap);
-            blendEllipse(p, fxFar, fyFar, std::max(1, rxF - 1), 1, farCol, 8);
-            if (lit && lit->enabled) blendEllipse(p, fxFar, fyFar, std::max(1, rxF - 1), 1, lit->shadeCol, 5);
+        const float pFreq = (id == 18) ? 6.8f : (hovering ? 5.0f : 2.6f);
+        const float flapFar = fastSin(phase * pFreq + 2.25f);
+        const int turnPeek = int(turnAmt * 3.8f * size);
+        const int fxFar = left + int((direction >= 0 ? 0.63f : 0.37f) * width) + direction * (2 + turnPeek) - direction * int(flapFar * 1.5f);
+        const int fyFar = top + int(0.67f * height) + 2 + int(fastCos(phase * pFreq + 2.25f) * 1.2f);
+        if (fxFar >= 3 && fxFar < W - 3 && fyFar >= 28 && fyFar < H - 3) {
+            const int rxF = (id == 7 || id == 5) ? 2 : (size >= 0.92f ? 4 : 3);
+            const int ryF = hovering ? 2 : 1;
+            const uint16_t farInk = applyTint(ink, rMap, gMap, bMap);
+            uint16_t farCol = applyTint(species[id].fins, rMap, gMap, bMap);
+            if (lit && lit->enabled) blendPixel(farCol, lit->shadeCol, 7u);
+            blendEllipse(p, fxFar, fyFar, rxF, ryF + 1, farInk, 7u);
+            blendEllipse(p, fxFar, fyFar, std::max(1, rxF - 1), ryF, farCol, 10u);
         }
     }
 
-    // Per-scanline 3D volumetric lighting helper (vivid dorsal rim light + caustic ripple + belly AO + turn scale-shimmer + deep fog!).
+    // v29.9 3-Point Spherical Volumetric Lighting (Top Key + Caustics -> Plump Belly Core-Shadow -> Warm Sand/Clam Bounce + Deep Fog!)
     const bool litOn = (lit != nullptr && lit->enabled);
     const unsigned fogA16 = litOn ? static_cast<unsigned>(clampf((0.54f - lit->depthZ) * 13.8f, 0.0f, 6.8f)) : 0u;
+    const uint32_t litRimPack = litOn ? packRgb565(lit->rimCol) : 0u;
+    const uint32_t litShadePack = litOn ? packRgb565(lit->shadeCol) : 0u;
     const float absFace = fabsf(facing);
-    const float turnGlint = (litOn && absFace > 0.28f && absFace < 0.80f && lit->nightAmt < 0.72f)
-        ? fastSin((absFace - 0.28f) / 0.52f * 3.1415926f) : 0.0f;
+    const float turnGlint = (litOn && absFace > 0.22f && absFace < 0.84f && lit->nightAmt < 0.72f)
+        ? fastSin((absFace - 0.22f) / 0.62f * 3.1415926f) : 0.0f;
     const auto computeRowLighting = [&](float sv, uint32_t &mixColMul, unsigned &invMix16, bool &preserveInk) {
         if (!litOn) { invMix16 = 16u; mixColMul = 0x01004008u; preserveInk = false; return; }
         unsigned rimA = 0u;
@@ -1821,20 +1870,21 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                 ? (0.5f + 0.5f * fastSin(lit->causticPhase + sv * 6.5f)) : 0.0f;
             const float fogDamp = 1.0f - float(fogA16) * 0.14f;
             const float nearBoost = 0.85f + lit->depthZ * 0.40f;
-            rimA = static_cast<unsigned>(clampf(dT * (3.1f + lit->rayLit * 3.9f + caust * (1.1f + lit->rayLit * 2.1f)) * fogDamp * nearBoost, 0.0f, 7.0f));
-        } else if (sv > 0.66f && lit->clamGlow > 0.05f) {
-            // Warm Pearl Clam underside glow illuminates fish bellies gliding right above the open clam!
-            const float bT = (sv - 0.66f) / 0.34f;
-            const unsigned cA = static_cast<unsigned>(clampf(bT * lit->clamGlow * 5.6f, 0.0f, 5.5f));
+            rimA = static_cast<unsigned>(clampf(dT * (3.2f + lit->rayLit * 3.9f + caust * (1.1f + lit->rayLit * 2.1f)) * fogDamp * nearBoost, 0.0f, 7.0f));
+        } else if (sv > 0.78f && (lit->clamGlow > 0.05f || lit->sandBounce > 0.08f)) {
+            const float bT = (sv - 0.78f) / 0.22f;
+            const bool useClam = (lit->clamGlow >= lit->sandBounce * 0.85f && lit->clamGlow > 0.05f);
+            const float bStr = useClam ? (lit->clamGlow * 5.6f) : (lit->sandBounce * 3.8f);
+            const unsigned cA = static_cast<unsigned>(clampf(bT * bStr, 0.0f, 5.5f));
             if (cA > 0u) {
                 invMix16 = 16u - cA;
-                mixColMul = packRgb565(lit->clamCol) * cA + 0x01004008u;
+                mixColMul = packRgb565(useClam ? lit->clamCol : lit->sandBounceCol) * cA + 0x01004008u;
                 preserveInk = true;
                 return;
             }
-        } else if (sv > 0.68f) {
-            const float vT = (sv - 0.68f) / 0.32f;
-            shadeA = static_cast<unsigned>(clampf(vT * (3.0f + lit->depthZ * 1.1f), 0.0f, 4.2f));
+        } else if (sv > 0.62f) {
+            const float bellCurve = sv < 0.78f ? ((sv - 0.62f) / 0.16f) : (1.0f - (sv - 0.78f) * 1.4f);
+            shadeA = static_cast<unsigned>(clampf(bellCurve * (3.3f + lit->depthZ * 1.2f), 0.0f, 4.6f));
         }
         if (turnGlint > 0.15f && sv >= 0.24f && sv <= 0.68f) {
             const unsigned gA = static_cast<unsigned>(clampf(turnGlint * (2.6f + lit->rayLit * 2.4f), 0.0f, 5.0f));
@@ -1842,11 +1892,11 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         }
         if (rimA > 0u) {
             invMix16 = 16u - rimA;
-            mixColMul = packRgb565(lit->rimCol) * rimA + 0x01004008u;
+            mixColMul = litRimPack * rimA + 0x01004008u;
             preserveInk = true;
         } else if (shadeA > 0u) {
             invMix16 = 16u - shadeA;
-            mixColMul = packRgb565(lit->shadeCol) * shadeA + 0x01004008u;
+            mixColMul = litShadePack * shadeA + 0x01004008u;
             preserveInk = false;
         } else if (fogA16 > 0u) {
             invMix16 = 16u - fogA16;
@@ -1875,9 +1925,10 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         const int boundY = std::min(88, int(halfW * absS + halfH * absC + 2.0f));
         const float invW = float(srcW) / std::max(1.0f, float(width));
         const float invH = float(srcH) / std::max(1.0f, float(height));
+        const float invVisH = 1.0f / std::max(1.0f, float(height));
         const float camoClamped = clampf(camoAmt, 0.0f, 1.0f);
         const unsigned op16 = static_cast<unsigned>(clampf(16.0f - camoClamped * 7.5f, 7.0f, 16.0f));
-        const unsigned tintA16 = static_cast<unsigned>(camoClamped * 6.5f);
+        const unsigned camoA16 = static_cast<unsigned>(camoClamped * 6.5f);
         const uint16_t camoTint = rgb(252, 206, 224); // Shy sakura-water shimmer!
         for (int dy = -boundY; dy <= boundY; ++dy) {
             const int screenY = drawY + dy;
@@ -1899,7 +1950,23 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                 if (sxRaw < 0 || sxRaw >= srcW || sy < 0 || sy >= srcH) continue;
                 const int sx = direction >= 0 ? sxRaw : (srcW - 1 - sxRaw);
                 const uint32_t packed = srcPix[sy * srcW + sx];
-                if (packed >= 0x10000u) blendSrcPixelMod(dstRow[screenX], packed, rMap, gMap, bMap, op16, camoTint, tintA16);
+                if (packed < 0x10000u) continue;
+                uint16_t tintMix = camoTint;
+                unsigned tintA = camoA16;
+                if (litOn && tintA == 0u) {
+                    const float svLoc = clampf((ry + halfH) * invVisH, 0.0f, 1.0f);
+                    if (svLoc < 0.34f) {
+                        tintMix = lit->rimCol;
+                        tintA = static_cast<unsigned>(clampf(((0.34f - svLoc) / 0.34f) * (3.2f + lit->rayLit * 3.0f), 0.0f, 5.0f));
+                    } else if (svLoc > 0.66f) {
+                        tintMix = lit->shadeCol;
+                        tintA = static_cast<unsigned>(clampf(((svLoc - 0.66f) / 0.34f) * 3.2f, 0.0f, 4.0f));
+                    } else if (fogA16 > 0u) {
+                        tintMix = lit->fogCol;
+                        tintA = fogA16;
+                    }
+                }
+                blendSrcPixelMod(dstRow[screenX], packed, rMap, gMap, bMap, op16, tintMix, tintA);
             }
         }
     } else if (articulated2D) {
@@ -1980,9 +2047,31 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                     w = fastSin(phase + t * 4.4f) * t * waveAmp + whipKick * t * t * 2.8f * sc;
                 }
             }
-            const float cw = w + (u - 0.5f) * pitchScale;
+            const float turnArcY = (turnAmt > 0.04f && suInit >= 0.0f && suInit <= 1.0f)
+                ? (-turnAmt * (0.5f - suInit) * (0.5f - suInit) * 3.6f * sc) : 0.0f;
+            const float cw = w + turnArcY + (u - 0.5f) * pitchScale;
             colTmpA[ci] = int16_t(cw * 16.0f);
-            colTmpB[ci] = (isVeilFish && suInit < 0.46f) ? int16_t((veilTailCoeff * (0.46f - suInit)) * 16.0f) : 0;
+            float colShiftX = (isVeilFish && suInit < 0.46f) ? (veilTailCoeff * (0.46f - suInit)) : 0.0f;
+            if (zTailSwimmer && suInit >= 0.0f && suInit < 0.38f) {
+                const float tZ = (0.38f - suInit) / 0.38f;
+                colShiftX -= zTailSquash * tZ * float(srcW) * 0.24f;
+            }
+            if (turnAmt > 0.04f && suInit >= 0.0f && suInit <= 1.0f) {
+                colShiftX += turnAmt * ((suInit - 0.5f) * (1.0f - suInit) * 0.24f - (1.0f - suInit) * (1.0f - suInit) * 0.09f) * float(srcW);
+            }
+            colTmpB[ci] = int16_t(colShiftX * 16.0f);
+            int8_t sh = 0;
+            if (litOn && suInit >= 0.0f && suInit <= 1.0f) {
+                float fSh = 0.0f;
+                if (suInit > 0.85f) fSh -= ((suInit - 0.85f) / 0.15f) * 1.8f;
+                else if (suInit >= 0.44f && suInit <= 0.78f) fSh += 1.1f;
+                if (zTailSwimmer && suInit < 0.42f) {
+                    const float tS = (0.42f - suInit) / 0.42f;
+                    fSh += fastSin(phase * 1.15f + tS * 2.6f) * tS * 2.2f;
+                }
+                sh = static_cast<int8_t>(clampf(fSh, -2.5f, 3.0f));
+            }
+            colShade[ci] = sh;
         }
         const int32_t sxStepQ16 = int32_t(sxStep * 65536.0f);
         const int32_t startSxQ16 = int32_t(startSx * 65536.0f);
@@ -2018,13 +2107,13 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                 const int ci1 = std::min(isVeilFish ? totalCols : (totalCols - pad), W - xBase);
                 if (ci0 < ci1) {
                     int32_t bSxQ16 = startSxQ16 + sxStepQ16 * ci0;
-                    if (rowInvMix < 16u) {
+                    if (rowInvMix < 16u || litOn) {
                         for (int ci = ci0; ci < ci1; ++ci, bSxQ16 += sxStepQ16) {
                             const int sx = (bSxQ16 - int32_t(colTmpB[ci]) * 4096) >> 16;
                             const int sy = baseSyInt - ((colTmpA[ci] + 8) >> 4);
                             if (unsigned(sx) >= unsigned(srcW) || unsigned(sy) >= unsigned(srcH)) continue;
                             const uint32_t packed = srcPix[sy * srcW + sx];
-                            if (packed >= 0x10000u) blendSrcPixelLit(dstRow[xBase + ci], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk);
+                            if (packed >= 0x10000u) blendSrcPixelLit2D(dstRow[xBase + ci], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk, colShade[ci], litRimPack, litShadePack);
                         }
                     } else if (!rMap) {
                         for (int ci = ci0; ci < ci1; ++ci, bSxQ16 += sxStepQ16) {
@@ -2172,29 +2261,51 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                 if (fSx < 0.0f || fSx >= fSrcW || fSy < 0.0f || fSy >= fSrcH) continue;
                 const uint32_t packed = srcPix[int(fSy) * srcW + int(fSx)];
                 if (packed >= 0x10000u) {
-                    if (rowInvMix < 16u) blendSrcPixelLit(dstRow[screenX], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk);
+                    if (rowInvMix < 16u || colShade[ci] != 0) blendSrcPixelLit2D(dstRow[screenX], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk, colShade[ci], litRimPack, litShadePack);
                     else blendSrcPixel(dstRow[screenX], packed, rMap, gMap, bMap);
                 }
             }
         }
     } else if (useCache) {
-        // Ultra-fast internal-SRAM path (also handles 2.5D turnaround scaling + propulsion wave + tail-whip!).
+        // Ultra-fast internal-SRAM path (v29.9: 2.5D S-turn warp + Z-axis tail foreshortening + cylindrical 2D volume shading!).
         const float invW = 1.0f / float(width);
         const float waveAmp = (reaction > 0 ? 1.75f : 1.25f) * effortAmp;
         const float yScale = float(cachedH) / float(height);
         for (int dx = 0; dx < clampedW; ++dx) {
             const float u = (dx + .5f) * invW;
             const float tail = direction >= 0 ? 1.0f - u : u;
+            const float su = 1.0f - tail;
             const float tNorm = hoverSwimmer ? clampf((tail - 0.72f) / 0.28f, 0.0f, 1.0f)
                                              : clampf((tail - 0.40f) / 0.60f, 0.0f, 1.0f);
             const float wave = tNorm > 0.0f
                 ? (fastSin(phase * (hoverSwimmer ? 2.5f : 1.0f) + tNorm * 4.8f) * tNorm * waveAmp +
                    whipKick * tNorm * tNorm * 2.5f)
                 : 0.0f;
-            const float sh = (wave + (u - 0.5f) * pitch * width) * yScale;
+            const float turnArcY = turnAmt > 0.04f ? (-turnAmt * (0.5f - su) * (0.5f - su) * 3.4f) : 0.0f;
+            const float sh = (wave + turnArcY + (u - 0.5f) * pitch * width) * yScale;
             colTmpA[dx] = int16_t(sh >= 0 ? sh + 0.5f : sh - 0.5f);
-            const int sx = std::min(int(u * cachedW), cachedW - 1);
-            colTmpB[dx] = int16_t(direction >= 0 ? sx : (cachedW - 1 - sx));
+            float suSample = su;
+            if (zTailSwimmer && su < 0.38f) {
+                const float tZ = (0.38f - su) / 0.38f;
+                suSample = clampf(su + zTailSquash * tZ * 0.22f, 0.0f, 0.999f);
+            }
+            if (turnAmt > 0.04f) {
+                suSample = clampf(suSample - turnAmt * ((su - 0.5f) * (1.0f - su) * 0.24f - (1.0f - su) * (1.0f - su) * 0.09f), 0.0f, 0.999f);
+            }
+            const int sx = std::min(int(suSample * float(cachedW)), cachedW - 1);
+            colTmpB[dx] = int16_t(sx);
+            int8_t csh = 0;
+            if (litOn) {
+                float fSh = 0.0f;
+                if (su > 0.85f) fSh -= ((su - 0.85f) / 0.15f) * 1.8f;
+                else if (su >= 0.44f && su <= 0.78f) fSh += 1.1f;
+                if (zTailSwimmer && su < 0.42f) {
+                    const float tS = (0.42f - su) / 0.42f;
+                    fSh += fastSin(phase * 1.15f + tS * 2.6f) * tS * 2.2f;
+                }
+                csh = static_cast<int8_t>(clampf(fSh, -2.5f, 3.0f));
+            }
+            colShade[dx] = csh;
         }
         const float invHCache = 1.0f / float(height);
         for (int dy = 0; dy < height; ++dy) {
@@ -2206,14 +2317,14 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
             unsigned rowInvMix = 16u;
             bool rowKeepInk = false;
             computeRowLighting((dy + 0.5f) * invHCache, rowMixMul, rowInvMix, rowKeepInk);
-            if (rowInvMix < 16u) {
+            if (rowInvMix < 16u || litOn) {
                 for (int dx = 0; dx < clampedW; ++dx) {
                     const int screenX = left + dx;
                     if (screenX < 0 || screenX >= W) continue;
                     const int sy = baseSy - colTmpA[dx];
                     if (sy < 0 || sy >= cachedH) continue;
                     const uint32_t packed = cachedPixels[sy * cachedW + colTmpB[dx]];
-                    if (packed >= 0x10000u) blendSrcPixelLit(dstRow[screenX], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk);
+                    if (packed >= 0x10000u) blendSrcPixelLit2D(dstRow[screenX], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk, colShade[dx], litRimPack, litShadePack);
                 }
             } else {
                 for (int dx = 0; dx < clampedW; ++dx) {
@@ -2232,16 +2343,38 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         for (int dx = 0; dx < clampedW; ++dx) {
             const float u = (dx + .5f) / width;
             const float tail = direction >= 0 ? 1.0f - u : u;
+            const float su = 1.0f - tail;
             const float tNorm = hoverSwimmer ? clampf((tail - 0.72f) / 0.28f, 0.0f, 1.0f)
                                              : clampf((tail - 0.40f) / 0.60f, 0.0f, 1.0f);
             const float wave = tNorm > 0.0f
                 ? (fastSin(phase * (hoverSwimmer ? 2.5f : 1.0f) + tNorm * 4.8f) * tNorm * waveAmp +
                    whipKick * tNorm * tNorm * 2.5f)
                 : 0.0f;
-            const float sh = (wave + (u - 0.5f) * pitch * width) * yScale;
+            const float turnArcY = turnAmt > 0.04f ? (-turnAmt * (0.5f - su) * (0.5f - su) * 3.4f) : 0.0f;
+            const float sh = (wave + turnArcY + (u - 0.5f) * pitch * width) * yScale;
             colTmpA[dx] = int16_t(sh >= 0 ? sh + 0.5f : sh - 0.5f);
-            const int sourceX = std::min(int(u * sprite.width), int(sprite.width) - 1);
-            colTmpB[dx] = int16_t(direction >= 0 ? sourceX : int(sprite.width) - 1 - sourceX);
+            float suSample = su;
+            if (zTailSwimmer && su < 0.38f) {
+                const float tZ = (0.38f - su) / 0.38f;
+                suSample = clampf(su + zTailSquash * tZ * 0.22f, 0.0f, 0.999f);
+            }
+            if (turnAmt > 0.04f) {
+                suSample = clampf(suSample - turnAmt * ((su - 0.5f) * (1.0f - su) * 0.24f - (1.0f - su) * (1.0f - su) * 0.09f), 0.0f, 0.999f);
+            }
+            const int sourceX = std::min(int(suSample * float(sprite.width)), int(sprite.width) - 1);
+            colTmpB[dx] = int16_t(sourceX);
+            int8_t csh = 0;
+            if (litOn) {
+                float fSh = 0.0f;
+                if (su > 0.85f) fSh -= ((su - 0.85f) / 0.15f) * 1.8f;
+                else if (su >= 0.44f && su <= 0.78f) fSh += 1.1f;
+                if (zTailSwimmer && su < 0.42f) {
+                    const float tS = (0.42f - su) / 0.42f;
+                    fSh += fastSin(phase * 1.15f + tS * 2.6f) * tS * 2.2f;
+                }
+                csh = static_cast<int8_t>(clampf(fSh, -2.5f, 3.0f));
+            }
+            colShade[dx] = csh;
         }
         const float invHRaw = 1.0f / float(height);
         for (int dy = 0; dy < height; ++dy) {
@@ -2253,14 +2386,14 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
             unsigned rowInvMix = 16u;
             bool rowKeepInk = false;
             computeRowLighting((dy + 0.5f) * invHRaw, rowMixMul, rowInvMix, rowKeepInk);
-            if (rowInvMix < 16u) {
+            if (rowInvMix < 16u || litOn) {
                 for (int dx = 0; dx < clampedW; ++dx) {
                     const int screenX = left + dx;
                     if (screenX < 0 || screenX >= W) continue;
                     const int sourceY = baseSy - colTmpA[dx];
                     if (sourceY < 0 || sourceY >= sprite.height) continue;
                     const uint32_t packed = sprite.pixels[sourceY * sprite.width + colTmpB[dx]];
-                    if (packed >= 0x10000u) blendSrcPixelLit(dstRow[screenX], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk);
+                    if (packed >= 0x10000u) blendSrcPixelLit2D(dstRow[screenX], packed, rMap, gMap, bMap, rowMixMul, rowInvMix, rowKeepInk, colShade[dx], litRimPack, litShadePack);
                 }
             } else {
                 for (int dx = 0; dx < clampedW; ++dx) {
@@ -2275,34 +2408,65 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         }
     }
 
-    // Expressive translucent side pectoral fins: rapid treading flutter while hovering/braking/napping, sleekly tucked when sprinting!
-    if (id == 18 && fabsf(turnScaleX) > 0.55f) {
-        const float flap = sinf(phase * 6.8f);
-        const int fx = left + int((direction >= 0 ? 0.56f : 0.44f) * width) - direction * int(flap * 1.6f);
-        const int fy = top + int(0.60f * height) + int(cosf(phase * 6.8f) * 1.4f);
-        if (fx >= 2 && fx < W - 2 && fy >= 28 && fy < H - 2) {
-            blendEllipse(p, fx, fy, 3, 2, applyTint(rgb(138, 102, 62), rMap, gMap, bMap), 9);
-            blendEllipse(p, fx, fy, 2, 1, applyTint(rgb(255, 248, 206), rMap, gMap, bMap), 14);
-        }
-    } else if (size >= 0.72f && fabsf(turnScaleX) > 0.58f && puffAmt < 0.25f &&
-               (id == 0 || id == 1 || id == 3 || id == 5 || id == 6 || id == 7 || id == 9 || id == 12 || id == 13 || id == 19)) {
-        const bool hovering = (swimEffort < 0.38f || napPose > 0.25f || reaction > 0.2f);
-        const float pFreq = hovering ? 5.2f : 2.6f;
-        const float pAmp = hovering ? 1.8f : 0.7f;
-        const float tuckBack = swimEffort > 0.62f ? 2.2f : 0.0f;
-        const float flap = sinf(phase * pFreq);
-        const int fx = left + int((direction >= 0 ? 0.57f : 0.43f) * width) - direction * int(tuckBack + flap * pAmp);
-        const int fy = top + int(0.62f * height) + int(cosf(phase * pFreq) * (hovering ? 1.3f : 0.5f));
-        if (fx >= 2 && fx < W - 2 && fy >= 28 && fy < H - 2) {
-            const int rx = (id == 7 || id == 5) ? 2 : 3;
-            const int ry = hovering ? 2 : 1;
-            blendEllipse(p, fx, fy, rx, ry, applyTint(ink, rMap, gMap, bMap), 5);
-            blendEllipse(p, fx, fy, std::max(1, rx - 1), 1, applyTint(species[id].fins, rMap, gMap, bMap), 11);
+    // v29.9 Curved Dome Wet-Gloss Specular Arc on plump upper shoulder (hugs 3D back dome, glides with swim/turn!)
+    if (litOn && size >= 0.72f && camoAmt < 0.30f && fabsf(effRoll) < 0.30f && id != 14 && id != 21 && width >= 14 && height >= 12) {
+        const float fogFade = 1.0f - float(fogA16) * 0.13f;
+        const float nightFade = 1.0f - lit->nightAmt * 0.44f;
+        const float sheenBase = (3.6f + lit->rayLit * 2.4f + turnGlint * 1.5f) * fogFade * nightFade;
+        const unsigned coreA = static_cast<unsigned>(clampf(sheenBase, 0.0f, 6.0f));
+        if (coreA >= 2u) {
+            const uint16_t glossCol = lit->nightAmt > 0.45f ? rgb(206, 238, 255) : rgb(255, 254, 244);
+            const float arcShift = turnAmt * 0.06f + fastSin(phase * 1.4f) * 0.015f;
+            const float centerU = direction >= 0 ? (0.56f + arcShift) : (0.44f - arcShift);
+            const int gx = left + int(centerU * float(width));
+            const int gy = top + int(0.28f * float(height)) + int((centerU - 0.5f) * pitch * float(width));
+            const int halfSpan = std::max(2, std::min(5, int(float(width) * 0.15f)));
+            const float invSpan2 = 1.0f / float(halfSpan * halfSpan + 1);
+            for (int ox = -halfSpan; ox <= halfSpan; ++ox) {
+                const int px = gx + ox;
+                const float norm2 = float(ox * ox) * invSpan2;
+                const int py = gy + int(norm2 * 1.6f + 0.3f); // Gentle convex dome curve hugging the fish's back!
+                if (px < 1 || px >= W - 1 || py < 27 || py >= H - 2) continue;
+                const unsigned pa = static_cast<unsigned>(clampf(float(coreA) * (1.0f - norm2 * 0.62f), 1.0f, 6.0f));
+                blendPixel(p[py * W + px], glossCol, pa);
+                if (pa >= 3u) blendPixel(p[(py + 1) * W + px], lit->rimCol, pa / 2u);
+            }
         }
     }
 
-    // Full 22-species Expressive Dynamic Eyes (Blink, Happy '^ ^', Surprised 'o o', Sleepy '- -', Starry '✦', Gaze Pupil & Rosy Blush)!
-    if (species[id].eyeU > 0.0f && fabsf(turnScaleX) > 0.52f && camoAmt < 0.45f) {
+    // v29.9 Expressive Near-Side Translucent Curved Fan Pectoral Fin + Subtle Flank Self-Shadow!
+    if (id == 18 && fabsf(turnScaleX) > 0.44f) {
+        const float flap = fastSin(phase * 6.8f);
+        const int fx = left + int((direction >= 0 ? 0.56f : 0.44f) * width) - direction * int(flap * 1.6f);
+        const int fy = top + int(0.60f * height) + int(fastCos(phase * 6.8f) * 1.4f);
+        if (fx >= 3 && fx < W - 3 && fy >= 28 && fy < H - 3) {
+            if (litOn) blendEllipse(p, fx - direction, fy + 1, 3, 2, lit->shadeCol, 4u);
+            blendEllipse(p, fx, fy, 3, 2, applyTint(rgb(138, 102, 62), rMap, gMap, bMap), 9u);
+            blendEllipse(p, fx, fy, 2, 1, applyTint(rgb(255, 248, 206), rMap, gMap, bMap), 14u);
+        }
+    } else if (size >= 0.70f && fabsf(turnScaleX) > 0.44f && puffAmt < 0.25f && fabsf(effRoll) < 0.12f && hasPairedPecFin) {
+        const bool hovering = (swimEffort < 0.38f || napPose > 0.25f || reaction > 0.2f);
+        const float pFreq = hovering ? 5.0f : 2.6f;
+        const float pAmp = hovering ? 1.9f : 0.8f;
+        const float tuckBack = swimEffort > 0.62f ? 2.2f : 0.0f;
+        const float flap = fastSin(phase * pFreq);
+        const int fx = left + int((direction >= 0 ? 0.56f : 0.44f) * width) - direction * int(tuckBack + flap * pAmp);
+        const int fy = top + int(0.62f * height) + int(fastCos(phase * pFreq) * (hovering ? 1.4f : 0.6f));
+        if (fx >= 4 && fx < W - 4 && fy >= 28 && fy < H - 4) {
+            const int rx = (id == 7 || id == 5) ? 2 : (size >= 0.92f ? 4 : 3);
+            const int ry = hovering ? 2 : 1;
+            if (litOn) blendEllipse(p, fx - direction, fy + 1, rx, ry + 1, lit->shadeCol, 4u);
+            blendEllipse(p, fx, fy, rx, ry + 1, applyTint(ink, rMap, gMap, bMap), 5u);
+            blendEllipse(p, fx, fy, std::max(1, rx - 1), ry, applyTint(species[id].fins, rMap, gMap, bMap), 11u);
+            const int leadX = fx + direction * std::max(1, rx - 1);
+            if (leadX >= 0 && leadX < W) {
+                blendPixel(p[fy * W + leadX], applyTint(rgb(252, 254, 248), rMap, gMap, bMap), litOn ? (lit->nightAmt > 0.45f ? 5u : 9u) : 8u);
+            }
+        }
+    }
+
+    // Full 22-species Expressive Dynamic Eyes (v29.9: stays alive during 3/4 turn with subtle spherical cheek perspective!)
+    if (species[id].eyeU > 0.0f && fabsf(turnScaleX) > 0.48f && camoAmt < 0.45f) {
         const auto &sp = species[id];
         const uint16_t skinCol = applyTint(sp.faceCol, rMap, gMap, bMap);
         const uint16_t eyeInk = applyTint(ink, rMap, gMap, bMap);
@@ -2842,9 +3006,10 @@ static void computeFishHatAnchor(uint8_t spId, int x, int y, float size, float p
     const auto &anc = speciesHatAnchors[spId];
     const int dir = facing >= 0.0f ? 1 : -1;
     const float af = fastSin(clampf(fabsf(facing), 0.0f, 1.0f) * 1.5707963f);
-    const float turnScaleX = (spId == 14) ? (0.76f + 0.24f * af) : (0.34f + 0.66f * af);
-    const float turnPlumpY = (spId == 14) ? 1.0f : (1.0f + 0.085f * (1.0f - af));
-    const int turnDipY = (spId == 14) ? 0 : int((1.0f - af) * 2.6f);
+    const float turnAmt = (spId == 14) ? 0.0f : clampf(1.0f - af, 0.0f, 1.0f);
+    const float turnScaleX = (spId == 14) ? (0.78f + 0.22f * af) : (0.54f + 0.46f * af);
+    const float turnPlumpY = (spId == 14) ? 1.0f : (1.0f + 0.11f * turnAmt);
+    const int turnDipY = (spId == 14) ? 0 : int(turnAmt * 2.2f);
     const float puffAmt = isPuffer(spId) ? clampf(puff, 0.0f, 1.55f) : 0.0f;
     const float hopStretch = hop > 0.01f ? fastSin(hop * 3.14159f) * 0.16f : 0.0f;
     const float wF = float(sprite.width) * float(sprite.displayHeight) * size *
@@ -4809,6 +4974,12 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 : 0.0f;
             uint16_t localGlowCol = clamLightCol;
             const float localGlow = (f.activity == FishActivity::Swim) ? computeLocalUnderGlow(x, y, localGlowCol) : 0.0f;
+            const float sandBounce = (f.activity == FishActivity::Swim && y > 132)
+                ? clampf((float(y) - 132.0f) / 62.0f, 0.0f, 1.0f) * (night > 0.45f ? 0.30f : 0.62f)
+                : 0.0f;
+            const uint16_t sandBounceCol = night > 0.45f ? rgb(118, 178, 212)
+                                         : tankTheme == TankTheme::Sakura ? rgb(255, 224, 216)
+                                         : tankTheme == TankTheme::Aurora ? rgb(186, 236, 248) : rgb(255, 240, 188);
             const FishLighting fishLit{
                 true,
                 f.activity == FishActivity::Swim ? f.z : 0.52f,
@@ -4817,7 +4988,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 ambientTime * 2.4f + f.x * 0.05f,
                 fogCol3D, rimCol3D, shadeCol3D,
                 localGlow,
-                localGlowCol
+                localGlowCol,
+                sandBounce,
+                sandBounceCol
             };
             drawFish(p, f.species, x, y, f.vx >= 0 ? 1 : -1, size, f.phase,
                      blinking, f.puff,

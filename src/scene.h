@@ -405,7 +405,7 @@ public:
     float lotusDepthZ() const { return lotusZ; }
     float parallaxOffsetX() const { return parallaxX; }
     float parallaxOffsetY() const { return parallaxY; }
-    static float fishDepthScale(float z) { return 0.74f + 0.44f * (z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z)); }
+    static float fishDepthScale(float z) { return 0.70f + 0.50f * (z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z)); }
     bool crabScavenging() const { return crabTargetFood >= 0; }
     bool triggerGlassPeek(int fishIdx = -1);
     bool triggerFishLoopRoll(int fishIdx = -1);

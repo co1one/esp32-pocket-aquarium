@@ -4148,7 +4148,7 @@ void Scene::step(float dt) {
                 f.zTarget = clampf(rawZ + starBias, 0.10f, 0.94f);
             }
         }
-        const float zRate = (time < f.glassPeekUntil || f.quirk == FishQuirk::PlantWeave || f.quirk == FishQuirk::HeadPet) ? 2.4f : 1.05f;
+        const float zRate = (time < f.glassPeekUntil || f.quirk == FishQuirk::PlantWeave || f.quirk == FishQuirk::HeadPet) ? 2.4f : 1.38f;
         f.z = clampf(f.z + (f.zTarget - f.z) * std::min(1.0f, dt * zRate), 0.0f, 1.0f);
 
         // v25.0 Spring-Damped Foliage Physics + Brushed-Leaf Oxygen Micro-Bubbles!
@@ -4281,11 +4281,18 @@ void Scene::step(float dt) {
             const float stepFace = dt * 7.2f;
             if (f.facing < targetFace) f.facing = std::min(targetFace, f.facing + stepFace);
             else if (f.facing > targetFace) f.facing = std::max(targetFace, f.facing - stepFace);
-            // Mid-turn crossover: inject elastic tail-whip follow-through + subtle exit tail-kick bubble!
+            // Mid-turn crossover: inject elastic tail-whip follow-through + 3D diagonal depth arc + exit tail-kick bubble!
             if ((prevFacing < 0.0f && f.facing >= 0.0f) || (prevFacing > 0.0f && f.facing <= 0.0f)) {
                 f.turnWhip = targetFace;
                 f.phase += 0.85f;
                 f.swimEffort = std::max(f.swimEffort, 0.72f);
+                if (f.quirk == FishQuirk::None && !target && time >= f.glassPeekUntil) {
+                    // v29.9 Graceful 3D diagonal depth sweep on turnaround (isolated v13Rng -> 100% deterministic tests!)
+                    v13Rng = v13Rng * 1664525u + 1013904223u;
+                    const float zDelta = 0.24f + float((v13Rng >> 16) % 24u) * 0.01f;
+                    const bool goCloser = (f.z < 0.42f) ? true : (f.z > 0.76f ? false : (((v13Rng >> 24) & 1u) != 0u));
+                    f.zTarget = clampf(f.z + (goCloser ? zDelta : -zDelta), 0.10f, 0.94f);
+                }
                 if (fabsf(desired) > 18.0f && (random() % 2 == 0)) {
                     spawnTrailDot(f.x - targetFace * 11.0f, f.y + 1.0f, -targetFace * 8.0f, -10.0f, 1);
                 }
