@@ -791,4 +791,385 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
     return true;
 }
 
+// v33.0 True Cute-3D Analytic Baby Sea Turtle Front/3-4/Rear Turnaround Engine!
+// Features a high-domed emerald hexagonal-scute carapace, soft buttercup plastron belly,
+// wide wing-like rowing front flippers with graceful sea-turtle flight cadence, twin hind paddles,
+// and an adorable plump round smiling turtle head with glossy chibi eyes & rosy cheeks! (0 B extra RAM!)
+__attribute__((noinline))
+static bool drawSeaTurtle3D(uint16_t *p, int cx, int cy, float scale,
+                            float yawRad, float pitchRad, float rollRad,
+                            float phase, float breathePhase, float hop, bool tucked, float reaction,
+                            EyeExpr eyeExpr, int8_t gazeX, int8_t gazeY, bool rosyBlush, bool glassPeek,
+                            const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
+                            const FishLighting *lit,
+                            int *outHatX = nullptr, int *outHatY = nullptr) {
+    if (!p) return false;
+    const bool litOn = (lit != nullptr && lit->enabled);
+    const float nightAmt = litOn ? lit->nightAmt : 0.0f;
+    const float depthZ = litOn ? lit->depthZ : 0.76f;
+    const float rayLit = litOn ? lit->rayLit : 0.30f;
+    const unsigned fogA16 = litOn ? static_cast<unsigned>(clampf((0.68f - depthZ) * 14.5f, 0.0f, 9.0f)) : 0u;
+    const uint16_t fogCol = litOn ? lit->fogCol : f3Rgb(122, 184, 206);
+
+    const float cyaw = fastCos(yawRad), syaw = fastSin(yawRad);
+    const float cpitch = fastCos(pitchRad), spitch = fastSin(pitchRad);
+    const float croll = fastCos(rollRad), sroll = fastSin(rollRad);
+
+    // Graceful asymmetric sea-turtle "underwater flight" cycle:
+    // 0.00..0.38: strong downward-sweeping power stroke -> 0.38..0.72: serene coasting glide -> 0.72..1.00: feathered recovery!
+    const float rawCyc = phase * 0.145f;
+    const float fc = rawCyc - floorf(rawCyc);
+    float wingStroke = 0.0f;
+    if (fc < 0.38f) {
+        wingStroke = fastCos((fc / 0.38f) * 3.1415926f); // +1.0 (up) -> -1.0 (power down)
+    } else if (fc < 0.72f) {
+        const float u = (fc - 0.38f) / 0.34f;
+        wingStroke = -0.82f + 0.36f * u; // serene outstretched glide
+    } else {
+        const float u = (fc - 0.72f) / 0.28f;
+        wingStroke = -0.46f + 1.46f * (0.5f - 0.5f * fastCos(u * 3.1415926f)); // gentle feathered lift
+    }
+    if (tucked) wingStroke = 0.15f;
+
+    const float tuckScale = tucked ? 0.92f : 1.0f;
+    const float breathW = fastSin(breathePhase) * 0.016f;
+    const float hopLift = hop > 0.01f ? fastSin(hop * 3.1415926f) : 0.0f;
+    const float glideBob = tucked ? 0.0f : (-wingStroke * 1.4f * scale);
+    const int drawY = cy - int(hopLift * 12.0f) + int(glideBob);
+
+    const float absCy = fabsf(cyaw);
+    const float sideElong = 1.0f + 0.28f * absCy * absCy;
+    const float rx = std::min(28.0f, std::max(6.2f, 12.2f * scale * tuckScale * sideElong));
+    const float ry = std::min(24.0f, std::max(5.5f, 9.4f * scale * tuckScale * (1.0f + breathW)));
+
+    const auto rot3D = [&](float lx, float ly, float lz, float &wx, float &wy, float &wz) {
+        const float px = lx * cpitch + ly * spitch;
+        const float py = -lx * spitch + ly * cpitch;
+        const float yx = px * cyaw - lz * syaw;
+        const float yz = px * syaw + lz * cyaw;
+        wx = yx * croll - py * sroll;
+        wy = yx * sroll + py * croll;
+        wz = yz;
+    };
+
+    const auto shadeC = [&](uint16_t rawCol, bool backDim) -> uint16_t {
+        uint16_t c = applyTint(rawCol, rMap, gMap, bMap);
+        if (backDim && litOn) blendPixel(c, lit->shadeCol, 5u);
+        if (fogA16 > 0u) blendPixel(c, fogCol, fogA16);
+        return c;
+    };
+
+    const uint16_t inkCol     = shadeC(f3Rgb(44, 62, 74), false);
+    const uint16_t inkTopCol  = litOn && lit->inkRimCol ? lit->inkRimCol
+                              : (nightAmt > 0.45f ? f3Rgb(96, 144, 188) : f3Rgb(118, 160, 174));
+    const uint16_t skinMint   = shadeC(f3Rgb(168, 222, 152), false);
+    const uint16_t skinShade  = shadeC(f3Rgb(116, 178, 126), false);
+    const uint16_t skinCream  = shadeC(f3Rgb(226, 242, 188), false);
+    const uint16_t spotCol    = shadeC(f3Rgb(104, 166, 116), false);
+    const uint16_t eyeWhite   = applyTint(f3Rgb(255, 254, 248), rMap, gMap, bMap);
+    const uint16_t starGold   = applyTint(f3Rgb(255, 236, 118), rMap, gMap, bMap);
+    const uint16_t blushCol   = applyTint(f3Rgb(255, 148, 168), rMap, gMap, bMap);
+
+    // Helper: gracefully arched wing-like 3D front rowing flipper & petite hind rudder flipper!
+    const auto drawFlippers = [&](bool frontSide) {
+        // 1. Rear hind paddles + tiny cute stubby tail (behind on front view, visible on rear turn!)
+        for (int side = -1; side <= 1; side += 2) {
+            const float kick = fastSin(phase * 1.1f + (side < 0 ? 1.6f : 0.0f)) * 0.14f;
+            float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+            rot3D(-0.96f, 0.36f + kick, float(side) * 0.56f, wx, wy, wz);
+            if ((wz >= 0.0f) != frontSide) continue;
+            const int fx = cx + int(wx * rx);
+            const int fy = drawY + int(wy * ry);
+            const int fw = std::max(2, int(3.2f * scale));
+            const int fh = std::max(1, int(2.1f * scale));
+            const uint16_t fc = shadeC(f3Rgb(142, 202, 138), wz < 0.0f);
+            blendEllipse(p, fx, fy, fw + 1, fh + 1, inkCol, 9u);
+            blendEllipse(p, fx, fy, fw, fh, fc, 14u);
+        }
+        // Tiny stubby rear tail on rear turn
+        if ((syaw < 0.0f) == frontSide) {
+            float txW = 0.0f, tyW = 0.0f, tzW = 0.0f;
+            rot3D(-1.05f, 0.24f, fastSin(phase * 1.6f) * 0.12f, txW, tyW, tzW);
+            const int tx = cx + int(txW * rx), ty = drawY + int(tyW * ry);
+            blendEllipse(p, tx, ty, std::max(2, int(2.2f * scale)), std::max(1, int(1.6f * scale)), inkCol, 10u);
+            blendEllipse(p, tx, ty, std::max(1, int(1.4f * scale)), std::max(1, int(1.0f * scale)), skinMint, 14u);
+        }
+        // 2. Wide Graceful Outstretched Front Rowing Flippers (4 tapered curved crayon segments!)
+        const float spreadMul = tucked ? 0.52f : 1.0f;
+        for (int side = -1; side <= 1; side += 2) {
+            float shX = 0.0f, shY = 0.0f, shZ = 0.0f;
+            rot3D(0.24f, 0.26f, float(side) * 0.86f, shX, shY, shZ);
+            if ((shZ >= -0.04f) != frontSide) continue;
+            // Wingtip curves gently backward & arches smoothly with wingStroke!
+            const float tipLx = 0.14f - (0.34f + wingStroke * 0.16f) * spreadMul;
+            const float tipLy = 0.34f - wingStroke * 0.50f * spreadMul;
+            const float tipLz = float(side) * (0.86f + 0.98f * spreadMul);
+            float tpX = 0.0f, tpY = 0.0f, tpZ = 0.0f;
+            rot3D(tipLx, tipLy, tipLz, tpX, tpY, tpZ);
+            const float sx0 = float(cx) + shX * rx, sy0 = float(drawY) + shY * ry;
+            const float sx1 = float(cx) + tpX * rx, sy1 = float(drawY) + tpY * ry;
+            const float archY = -wingStroke * 2.2f * scale * spreadMul;
+            const uint16_t fBody = shadeC(f3Rgb(158, 214, 144), shZ < 0.0f);
+            const uint16_t fHi   = shadeC(f3Rgb(204, 236, 178), shZ < 0.0f);
+            // Ink pass then pastel mint fill pass so segments merge into one silky sweeping sea-turtle wing!
+            for (int pass = 0; pass < 2; ++pass) {
+                for (int seg = 0; seg < 4; ++seg) {
+                    const float u = float(seg) * 0.31f;
+                    const float arc = 4.0f * u * (1.0f - u);
+                    const int px = int(sx0 + (sx1 - sx0) * u + 0.5f);
+                    const int py = int(sy0 + (sy1 - sy0) * u + archY * arc + 0.5f);
+                    const float taper = 1.0f - u * 0.48f;
+                    const int segRx = std::max(2, int((3.9f * taper + 0.7f * fabsf(syaw)) * scale));
+                    const int segRy = std::max(2, int(2.7f * taper * scale));
+                    if (pass == 0) {
+                        blendEllipse(p, px, py, segRx + 1, segRy + 1, inkCol, 11u);
+                    } else {
+                        blendEllipse(p, px, py, segRx, segRy, seg == 3 ? fHi : fBody, 15u);
+                        if (seg == 1 || seg == 2) {
+                            blendEllipse(p, px, py - 1, std::max(1, segRx - 1), 1, fHi, 10u);
+                            if (seg == 2 && px >= 1 && px < W - 1 && py + 1 < H) blendPixel(p[(py + 1) * W + px], spotCol, 11u);
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    // Helper: adorable plump round smiling 3D Baby Sea Turtle head!
+    int headHatX = cx, headHatY = std::max(9, drawY - int(ry) - 4);
+    float hdWx = 0.0f, hdWy = 0.0f, hdWz = 0.0f;
+    rot3D(tucked ? 0.56f : 0.88f, tucked ? -0.02f : -0.22f, 0.0f, hdWx, hdWy, hdWz);
+    const bool headInFront = (hdWz >= -0.05f);
+
+    const auto drawTurtleHead = [&]() {
+        const int hcx = cx + int(hdWx * rx * 0.92f);
+        const int hcy = drawY + int(hdWy * ry * 0.92f);
+        const float hRx = std::max(4.4f, (tucked ? 5.6f : 6.6f) * scale);
+        const float hRy = std::max(4.1f, (tucked ? 5.1f : 5.9f) * scale);
+        headHatX = hcx;
+        headHatY = std::max(9, hcy - int(hRy) - 1);
+
+        const int iHRx = int(ceilf(hRx)) + 1;
+        const int iHRy = int(ceilf(hRy)) + 1;
+        const float invHRx = 1.0f / std::max(1.0f, hRx);
+        const float invHRy = 1.0f / std::max(1.0f, hRy);
+
+        const float wLx = litOn ? clampf(lit->lightDirX, -0.70f, 0.70f) : -0.35f;
+        const float wLy = -0.84f, wLz = 0.46f;
+        const float invL = 1.0f / sqrtf(wLx * wLx + wLy * wLy + wLz * wLz);
+        const float Lx = wLx * invL, Ly = wLy * invL, Lz = wLz * invL;
+        const uint32_t rimP = packRgb565(litOn ? (nightAmt > 0.45f ? f3Rgb(184, 236, 255) : lit->rimCol) : f3Rgb(242, 255, 244));
+        const uint32_t shP  = packRgb565(litOn ? lit->shadeCol : f3Rgb(38, 82, 114));
+        const uint32_t fogP = packRgb565(fogCol);
+
+        for (int dy = -iHRy; dy <= iHRy; ++dy) {
+            const int sy = hcy + dy;
+            if (sy < 26 || sy >= H) continue;
+            const float ny = float(dy) * invHRy;
+            const float ny2 = ny * ny;
+            if (ny2 > 1.12f) continue;
+            uint16_t *dstRow = p + sy * W;
+            for (int dx = -iHRx; dx <= iHRx; ++dx) {
+                const int sx = hcx + dx;
+                if (unsigned(sx) >= unsigned(W)) continue;
+                const float nx = float(dx) * invHRx;
+                const float r2 = nx * nx + ny2;
+                if (r2 > 1.08f) continue;
+                if (r2 > 0.84f) {
+                    const uint16_t ec = (ny < -0.20f) ? inkTopCol : inkCol;
+                    blendPixel(dstRow[sx], ec, r2 > 0.98f ? 8u : 13u);
+                    continue;
+                }
+                const float nz = sqrtf(std::max(0.001f, 1.0f - std::min(0.99f, r2)));
+                uint16_t base = (ny > 0.34f) ? skinCream : ((ny < -0.45f) ? skinShade : skinMint);
+                uint32_t s = packRgb565(base);
+                const float ndotl = nx * Lx + ny * Ly + nz * Lz;
+                if (ndotl > 0.16f) {
+                    const unsigned da = std::min(5u, static_cast<unsigned>(clampf((ndotl - 0.16f) * 5.2f, 0.0f, 5.0f)));
+                    if (da > 0u) s = ((s * (16u - da) + rimP * da + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                } else {
+                    const unsigned sa = std::min(6u, static_cast<unsigned>(clampf((0.16f - ndotl) * 5.8f, 0.0f, 6.0f)));
+                    if (sa > 0u) s = ((s * (16u - sa) + shP * sa + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                }
+                if (fogA16 > 0u) s = ((s * (16u - fogA16) + fogP * fogA16 + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                dstRow[sx] = uint16_t(s | (s >> 16));
+            }
+        }
+        // Adorable twin glossy chibi eyes, rosy cheeks & sweet smiling turtle beak (when head faces forward!)
+        if (hdWz > 0.08f) {
+            const int rEye = std::max(1, std::min(3, int(2.15f * scale + 0.30f)));
+            for (int side = -1; side <= 1; side += 2) {
+                float exW = 0.0f, eyW = 0.0f, ezW = 0.0f;
+                rot3D(0.64f, -0.14f, float(side) * 0.62f, exW, eyW, ezW);
+                if (ezW < 0.06f) continue;
+                const int ex = hcx + int(exW * hRx * 0.92f);
+                const int ey = hcy + int(eyW * hRy * 0.90f);
+                if (ex < 2 || ex >= W - 2 || ey < 27 || ey >= H - 2) continue;
+                const int erx = std::max(1, int(float(rEye) * clampf(0.55f + ezW * 0.50f, 0.55f, 1.0f) + 0.25f));
+                // Rosy coral-pink cheek right below eye!
+                const int by = ey + rEye + 1;
+                if (by < H - 1) blendEllipse(p, ex + side, by, std::max(1, int(1.8f * scale)), 1, blushCol, (rosyBlush || glassPeek || reaction > 0.25f) ? 11u : 8u);
+                if (eyeExpr == EyeExpr::Happy || eyeExpr == EyeExpr::Blink || eyeExpr == EyeExpr::Sleepy) {
+                    const bool happyArc = (eyeExpr == EyeExpr::Happy);
+                    for (int ox = -erx; ox <= erx; ++ox) {
+                        const int curve = happyArc ? (std::abs(ox) == erx ? 1 : (ox == 0 ? -1 : 0)) : (ox == 0 ? 1 : 0);
+                        if (ex + ox >= 0 && ex + ox < W && ey + curve >= 27 && ey + curve < H) p[(ey + curve) * W + (ex + ox)] = inkCol;
+                    }
+                } else if (eyeExpr == EyeExpr::Starry) {
+                    blendEllipse(p, ex, ey, erx, rEye, inkCol, 15u);
+                    p[ey * W + ex] = eyeWhite;
+                    if (ex > 0) p[ey * W + ex - 1] = starGold;
+                    if (ex + 1 < W) p[ey * W + ex + 1] = starGold;
+                } else {
+                    blendEllipse(p, ex, ey, erx, rEye, inkCol, 15u);
+                    const int hxE = ex - (erx >= 2 ? 1 : 0), hyE = ey - (rEye >= 2 ? 1 : 0);
+                    if (hxE >= 0 && hxE < W && hyE >= 27 && hyE < H) p[hyE * W + hxE] = eyeWhite;
+                    if (gazeX != 0 && gazeY != 0) {} // keep signature clean
+                }
+            }
+            // Sweet curved storybook baby-turtle smile!
+            float mxW = 0.0f, myW = 0.0f, mzW = 0.0f;
+            rot3D(0.95f, 0.22f, 0.0f, mxW, myW, mzW);
+            if (mzW > 0.12f) {
+                const int mx = hcx + int(mxW * hRx * 0.88f);
+                const int my = hcy + int(myW * hRy * 0.88f);
+                if (mx >= 2 && mx < W - 2 && my >= 27 && my < H - 2) {
+                    blendPixel(p[(my + 1) * W + mx], inkCol, 14u);
+                    blendPixel(p[my * W + (mx - 1)], inkCol, 13u);
+                    blendPixel(p[my * W + (mx + 1)], inkCol, 13u);
+                }
+            }
+        }
+    };
+
+    // 1. Far-hemisphere flippers & rear head (if viewing turtle from behind!)
+    drawFlippers(false);
+    if (!headInFront) drawTurtleHead();
+
+    // 2. High-Domed 3D Emerald Hexagonal-Scute Carapace & Creamy Plastron Belly!
+    const float wLx = litOn ? clampf(lit->lightDirX, -0.70f, 0.70f) : -0.35f;
+    const float wLy = -0.84f, wLz = 0.46f;
+    const float invL = 1.0f / sqrtf(wLx * wLx + wLy * wLy + wLz * wLz);
+    const float Lx = wLx * invL, Ly = wLy * invL, Lz = wLz * invL;
+    const float hx = Lx, hy = Ly, hz = Lz + 1.0f;
+    const float invH = 1.0f / sqrtf(hx * hx + hy * hy + hz * hz);
+    const float Hx = hx * invH, Hy = hy * invH, Hz = hz * invH;
+
+    const bool useClam = litOn && (lit->clamGlow >= lit->sandBounce * 0.85f && lit->clamGlow > 0.05f);
+    const float bounceGain = litOn ? clampf(useClam ? (lit->clamGlow * 1.15f) : (lit->sandBounce * 0.95f), 0.0f, 1.0f) : 0.0f;
+    const uint32_t rimPack    = packRgb565(litOn ? (nightAmt > 0.45f ? f3Rgb(184, 236, 255) : lit->rimCol) : f3Rgb(242, 255, 246));
+    const uint32_t specPack   = packRgb565(nightAmt > 0.45f ? f3Rgb(234, 250, 255) : f3Rgb(255, 255, 248));
+    const uint32_t shadePack  = packRgb565(litOn ? lit->shadeCol : f3Rgb(38, 82, 114));
+    const uint32_t bouncePack = packRgb565(litOn ? (useClam ? lit->clamCol : lit->sandBounceCol) : f3Rgb(255, 240, 188));
+    const uint32_t fogPack    = packRgb565(fogCol);
+    const uint32_t inkBotPack = packRgb565(inkCol);
+    const uint32_t inkTopPack = packRgb565(inkTopCol);
+
+    const uint16_t shellBase  = applyTint(f3Rgb(126, 198, 138), rMap, gMap, bMap);
+    const uint16_t shellCrown = applyTint(f3Rgb(162, 222, 156), rMap, gMap, bMap);
+    const uint16_t shellSeam  = applyTint(f3Rgb(206, 238, 182), rMap, gMap, bMap);
+    const uint16_t shellRim   = applyTint(f3Rgb(104, 170, 120), rMap, gMap, bMap);
+    const uint16_t plastronC  = applyTint(f3Rgb(236, 242, 196), rMap, gMap, bMap);
+
+    const float nearPunch = (0.86f + 0.34f * depthZ) * (1.0f - float(fogA16) * 0.045f);
+    const float keyGain   = (0.88f + rayLit * 0.36f) * nearPunch;
+    const float shadeGain = (0.94f + depthZ * 0.20f) * nearPunch;
+    const float specGain  = (1.02f + rayLit * 0.32f) * nearPunch;
+
+    const int iRx = int(ceilf(rx)) + 1;
+    const int iRy = int(ceilf(ry)) + 1;
+    const float invRx = 1.0f / std::max(1.0f, rx);
+    const float invRy = 1.0f / std::max(1.0f, ry);
+
+    for (int dy = -iRy; dy <= iRy; ++dy) {
+        const int sy = drawY + dy;
+        if (sy < 26 || sy >= H) continue;
+        const float nyRaw = float(dy) * invRy;
+        // Asymmetric domed shell silhouette: round arched carapace above, gently flat plastron below!
+        const float ny = (nyRaw > 0.22f) ? (0.22f + (nyRaw - 0.22f) * 1.32f) : nyRaw;
+        const float ny2 = ny * ny;
+        if (ny2 > 1.12f) continue;
+        uint16_t *dstRow = p + sy * W;
+        for (int dx = -iRx; dx <= iRx; ++dx) {
+            const int sx = cx + dx;
+            if (unsigned(sx) >= unsigned(W)) continue;
+            const float nx = float(dx) * invRx;
+            const float rShape = nx * nx + ny2;
+            if (rShape > 1.08f) continue;
+
+            if (rShape > 0.87f) {
+                const bool topEdge = (ny < -0.18f);
+                uint32_t ip = topEdge ? inkTopPack : inkBotPack;
+                if (fogA16 > 0u) ip = ((ip * (16u - fogA16) + fogPack * fogA16 + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                const unsigned edgeA = (rShape > 0.99f) ? (topEdge ? 6u : 8u) : (topEdge ? 11u : 14u);
+                blendPixel(dstRow[sx], uint16_t(ip | (ip >> 16)), edgeA);
+                continue;
+            }
+            const float nz = sqrtf(std::max(0.001f, 1.0f - std::min(0.995f, rShape)));
+            // Rotate surface normal into local shell space so hexagonal emerald scutes genuinely orbit as turtle turns!
+            const float ux = nx * croll + ny * sroll;
+            const float uy = -nx * sroll + ny * croll;
+            const float lxLoc = ux * cyaw + nz * syaw;
+            const float lzLoc = -ux * syaw + nz * cyaw;
+
+            uint16_t col = shellBase;
+            if (uy > 0.34f) {
+                col = plastronC; // Soft creamy buttercup plastron belly
+            } else if (uy > 0.16f) {
+                col = shellRim;  // Crisp marginal carapace lip separating dome from belly!
+            } else {
+                // Procedural storybook hexagonal turtle scutes rotating smoothly around the 3D dome!
+                const float su3 = lxLoc * 2.35f;
+                const float sv3 = lzLoc * 2.15f;
+                const float hA = fabsf(fastSin(su3 * 3.14159f));
+                const float hB = fabsf(fastSin((su3 * 0.5f + sv3 * 0.866f) * 3.14159f));
+                const float hC = fabsf(fastSin((su3 * 0.5f - sv3 * 0.866f) * 3.14159f));
+                const float seam = std::min(hA, std::min(hB, hC));
+                if (seam < 0.17f) col = shellSeam;
+                else if (uy < -0.32f && seam > 0.45f) col = shellCrown;
+                else col = shellBase;
+            }
+
+            uint32_t s = packRgb565(col);
+            const float ndotl = nx * Lx + ny * Ly + nz * Lz;
+            const float fres = (ny < 0.15f) ? ((1.0f - nz) * (1.0f - nz) * clampf(0.45f - ny * 0.65f, 0.0f, 0.90f) * 0.72f) : 0.0f;
+            if (ndotl > 0.14f) {
+                const unsigned da = std::min(5u, static_cast<unsigned>(clampf((ndotl - 0.14f) * keyGain * 0.65f + fres * 0.75f, 0.0f, 1.0f) * 6.0f));
+                if (da > 0u) s = ((s * (16u - da) + rimPack * da + 0x01004008u) >> 4) & 0x07E0F81Fu;
+            } else {
+                const unsigned sa = std::min(8u, static_cast<unsigned>(clampf((0.14f - ndotl) * shadeGain * 0.82f, 0.0f, 0.88f) * 8.5f));
+                if (sa > 0u) s = ((s * (16u - sa) + shadePack * sa + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                if (fres > 0.15f && ny < 0.0f) {
+                    const unsigned fa = std::min(4u, static_cast<unsigned>(fres * 5.5f));
+                    if (fa > 0u) s = ((s * (16u - fa) + rimPack * fa + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                }
+            }
+            if (bounceGain > 0.02f && ny > 0.25f) {
+                const unsigned ba = std::min(6u, static_cast<unsigned>((ny - 0.25f) * 1.40f * bounceGain * 6.5f));
+                if (ba > 0u) s = ((s * (16u - ba) + bouncePack * ba + 0x01004008u) >> 4) & 0x07E0F81Fu;
+            }
+            if (ny < 0.20f) {
+                const float ndoth = nx * Hx + ny * Hy + nz * Hz;
+                if (ndoth > 0.82f) {
+                    const float sp2 = ndoth * ndoth, sp4 = sp2 * sp2, sp8 = sp4 * sp4;
+                    const unsigned ga = std::min(9u, static_cast<unsigned>(clampf(sp8 * sp8 * 1.85f * specGain, 0.0f, 1.0f) * 9.0f));
+                    if (ga > 0u) s = ((s * (16u - ga) + specPack * ga + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                }
+            }
+            if (fogA16 > 0u) s = ((s * (16u - fogA16) + fogPack * fogA16 + 0x01004008u) >> 4) & 0x07E0F81Fu;
+            dstRow[sx] = uint16_t(s | (s >> 16));
+        }
+    }
+
+    // 3. Front-hemisphere wing flippers & adorable smiling turtle head in front of shell collar!
+    drawFlippers(true);
+    if (headInFront) drawTurtleHead();
+
+    if (outHatX && outHatY) {
+        *outHatX = headHatX;
+        *outHatY = headHatY;
+    }
+    return true;
+}
+
 } // namespace fish3d

@@ -1622,7 +1622,7 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
     const float facingPrev = fastCos(previewYaw);
     const int8_t turnSidePrev = (previewYaw >= 0.0f) ? 1 : -1;
     const float perspPrev = clampf(fastSin(previewYaw) * 0.24f, -0.26f, 0.26f);
-    const float exoticRollPrev = (!fish3d::FrontSpecs[page].enabled) ? clampf(-fastSin(previewYaw) * 0.14f, -0.16f, 0.16f) : 0.0f;
+    const float exoticRollPrev = (!fish3d::FrontSpecs[page].enabled && page != 17 && page != 14) ? clampf(-fastSin(previewYaw) * 0.14f, -0.16f, 0.16f) : 0.0f;
     int hatX = stageCx, hatY = prevY - 16;
     drawFish(p, page, stageCx, prevY, facingPrev >= 0.0f ? 1 : -1, 1.42f,
              prevPhase, false, puffPreview,
@@ -2916,7 +2916,7 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "ESP32-S3 240M");
     drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V32.0 C:%u", unsigned(diag.customAudioCount));
+    snprintf(buf, sizeof(buf), "FW:V33.0 C:%u", unsigned(diag.customAudioCount));
     drawAsciiText(p, 174, 166, buf, teal, 1);
     snprintf(buf, sizeof(buf), "WIFI:%.12s", diag.wifiSsid[0] ? diag.wifiSsid : "OFFLINE");
     drawAsciiText(p, 174, 181, buf, ink, 1);

@@ -641,8 +641,14 @@ public:
     bool charmItemSettling(unsigned idx) const { return idx < SeabedCharmCount && charms[idx].settling; }
     int draggedCharmIndex() const { return draggedCharmIdx; }
     int cavePositionX() const { return caveX; }
+    int cavePositionY() const { return caveY; }
     int grassPositionX(unsigned idx) const { return idx < GrassPatchCount ? grassX[idx] : 0; }
+    float grassPositionY(unsigned idx) const { return idx < GrassPatchCount ? grassY[idx] : 0.0f; }
+    int grassRootPositionY(unsigned idx) const { return idx < GrassPatchCount ? (int(grassY[idx] + 0.5f) + (idx == 1 ? 49 : 32)) : 0; }
     int waterPlantPositionX(unsigned idx) const { return idx < GrassPatchCount ? waterPlantX[idx] : 0; }
+    float waterPlantPositionY(unsigned idx) const { return idx < GrassPatchCount ? waterPlantY[idx] : 0.0f; }
+    float sandMidFloorAt(float x) const;
+    float sandFrontFloorAt(float x) const;
     void applySceneryLayout(int newCaveX, int g0, int g1, int wp0, int wp1,
                             float newClamX, float newAnemoneX, float newCharmX);
     float gardenEelX(unsigned idx) const { return idx < GardenEelCount ? eels[idx].x : 0.0f; }
@@ -1155,12 +1161,14 @@ private:
     uint32_t randomState;
     uint32_t random();
     int grassX[GrassPatchCount] = {36, 208};
-    float grassY[GrassPatchCount] = {184, 158};
+    float grassY[GrassPatchCount] = {186.0f, 171.0f};
+    float grassTargetY[GrassPatchCount] = {186.0f, 171.0f};
     float grassFallVelocity[GrassPatchCount]{};
     bool grassSettling[GrassPatchCount]{};
     int draggedGrass = -1, grassDragOffset = 0;
     int grassDragOffsetY = 0;
     int caveX = 260, caveY = 189;
+    float caveYFloat = 189.0f, caveTargetY = 189.0f;
     int caveDragOffsetX = 0, caveDragOffsetY = 0;
     bool caveDragged = false, caveSettling = false;
     float caveFallVelocity = 0;
@@ -1169,17 +1177,18 @@ private:
     uint8_t cavePeekSpecies = 0;
     int8_t cavePeekFishIdx = -1;
     int waterPlantX[2] = {103, 293};
-    float waterPlantY[2] = {210, 202};
+    float waterPlantY[2] = {211.0f, 206.0f};
+    float waterPlantTargetY[2] = {211.0f, 206.0f};
     float waterPlantFallVelocity[2]{};
     bool waterPlantSettling[2]{};
     int draggedWaterPlant = -1, waterPlantDragOffsetX = 0;
     int waterPlantDragOffsetY = 0;
-    float clamX = 148.0f, clamY = 221.0f, clamFallVelocity = 0.0f;
+    float clamX = 148.0f, clamY = 222.0f, clamTargetY = 222.0f, clamFallVelocity = 0.0f;
     int clamDragOffsetX = 0, clamDragOffsetY = 0;
     bool clamDragged = false, clamSettling = false;
     float clamOpenUntil = 0, clamBounce = 0, clamBubbleTimer = 0;
     float nextAmbientBigBubble = 6.5f;
-    float anemoneX = 74.0f, anemoneY = 216.0f, anemoneFallVelocity = 0.0f;
+    float anemoneX = 74.0f, anemoneY = 217.0f, anemoneTargetY = 217.0f, anemoneFallVelocity = 0.0f;
     int anemoneDragOffsetX = 0, anemoneDragOffsetY = 0;
     bool anemoneDragged = false, anemoneSettling = false;
     struct CharmSlot {
@@ -1194,12 +1203,13 @@ private:
         float settleBounce = 0.0f;
         float bubbleCd = 0.0f;
         float glintUntil = 0.0f;
+        float targetY = 224.0f;
     };
     CharmSlot charms[SeabedCharmCount]{
-        {112.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart, 0.0f, 0.0f, 0.0f, 0.0f},
-        {146.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart, 1.4f, 0.0f, 0.0f, 0.0f},
-        {212.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart, 2.8f, 0.0f, 0.0f, 0.0f},
-        {258.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart, 4.1f, 0.0f, 0.0f, 0.0f},
+        {112.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart, 0.0f, 0.0f, 0.0f, 0.0f, 224.0f},
+        {146.0f, 224.0f, 0.0f, false, -1.0f,  1, FishMood::Heart, 1.4f, 0.0f, 0.0f, 0.0f, 224.0f},
+        {212.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart, 2.8f, 0.0f, 0.0f, 0.0f, 224.0f},
+        {258.0f, 224.0f, 0.0f, false, -1.0f, -1, FishMood::Heart, 4.1f, 0.0f, 0.0f, 0.0f, 224.0f},
     };
     int8_t draggedCharmIdx = -1;
     uint8_t lastFocusCharm = 0;
@@ -1214,7 +1224,7 @@ private:
         return lastFocusCharm < SeabedCharmCount ? lastFocusCharm : 0u;
     }
     void syncLegacyEquippedCharm();
-    float crabX = 166, crabY = 233.0f, crabHomeX = 166.0f, crabFallVelocity = 0.0f;
+    float crabX = 166, crabY = 233.0f, crabTargetY = 233.0f, crabHomeX = 166.0f, crabFallVelocity = 0.0f;
     int crabDragOffsetX = 0, crabDragOffsetY = 0;
     bool crabDragged = false, crabSettling = false;
     float crabDir = -1, crabPause = 0, crabWalk = 0;
@@ -1255,7 +1265,7 @@ private:
         float nextIn = 46.0f;
     } lantern{};
     // Sunken miniature treasure chest + bubble-surfing column (draggable & persisted!)
-    float chestX = 296.0f, chestY = 222.0f, chestFallVelocity = 0.0f;
+    float chestX = 296.0f, chestY = 222.0f, chestTargetY = 222.0f, chestFallVelocity = 0.0f;
     int chestDragOffsetX = 0, chestDragOffsetY = 0;
     bool chestDragged = false, chestSettling = false;
     float chestOpenUntil = -1.0f;
@@ -1445,7 +1455,7 @@ private:
     float syncBannerUntil = 0.0f;
     // v6.0 Seabed Air Stone Bubbler + Pentatonic Wind-Chime + Bedside Sunrise Alarm!
     uint8_t airStoneMode = 1; // 0=off, 1=soft fine curtain, 2=rich tumbling column
-    float airStoneX = AirStoneDefaultX, airStoneY = AirStoneDefaultY, airStoneFallVelocity = 0.0f;
+    float airStoneX = AirStoneDefaultX, airStoneY = AirStoneDefaultY, airStoneTargetY = AirStoneDefaultY, airStoneFallVelocity = 0.0f;
     int airStoneDragOffsetX = 0, airStoneDragOffsetY = 0;
     bool airStoneDragged = false, airStoneSettling = false;
     float airEmitAccum = 0.0f;

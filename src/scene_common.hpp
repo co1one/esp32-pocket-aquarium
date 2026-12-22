@@ -36,6 +36,42 @@ constexpr GrassPatch Grass[] = {{184, 1, 2, 216}, {158, -1, 2, 207}};
 constexpr int MaxGrassSlots = 2;
 constexpr int GrassCount = GrassPatchCount;
 
+// v33.0 Unified 3-Tier 3D Contoured Seabed Terrain Heightfield & Plan-A Free-Depth Grounding:
+// - sandBackHorizonY(x): Far misty sand ridge (back-slope skyline, y ~ 194..209)
+// - sandMidSlopeY(x):    Midground sculpted sand basin (y ~ 208..219) where kelp/cave/grass root
+// - sandFrontLipY(x):    Foreground sunlit beach terrace crest (y ~ 221..227)
+static inline int grassRootOffset(int patch) {
+    return (patch >= 0 && patch < GrassCount) ? (Grass[patch].root - Grass[patch].restY) : 32;
+}
+static inline float sandBackHorizonY(float x) {
+    const float nx = clampf(x * (1.0f / float(W)), 0.0f, 1.0f);
+    const float u = (nx - 0.50f) * 2.0f; // -1..+1
+    const float bowl = u * u * 11.0f;    // Cozy natural left/right sandbanks cradling center valley
+    const float undul = fastSin(nx * 6.2831853f * 1.35f + 0.55f) * 2.4f;
+    return clampf(206.0f - bowl + undul, 193.0f, 209.0f);
+}
+static inline float sandMidSlopeY(float x) {
+    const float nx = clampf(x * (1.0f / float(W)), 0.0f, 1.0f);
+    const float u = (nx - 0.50f) * 2.0f;
+    const float bowl = u * u * 6.5f;
+    const float undul = fastSin(nx * 6.2831853f * 1.15f + 1.40f) * 2.0f;
+    return clampf(216.0f - bowl + undul, 207.5f, 219.0f);
+}
+static inline float sandFrontLipY(float x) {
+    const float nx = clampf(x * (1.0f / float(W)), 0.0f, 1.0f);
+    const float u = (nx - 0.50f) * 2.0f;
+    const float bowl = u * u * 3.0f;
+    const float undul = fastSin(nx * 6.2831853f * 1.60f - 0.60f) * 1.5f;
+    return clampf(225.0f - bowl + undul, 221.0f, 227.0f);
+}
+// Plan A: Released in open water above sand -> settles smoothly down onto defaultLandY at x;
+// released ANYWHERE inside the valid 3D sand band [minY..maxY] -> stays right at chosen depth!
+static inline float planASeabedTargetY(float curY, float minY, float defaultLandY, float maxY) {
+    if (curY < minY) return clampf(defaultLandY, minY, maxY);
+    if (curY > maxY) return maxY;
+    return curY;
+}
+
 bool inCave(FishActivity activity) {
     return activity == FishActivity::EnterCave || activity == FishActivity::Hidden
         || activity == FishActivity::LeaveCave;

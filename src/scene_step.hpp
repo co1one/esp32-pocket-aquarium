@@ -222,25 +222,27 @@ void Scene::step(float dt) {
         caveExitY = caveY - 4;
     }
     if (caveSettling) {
-        const float targetY = CaveDefaultY;
-        const float acceleration = caveY < targetY ? 180.0f : -120.0f;
+        const float targetY = caveTargetY;
+        const float acceleration = caveYFloat < targetY ? 180.0f : -120.0f;
         caveFallVelocity += (acceleration - caveFallVelocity * 3.0f) * dt;
-        caveY += int(caveFallVelocity * dt);
-        const bool crossed = (caveY <= targetY && caveFallVelocity < 0)
-                          || (caveY >= targetY && caveFallVelocity > 0);
-        if (crossed || fabsf(caveY - targetY) < .5f) {
-            caveY = CaveDefaultY;
+        caveYFloat += caveFallVelocity * dt;
+        caveY = int(caveYFloat + 0.5f);
+        const bool crossed = (caveYFloat <= targetY && caveFallVelocity < 0)
+                          || (caveYFloat >= targetY && caveFallVelocity > 0);
+        if (crossed || fabsf(caveYFloat - targetY) < .5f) {
+            caveYFloat = targetY;
+            caveY = int(targetY + 0.5f);
             caveFallVelocity = 0;
             caveSettling = false;
             emitSound(SoundEvent::SandDrop);
-            spawnSandBurst(float(caveX), float(caveY + 18), 4, 20.0f);
-            spawnTrailDot(float(caveX - 18), float(caveY + 18), -10.0f, -12.0f, 3);
-            spawnTrailDot(float(caveX + 18), float(caveY + 18), 10.0f, -12.0f, 2);
+            spawnSandBurst(float(caveX), float(caveY + 23), 4, 20.0f);
+            spawnTrailDot(float(caveX - 18), float(caveY + 20), -10.0f, -12.0f, 3);
+            spawnTrailDot(float(caveX + 18), float(caveY + 20), 10.0f, -12.0f, 2);
         }
     }
     for (int plant = 0; plant < 2; ++plant) {
         if (!waterPlantSettling[plant]) continue;
-        const float targetY = WaterPlants[plant].rootY;
+        const float targetY = waterPlantTargetY[plant];
         const float acceleration = waterPlantY[plant] < targetY ? 150.0f : -105.0f;
         waterPlantFallVelocity[plant] += (acceleration - waterPlantFallVelocity[plant] * 2.7f) * dt;
         waterPlantY[plant] += waterPlantFallVelocity[plant] * dt;
@@ -257,22 +259,22 @@ void Scene::step(float dt) {
     }
     for (int patch = 0; patch < GrassCount; ++patch) {
         if (!grassSettling[patch]) continue;
-        // Water resistance slows the return, so lifted grass visibly sinks
-        // instead of snapping straight back to its rooted rest position.
-        const float targetY = Grass[patch].restY;
+        // Water resistance slows the return so lifted grass visibly sinks onto the real sand contour at x!
+        const float targetY = grassTargetY[patch];
         const float acceleration = grassY[patch] < targetY ? 180.0f : -120.0f;
         grassFallVelocity[patch] += (acceleration - grassFallVelocity[patch] * 3.0f) * dt;
         grassY[patch] += grassFallVelocity[patch] * dt;
         const bool crossedRest = (grassY[patch] <= targetY && grassFallVelocity[patch] < 0)
                               || (grassY[patch] >= targetY && grassFallVelocity[patch] > 0);
-        if (crossedRest) {
+        if (crossedRest || fabsf(grassY[patch] - targetY) < 0.5f) {
             grassY[patch] = targetY;
             grassFallVelocity[patch] = 0;
             grassSettling[patch] = false;
+            const float rootY = grassY[patch] + float(grassRootOffset(patch));
             emitSound(SoundEvent::SandDrop);
-            spawnSandBurst(float(grassX[patch]), float(grassY[patch] + 10), 3, 14.0f);
-            spawnTrailDot(float(grassX[patch] - 10), float(grassY[patch] + 10), -8.0f, -12.0f, 2);
-            spawnTrailDot(float(grassX[patch] + 10), float(grassY[patch] + 10), 8.0f, -12.0f, 2);
+            spawnSandBurst(float(grassX[patch]), rootY + 2.0f, 3, 14.0f);
+            spawnTrailDot(float(grassX[patch] - 10), rootY - 2.0f, -8.0f, -12.0f, 2);
+            spawnTrailDot(float(grassX[patch] + 10), rootY - 2.0f, 8.0f, -12.0f, 2);
         }
     }
     // Water-resistance settling for lifted Pearl Clam, Sea Anemone, Sand Crab, and Seabed Charm!
@@ -292,9 +294,9 @@ void Scene::step(float dt) {
             spawnTrailDot(px + 8.0f, py - 4.0f, 8.0f, -12.0f, 2);
         }
     };
-    settleProp(clamSettling, clamX, clamY, clamFallVelocity, ClamDefaultY, 175.0f, 3.2f);
-    settleProp(anemoneSettling, anemoneX, anemoneY, anemoneFallVelocity, AnemoneDefaultY, 170.0f, 3.3f);
-    settleProp(crabSettling, crabX, crabY, crabFallVelocity, float(CrabBottomY), 150.0f, 3.4f);
+    settleProp(clamSettling, clamX, clamY, clamFallVelocity, clamTargetY, 175.0f, 3.2f);
+    settleProp(anemoneSettling, anemoneX, anemoneY, anemoneFallVelocity, anemoneTargetY, 170.0f, 3.3f);
+    settleProp(crabSettling, crabX, crabY, crabFallVelocity, crabTargetY, 150.0f, 3.4f);
     for (int ci = 0; ci < SeabedCharmCount; ++ci) {
         auto &c = charms[ci];
         if (!isCharmEquipped(uint8_t(ci))) {
@@ -304,33 +306,38 @@ void Scene::step(float dt) {
         }
         if (c.settleBounce > 0.0f) c.settleBounce = std::max(0.0f, c.settleBounce - dt * 2.8f);
         if (c.settling) {
-            // v27.1 Silky underwater S-curve flutter drop + rising micro-bubble trail + soft cushion bounce on sand!
-            const float acc = c.y < CharmDefaultY ? 165.0f : -120.0f;
+            // v27.1/v33.0 Silky underwater S-curve flutter drop landing strictly ON the real 3D sand contour at c.x!
+            const float minSandY = sandMidSlopeY(c.x) + 1.5f;
+            const float tgtY = clampf(c.targetY, minSandY, 232.0f);
+            const float acc = c.y < tgtY ? 165.0f : -120.0f;
             c.fallVelocity += (acc - c.fallVelocity * 3.2f) * dt;
             c.y += c.fallVelocity * dt;
             c.flutterPhase += dt * 5.8f;
             c.x = clampf(c.x + (fastCos(c.flutterPhase) * 14.0f + tiltX * 18.0f) * dt, 24.0f, float(W - 24));
             c.bubbleCd -= dt;
-            if (c.bubbleCd <= 0.0f && c.y < CharmDefaultY - 12.0f) {
+            if (c.bubbleCd <= 0.0f && c.y < tgtY - 12.0f) {
                 c.bubbleCd = 0.24f;
                 spawnTrailDot(c.x + fastSin(c.flutterPhase) * 3.0f, c.y - 5.0f,
                               -fastCos(c.flutterPhase) * 4.0f, -15.0f, 1);
             }
-            const bool crossed = (c.y <= CharmDefaultY && c.fallVelocity < 0.0f) ||
-                                 (c.y >= CharmDefaultY && c.fallVelocity > 0.0f);
-            if (crossed || fabsf(c.y - CharmDefaultY) < 0.5f) {
-                c.y = CharmDefaultY;
+            const bool crossed = (c.y <= tgtY && c.fallVelocity < 0.0f) ||
+                                 (c.y >= tgtY && c.fallVelocity > 0.0f);
+            if (crossed || fabsf(c.y - tgtY) < 0.5f) {
+                c.y = tgtY;
+                c.targetY = tgtY;
                 c.fallVelocity = 0.0f;
                 c.settling = false;
                 c.settleBounce = 1.0f;
                 emitSound(SoundEvent::SandDrop);
-                spawnSandBurst(c.x, c.y, 3, 14.0f);
+                spawnSandBurst(c.x, c.y + 3.0f, 3, 14.0f);
                 spawnTrailDot(c.x - 8.0f, c.y - 4.0f, -8.0f, -12.0f, 2);
                 spawnTrailDot(c.x + 8.0f, c.y - 4.0f, 8.0f, -12.0f, 2);
             }
         } else if (draggedCharmIdx != ci && fabsf(tiltX) > 0.34f && (ci == 0 || ci == 3) && c.animAge < 0.0f) {
-            // Steep glass-bowl tilt gently slides/rolls Starfish & Mini Drift Bottle downhill!
+            // Steep glass-bowl tilt gently slides/rolls Starfish & Mini Drift Bottle downhill along sand contour!
             c.x = clampf(c.x + tiltX * 22.0f * dt, 26.0f, float(W - 26));
+            c.y = std::max(c.y, sandMidSlopeY(c.x) + 1.5f);
+            c.targetY = c.y;
         }
     }
     // Gentle 24px anti-overlap repulsion between settled placed charms so they always stay airy & distinct!
@@ -749,10 +756,13 @@ void Scene::step(float dt) {
     }
     // 2. Sunken Treasure Chest gravity settle + rising oxygen bubble stream + joyful fish bubble surfing!
     if (chestSettling) {
-        chestFallVelocity = clampf(chestFallVelocity + 280.0f * dt, -140.0f, 220.0f);
+        const float targetY = chestTargetY;
+        const float acc = chestY < targetY ? 280.0f : -160.0f;
+        chestFallVelocity = clampf(chestFallVelocity + (acc - chestFallVelocity * 2.2f) * dt, -140.0f, 220.0f);
         chestY += chestFallVelocity * dt;
-        if (chestY >= 222.0f) {
-            chestY = 222.0f;
+        const bool crossed = (chestY <= targetY && chestFallVelocity < 0.0f) || (chestY >= targetY && chestFallVelocity > 0.0f);
+        if (crossed || fabsf(chestY - targetY) < 0.5f) {
+            chestY = targetY;
             chestSettling = false;
             chestFallVelocity = 0.0f;
             emitSound(SoundEvent::SandDrop);
@@ -789,10 +799,13 @@ void Scene::step(float dt) {
     }
     // 2.5. Seabed Air Stone Bubbler settling, effervescent micro-bubble curtain & playful fish lift!
     if (airStoneSettling) {
-        airStoneFallVelocity += 165.0f * dt;
+        const float targetY = airStoneTargetY;
+        const float acc = airStoneY < targetY ? 195.0f : -130.0f;
+        airStoneFallVelocity += (acc - airStoneFallVelocity * 2.1f) * dt;
         airStoneY += airStoneFallVelocity * dt;
-        if (airStoneY >= AirStoneDefaultY) {
-            airStoneY = AirStoneDefaultY;
+        const bool crossed = (airStoneY <= targetY && airStoneFallVelocity < 0.0f) || (airStoneY >= targetY && airStoneFallVelocity > 0.0f);
+        if (crossed || fabsf(airStoneY - targetY) < 0.5f) {
+            airStoneY = targetY;
             airStoneSettling = false;
             airStoneFallVelocity = 0.0f;
             emitSound(SoundEvent::SandDrop);
@@ -1482,8 +1495,9 @@ void Scene::step(float dt) {
                 pearl.vFloor = clampf(pearl.vFloor - tiltY * 54.0f * dt, -34.0f, 34.0f);
                 pearl.vFloor *= (1.0f - std::min(0.45f, dt * 1.40f));
                 pearl.floorY += pearl.vFloor * dt;
-                if (pearl.floorY < 216.0f) {
-                    pearl.floorY = 216.0f;
+                const float pearlMinFloor = sandMidSlopeY(pearl.x) + 1.0f;
+                if (pearl.floorY < pearlMinFloor) {
+                    pearl.floorY = pearlMinFloor;
                     pearl.vFloor = fabsf(pearl.vFloor) * 0.44f;
                 } else if (pearl.floorY > 235.0f) {
                     pearl.floorY = 235.0f;
@@ -2019,6 +2033,9 @@ void Scene::step(float dt) {
                 else if (fmodf(ambientTime, 7.0f) < dt) { crabPause = 1.3f; }
             }
         }
+        // Keep strolling crab strictly grounded inside the 3D sand contour as it walks across the basin!
+        const float minCrabY = sandMidSlopeY(crabX) + 6.0f;
+        if (crabY < minCrabY) crabY = minCrabY;
     }
     // Peeking seabed garden eels: burrow underground & pop up in new sandy spots periodically,
     // never dragged like solid props!

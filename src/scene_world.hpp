@@ -1860,6 +1860,28 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                                rMap, gMap, bMap, lit, outHatX, outHatY);
         return;
     }
+    // v33.0 True Cute-3D Analytic Baby Sea Turtle Front/3-4/Rear Turnaround Engine (tank turns + Guide turntable!)
+    if (id == 17 && lit != nullptr && lit->enabled && camoAmt < 0.02f && fabsf(fastCos(resolvedYaw)) < 0.62f) {
+        const float giggleAmpT = clampf(giggleRem, 0.0f, 1.0f);
+        const float giggleWaveT = giggleAmpT > 0.01f ? fastSin(phase * 15.5f) * giggleAmpT : 0.0f;
+        const float rawPitchT = (smoothPitch < 50.0f) ? smoothPitch : clampf(vy * 0.0085f, -0.18f, 0.18f);
+        const float pitchT = clampf(-rawPitchT * 1.15f, -0.34f, 0.34f);
+        const float rollT = rollAngle + giggleWaveT * 0.14f;
+        EyeExpr resolvedEyeT = eyeExpr;
+        if (resolvedEyeT == EyeExpr::Normal) {
+            if (scared > 0.0f) resolvedEyeT = EyeExpr::Surprised;
+            else if (reaction > 0.35f) resolvedEyeT = EyeExpr::Happy;
+            else if (blink) resolvedEyeT = EyeExpr::Blink;
+        }
+        const int jxT = (quirk == FishQuirk::TurtleTuck) ? int(fastSin(phase * 14.0f) * 1.4f)
+                      : giggleAmpT > 0.01f ? int(giggleWaveT * 2.0f) : 0;
+        const int jyT = giggleAmpT > 0.01f ? int(fabsf(giggleWaveT) * -1.4f) : 0;
+        fish3d::drawSeaTurtle3D(p, x + jxT, y + jyT, size, resolvedYaw, pitchT, rollT,
+                                phase, breathePhase, hop, quirk == FishQuirk::TurtleTuck, reaction,
+                                resolvedEyeT, gazeX, gazeY, rosyBlush, glassPeek,
+                                rMap, gMap, bMap, lit, outHatX, outHatY);
+        return;
+    }
     // v31.1 Species-calibrated 3D Ellipsoid Plump Turnaround (NEVER squashes paper-flat!) + Near/Far Arc Depth Swell!
     float turnScaleX = 1.0f;
     float turnPlumpY = 1.0f;
@@ -1871,7 +1893,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         const float af = fastSin(clampf(fabsf(facing), 0.0f, 1.0f) * 1.5707963f);
         turnAmt = (id == 14) ? 0.0f : clampf(1.0f - af, 0.0f, 1.0f);
         const float thickR = fish3d::thickRatio(id, puffAmt);
-        turnScaleX = (id == 14) ? (0.84f + 0.16f * af)
+        turnScaleX = (id == 14) ? (0.94f + 0.06f * af)
                                 : sqrtf(af * af + thickR * thickR * (1.0f - af * af));
         turnPlumpY = (id == 14) ? 1.0f : (1.0f + 0.10f * turnAmt);
         turnDepthScale = (id == 14) ? 1.0f : (1.0f + (turnSide >= 0 ? 0.08f : -0.06f) * turnAmt);
@@ -1939,6 +1961,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     const bool hoverSwimmer = (id == 18);                     // Yellow Boxfish rigid hover + busy tail-fan!
     const bool uprightSwimmer = (id == 10);                   // Seahorse upright bob + fluttering dorsal fin!
     const int swimBob = id == 14 ? int(fastSin(phase * 1.38f) * 2.8f)
+                      : id == 17 ? int(fastSin(phase * 0.72f) * 1.6f)
                       : id == 16 ? int(fastSin(phase * 0.90f) * 2.4f)
                       : id == 21 ? int(fastSin(phase * 0.95f) * 1.9f)
                       : uprightSwimmer ? int(fastSin(phase * 1.25f) * 1.8f)
@@ -1950,7 +1973,9 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                          : hoverSwimmer ? (sinf(phase * 0.9f) * 0.05f)
                          : (clampf(vy * (glideSwimmer ? 0.0085f : 0.0065f), -0.18f, 0.18f) +
                             (glideSwimmer ? sinf(phase * 0.65f) * 0.055f : 0.0f));
-    const bool useRigidPitch = (fabsf(rawPitch) > 0.040f && id != 10 && id != 16);
+    // Keep Jellyfish (id=14) & gentle-gliding Sea Turtle (id=17) inside articulated2D so tendrils & wing-flippers stay 100% fluid!
+    const bool useRigidPitch = (id != 10 && id != 14 && id != 16 &&
+                                fabsf(rawPitch) > (id == 17 ? 0.115f : 0.040f));
     const float giggleAmp = clampf(giggleRem, 0.0f, 1.0f);
     const float giggleWave = giggleAmp > 0.01f ? fastSin(phase * 15.5f) * giggleAmp : 0.0f;
     const float effRoll = rollAngle + giggleWave * 0.16f + (useRigidPitch ? (rawPitch * (direction >= 0 ? 1.0f : -1.0f)) : 0.0f);
@@ -1967,13 +1992,19 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                       : (id == 14) ? (direction * 0.05f + clampf(rawPitch, -0.055f, 0.055f))
                       : (clampf(rawPitch, -0.055f, 0.055f) * (direction >= 0 ? 1.0f : -1.0f));
 
-    // Smooth multi-step feathered bioluminescent pastel halo behind Starlight Jellyfish!
+    // Smooth multi-step feathered bioluminescent pastel halo + 3D bell-underside glow behind Starlight Jellyfish!
+    const float jellyOrbit = (id == 14) ? clampf(fastSin(resolvedYaw), -1.0f, 1.0f) : 0.0f;
     if (id == 14) {
-        const unsigned hBoost = quirk == FishQuirk::JellyPulse ? 1u : 0u;
-        blendEllipse(p, drawX, drawY - 2, width * 3 / 4 + 4, height / 2 + 6, rgb(206, 188, 255), 1u + hBoost);
-        blendEllipse(p, drawX, drawY - 3, width * 2 / 3 + 1, height / 2 + 2, rgb(228, 206, 255), 2u + hBoost);
-        blendEllipse(p, drawX, drawY - 4, width / 2 + 1, height / 3 + 2, rgb(246, 228, 255), 2u + hBoost);
+        const unsigned hBoost = (quirk == FishQuirk::JellyPulse || jellySquish > 0.04f) ? 1u : 0u;
+        blendEllipse(p, drawX, drawY - 2, width * 3 / 4 + 4, height / 2 + 6, rgb(198, 184, 255), 1u + hBoost);
+        blendEllipse(p, drawX, drawY - 3, width * 2 / 3 + 2, height / 2 + 2, rgb(224, 206, 255), 2u + hBoost);
+        blendEllipse(p, drawX, drawY - 4, width / 2 + 2, height / 3 + 2, rgb(244, 228, 255), 2u + hBoost);
         blendEllipse(p, drawX, drawY - 5, width / 3 + 2, height / 4 + 1, rgb(255, 248, 212), 2u);
+        // Translucent luminous lavender-aqua umbrella underside cavity subtly opening as the 3D bell tilts!
+        const int rimY = drawY + int(height * 0.02f);
+        const int cavRx = std::max(4, int(width * 0.34f));
+        const int cavRy = std::max(2, int(2.2f + fabsf(jellyOrbit) * 2.6f * size));
+        blendEllipse(p, drawX + int(jellyOrbit * 2.0f), rimY, cavRx, cavRy, rgb(176, 244, 255), 3u + hBoost);
     } else if (id == 10) {
         // Seahorse lively fluttering translucent dorsal fin behind its upright back!
         const int fx = drawX - direction * (width / 3 + 2);
@@ -1999,10 +2030,10 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     // Stack-safe compact int16_t scratch arrays (< 560 bytes total on stack for ESP32-S3 loopTask!).
     constexpr int MaxFishW = 128;
     const int clampedW = std::min(width, MaxFishW);
-    // Keep near-glass close-ups (size > 1.15f) AND Guppy mosaic veil tail (id == 5, size >= 0.85f) on high-res 44px art!
+    // Keep near-glass close-ups (size > 1.15f), Guppy silk tail (id == 5), & Starlight Jellyfish gossamer tendrils (id == 14) on high-res 44px art!
     const bool useCache = (cachedPixels != nullptr && cachedW > 0 && cachedH > 0 &&
                            size <= 1.15f && puffAmt < 0.05f && flareScale <= 1.02f &&
-                           !(id == 5 && size >= 0.85f));
+                           !((id == 5 || id == 14) && size >= 0.80f));
     const bool articulated2D = (size >= 0.72f) &&
                                (id == 0 || id == 2 || id == 4 || id == 5 || id == 8 ||
                                 id == 10 || id == 11 || id == 14 || id == 15 ||
@@ -2049,7 +2080,8 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
     const float absFace = fabsf(facing);
     const float turnGlint = (litOn && absFace > 0.20f && absFace < 0.86f && lit->nightAmt < 0.75f)
         ? fastSin((absFace - 0.20f) / 0.66f * 3.1415926f) : 0.0f;
-    const bool useRotatedOrCamo = (fabsf(effRoll) > 0.025f || camoAmt > 0.02f);
+    // Keep Starlight Jellyfish (id=14) out of rigid rotation (except true camo fade) so its multi-strand tendrils always flow!
+    const bool useRotatedOrCamo = (camoAmt > 0.02f || (id != 14 && fabsf(effRoll) > 0.025f));
     const float cosRoll = useRotatedOrCamo ? fastCos(effRoll) : 1.0f;
     const float sinRoll = useRotatedOrCamo ? fastSin(effRoll) : 0.0f;
 
@@ -2087,11 +2119,13 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         sdf.sssPack = packRgb565(sssColUse);
         sdf.inkRimPack = packRgb565(inkRimUse);
         sdf.fogPack = packRgb565(lit->fogCol);
-        sdf.keyBoost = static_cast<uint8_t>(clampf((29.0f + lit->rayLit * 14.0f + turnGlint * 10.0f) * nearGain, 16.0f, 48.0f));
-        sdf.shadeBoost = static_cast<uint8_t>(clampf(((id == 14) ? 13.0f : 36.0f) * nearGain, 12.0f, 48.0f));
-        sdf.specBoost = (id == 14 || id == 21)
-            ? static_cast<uint8_t>(3u)
-            : static_cast<uint8_t>(clampf((7.4f + lit->rayLit * 2.4f + turnGlint * 1.8f) * nearGain, 3.0f, 10.0f));
+        sdf.keyBoost = static_cast<uint8_t>(clampf(((id == 17 ? 33.0f : 29.0f) + lit->rayLit * 14.0f + turnGlint * 10.0f) * nearGain, 16.0f, 48.0f));
+        sdf.shadeBoost = static_cast<uint8_t>(clampf(((id == 14) ? 20.0f : 36.0f) * nearGain, 14.0f, 48.0f));
+        sdf.specBoost = (id == 21)
+            ? static_cast<uint8_t>(4u)
+            : (id == 14)
+                ? static_cast<uint8_t>(clampf((6.8f + lit->rayLit * 2.0f) * nearGain, 4.0f, 9.0f))
+                : static_cast<uint8_t>(clampf(((id == 17 ? 8.6f : 7.4f) + lit->rayLit * 2.4f + turnGlint * 1.8f) * nearGain, 3.0f, 10.0f));
         const float bVal = useClam ? (lit->clamGlow * 8.2f) : (lit->sandBounce * 7.6f);
         sdf.bounceStr = static_cast<uint8_t>(clampf(bVal, 0.0f, 7.0f));
         sdf.sssStr = (id == 14)
@@ -2100,7 +2134,9 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         sdf.fogA16 = static_cast<uint8_t>(fogA16);
         sdf.caustStr = static_cast<uint8_t>(clampf((lit->rayLit * 4.0f + (lit->depthZ > 0.65f ? 1.8f : 0.0f)) * (1.0f - lit->nightAmt * 0.72f), 0.0f, 4.0f));
         sdf.caustPhaseI = static_cast<uint8_t>(int(lit->causticPhase * 2.6f) & 15);
-        sdf.fresnelStr = (id == 14) ? 2u : static_cast<uint8_t>(clampf((4.4f + lit->depthZ * 1.6f) * (1.0f - float(fogA16) * 0.06f), 2.0f, 6.0f));
+        sdf.fresnelStr = (id == 14)
+            ? static_cast<uint8_t>(clampf((5.0f + lit->depthZ * 1.2f) * (1.0f - float(fogA16) * 0.05f), 3.0f, 6.0f))
+            : static_cast<uint8_t>(clampf(((id == 17 ? 5.2f : 4.4f) + lit->depthZ * 1.6f) * (1.0f - float(fogA16) * 0.06f), 2.0f, 6.0f));
         sdf.litInk = (lit->depthZ >= 0.28f);
     }
 
@@ -2193,7 +2229,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         const uint32_t *srcPix = useCache ? cachedPixels : sprite.pixels;
         const int srcW = useCache ? cachedW : int(sprite.width);
         const int srcH = useCache ? cachedH : int(sprite.height);
-        const int pad = (id == 5) ? 5 : ((id == 17 || id == 16 || id == 14 || id == 21 || id == 15 || id == 20) ? 3 : 2);
+        const int pad = (id == 5 || id == 14) ? 5 : ((id == 17 || id == 16 || id == 21 || id == 15 || id == 20) ? 4 : 2);
         const float invW = 1.0f / float(width);
         const float invH = 1.0f / float(height);
         const float sc = float(srcH) / 24.0f;
@@ -2207,17 +2243,34 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         const float startSx = startSu * fSrcW;
 
         // Precompute species-specific limb/fin scalars ONCE per fish per frame (zero libm sinf/cosf)!
+        // v33.0 Sea Turtle asymmetric "underwater flight" figure-8 stroke (power down-sweep -> serene glide -> feathered lift!)
+        const float tRaw = phase * 0.145f;
+        const float tFc = tRaw - floorf(tRaw);
+        float tSwingX = 0.0f, tSwingY = 0.0f;
+        if (tFc < 0.38f) {
+            const float u = tFc / 0.38f;
+            tSwingX = -fastCos(u * 3.1415926f);       // sweeps backward on power stroke
+            tSwingY = fastSin(u * 3.1415926f) * 1.15f; // presses down cleanly
+        } else if (tFc < 0.72f) {
+            const float u = (tFc - 0.38f) / 0.34f;
+            tSwingX = 0.85f - 0.45f * u;              // serene coasting glide
+            tSwingY = -0.35f + 0.15f * u;
+        } else {
+            const float u = (tFc - 0.72f) / 0.28f;
+            tSwingX = 0.40f - 1.40f * u;              // graceful feathered recovery forward
+            tSwingY = -0.20f - 0.55f * fastSin(u * 3.1415926f);
+        }
         const float turtleAng = phase * 0.65f;
         const bool turtleTuck = (id == 17 && quirk == FishQuirk::TurtleTuck);
         const float tNap = (id == 17 && !turtleTuck) ? napPose * 0.72f : 0.0f;
-        const float tFlX = turtleTuck ? -0.8f * sc : ((-fastCos(turtleAng) * 3.8f * (1.0f - tNap) - 1.1f * tNap) * sc);
-        const float tFlY = turtleTuck ? -3.0f * sc : ((fastSin(turtleAng) * 2.2f * (1.0f - tNap) - 2.6f * tNap) * sc);
-        const float tFarX = turtleTuck ? -1.8f * sc : ((-fastCos(turtleAng + 0.55f) * 2.8f * (1.0f - tNap) - 1.6f * tNap) * sc);
-        const float tFarY = turtleTuck ? -2.4f * sc : ((fastSin(turtleAng + 0.55f) * 1.6f * (1.0f - tNap) - 2.1f * tNap) * sc);
-        const float tRearX = turtleTuck ? 2.0f * sc : ((-fastCos(turtleAng + 2.30f) * 2.2f * (1.0f - tNap) + 1.6f * tNap) * sc);
-        const float tRearY = turtleTuck ? -2.0f * sc : ((fastSin(turtleAng + 2.30f) * 1.5f * (1.0f - tNap) - 1.6f * tNap) * sc);
-        const float tHeadX = turtleTuck ? -3.6f * sc : ((fastSin(turtleAng) * 0.7f * (1.0f - tNap) - 2.0f * tNap) * sc);
-        const float tHeadY = turtleTuck ? 1.2f * sc : ((-fastSin(turtleAng) * 0.5f * (1.0f - tNap) + 0.8f * tNap) * sc);
+        const float tFlX = turtleTuck ? -0.9f * sc : ((tSwingX * 4.5f * (1.0f - tNap) - 1.1f * tNap) * sc);
+        const float tFlY = turtleTuck ? -3.1f * sc : ((tSwingY * 3.1f * (1.0f - tNap) - 2.6f * tNap) * sc);
+        const float tFarX = turtleTuck ? -1.9f * sc : ((tSwingX * 3.3f * (1.0f - tNap) - 1.6f * tNap) * sc);
+        const float tFarY = turtleTuck ? -2.4f * sc : ((tSwingY * 2.2f * (1.0f - tNap) - 2.1f * tNap) * sc);
+        const float tRearX = turtleTuck ? 2.0f * sc : ((-fastCos(turtleAng + 2.30f) * 2.4f * (1.0f - tNap) + 1.6f * tNap) * sc);
+        const float tRearY = turtleTuck ? -2.0f * sc : ((fastSin(turtleAng + 2.30f) * 1.7f * (1.0f - tNap) - 1.6f * tNap) * sc);
+        const float tHeadX = turtleTuck ? -3.6f * sc : ((tSwingY * 0.75f * (1.0f - tNap) - 2.0f * tNap) * sc);
+        const float tHeadY = turtleTuck ? 1.2f * sc : ((-tSwingY * 0.55f * (1.0f - tNap) + 0.8f * tNap) * sc);
 
         const float dumboTent = fastSin(phase * 0.90f - 0.7f) * (1.0f - 0.65f * napPose);
         const float dumboSway = fastSin(phase * 1.35f) * (1.0f - 0.65f * napPose);
@@ -2316,11 +2369,8 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
             const float baseSy = sv * fSrcH;
             const int baseSyInt = int(baseSy);
             const int relYArt = dy - halfHArt;
-            float rowWaveX = 0.0f;
-            if (id == 14 && sv > 0.50f) {
-                const float tW = clampf((sv - 0.50f) / 0.48f, 0.0f, 1.0f);
-                rowWaveX = (fastSin(phase * 1.55f - tW * 4.4f) * 3.1f - (1.4f + finDrag * 1.6f) * direction) * tW * sc;
-            }
+            const float jellyRowT = (id == 14 && sv > 0.48f) ? clampf((sv - 0.48f) / 0.50f, 0.0f, 1.0f) : 0.0f;
+            const float jellyBellTilt = (id == 14 && sv <= 0.50f) ? (jellyOrbit * (0.50f - sv) * 2.4f * sc) : 0.0f;
             // Expanded fixed-point integer fast path (exclude Fancy Guppy id==5 so EVERY scanline of its rainbow veil tail billows!)
             const bool rigidRow = (isVeilFish && id != 5 && sv >= 0.32f && sv <= 0.68f) ||
                                   (id == 4 && sv >= 0.28f && sv <= 0.72f) ||
@@ -2459,8 +2509,18 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                         visX += axoGillS * 1.2f * gW; visY -= axoGillS * 0.9f * gW;
                     }
                 } else if (id == 14) {
-                    if (sv <= 0.50f) visX += (su - 0.50f) * jellyFlare * clampf(sv / 0.50f, 0.0f, 1.0f);
-                    else visX += rowWaveX;
+                    if (sv <= 0.50f) {
+                        // 3D translucent jelly bell contraction/expansion + graceful 3D dome tilt parallax!
+                        visX += (su - 0.50f) * jellyFlare * clampf(sv / 0.50f, 0.0f, 1.0f) + jellyBellTilt;
+                        visY += jellyOrbit * (su - 0.50f) * 2.6f * sc;
+                    } else {
+                        // v33.0 Independent Multi-Strand Flowing Gossamer Tentacles (smooth continuous silk-ribbon harmonics!)
+                        const float strandPh = su * 8.2f;
+                        const float w1 = fastSin(phase * 1.75f - jellyRowT * 4.4f + strandPh) * 2.05f;
+                        const float w2 = fastSin(phase * 2.95f - jellyRowT * 2.3f - strandPh * 0.65f) * 0.72f;
+                        visX += (w1 + w2 + jellyOrbit * 2.5f - (1.20f + finDrag * 1.70f) * direction) * jellyRowT * sc;
+                        visY += fastCos(phase * 1.55f - jellyRowT * 3.0f + strandPh) * 0.80f * jellyRowT * sc;
+                    }
                 } else if (id == 21) {
                     // Ice Leafy Seadragon: flowing dorsal/crown leafy fronds & belly fronds sway and trail with velocity inertia!
                     if (sv < 0.38f && su < 0.84f) {
@@ -2647,6 +2707,48 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                     if (unsigned(sourceY) >= unsigned(sprite.height)) continue;
                     const uint32_t packed = sprite.pixels[sourceY * sprite.width + colTmpB[dx]];
                     if (packed >= 0x10000u) blendSrcPixel(dstRow[screenX], packed, rMap, gMap, bMap);
+                }
+            }
+        }
+    }
+
+    // v33.0 Starlight Jellyfish Luminous 3D Glass-Bell Inner Core (3D Parallax) + Wet Specular Crescent + Twinkling Stardust!
+    if (id == 14 && camoAmt < 0.25f && width >= 14 && height >= 16) {
+        const float jPulse = clampf(0.55f + 0.45f * fastSin(phase * 1.55f) + std::max(0.0f, jellySquish) * 2.6f, 0.25f, 1.25f);
+        const int coreX = drawX - int(jellyOrbit * float(width) * 0.13f);
+        const int coreY = drawY - int(float(height) * 0.22f) + int(fabsf(jellyOrbit) * 1.3f);
+        const uint16_t coreGlow = applyTint(rgb(255, 240, 178), rMap, gMap, bMap);
+        const uint16_t coreStar = applyTint(rgb(255, 254, 242), rMap, gMap, bMap);
+        const uint16_t bellSpec = applyTint(rgb(244, 252, 255), rMap, gMap, bMap);
+        const unsigned cgA = std::min(9u, static_cast<unsigned>(clampf((4.5f + (litOn ? lit->nightAmt * 2.5f : 0.0f)) * jPulse, 2.0f, 9.0f)));
+        if (coreX >= 4 && coreX < W - 4 && coreY >= 29 && coreY < H - 4) {
+            // Soft bioluminescent 4-petal starlight clover heart deep inside the translucent bell!
+            blendEllipse(p, coreX, coreY, std::max(2, width / 6), std::max(2, height / 10), coreGlow, cgA);
+            blendPixel(p[coreY * W + coreX], coreStar, std::min(15u, cgA + 5u));
+            blendPixel(p[coreY * W + (coreX - 2)], coreGlow, cgA);
+            blendPixel(p[coreY * W + (coreX + 2)], coreGlow, cgA);
+            blendPixel(p[(coreY - 2) * W + coreX], coreGlow, cgA);
+            blendPixel(p[(coreY + 2) * W + coreX], coreGlow, cgA);
+        }
+        // Wet pearlescent glass-dome upper specular crescent shifting subtly with 3D bell orbit!
+        const int spX = drawX - int(float(width) * 0.16f) - int(jellyOrbit * 2.4f);
+        const int spY = drawY - int(float(height) * 0.34f);
+        if (spX >= 3 && spX < W - 3 && spY >= 28 && spY < H - 3) {
+            blendEllipse(p, spX, spY, std::max(2, width / 8), std::max(1, height / 16), bellSpec, 9u);
+            blendPixel(p[spY * W + spX], coreStar, 13u);
+        }
+        // Two delicate twinkling stardust motes orbiting gently beside the starlight bell!
+        for (int m = 0; m < 2; ++m) {
+            const float mAng = phase * (m == 0 ? 1.1f : -0.95f) + float(m) * 3.14f;
+            const int mx = drawX + int(fastCos(mAng) * float(width) * 0.44f);
+            const int my = drawY - int(float(height) * 0.18f) + int(fastSin(mAng * 1.4f) * float(height) * 0.14f);
+            const float tw = 0.5f + 0.5f * fastSin(phase * 3.4f + float(m) * 2.2f);
+            if (tw > 0.35f && mx >= 2 && mx < W - 2 && my >= 28 && my < H - 2) {
+                const unsigned ma = static_cast<unsigned>(clampf(tw * 12.0f, 3.0f, 12.0f));
+                blendPixel(p[my * W + mx], coreStar, ma);
+                if (tw > 0.72f) {
+                    blendPixel(p[my * W + (mx - 1)], coreGlow, ma / 2u);
+                    blendPixel(p[my * W + (mx + 1)], coreGlow, ma / 2u);
                 }
             }
         }
@@ -4405,18 +4507,126 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 blendSpanFast(dst + y * W, 0, W - 1, horizonPack * ra + 0x01004008u, 16u - ra);
             }
         }
-        // v26.0 Pre-baked 3D Perspective Sand Bed Depth Stratification (zero runtime CPU cost!):
-        // Cool distant back-sand recess (y=196..206) transitioning to warm sunlit foreground sand (y=224..239)!
+        // v33.0 Pre-baked 3-Tier Sculpted 3D Contoured Seabed Terrain (zero runtime CPU cost in bgCache!):
+        // Layer 1 (Far Misty Sand Ridge): cool atmospheric teal-hazed recessed sandbanks following sandBackHorizonY(x)
+        // Layer 2 (Midground Sculpted Basin): gentle sunlit ridge rim + terraced trough shadow + perspective sand ripples
+        // Layer 3 (Foreground Sunlit Beach): warm sunlit golden sand terrace sloping toward the front glass!
         {
-            const uint32_t farSandCool = packRgb565(night > 0.45f ? rgb(22, 42, 72) : rgb(78, 134, 152));
-            const uint32_t nearSandWarm = packRgb565(night > 0.45f ? rgb(66, 86, 118) : rgb(255, 236, 186));
-            for (int y = 196; y <= 205; ++y) {
-                const unsigned a = (y <= 200) ? 2u : 1u;
-                blendSpanFast(dst + y * W, 0, W - 1, farSandCool * a + 0x01004008u, 16u - a);
+            uint8_t backY[160], midY[160], frontY[160];
+            int minBackY = 210;
+            for (int ci = 0; ci < 160; ++ci) {
+                const float wx = float(ci * 2 + 1);
+                const int bY = int(sandBackHorizonY(wx) + 0.5f);
+                const int mY = int(sandMidSlopeY(wx) + 0.5f);
+                const int fY = int(sandFrontLipY(wx) + 0.5f);
+                backY[ci] = static_cast<uint8_t>(bY);
+                midY[ci] = static_cast<uint8_t>(mY);
+                frontY[ci] = static_cast<uint8_t>(fY);
+                if (bY < minBackY) minBackY = bY;
             }
-            for (int y = 224; y < H; ++y) {
-                const unsigned a = (y >= 232) ? 2u : 1u;
-                blendSpanFast(dst + y * W, 0, W - 1, nearSandWarm * a + 0x01004008u, 16u - a);
+            const bool isNightBg = night > 0.45f;
+            // Solid misty watercolor far sandbank fill (harmonized per theme & day/night!) so the distant dune
+            // rises organically behind the valley with ZERO ghost highlight lines in open water!
+            const uint32_t farDuneFill = packRgb565(isNightBg ? rgb(46, 66, 98)
+                : tankTheme == TankTheme::Sakura ? rgb(206, 192, 188)
+                : tankTheme == TankTheme::Aurora ? rgb(146, 182, 192)
+                : tankTheme == TankTheme::Amber  ? rgb(196, 174, 138)
+                : rgb(186, 198, 178));
+            const uint32_t farDuneCrest = packRgb565(isNightBg ? rgb(66, 92, 128)
+                : tankTheme == TankTheme::Sakura ? rgb(224, 212, 204)
+                : tankTheme == TankTheme::Aurora ? rgb(176, 212, 218)
+                : tankTheme == TankTheme::Amber  ? rgb(216, 196, 158)
+                : rgb(212, 222, 200));
+            const uint32_t midCrestHi = packRgb565(isNightBg ? rgb(88, 114, 148) : rgb(255, 240, 196));
+            const uint32_t midTroughSh = packRgb565(isNightBg ? rgb(26, 44, 74) : rgb(156, 134, 102));
+            const uint32_t nearSandWarm = packRgb565(isNightBg ? rgb(72, 94, 128)
+                : tankTheme == TankTheme::Sakura ? rgb(252, 226, 204)
+                : rgb(255, 236, 184));
+            const uint32_t rippleHi = packRgb565(isNightBg ? rgb(96, 122, 156) : rgb(255, 246, 210));
+            const uint32_t rippleSh = packRgb565(isNightBg ? rgb(30, 48, 80) : rgb(168, 140, 102));
+
+            for (int y = std::max(190, minBackY); y < H; ++y) {
+                uint16_t *row = dst + y * W;
+                for (int ci = 0; ci < 160; ++ci) {
+                    const int bY = int(backY[ci]);
+                    const int mY = int(midY[ci]);
+                    const int fY = int(frontY[ci]);
+                    if (y < bY) continue;
+                    uint32_t tintPack = 0;
+                    unsigned a = 0;
+                    if (y == bY) {
+                        // Soft anti-aliased watercolor dune skyline edge
+                        tintPack = farDuneCrest;
+                        a = 7u;
+                    } else if (y == bY + 1) {
+                        // Gently sunlit misty far dune crest
+                        tintPack = farDuneCrest;
+                        a = 12u;
+                    } else if (y < mY - 2) {
+                        // Sculpted distant misty sandbank fading smoothly down into the warm basin!
+                        const int span = std::max(1, (mY - 2) - (bY + 1));
+                        const int d = y - (bY + 1);
+                        tintPack = farDuneFill;
+                        a = static_cast<unsigned>(std::max(5, 13 - (d * 7) / span));
+                    } else if (y < mY) {
+                        // Subtle shadow trough separating far dune from midground sand basin!
+                        tintPack = midTroughSh;
+                        a = 3u;
+                    } else if (y <= mY + 1) {
+                        // Subtle warm sunlit midground sand terrace crest!
+                        tintPack = midCrestHi;
+                        a = (y == mY) ? 4u : 2u;
+                    } else if (y >= fY) {
+                        // Sunlit foreground beach terrace warming softly toward the front glass!
+                        const int d = y - fY;
+                        if (d == 0) {
+                            tintPack = midCrestHi;
+                            a = 3u;
+                        } else {
+                            tintPack = nearSandWarm;
+                            a = (d >= 8) ? 3u : 2u;
+                        }
+                    }
+                    if (a > 0u) {
+                        const uint32_t blendA = tintPack * a + 0x01004008u;
+                        const unsigned invA = 16u - a;
+                        const int x0 = ci * 2;
+                        for (int k = 0; k < 2; ++k) {
+                            const uint32_t dPx = packRgb565(row[x0 + k]);
+                            const uint32_t res = ((blendA + dPx * invA) >> 4) & 0x07E0F81Fu;
+                            row[x0 + k] = uint16_t(res | (res >> 16));
+                        }
+                    }
+                }
+            }
+            // Perspective-foreshortened subtle crayon sand ripples (3 gentle undulating ridges: tight in back -> bold in front!)
+            static constexpr float ripDepth[3] = {0.28f, 0.62f, 1.05f};
+            static constexpr float ripFreq[3] = {1.85f, 1.35f, 0.95f};
+            static constexpr float ripPhase[3] = {0.7f, 2.5f, 4.1f};
+            for (int r = 0; r < 3; ++r) {
+                for (int ci = 2; ci < 158; ++ci) {
+                    const float x = float(ci * 2 + 1);
+                    const float nx = x * (1.0f / float(W));
+                    const float baseY = float(midY[ci]) + (float(frontY[ci] - midY[ci]) * ripDepth[r]);
+                    const int ry = int(baseY + fastSin(nx * 6.2831853f * ripFreq[r] + ripPhase[r]) * (1.2f + float(r) * 0.45f) + 0.5f);
+                    if (ry < 208 || ry >= H - 2) continue;
+                    // Organic broken watercolor stroke (softly fades in/out so it looks hand-painted, never mechanical stripes!)
+                    const float env = 0.5f + 0.5f * fastSin(nx * 6.2831853f * (2.2f + float(r) * 0.5f) + float(r) * 1.9f);
+                    if (env < 0.36f) continue;
+                    const unsigned aHi = (r == 2) ? 3u : 2u;
+                    const unsigned aSh = (r == 2) ? 2u : 2u;
+                    const uint32_t hiP = rippleHi * aHi + 0x01004008u;
+                    const uint32_t shP = rippleSh * aSh + 0x01004008u;
+                    const int x0 = ci * 2;
+                    for (int k = 0; k < 2; ++k) {
+                        uint16_t &topPx = dst[ry * W + x0 + k];
+                        const uint32_t r1 = ((hiP + packRgb565(topPx) * (16u - aHi)) >> 4) & 0x07E0F81Fu;
+                        topPx = uint16_t(r1 | (r1 >> 16));
+                        uint16_t &botPx = dst[(ry + 1) * W + x0 + k];
+                        const uint32_t r2 = ((shP + packRgb565(botPx) * (16u - aSh)) >> 4) & 0x07E0F81Fu;
+                        botPx = uint16_t(r2 | (r2 >> 16));
+                    }
+                }
             }
         }
     };
@@ -5084,6 +5294,33 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     const int fgSandPy = int(parallaxY * -5.0f);
     const int ultraFgPx = int(parallaxX * -13.0f);
     const int ultraFgPy = int(parallaxY * -8.5f);
+    // v33.0 Continuous depth-interpolated sand-plane parallax + grounded 3D sand contact shadow / nestled sand lip!
+    const auto sandPxAt = [&](float gY) -> int {
+        const float t = clampf((gY - 204.0f) / 30.0f, 0.0f, 1.0f);
+        return int(float(midBackPx) + (float(fgSandPx) - float(midBackPx)) * t);
+    };
+    const auto sandPyAt = [&](float gY) -> int {
+        const float t = clampf((gY - 204.0f) / 30.0f, 0.0f, 1.0f);
+        return int(float(midBackPy) + (float(fgSandPy) - float(midBackPy)) * t);
+    };
+    const auto drawSandContact = [&](int cx, int groundY, int rx, float liftPx) {
+        const float liftF = clampf(liftPx / 46.0f, 0.0f, 1.0f);
+        if (liftF > 0.90f) return;
+        const int gy = std::max(194, std::min(H - 2, groundY));
+        const int shRx = std::max(4, int(float(rx) * (1.0f - liftF * 0.42f)));
+        const int shRy = std::max(2, int(3.0f - liftF * 1.4f));
+        const unsigned aOut = static_cast<unsigned>(clampf((1.0f - liftF) * (night > 0.45f ? 5.0f : 6.0f), 1.0f, 6.0f));
+        const unsigned aIn  = static_cast<unsigned>(clampf((1.0f - liftF) * (night > 0.45f ? 7.0f : 8.5f), 1.0f, 9.0f));
+        const uint16_t shCol = applyTint(night > 0.45f ? rgb(22, 38, 68) : rgb(142, 114, 78), pRed, pGreen, pBlue);
+        blendEllipse(p, cx, gy, shRx, shRy, shCol, aOut);
+        blendEllipse(p, cx, gy, std::max(3, shRx * 2 / 3), std::max(1, shRy - 1), shCol, aIn);
+    };
+    const auto drawSandLipOver = [&](int cx, int groundY, int rx, float liftPx) {
+        if (liftPx > 3.5f) return;
+        const int gy = std::max(196, std::min(H - 2, groundY));
+        const uint16_t lipCol = applyTint(night > 0.45f ? rgb(82, 102, 134) : rgb(244, 224, 178), pRed, pGreen, pBlue);
+        blendEllipse(p, cx, gy + 1, std::max(4, rx), 2, lipCol, 6u);
+    };
     const float sunPhase3D = clockMin >= 0 ? clampf((float(clockMin) - 360.0f) / 780.0f, 0.0f, 1.0f) : 0.45f;
     const float sunSlant3D = (0.5f - sunPhase3D) * 56.0f + slosh * 0.42f + sloshVelocity * 0.08f;
     const float lightDirX3D = night > 0.50f
@@ -5609,11 +5846,17 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     }
     drawMarineSnowLayer(1);
 
-    // Slender background ribbon kelp (crayon sprite with smooth wave bending + dissolved-food nourish + windy breeze!).
+    // Slender background ribbon kelp (grounded on 3D back sand ridge with continuous sand parallax & contact shadow!).
     const float windyGust = (liveWeather == WeatherKind::Windy && !quiet) ? sinf(ambientTime * 2.5f) * 7.5f : 0.0f;
     for (unsigned plant = 0; plant < sizeof(WaterPlants) / sizeof(WaterPlants[0]); ++plant) {
-        const int rootX = waterPlantX[plant] + midBackPx;
-        const int rootY = int(waterPlantY[plant]) + midBackPy;
+        const float minSandWp = sandBackHorizonY(float(waterPlantX[plant])) + 4.0f;
+        const float wpGroundY = std::max(minSandWp, waterPlantY[plant]);
+        const float wpLift = std::max(0.0f, wpGroundY - waterPlantY[plant]);
+        const int wpPx = sandPxAt(wpGroundY);
+        const int wpPy = sandPyAt(wpGroundY);
+        const int rootX = waterPlantX[plant] + wpPx;
+        const int rootY = int(waterPlantY[plant] + 0.5f) + wpPy;
+        drawSandContact(rootX, int(wpGroundY + 0.5f) + wpPy + 2, 12, wpLift);
         const float stirDist = fabsf(stirX - rootX);
         const float localStir = (stirEnergy > 0.08f && stirDist < 60.0f)
             ? clampf(stirVx * 0.16f * stirEnergy * (1.0f - stirDist / 60.0f), -12.0f, 12.0f) : 0.0f;
@@ -5624,15 +5867,18 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         drawHotOrProp(3, prop_sprites::waterweed, rootX, rootY + 4,
                       pRed, pGreen, pBlue, plant == 1,
                       swayTip, 3.6f + plantNourish[plant] * 2.4f + (liveWeather == WeatherKind::Windy ? 2.2f : 0.0f), 3.8f, phase);
+        drawSandLipOver(rootX, rootY + 3, 10, wpLift);
     }
     // Minimalist Desk Big Clock / Bedside Night Clock floats softly in water BEHIND foreground fish!
     if (pureViewMode == PureViewMode::BigClock) {
         drawBigDeskClock(p, *this, night);
     }
-    // v8.0 Four Themes' Exclusive Hand-Painted Miniature Landmarks on the mid-background sand ridge (x=124)!
+    // v8.0 Four Themes' Exclusive Hand-Painted Miniature Landmarks nestled firmly on the midground sand slope (x=124)!
     {
-        const int lmX = 124 + midBackPx;
-        const int lmBotY = 213 + midBackPy;
+        const float lmGroundY = sandMidSlopeY(124.0f) + 1.0f;
+        const int lmX = 124 + sandPxAt(lmGroundY);
+        const int lmBotY = int(lmGroundY + 0.5f) + sandPyAt(lmGroundY);
+        drawSandContact(lmX, lmBotY, 13, 0.0f);
         if (tankTheme == TankTheme::Sakura) {
             // Miniature mossy Japanese stone lantern (toro) with seamless watercolor warm honey-gold glow!
             const float lanPulse = 0.78f + 0.22f * fastSin(ambientTime * 2.6f);
@@ -5656,28 +5902,36 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const float cSway = fastSin(ambientTime * 1.4f) * 1.6f + tiltX * 2.5f;
             drawV4SpriteAnchored(p, v4_sprites::theme_coral, lmX, lmBotY, false, pRed, pGreen, pBlue, cSway, 0.5f, ambientTime * 2.0f);
         }
+        drawSandLipOver(lmX, lmBotY - 1, 11, 0.0f);
     }
-    // Cozy hand-drawn cobblestone cave with knock wobble (back sand ridge y=214, behind foreground seabed & clam!).
+    // Cozy hand-drawn cobblestone cave with knock wobble, continuous depth parallax & grounded sand contact!
     const int knockShift = caveKnockBounce > 0.01f ? int(sinf(caveKnockBounce * 18.8f) * 2.5f * caveKnockBounce) : 0;
-    const int caveDrawY = caveY + midBackPy;
-    drawHotOrProp(0, prop_sprites::cave, caveX + midBackPx + knockShift, caveDrawY + 25, pRed, pGreen, pBlue);
+    const float caveMinBase = sandMidSlopeY(float(caveX)) + 1.0f;
+    const float caveBaseY = std::max(caveMinBase, float(caveY + 25));
+    const float caveLift = std::max(0.0f, caveBaseY - float(caveY + 25));
+    const int cavePx = sandPxAt(caveBaseY);
+    const int cavePy = sandPyAt(caveBaseY);
+    const int caveDrawY = caveY + cavePy;
+    drawSandContact(caveX + cavePx + knockShift, int(caveBaseY + 0.5f) + cavePy - 2, 34, caveLift);
+    drawHotOrProp(0, prop_sprites::cave, caveX + cavePx + knockShift, caveDrawY + 25, pRed, pGreen, pBlue);
+    drawSandLipOver(caveX + cavePx + knockShift, caveDrawY + 23, 30, caveLift);
     // v8.0 / v29.8 Cold-Weather Cozy Warm Hearth Glow softly shining inside the Stone Cave archway (seamless watercolor falloff!)
     if (isColdWeatherActive()) {
         const float hFlick = 0.82f + 0.18f * fastSin(ambientTime * 4.8f);
-        const int hx = caveX + midBackPx + knockShift + 1;
+        const int hx = caveX + cavePx + knockShift + 1;
         const int hy = caveDrawY + 12;
         drawRadialWatercolorGlow(p, hx, hy, 18, 13, rgb(255, 168, 74), (night > 0.35f ? 9.5f : 6.2f) * hFlick);
         drawRadialWatercolorGlow(p, hx, hy + 2, 7, 5, rgb(255, 240, 174), (night > 0.35f ? 11.5f : 7.8f) * hFlick);
     }
     // v8.0 Sakura Theme Exclusive: Blossoming Sakura Branch arching gracefully over the Stone Cave crown!
     if (tankTheme == TankTheme::Sakura) {
-        const int bx = clampf(float(caveX + midBackPx + knockShift + 14), 26.0f, float(W - 22));
+        const int bx = clampf(float(caveX + cavePx + knockShift + 14), 26.0f, float(W - 22));
         const int by = caveDrawY - 17 + int(fastSin(ambientTime * 1.3f) * 1.2f);
         drawV4Sprite(p, v4_sprites::theme_sakura_branch, bx, by, false, pRed, pGreen, pBlue);
     }
     // v9.0 Snowy Outdoor Weather: Soft hand-painted crayon snow cap draped over the Stone Cave crown!
     if (liveWeather == WeatherKind::Snow) {
-        const int scx = caveX + midBackPx + knockShift;
+        const int scx = caveX + cavePx + knockShift;
         const int scy = caveDrawY - 15;
         const uint16_t snowInk = night > 0.45f ? rgb(56, 78, 114) : rgb(84, 114, 152);
         const uint16_t snowSh = night > 0.45f ? rgb(148, 178, 214) : rgb(206, 228, 246);
@@ -5700,7 +5954,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         fish[cavePeekFishIdx].species == cavePeekSpecies) {
         const float rem = cavePeekUntil - time;
         const float out = rem > 2.4f ? (2.8f - rem) / 0.4f : rem < 0.45f ? rem / 0.45f : 1.0f;
-        const int px = caveX + midBackPx - 1 - int(clampf(out, 0.0f, 1.0f) * 8.0f);
+        const int px = caveX + cavePx - 1 - int(clampf(out, 0.0f, 1.0f) * 8.0f);
         const int py = caveDrawY + 8 + int(sinf(time * 3.4f) * 1.5f);
         const auto *fc = fishCacheReady ? &fishCache[cavePeekSpecies] : nullptr;
         drawFish(p, cavePeekSpecies, px, py, -1, 0.86f, time * 2.5f,
@@ -5805,272 +6059,35 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     }
     // Interactive mid-foreground wonders (Nighttime Peeking Mermaid, Drift Bottle & rising Charm!).
     drawMidgroundWonder(p, night, fRed, fGreen, fBlue);
-    // Foreground crayon shelter clumps drawn after mid-depth fish for real natural occlusion.
-    const int grassOrder[GrassCount] = {
-        Grass[0].root + int(grassY[0] - Grass[0].restY) < Grass[1].root + int(grassY[1] - Grass[1].restY) ? 0 : 1,
-        Grass[0].root + int(grassY[0] - Grass[0].restY) < Grass[1].root + int(grassY[1] - Grass[1].restY) ? 1 : 0,
-    };
-    for (int order = 0; order < GrassCount; ++order) {
-        const int i = grassOrder[order];
-        const auto &patch = Grass[i];
-        const int patchX = grassX[i] + fgGrassPx;
-        const int root = patch.root + int(grassY[i] - patch.restY) + fgGrassPy;
-        const float stirDist = fabsf(stirX - grassX[i]);
-        const float localStir = (stirEnergy > 0.08f && stirDist < 65.0f)
-            ? clampf(stirVx * 0.12f * stirEnergy * (1.0f - stirDist / 65.0f), -8.0f, 8.0f) : 0.0f;
-        const float swayTip = tiltX * (i ? 9.0f : 7.0f) + slosh * 0.14f + localStir + grassFishBrush[i] + windyGust * 0.55f;
-        const float phase = ambientTime * (i ? .82f : 1.02f) + i * 1.9f;
-        const int trimSink = plantEco[i].growth < 0.28f ? 3 : 0;
-        drawHotOrProp(i ? 2 : 1, i ? prop_sprites::grass_right : prop_sprites::grass_left,
-                      patchX, root + (i ? 6 : 5) + trimSink, pRed, pGreen, pBlue, false,
-                      swayTip, 2.0f, 2.4f, phase);
-        // v15.0/v17.0 Plump Crayon Seagrass Leaf Sprouts & Luminous Underwater Blossom!
-        {
-            const auto &pe = plantEco[i];
-            const float sproutF = clampf((pe.growth - 0.52f) / 0.48f, 0.0f, 1.0f);
-            const uint16_t ink = applyTint(rgb(56, 74, 92), pRed, pGreen, pBlue);
-            const uint16_t leafDark = applyTint(rgb(102, 172, 106), pRed, pGreen, pBlue);
-            const uint16_t leafCol = applyTint(rgb(142, 208, 124), pRed, pGreen, pBlue);
-            const uint16_t tipCol = applyTint(rgb(198, 238, 154), pRed, pGreen, pBlue);
-            const uint16_t dewHi = applyTint(rgb(242, 255, 226), pRed, pGreen, pBlue);
-            if (sproutF > 0.08f) {
-                const int spH = std::max(5, int(sproutF * 13.0f + 0.5f));
-                const int baseTopY = root - (i ? 50 : 41);
-                const int offs[3] = {i ? -9 : -11, i ? 1 : -1, i ? 9 : 10};
-                const float curls[3] = {-3.8f, 1.2f, 3.8f};
-                for (int s = 0; s < 3; ++s) {
-                    const int hSub = s == 1 ? spH : std::max(4, (spH * 3) / 4);
-                    const float bx = float(patchX + offs[s]) + swayTip * 0.58f;
-                    const float bend = swayTip * 0.25f + curls[s] + fastSin(phase + float(s) * 1.15f) * 2.0f;
-                    // Smoothly tapered curved crayon leaf emerging from the grass crown (no harsh bottom cutoff!)
-                    for (int pass = 0; pass < 2; ++pass) {
-                        for (int k = 1; k <= 5; ++k) {
-                            const float u = float(k) * 0.20f;
-                            const int lx = int(bx + bend * (u * u) + 0.5f);
-                            const int ly = std::max(38, baseTopY - int(float(hSub) * u + 0.5f));
-                            const int rx = (k <= 2) ? 2 : 1;
-                            const int ry = (k <= 3) ? 2 : 1;
-                            if (pass == 0) {
-                                ellipse(p, lx, ly, rx + 1, ry + 1, ink);
-                            } else {
-                                const uint16_t fc = (k <= 1) ? leafDark : (k >= 4 ? tipCol : leafCol);
-                                ellipse(p, lx, ly, rx, ry, fc);
-                            }
-                        }
-                    }
-                    // Blend base softly into grass crown without dark horizontal border
-                    ellipse(p, int(bx + 0.5f), baseTopY, 2, 2, leafDark);
-                    const int tipX = std::max(2, std::min(W - 3, int(bx + bend + 0.5f)));
-                    const int tipY = std::max(39, baseTopY - hSub);
-                    p[tipY * W + tipX] = dewHi;
+
+    // =========================================================================
+    // v33.0 LIVE FOREGROUND BEACH TERRACE PARALLAX + SEABED SURFACE DECALS
+    // =========================================================================
+    // When tilting the aquarium, subtly shift the foreground sunlit beach terrace lip with fgSandPx/Y
+    // so foreground sand visually glides in lockstep with props resting on it!
+    if (fgSandPx != 0 || fgSandPy != 0) {
+        const uint32_t fgCrestPack = packRgb565(night > 0.45f ? rgb(98, 126, 162) : rgb(255, 242, 200)) * 3u + 0x01004008u;
+        const uint32_t fgSandPack = packRgb565(night > 0.45f ? rgb(68, 90, 124) : rgb(248, 228, 178)) * 2u + 0x01004008u;
+        for (int ci = 0; ci < 160; ++ci) {
+            const int x0 = ci * 2;
+            const int ly = int(sandFrontLipY(float(x0 - fgSandPx)) + 0.5f) + fgSandPy;
+            if (ly >= 206 && ly < H) {
+                for (int k = 0; k < 2; ++k) {
+                    uint16_t &cp = p[ly * W + x0 + k];
+                    const uint32_t r = ((fgCrestPack + packRgb565(cp) * 13u) >> 4) & 0x07E0F81Fu;
+                    cp = uint16_t(r | (r >> 16));
                 }
             }
-            if (pe.bloomState > 0) {
-                float fx = 0, fy = 0;
-                plantTipPos(i, fx, fy);
-                const int cx = std::max(10, std::min(W - 10, int(fx + 0.5f) + fgGrassPx));
-                const int cy = std::max(38, std::min(H - 18, int(fy + 0.5f) + fgGrassPy));
-                const float pulse = 0.72f + 0.28f * fastSin(time * 3.8f + float(i) * 1.6f);
-                const uint16_t petalCol = tankTheme == TankTheme::Sakura ? rgb(255, 188, 214)
-                                        : tankTheme == TankTheme::Aurora ? rgb(174, 224, 255)
-                                        : tankTheme == TankTheme::Amber  ? rgb(255, 212, 146)
-                                        : rgb(255, 196, 174);
-                const uint16_t petalHi  = tankTheme == TankTheme::Aurora ? rgb(224, 248, 255) : rgb(255, 242, 232);
-                const uint16_t coreCol  = rgb(255, 232, 118);
-                const unsigned haloA = static_cast<unsigned>(clampf((4.5f + night * 5.0f) * pulse, 2.0f, 11.0f));
-                // Tiny plump emerald calyx cradling the bud/blossom on the crayon leaf tip
-                ellipse(p, cx - 2, cy + 4, 3, 2, ink);
-                ellipse(p, cx + 2, cy + 4, 3, 2, ink);
-                ellipse(p, cx - 2, cy + 4, 2, 1, leafCol);
-                ellipse(p, cx + 2, cy + 4, 2, 1, leafCol);
-                if (pe.bloomState == 1) {
-                    // Crayon teardrop bud gently glowing before opening
-                    blendEllipse(p, cx, cy, 8, 8, petalCol, haloA);
-                    ellipse(p, cx, cy, 4, 5, ink);
-                    ellipse(p, cx, cy, 3, 4, petalCol);
-                    if (cx - 1 >= 0 && cy - 1 >= 0) p[(cy - 1) * W + (cx - 1)] = petalHi;
-                } else {
-                    // Luminous 5-petal swaying underwater blossom!
-                    blendEllipse(p, cx, cy, 13, 12, petalCol, haloA);
-                    const float rot = fastSin(phase * 0.8f) * 0.22f;
-                    for (int k = 0; k < 5; ++k) {
-                        const float a = rot + float(k) * 1.256637f;
-                        const int px = cx + int(fastCos(a) * 4.4f);
-                        const int py = cy + int(fastSin(a) * 4.2f);
-                        ellipse(p, px, py, 3, 3, ink);
-                    }
-                    for (int k = 0; k < 5; ++k) {
-                        const float a = rot + float(k) * 1.256637f;
-                        const int px = cx + int(fastCos(a) * 4.4f);
-                        const int py = cy + int(fastSin(a) * 4.2f);
-                        ellipse(p, px, py, 2, 2, (k & 1) ? petalHi : petalCol);
-                    }
-                    ellipse(p, cx, cy, 3, 3, ink);
-                    ellipse(p, cx, cy, 2, 2, coreCol);
-                    if (cx - 1 >= 0 && cy - 1 >= 0) p[(cy - 1) * W + (cx - 1)] = rgb(255, 255, 244);
-                }
-            }
-            // v17.0 Ponyo-Style Crystal Dewdrop Bubble Egg cradled by two tender crayon leaves!
-            // (Single large translucent water-crystal orb with cute baby-fish embryo inside — zero Apple-Snail look!)
-            if (eggs.active && eggs.patch == uint8_t(i)) {
-                float ex = 0, ey = 0;
-                eggClusterPos(ex, ey);
-                const bool ready = eggs.progress >= 0.78f;
-                const bool jiggling = (time < eggs.jiggleUntil) || ready;
-                const float jigAmp = time < eggs.jiggleUntil ? 2.1f : (ready ? 1.1f : 0.0f);
-                const int jigX = jiggling ? int(fastSin(time * 20.0f) * jigAmp) : 0;
-                const int floatY = int(fastSin(time * 2.8f) * 1.1f);
-                const int cx = std::max(14, std::min(W - 14, int(ex + 0.5f) + fgGrassPx + jigX));
-                const int cy = std::max(44, std::min(H - 14, int(ey + 0.5f) + fgGrassPy + floatY));
-                const uint16_t spCol = applyTint(species[eggs.species].body, fRed, fGreen, fBlue);
-                const uint16_t auraCol = tankTheme == TankTheme::Aurora ? rgb(174, 232, 255)
-                                       : tankTheme == TankTheme::Sakura ? rgb(255, 214, 230)
-                                       : rgb(255, 244, 206);
-                const uint16_t aquaGlass = rgb(198, 244, 254);
-                const uint16_t rimIce = ready ? ((int(time * 5.0f) & 1) ? rgb(255, 224, 244) : rgb(206, 254, 240))
-                                              : rgb(228, 252, 255);
-                const uint16_t hiCol = rgb(255, 255, 255);
-                const float pulse = 0.72f + 0.28f * fastSin(time * 4.0f);
-                // Soft dreamy warm glow behind the crystal orb
-                blendEllipse(p, cx, cy, 13, 12, auraCol,
-                             static_cast<unsigned>(clampf((4.5f + night * 4.8f) * pulse, 2.0f, 10.0f)));
-                // Two plump curved crayon cradle leaves hugging the bottom-left & bottom-right of the dewdrop!
-                ellipse(p, cx - 5, cy + 5, 5, 3, ink);
-                ellipse(p, cx + 5, cy + 5, 5, 3, ink);
-                ellipse(p, cx - 5, cy + 5, 4, 2, leafCol);
-                ellipse(p, cx + 5, cy + 5, 4, 2, leafCol);
-                ellipse(p, cx - 6, cy + 4, 2, 1, tipCol);
-                ellipse(p, cx + 6, cy + 4, 2, 1, tipCol);
-                // Large translucent Aqua-Crystal Dewdrop Orb (r=7px, airy glass feel!)
-                blendEllipse(p, cx, cy, 8, 8, ink, 7u);          // soft delicate crayon outline
-                blendEllipse(p, cx, cy, 7, 7, aquaGlass, 9u);    // translucent icy-aqua water gel
-                blendEllipse(p, cx, cy - 1, 6, 6, rimIce, 5u);   // luminous upper meniscus refraction
-                if (eggs.progress < 0.38f) {
-                    // Early stage: dreamy warm peach-gold pulsing starlight heart-core inside crystal orb!
-                    const int hr = pulse > 0.86f ? 3 : 2;
-                    blendEllipse(p, cx, cy + 1, hr + 2, hr + 1, rgb(255, 228, 174), 9u);
-                    ellipse(p, cx, cy + 1, hr, hr, spCol);
-                    if (cx >= 1 && cy >= 1) p[(cy) * W + (cx - 1)] = hiCol;
-                } else {
-                    // Mid/Late stage: adorable curled mini baby-fish embryo floating inside the crystal bubble!
-                    const int glance = int(roundf(fastSin(time * 2.2f) * 0.7f));
-                    const int tailWag = int(roundf(fastSin(time * (ready ? 14.0f : 6.5f)) * 1.1f));
-                    // Tiny wiggling tail fin curling to the right
-                    ellipse(p, cx + 4, cy + 1 + tailWag, 2, 2, ink);
-                    ellipse(p, cx + 4, cy + 1 + tailWag, 1, 1, spCol);
-                    // Plump chubby pastel baby-fish head/body
-                    ellipse(p, cx - 1, cy + 1, 4, 3, ink);
-                    ellipse(p, cx - 1, cy + 1, 3, 2, spCol);
-                    // Soft creamy baby belly highlight
-                    blendEllipse(p, cx - 1, cy + 2, 2, 1, rgb(255, 246, 224), 10u);
-                    // TWO crisp cute glossy black kawaii eyes + rosy pink cheek!
-                    const int e1x = cx - 2 + glance, e2x = cx + glance, eyP = cy;
-                    if (eyP >= 0 && eyP < H) {
-                        if (e1x >= 0 && e1x < W) p[eyP * W + e1x] = ink;
-                        if (e2x >= 0 && e2x < W) p[eyP * W + e2x] = ink;
-                        if (eyP + 1 < H && e1x - 1 >= 0 && e1x - 1 < W) {
-                            p[(eyP + 1) * W + (e1x - 1)] = rgb(255, 168, 184); // tiny pink cheek!
-                        }
-                    }
-                }
-                // Crisp curved white glass specular arc on upper-left of the dewdrop!
-                const int spPts[4][2] = {{-4, -3}, {-3, -4}, {-2, -5}, {-4, -1}};
-                for (int k = 0; k < 4; ++k) {
-                    const int sx = cx + spPts[k][0], sy = cy + spPts[k][1];
-                    if (sx >= 0 && sx < W && sy >= 0 && sy < H) p[sy * W + sx] = hiCol;
-                }
-                // One dainty companion mini shimmer dewdot bobbing gently at upper-right!
-                const int dx2 = cx + 8;
-                const int dy2 = cy - 5 + int(fastSin(time * 3.6f + 1.2f) * 1.4f);
-                if (dx2 < W - 3 && dy2 >= 36) {
-                    blendEllipse(p, dx2, dy2, 3, 3, ink, 6u);
-                    blendEllipse(p, dx2, dy2, 2, 2, aquaGlass, 10u);
-                    p[(dy2 - 1) * W + (dx2 - 1)] = hiCol;
-                }
-            }
-        }
-        // Soft bioluminescent bud glow in twilight / quiet mode.
-        if (night > 0.15f) {
-            const float pulse = 0.65f + 0.35f * sinf(ambientTime * 1.5f + i * 2.1f);
-            const unsigned glowA = static_cast<unsigned>(clampf(night * pulse * 9.0f, 0.0f, 9.0f));
-            if (i == 1) {
-                // Align with the 3 luminous pearl buds on grass-right (56x68).
-                const int buds[3][2] = {{-11, -24}, {1, -38}, {11, -33}};
-                for (const auto &b : buds) {
-                    blendEllipse(p, patchX + b[0], root + 6 + b[1], 6, 6, rgb(252, 245, 184), glowA);
-                }
-            } else {
-                // Align with the 3 cozy pink buds on grass-left (66x52).
-                const int buds[3][2] = {{-12, -19}, {-2, -31}, {13, -20}};
-                for (const auto &b : buds) {
-                    blendEllipse(p, patchX + b[0], root + 5 + b[1], 5, 5, rgb(255, 214, 198), glowA);
+            const int yStart = std::max(210, ly + 1);
+            for (int y = yStart; y < H; y += 2) {
+                for (int k = 0; k < 2; ++k) {
+                    uint16_t &sp = p[y * W + x0 + k];
+                    const uint32_t r = ((fgSandPack + packRgb565(sp) * 14u) >> 4) & 0x07E0F81Fu;
+                    sp = uint16_t(r | (r >> 16));
                 }
             }
         }
     }
-    // Classic adorable front-facing peering faces & floating badges for fish hiding/peeking in seagrass!
-    for (int i = 0; i < activeFishCount; ++i) {
-        const auto &f = fish[i];
-        if (f.grassPatch < 0) continue;
-        const auto &patch = Grass[f.grassPatch];
-        const int patchX = grassX[f.grassPatch] + fgGrassPx;
-        if (f.activity == FishActivity::PeekGrass) {
-            if (f.peekFront) {
-                // Restored fan-favorite: plump front-facing fish face peeking straight out through the seagrass leaves!
-                const int fx = patchX + (f.grassSlot ? 6 : -5) + int(sinf(time * 2.4f + f.phase) * 1.5f);
-                const int fy = int(grassY[f.grassPatch]) + fgGrassPy - 11 + int(sinf(time * 3.8f + f.phase) * 1.8f);
-                const auto &sp = species[f.species];
-                const uint16_t ink = applyTint(rgb(39, 47, 78), fRed, fGreen, fBlue);
-                const uint16_t bodyCol = applyTint(sp.body, fRed, fGreen, fBlue);
-                const uint16_t finCol = applyTint(sp.fins, fRed, fGreen, fBlue);
-                const uint16_t cheekCol = applyTint(rgb(255, 166, 174), fRed, fGreen, fBlue);
-                const uint16_t whiteCol = applyTint(rgb(255, 253, 244), fRed, fGreen, fBlue);
-                const int finWig = int(sinf(time * 7.0f + f.phase) * 1.5f);
-                // Tiny peeking side finlets
-                ellipse(p, fx - 10, fy + 1 + finWig, 3, 2, ink);
-                ellipse(p, fx - 10, fy + 1 + finWig, 2, 1, finCol);
-                ellipse(p, fx + 10, fy + 1 - finWig, 3, 2, ink);
-                ellipse(p, fx + 10, fy + 1 - finWig, 2, 1, finCol);
-                // Plump round front-facing crayon head
-                ellipse(p, fx, fy, 9, 7, ink);
-                ellipse(p, fx, fy, 8, 6, bodyCol);
-                blendEllipse(p, fx, fy - 3, 5, 2, whiteCol, 4);
-                // Two big curious front-facing eyes peering right at you (with natural blinking & subtle glance)!
-                const bool blinking = fmodf(time + f.phase * 0.21f, 3.6f) > 3.40f;
-                const int glance = int(roundf(sinf(time * 1.1f + f.phase) * 0.85f));
-                for (const int eo : {-4, 4}) {
-                    if (blinking) {
-                        rect(p, fx + eo - 2, fy - 1, 5, 1, ink);
-                    } else {
-                        ellipse(p, fx + eo, fy - 1, 3, 3, whiteCol);
-                        ellipse(p, fx + eo + glance, fy - 1, 2, 2, ink);
-                        const int hx = fx + eo + glance - 1, hy = fy - 2;
-                        if (hx >= 0 && hx < W && hy >= 0 && hy < H) p[hy * W + hx] = whiteCol;
-                    }
-                }
-                // Rosy cheeks + cute tiny curious 'o' mouth!
-                if (fy + 2 < H) {
-                    if (fx - 6 >= 0) blendPixel(p[(fy + 2) * W + (fx - 6)], cheekCol, 12);
-                    if (fx + 6 < W) blendPixel(p[(fy + 2) * W + (fx + 6)], cheekCol, 12);
-                    if (fx >= 1 && fx < W - 1) p[(fy + 2) * W + fx] = ink;
-                }
-                drawQuestionMark(p, fx, std::max(12, fy - 14));
-            } else if (fabsf(f.x - patchX) >= 8) {
-                const int qx = int(f.x) + patch.exitDirection * 13;
-                const int qy = std::max(12, int(f.y) - 21 + int(sinf(time * 3.1f + f.phase) * 1.5f));
-                drawQuestionMark(p, qx, qy);
-            }
-        } else if (f.activity == FishActivity::HiddenGrass && !f.hiding && quiet) {
-            const float cycle = fmodf(time * 0.48f + i * 0.41f, 1.0f);
-            const int zx = patchX + (f.grassSlot ? 8 : -8) + int(sinf(cycle * 6.283f) * 2.5f);
-            const int zy = int(grassY[f.grassPatch]) + fgGrassPy - 24 - int(cycle * 14.0f);
-            const unsigned alpha = static_cast<unsigned>(clampf((1.0f - cycle) * 18.0f, 0.0f, 14.0f));
-            drawSleepZ(p, zx, zy, cycle > 0.5f, alpha, night);
-        }
-    }
-    // =========================================================================
-    // SEABED SAND-FLOOR SURFACE DECALS (strictly ON sand BEFORE all seabed props & critters!)
-    // =========================================================================
     // (1) Snowy weather frosted cream snow tufts along seafloor sand ridges
     if (liveWeather == WeatherKind::Snow) {
         const uint16_t snowHi = night > 0.45f ? rgb(194, 220, 244) : rgb(250, 254, 255);
@@ -6087,13 +6104,14 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                              : tankTheme == TankTheme::Sakura ? rgb(255, 238, 242) : rgb(255, 250, 214);
         const uint32_t caPack = packRgb565(caCol) * caA + 0x01004008u;
         const float waveT = ambientTime * 1.45f + sloshVelocity * 0.008f;
-        for (int cy = 204; cy <= 234; cy += 3) {
-            const int ry = cy + fgSandPy;
+        for (int cy = 206; cy <= 234; cy += 3) {
+            const int ry = cy + sandPyAt(float(cy));
             if (ry < 200 || ry >= H) continue;
             uint16_t *row = p + ry * W;
-            const float rowPh = float(cy - 204) * 0.24f + pitchSlosh * 0.03f;
+            const float rowPh = float(cy - 206) * 0.24f + pitchSlosh * 0.03f;
+            const int rowPx = sandPxAt(float(cy));
             for (int k = 0; k < 3; ++k) {
-                const float baseX = 56.0f + float(k) * 98.0f + float(fgSandPx) + fastSin(waveT + rowPh + float(k) * 2.1f) * 22.0f + slosh * 0.85f;
+                const float baseX = 56.0f + float(k) * 98.0f + float(rowPx) + fastSin(waveT + rowPh + float(k) * 2.1f) * 22.0f + slosh * 0.85f;
                 const int halfW = 11 + int(fastCos(waveT * 0.85f + float(k) * 1.7f - rowPh) * 5.0f);
                 const int x0 = std::max(10, int(baseX) - halfW);
                 const int x1 = std::min(W - 11, int(baseX) + halfW);
@@ -6111,8 +6129,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const float wave = 0.5f + 0.5f * fastSin(ambientTime * (0.95f + float(s % 3) * 0.28f) + float(s) * 1.47f);
             const float glow = wave * wave * nFade * (fullMoonBoost ? 1.18f : 1.0f);
             if (glow < 0.14f) continue;
-            const int sx = starSandX[s] + fgSandPx;
-            const int sy = starSandY[s] + fgSandPy;
+            const int sx = starSandX[s] + sandPxAt(float(starSandY[s]));
+            const int sy = starSandY[s] + sandPyAt(float(starSandY[s]));
             if (sx < 4 || sx >= W - 4 || sy < 204 || sy >= H - 2) continue;
             const bool aqua = (s & 1) == 0;
             const uint16_t haloCol = aqua ? rgb(144, 232, 252) : rgb(255, 226, 152);
@@ -6131,8 +6149,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             if (!bs.active) continue;
             const float fade = clampf(1.0f - bs.age / 1.55f, 0.0f, 1.0f);
             const float grow = 1.0f + bs.age * 0.45f;
-            const int bx = int(bs.x + 0.5f) + fgSandPx;
-            const int by = int(bs.y + 0.5f) + fgSandPy;
+            const int bx = int(bs.x + 0.5f) + sandPxAt(bs.y);
+            const int by = int(bs.y + 0.5f) + sandPyAt(bs.y);
             const int rx = std::max(3, int(bs.r * grow));
             const int ry = std::max(2, int(bs.r * 0.36f * grow));
             const unsigned aOut = std::max(1u, static_cast<unsigned>(fade * 8.5f));
@@ -6143,58 +6161,65 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     }
     // (5) Giant Pearl Clam warm luminous sand light pool spilled strictly on the sand floor under all props!
     if (propEnabled(PropClam) && clamGlowing) {
-        const float liftFrac = clampf((ClamDefaultY - clamY) / 90.0f, 0.0f, 1.0f);
-        if (liftFrac < 0.35f) {
-            const int cx = int(clamX + 0.5f) + fgSandPx;
-            const int poolY = int(ClamDefaultY) + 1 + fgSandPy;
-            const float poolPeak = clampf(clamGlowStrength * (5.2f + night * 2.8f), 2.2f, 7.8f);
+        const float clamMinY = sandMidSlopeY(clamX) + 2.0f;
+        const float clamGroundY = std::max(clamMinY, clamY);
+        const float liftFrac = clampf((clamGroundY - clamY) / 56.0f, 0.0f, 1.0f);
+        if (liftFrac < 0.55f) {
+            const int cx = int(clamX + 0.5f) + sandPxAt(clamGroundY);
+            const int poolY = int(clamGroundY + 0.5f) + 1 + sandPyAt(clamGroundY);
+            const float poolPeak = clampf(clamGlowStrength * (1.0f - liftFrac) * (5.2f + night * 2.8f), 2.0f, 7.8f);
             drawRadialWatercolorGlow(p, cx, poolY, 44, 11, clamLightCol, poolPeak);
         }
     }
 
     // =========================================================================
-    // v29.3 DYNAMIC Y-SORTED SEABED FLOOR LAYER (true back-to-front sand perspective + dragged item on top!)
+    // v33.0 UNIFIED DYNAMIC Y-SORTED 3D SEABED LAYER (Grass Clumps + All Props & Critters!)
+    // True back-to-front depth occlusion, continuous sand-plane parallax, & grounded contact shadows!
     // =========================================================================
     const float zeroGLift = snowglobeLift();
     {
         enum class SeabedKind : uint8_t {
-            Anemone, Clam, Chest, Eel, Treasure, Charm, Pearl, SpareShell, Hermit, FloorSnail, AirStone, Crab
+            Grass, Anemone, Clam, Chest, Eel, Treasure, Charm, Pearl, SpareShell, Hermit, FloorSnail, AirStone, Crab
         };
         struct SeabedItem {
             SeabedKind kind;
             uint8_t idx;
             int sortKey;
         };
-        SeabedItem items[20]{};
+        SeabedItem items[24]{};
         int itemCount = 0;
         const auto pushSeabed = [&](SeabedKind k, uint8_t idx, int groundY, int tie, bool liftedTop) {
-            if (itemCount >= 20) return;
-            items[itemCount++] = {k, idx, groundY * 16 + tie + (liftedTop ? 20000 : 0)};
+            if (itemCount >= 24) return;
+            items[itemCount++] = {k, idx, groundY * 24 + tie + (liftedTop ? 30000 : 0)};
         };
-        if (propEnabled(PropAnemone)) pushSeabed(SeabedKind::Anemone, 0, int(anemoneY + 0.5f) + 4, 0, anemoneDragged);
-        if (propEnabled(PropClam))    pushSeabed(SeabedKind::Clam, 0, int(clamY + 0.5f), 1, clamDragged);
-        if (propEnabled(PropChest))   pushSeabed(SeabedKind::Chest, 0, int(chestY + 0.5f), 2, chestDragged);
+        for (int gi = 0; gi < GrassCount; ++gi) {
+            const int gRoot = Grass[gi].root + int(grassY[gi] - Grass[gi].restY);
+            pushSeabed(SeabedKind::Grass, uint8_t(gi), gRoot, gi, draggedGrass == gi);
+        }
+        if (propEnabled(PropAnemone)) pushSeabed(SeabedKind::Anemone, 0, int(anemoneY + 0.5f) + 4, 2, anemoneDragged);
+        if (propEnabled(PropClam))    pushSeabed(SeabedKind::Clam, 0, int(clamY + 0.5f), 3, clamDragged);
+        if (propEnabled(PropChest))   pushSeabed(SeabedKind::Chest, 0, int(chestY + 0.5f), 4, chestDragged);
         if (propEnabled(PropEels)) {
             for (int ei = 0; ei < GardenEelCount; ++ei) {
-                pushSeabed(SeabedKind::Eel, uint8_t(ei), int(eels[ei].y + 0.5f), 3 + ei, false);
+                pushSeabed(SeabedKind::Eel, uint8_t(ei), int(eels[ei].y + 0.5f), 5 + ei, false);
             }
         }
-        if (treasure.active)          pushSeabed(SeabedKind::Treasure, 0, int(treasure.y + 0.5f), 6, false);
+        if (treasure.active)          pushSeabed(SeabedKind::Treasure, 0, int(treasure.y + 0.5f), 8, false);
         for (int ci = 0; ci < SeabedCharmCount; ++ci) {
             if (isCharmEquipped(uint8_t(ci))) {
-                pushSeabed(SeabedKind::Charm, uint8_t(ci), int(charms[ci].y + 0.5f) + 5, 7 + ci, draggedCharmIdx == ci);
+                pushSeabed(SeabedKind::Charm, uint8_t(ci), int(charms[ci].y + 0.5f) + 5, 9 + ci, draggedCharmIdx == ci);
             }
         }
-        if (pearl.active)             pushSeabed(SeabedKind::Pearl, 0, int(pearl.floorY + 0.5f) + 1, 11, false);
+        if (pearl.active)             pushSeabed(SeabedKind::Pearl, 0, int(pearl.floorY + 0.5f) + 1, 13, false);
         if (propEnabled(PropHermit) && hermit.spareActive) {
-            pushSeabed(SeabedKind::SpareShell, 0, int(hermit.spareY + 0.5f), 12, false);
+            pushSeabed(SeabedKind::SpareShell, 0, int(hermit.spareY + 0.5f), 14, false);
         }
-        if (propEnabled(PropHermit))  pushSeabed(SeabedKind::Hermit, 0, int(hermit.y + 0.5f), 13, false);
+        if (propEnabled(PropHermit))  pushSeabed(SeabedKind::Hermit, 0, int(hermit.y + 0.5f), 15, false);
         if (propEnabled(PropSnail) && snail.surface == 1 && !snail.falling && !snail.dragged) {
-            pushSeabed(SeabedKind::FloorSnail, 0, int(snail.y + 0.5f) + 5, 14, false);
+            pushSeabed(SeabedKind::FloorSnail, 0, int(snail.y + 0.5f) + 5, 16, false);
         }
-        if (propEnabled(PropAirStone)) pushSeabed(SeabedKind::AirStone, 0, int(airStoneY + 0.5f) + 3, 15, airStoneDragged);
-        if (propEnabled(PropCrab))    pushSeabed(SeabedKind::Crab, 0, int(crabY + 0.5f), 16, crabDragged);
+        if (propEnabled(PropAirStone)) pushSeabed(SeabedKind::AirStone, 0, int(airStoneY + 0.5f) + 3, 17, airStoneDragged);
+        if (propEnabled(PropCrab))    pushSeabed(SeabedKind::Crab, 0, int(crabY + 0.5f), 18, crabDragged);
         // Zero-allocation insertion sort back-to-front (smaller groundY in back -> larger groundY in front!)
         for (int a = 1; a < itemCount; ++a) {
             const SeabedItem key = items[a];
@@ -6208,9 +6233,253 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         for (int ii = 0; ii < itemCount; ++ii) {
             const auto &it = items[ii];
             switch (it.kind) {
+                case SeabedKind::Grass: {
+                    const int i = int(it.idx);
+                    const auto &patch = Grass[i];
+                    const float curRootF = grassY[i] + float(grassRootOffset(i));
+                    const float minSandRoot = sandMidSlopeY(float(grassX[i])) + 1.5f;
+                    const float groundRefY = std::max(minSandRoot, curRootF);
+                    const float liftPx = std::max(0.0f, groundRefY - curRootF);
+                    const int gPx = sandPxAt(groundRefY);
+                    const int gPy = sandPyAt(groundRefY);
+                    const int patchX = grassX[i] + gPx;
+                    const int root = int(curRootF + 0.5f) + gPy;
+                    const int shadowY = int(groundRefY + 0.5f) + gPy + (i ? 2 : 1);
+                    drawSandContact(patchX, shadowY, i ? 22 : 25, liftPx);
+                    const float stirDist = fabsf(stirX - grassX[i]);
+                    const float localStir = (stirEnergy > 0.08f && stirDist < 65.0f)
+                        ? clampf(stirVx * 0.12f * stirEnergy * (1.0f - stirDist / 65.0f), -8.0f, 8.0f) : 0.0f;
+                    const float swayTip = tiltX * (i ? 9.0f : 7.0f) + slosh * 0.14f + localStir + grassFishBrush[i] + windyGust * 0.55f;
+                    const float phase = ambientTime * (i ? .82f : 1.02f) + i * 1.9f;
+                    const int trimSink = plantEco[i].growth < 0.28f ? 3 : 0;
+                    drawHotOrProp(i ? 2 : 1, i ? prop_sprites::grass_right : prop_sprites::grass_left,
+                                  patchX, root + (i ? 6 : 5) + trimSink, pRed, pGreen, pBlue, false,
+                                  swayTip, 2.0f, 2.4f, phase);
+                    drawSandLipOver(patchX, root + (i ? 3 : 2), i ? 19 : 22, liftPx);
+                    // v15.0/v17.0 Plump Crayon Seagrass Leaf Sprouts & Luminous Underwater Blossom!
+                    {
+                        const auto &pe = plantEco[i];
+                        const float sproutF = clampf((pe.growth - 0.52f) / 0.48f, 0.0f, 1.0f);
+                        const uint16_t ink = applyTint(rgb(56, 74, 92), pRed, pGreen, pBlue);
+                        const uint16_t leafDark = applyTint(rgb(102, 172, 106), pRed, pGreen, pBlue);
+                        const uint16_t leafCol = applyTint(rgb(142, 208, 124), pRed, pGreen, pBlue);
+                        const uint16_t tipCol = applyTint(rgb(198, 238, 154), pRed, pGreen, pBlue);
+                        const uint16_t dewHi = applyTint(rgb(242, 255, 226), pRed, pGreen, pBlue);
+                        if (sproutF > 0.08f) {
+                            const int spH = std::max(5, int(sproutF * 13.0f + 0.5f));
+                            const int baseTopY = root - (i ? 50 : 41);
+                            const int offs[3] = {i ? -9 : -11, i ? 1 : -1, i ? 9 : 10};
+                            const float curls[3] = {-3.8f, 1.2f, 3.8f};
+                            for (int s = 0; s < 3; ++s) {
+                                const int hSub = s == 1 ? spH : std::max(4, (spH * 3) / 4);
+                                const float bx = float(patchX + offs[s]) + swayTip * 0.58f;
+                                const float bend = swayTip * 0.25f + curls[s] + fastSin(phase + float(s) * 1.15f) * 2.0f;
+                                for (int pass = 0; pass < 2; ++pass) {
+                                    for (int k = 1; k <= 5; ++k) {
+                                        const float u = float(k) * 0.20f;
+                                        const int lx = int(bx + bend * (u * u) + 0.5f);
+                                        const int ly = std::max(38, baseTopY - int(float(hSub) * u + 0.5f));
+                                        const int rx = (k <= 2) ? 2 : 1;
+                                        const int ry = (k <= 3) ? 2 : 1;
+                                        if (pass == 0) {
+                                            ellipse(p, lx, ly, rx + 1, ry + 1, ink);
+                                        } else {
+                                            const uint16_t fc = (k <= 1) ? leafDark : (k >= 4 ? tipCol : leafCol);
+                                            ellipse(p, lx, ly, rx, ry, fc);
+                                        }
+                                    }
+                                }
+                                ellipse(p, int(bx + 0.5f), baseTopY, 2, 2, leafDark);
+                                const int tipX = std::max(2, std::min(W - 3, int(bx + bend + 0.5f)));
+                                const int tipY = std::max(39, baseTopY - hSub);
+                                p[tipY * W + tipX] = dewHi;
+                            }
+                        }
+                        if (pe.bloomState > 0) {
+                            float fx = 0, fy = 0;
+                            plantTipPos(i, fx, fy);
+                            const int cx = std::max(10, std::min(W - 10, int(fx + 0.5f) + gPx));
+                            const int cy = std::max(38, std::min(H - 18, int(fy + 0.5f) + gPy));
+                            const float pulse = 0.72f + 0.28f * fastSin(time * 3.8f + float(i) * 1.6f);
+                            const uint16_t petalCol = tankTheme == TankTheme::Sakura ? rgb(255, 188, 214)
+                                                    : tankTheme == TankTheme::Aurora ? rgb(174, 224, 255)
+                                                    : tankTheme == TankTheme::Amber  ? rgb(255, 212, 146)
+                                                    : rgb(255, 196, 174);
+                            const uint16_t petalHi  = tankTheme == TankTheme::Aurora ? rgb(224, 248, 255) : rgb(255, 242, 232);
+                            const uint16_t coreCol  = rgb(255, 232, 118);
+                            const unsigned haloA = static_cast<unsigned>(clampf((4.5f + night * 5.0f) * pulse, 2.0f, 11.0f));
+                            ellipse(p, cx - 2, cy + 4, 3, 2, ink);
+                            ellipse(p, cx + 2, cy + 4, 3, 2, ink);
+                            ellipse(p, cx - 2, cy + 4, 2, 1, leafCol);
+                            ellipse(p, cx + 2, cy + 4, 2, 1, leafCol);
+                            if (pe.bloomState == 1) {
+                                blendEllipse(p, cx, cy, 8, 8, petalCol, haloA);
+                                ellipse(p, cx, cy, 4, 5, ink);
+                                ellipse(p, cx, cy, 3, 4, petalCol);
+                                if (cx - 1 >= 0 && cy - 1 >= 0) p[(cy - 1) * W + (cx - 1)] = petalHi;
+                            } else {
+                                blendEllipse(p, cx, cy, 13, 12, petalCol, haloA);
+                                const float rot = fastSin(phase * 0.8f) * 0.22f;
+                                for (int k = 0; k < 5; ++k) {
+                                    const float a = rot + float(k) * 1.256637f;
+                                    const int px = cx + int(fastCos(a) * 4.4f);
+                                    const int py = cy + int(fastSin(a) * 4.2f);
+                                    ellipse(p, px, py, 3, 3, ink);
+                                }
+                                for (int k = 0; k < 5; ++k) {
+                                    const float a = rot + float(k) * 1.256637f;
+                                    const int px = cx + int(fastCos(a) * 4.4f);
+                                    const int py = cy + int(fastSin(a) * 4.2f);
+                                    ellipse(p, px, py, 2, 2, (k & 1) ? petalHi : petalCol);
+                                }
+                                ellipse(p, cx, cy, 3, 3, ink);
+                                ellipse(p, cx, cy, 2, 2, coreCol);
+                                if (cx - 1 >= 0 && cy - 1 >= 0) p[(cy - 1) * W + (cx - 1)] = rgb(255, 255, 244);
+                            }
+                        }
+                        if (eggs.active && eggs.patch == uint8_t(i)) {
+                            float ex = 0, ey = 0;
+                            eggClusterPos(ex, ey);
+                            const bool ready = eggs.progress >= 0.78f;
+                            const bool jiggling = (time < eggs.jiggleUntil) || ready;
+                            const float jigAmp = time < eggs.jiggleUntil ? 2.1f : (ready ? 1.1f : 0.0f);
+                            const int jigX = jiggling ? int(fastSin(time * 20.0f) * jigAmp) : 0;
+                            const int floatY = int(fastSin(time * 2.8f) * 1.1f);
+                            const int cx = std::max(14, std::min(W - 14, int(ex + 0.5f) + gPx + jigX));
+                            const int cy = std::max(44, std::min(H - 14, int(ey + 0.5f) + gPy + floatY));
+                            const uint16_t spCol = applyTint(species[eggs.species].body, fRed, fGreen, fBlue);
+                            const uint16_t auraCol = tankTheme == TankTheme::Aurora ? rgb(174, 232, 255)
+                                                   : tankTheme == TankTheme::Sakura ? rgb(255, 214, 230)
+                                                   : rgb(255, 244, 206);
+                            const uint16_t aquaGlass = rgb(198, 244, 254);
+                            const uint16_t rimIce = ready ? ((int(time * 5.0f) & 1) ? rgb(255, 224, 244) : rgb(206, 254, 240))
+                                                          : rgb(228, 252, 255);
+                            const uint16_t hiCol = rgb(255, 255, 255);
+                            const float pulse = 0.72f + 0.28f * fastSin(time * 4.0f);
+                            blendEllipse(p, cx, cy, 13, 12, auraCol,
+                                         static_cast<unsigned>(clampf((4.5f + night * 4.8f) * pulse, 2.0f, 10.0f)));
+                            ellipse(p, cx - 5, cy + 5, 5, 3, ink);
+                            ellipse(p, cx + 5, cy + 5, 5, 3, ink);
+                            ellipse(p, cx - 5, cy + 5, 4, 2, leafCol);
+                            ellipse(p, cx + 5, cy + 5, 4, 2, leafCol);
+                            ellipse(p, cx - 6, cy + 4, 2, 1, tipCol);
+                            ellipse(p, cx + 6, cy + 4, 2, 1, tipCol);
+                            blendEllipse(p, cx, cy, 8, 8, ink, 7u);
+                            blendEllipse(p, cx, cy, 7, 7, aquaGlass, 9u);
+                            blendEllipse(p, cx, cy - 1, 6, 6, rimIce, 5u);
+                            if (eggs.progress < 0.38f) {
+                                const int hr = pulse > 0.86f ? 3 : 2;
+                                blendEllipse(p, cx, cy + 1, hr + 2, hr + 1, rgb(255, 228, 174), 9u);
+                                ellipse(p, cx, cy + 1, hr, hr, spCol);
+                                if (cx >= 1 && cy >= 1) p[(cy) * W + (cx - 1)] = hiCol;
+                            } else {
+                                const int glance = int(roundf(fastSin(time * 2.2f) * 0.7f));
+                                const int tailWag = int(roundf(fastSin(time * (ready ? 14.0f : 6.5f)) * 1.1f));
+                                ellipse(p, cx + 4, cy + 1 + tailWag, 2, 2, ink);
+                                ellipse(p, cx + 4, cy + 1 + tailWag, 1, 1, spCol);
+                                ellipse(p, cx - 1, cy + 1, 4, 3, ink);
+                                ellipse(p, cx - 1, cy + 1, 3, 2, spCol);
+                                blendEllipse(p, cx - 1, cy + 2, 2, 1, rgb(255, 246, 224), 10u);
+                                const int e1x = cx - 2 + glance, e2x = cx + glance, eyP = cy;
+                                if (eyP >= 0 && eyP < H) {
+                                    if (e1x >= 0 && e1x < W) p[eyP * W + e1x] = ink;
+                                    if (e2x >= 0 && e2x < W) p[eyP * W + e2x] = ink;
+                                    if (eyP + 1 < H && e1x - 1 >= 0 && e1x - 1 < W) {
+                                        p[(eyP + 1) * W + (e1x - 1)] = rgb(255, 168, 184);
+                                    }
+                                }
+                            }
+                            const int spPts[4][2] = {{-4, -3}, {-3, -4}, {-2, -5}, {-4, -1}};
+                            for (int k = 0; k < 4; ++k) {
+                                const int sx = cx + spPts[k][0], sy = cy + spPts[k][1];
+                                if (sx >= 0 && sx < W && sy >= 0 && sy < H) p[sy * W + sx] = hiCol;
+                            }
+                            const int dx2 = cx + 8;
+                            const int dy2 = cy - 5 + int(fastSin(time * 3.6f + 1.2f) * 1.4f);
+                            if (dx2 < W - 3 && dy2 >= 36) {
+                                blendEllipse(p, dx2, dy2, 3, 3, ink, 6u);
+                                blendEllipse(p, dx2, dy2, 2, 2, aquaGlass, 10u);
+                                p[(dy2 - 1) * W + (dx2 - 1)] = hiCol;
+                            }
+                        }
+                    }
+                    if (night > 0.15f) {
+                        const float pulse = 0.65f + 0.35f * sinf(ambientTime * 1.5f + i * 2.1f);
+                        const unsigned glowA = static_cast<unsigned>(clampf(night * pulse * 9.0f, 0.0f, 9.0f));
+                        if (i == 1) {
+                            const int buds[3][2] = {{-11, -24}, {1, -38}, {11, -33}};
+                            for (const auto &b : buds) {
+                                blendEllipse(p, patchX + b[0], root + 6 + b[1], 6, 6, rgb(252, 245, 184), glowA);
+                            }
+                        } else {
+                            const int buds[3][2] = {{-12, -19}, {-2, -31}, {13, -20}};
+                            for (const auto &b : buds) {
+                                blendEllipse(p, patchX + b[0], root + 5 + b[1], 5, 5, rgb(255, 214, 198), glowA);
+                            }
+                        }
+                    }
+                    // Render any front-peeking or sleeping fish residing inside THIS grass clump at its exact depth!
+                    for (int fi = 0; fi < activeFishCount; ++fi) {
+                        const auto &f = fish[fi];
+                        if (f.grassPatch != i) continue;
+                        if (f.activity == FishActivity::PeekGrass) {
+                            if (f.peekFront) {
+                                const int fx = patchX + (f.grassSlot ? 6 : -5) + int(sinf(time * 2.4f + f.phase) * 1.5f);
+                                const int fy = int(grassY[i]) + gPy - 11 + int(sinf(time * 3.8f + f.phase) * 1.8f);
+                                const auto &sp = species[f.species];
+                                const uint16_t ink = applyTint(rgb(39, 47, 78), fRed, fGreen, fBlue);
+                                const uint16_t bodyCol = applyTint(sp.body, fRed, fGreen, fBlue);
+                                const uint16_t finCol = applyTint(sp.fins, fRed, fGreen, fBlue);
+                                const uint16_t cheekCol = applyTint(rgb(255, 166, 174), fRed, fGreen, fBlue);
+                                const uint16_t whiteCol = applyTint(rgb(255, 253, 244), fRed, fGreen, fBlue);
+                                const int finWig = int(sinf(time * 7.0f + f.phase) * 1.5f);
+                                ellipse(p, fx - 10, fy + 1 + finWig, 3, 2, ink);
+                                ellipse(p, fx - 10, fy + 1 + finWig, 2, 1, finCol);
+                                ellipse(p, fx + 10, fy + 1 - finWig, 3, 2, ink);
+                                ellipse(p, fx + 10, fy + 1 - finWig, 2, 1, finCol);
+                                ellipse(p, fx, fy, 9, 7, ink);
+                                ellipse(p, fx, fy, 8, 6, bodyCol);
+                                blendEllipse(p, fx, fy - 3, 5, 2, whiteCol, 4);
+                                const bool blinking = fmodf(time + f.phase * 0.21f, 3.6f) > 3.40f;
+                                const int glance = int(roundf(sinf(time * 1.1f + f.phase) * 0.85f));
+                                for (const int eo : {-4, 4}) {
+                                    if (blinking) {
+                                        rect(p, fx + eo - 2, fy - 1, 5, 1, ink);
+                                    } else {
+                                        ellipse(p, fx + eo, fy - 1, 3, 3, whiteCol);
+                                        ellipse(p, fx + eo + glance, fy - 1, 2, 2, ink);
+                                        const int hx = fx + eo + glance - 1, hy = fy - 2;
+                                        if (hx >= 0 && hx < W && hy >= 0 && hy < H) p[hy * W + hx] = whiteCol;
+                                    }
+                                }
+                                if (fy + 2 < H) {
+                                    if (fx - 6 >= 0) blendPixel(p[(fy + 2) * W + (fx - 6)], cheekCol, 12);
+                                    if (fx + 6 < W) blendPixel(p[(fy + 2) * W + (fx + 6)], cheekCol, 12);
+                                    if (fx >= 1 && fx < W - 1) p[(fy + 2) * W + fx] = ink;
+                                }
+                                drawQuestionMark(p, fx, std::max(12, fy - 14));
+                            } else if (fabsf(f.x - patchX) >= 8) {
+                                const int qx = int(f.x) + patch.exitDirection * 13;
+                                const int qy = std::max(12, int(f.y) - 21 + int(sinf(time * 3.1f + f.phase) * 1.5f));
+                                drawQuestionMark(p, qx, qy);
+                            }
+                        } else if (f.activity == FishActivity::HiddenGrass && !f.hiding && quiet) {
+                            const float cycle = fmodf(time * 0.48f + fi * 0.41f, 1.0f);
+                            const int zx = patchX + (f.grassSlot ? 8 : -8) + int(sinf(cycle * 6.283f) * 2.5f);
+                            const int zy = int(grassY[i]) + gPy - 24 - int(cycle * 14.0f);
+                            const unsigned alpha = static_cast<unsigned>(clampf((1.0f - cycle) * 18.0f, 0.0f, 14.0f));
+                            drawSleepZ(p, zx, zy, cycle > 0.5f, alpha, night);
+                        }
+                    }
+                    break;
+                }
                 case SeabedKind::Anemone: {
-                    const int ax = int(anemoneX + 0.5f) + fgSandPx;
-                    const int ay = int(anemoneY + 0.5f) + fgSandPy;
+                    const float aGroundY = std::max(sandMidSlopeY(anemoneX), anemoneY);
+                    const float aLift = std::max(0.0f, aGroundY - anemoneY);
+                    const int aPx = sandPxAt(aGroundY), aPy = sandPyAt(aGroundY);
+                    const int ax = int(anemoneX + 0.5f) + aPx;
+                    const int ay = int(anemoneY + 0.5f) + aPy;
+                    drawSandContact(ax, int(aGroundY + 0.5f) + aPy + 3, 15, aLift);
                     const float bounce = anemoneBounce > 0.01f ? fastSin(anemoneBounce * 12.5f) * 3.8f * anemoneBounce : 0.0f;
                     const int squashY = anemoneBounce > 0.02f ? int(roundf(fastSin(anemoneBounce * 15.0f) * 3.0f * anemoneBounce)) : 0;
                     if (night > 0.35f) {
@@ -6219,16 +6488,22 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     const float swayTip = tiltX * 4.5f + bounce + anemoneFishBrush * 0.85f;
                     drawV4SpriteAnchored(p, v4_sprites::anemone, ax, ay + 4, false, pRed, pGreen, pBlue,
                                          swayTip, 1.8f, ambientTime * 2.2f, H, squashY);
+                    drawSandLipOver(ax, ay + 3, 12, aLift);
                     break;
                 }
                 case SeabedKind::Clam: {
                     const bool clamOpen = time < clamOpenUntil;
                     const bool pomoGrow = pomodoroActive();
                     const int bounceLift = clamBounce > 0.01f ? int(sinf(clamBounce * 3.14159f) * 4.5f) : 0;
-                    const int cx = int(clamX + 0.5f) + fgSandPx;
-                    const int cy = int(clamY + 0.5f) + fgSandPy;
+                    const float cGroundY = std::max(sandMidSlopeY(clamX) + 2.0f, clamY);
+                    const float cLift = std::max(0.0f, cGroundY - clamY) + float(bounceLift);
+                    const int cPx = sandPxAt(cGroundY), cPy = sandPyAt(cGroundY);
+                    const int cx = int(clamX + 0.5f) + cPx;
+                    const int cy = int(clamY + 0.5f) + cPy;
+                    drawSandContact(cx, int(cGroundY + 0.5f) + cPy - 1, 18, cLift);
                     drawPropSprite(p, (clamOpen || pomoGrow) ? getProp(5, prop_sprites::clam_open) : getProp(4, prop_sprites::clam_closed),
                                    cx, cy - bounceLift, pRed, pGreen, pBlue);
+                    drawSandLipOver(cx, cy - 1, 15, cLift);
                     if (pomoGrow && !clamOpen) {
                         const float prog = pomodoroProgress();
                         const float pulse = 0.72f + 0.28f * sinf(time * 4.2f);
@@ -6288,15 +6563,20 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     break;
                 }
                 case SeabedKind::Chest: {
-                    const int tcx = int(chestX + 0.5f) + fgSandPx;
-                    const int tcy = int(chestY + 0.5f) + fgSandPy;
+                    const float tGroundY = std::max(sandMidSlopeY(chestX) + 2.0f, chestY);
+                    const float tLift = std::max(0.0f, tGroundY - chestY);
+                    const int tPx = sandPxAt(tGroundY), tPy = sandPyAt(tGroundY);
+                    const int tcx = int(chestX + 0.5f) + tPx;
+                    const int tcy = int(chestY + 0.5f) + tPy;
+                    drawSandContact(tcx, int(tGroundY + 0.5f) + tPy + 1, 16, tLift);
                     drawTreasureChest(p, tcx, tcy, time < chestOpenUntil, time, night, pRed, pGreen, pBlue);
+                    drawSandLipOver(tcx, tcy + 1, 13, tLift);
                     break;
                 }
                 case SeabedKind::Eel: {
                     const auto &e = eels[it.idx];
-                    const int bx = int(e.x) + fgSandPx;
-                    const int by = int(e.y) + fgSandPy;
+                    const int bx = int(e.x) + sandPxAt(e.y);
+                    const int by = int(e.y) + sandPyAt(e.y);
                     blendEllipse(p, bx, by + 1, 5, 2, sceneColor(132, 110, 84), 9);
                     const bool nibbling = time < e.nibbleUntil;
                     const float nibAmt = nibbling ? fastSin(clampf((e.nibbleUntil - time) / 0.95f, 0.0f, 1.0f) * 3.14159f) : 0.0f;
@@ -6316,8 +6596,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     break;
                 }
                 case SeabedKind::Treasure: {
-                    const int tx = int(treasure.x + 0.5f) + fgSandPx;
-                    const int ty = int(treasure.y + 0.5f) + fgSandPy;
+                    const int tx = int(treasure.x + 0.5f) + sandPxAt(treasure.y);
+                    const int ty = int(treasure.y + 0.5f) + sandPyAt(treasure.y);
                     const uint16_t tInk = sceneColor(48, 52, 82);
                     if (!treasure.revealed) {
                         const uint16_t tipCol = treasure.kind == 0 ? rgb(252, 146, 134)
@@ -6375,8 +6655,12 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                         : (animNow && ci == 0 ? int(sinf(c.animAge * 16.0f) * 2.0f) : 0)
                         + ((zeroGLift > 0.01f && draggedCharmIdx != ci) ? int(fastSin(time * 3.2f + float(ci) * 1.1f) * 6.0f * zeroGLift) : 0)
                         + tiltWob;
-                    const int chX = int(c.x + 0.5f) + fgSandPx + wobX;
-                    const int chY = int(c.y + 0.5f) + fgSandPy + hopY + snowLiftY;
+                    const float chGroundY = std::max(sandMidSlopeY(c.x) + 1.5f, c.y);
+                    const float chLift = std::max(0.0f, chGroundY - c.y) + float(std::max(0, -(hopY + snowLiftY)));
+                    const int chPx = sandPxAt(chGroundY), chPy = sandPyAt(chGroundY);
+                    const int chX = int(c.x + 0.5f) + chPx + wobX;
+                    const int chY = int(c.y + 0.5f) + chPy + hopY + snowLiftY;
+                    drawSandContact(chX, int(chGroundY + 0.5f) + chPy + 4, 9, chLift);
                     if (ci < 3) {
                         const uint16_t glowCol = (animNow && ci == 2) ? rgb(156, 246, 178)
                                                : (animNow && ci == 1) ? rgb(255, 198, 224)
@@ -6397,19 +6681,15 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     break;
                 }
                 case SeabedKind::Pearl: {
-                    const int px = int(pearl.x + 0.5f) + fgSandPx;
-                    const int py = int(pearl.y + 0.5f) + fgSandPy;
-                    const float depthT = clampf((pearl.floorY - 216.0f) / 19.0f, 0.0f, 1.0f);
+                    const int pPx = sandPxAt(pearl.floorY), pPy = sandPyAt(pearl.floorY);
+                    const int px = int(pearl.x + 0.5f) + pPx;
+                    const int py = int(pearl.y + 0.5f) + pPy;
+                    const float depthT = clampf((pearl.floorY - 214.0f) / 21.0f, 0.0f, 1.0f);
                     const int outerR = depthT < 0.33f ? 4 : (depthT > 0.72f ? 6 : 5);
                     const int innerR = outerR - 1;
                     const int haloR = outerR + 3;
                     const float hopH = std::max(0.0f, pearl.floorY - pearl.y);
-                    if (hopH > 1.5f) {
-                        const int shY = int(pearl.floorY + 0.5f) + fgSandPy + outerR - 1;
-                        const int shRx = std::max(2, outerR - int(hopH * 0.08f));
-                        const unsigned shA = static_cast<unsigned>(clampf(5.5f - hopH * 0.12f, 2.0f, 5.0f));
-                        blendEllipse(p, px, shY, shRx, 2, sceneColor(88, 92, 112), shA);
-                    }
+                    drawSandContact(px, int(pearl.floorY + 0.5f) + pPy + outerR - 1, outerR + 1, hopH);
                     blendEllipse(p, px, py, haloR, haloR, rgb(228, 246, 255), night > 0.4f ? 6 : 4);
                     ellipse(p, px, py, outerR, outerR, sceneColor(48, 52, 82));
                     ellipse(p, px, py, innerR, innerR, rgb(252, 240, 246));
@@ -6426,16 +6706,18 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     break;
                 }
                 case SeabedKind::SpareShell: {
-                    const int spx = int(hermit.spareX + 0.5f) + fgSandPx;
-                    const int spy = int(hermit.spareY + 0.5f) + fgSandPy;
+                    const int spx = int(hermit.spareX + 0.5f) + sandPxAt(hermit.spareY);
+                    const int spy = int(hermit.spareY + 0.5f) + sandPyAt(hermit.spareY);
+                    drawSandContact(spx, spy, 8, 0.0f);
                     const unsigned shimmer = 3u + unsigned(2.5f * (0.5f + 0.5f * fastSin(time * 5.0f)));
                     blendEllipse(p, spx, spy - 4, 10, 7, rgb(255, 246, 198), shimmer);
                     drawSpiralShell(p, spx, spy, hermit.spareStyle, -1, night, pRed, pGreen, pBlue);
                     break;
                 }
                 case SeabedKind::Hermit: {
-                    const int hcx = int(hermit.x + 0.5f) + fgSandPx;
-                    const int hcy = int(hermit.y + 0.5f) + fgSandPy;
+                    const int hcx = int(hermit.x + 0.5f) + sandPxAt(hermit.y);
+                    const int hcy = int(hermit.y + 0.5f) + sandPyAt(hermit.y);
+                    drawSandContact(hcx, hcy, 10, 0.0f);
                     drawHermitCrab(p, hcx, hcy, hermit.facing >= 0.0f ? 1 : -1, hermit.shellStyle,
                                    time < hermit.hideUntil, time < hermit.danceUntil, time, night,
                                    pRed, pGreen, pBlue, hermit.hideUntil - time);
@@ -6456,8 +6738,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     const bool tucked = time < snail.tuckedUntil;
                     const bool nibbling = !tucked && (time < snail.nibbleUntil);
                     const int nibBob = nibbling ? int(roundf(fastSin(snail.wavePhase * 1.4f) * 1.0f)) : 0;
-                    const int sx = int(snail.x + 0.5f) + fgSandPx;
-                    const int sy = int(snail.y + 0.5f) + fgSandPy + nibBob;
+                    const int sx = int(snail.x + 0.5f) + sandPxAt(snail.y);
+                    const int sy = int(snail.y + 0.5f) + sandPyAt(snail.y) + nibBob;
+                    drawSandContact(sx, sy + 2, 9, 0.0f);
                     const auto &sp = tucked ? v4_sprites::golden_snail_tucked : v4_sprites::golden_snail;
                     drawV4Sprite(p, sp, sx, sy - 4, snail.dir < 0, pRed, pGreen, pBlue);
                     if (tucked && (snail.tuckedUntil - time) < 1.2f) {
@@ -6468,13 +6751,18 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     break;
                 }
                 case SeabedKind::AirStone: {
-                    const int asx = int(airStoneX + 0.5f) + fgSandPx;
-                    const int asy = int(airStoneY + 0.5f) + fgSandPy;
+                    const float asGroundY = std::max(sandMidSlopeY(airStoneX) + 2.0f, airStoneY);
+                    const float asLift = std::max(0.0f, asGroundY - airStoneY);
+                    const int asPx = sandPxAt(asGroundY), asPy = sandPyAt(asGroundY);
+                    const int asx = int(airStoneX + 0.5f) + asPx;
+                    const int asy = int(airStoneY + 0.5f) + asPy;
+                    drawSandContact(asx, int(asGroundY + 0.5f) + asPy + 2, 13, asLift);
                     if (airStoneMode > 0 && !airStoneDragged) {
                         const unsigned fizzA = airStoneMode == 2 ? 5u : 3u;
                         blendEllipse(p, asx - 1, asy - 9, airStoneMode == 2 ? 12 : 9, 4, rgb(212, 248, 255), fizzA);
                     }
                     drawV4Sprite(p, v4_sprites::air_stone, asx, asy - 4, false, pRed, pGreen, pBlue);
+                    drawSandLipOver(asx, asy + 2, 10, asLift);
                     break;
                 }
                 case SeabedKind::Crab: {
@@ -6485,8 +6773,13 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     const int walkBob = (!lifted && walking) ? int(fabsf(sinf(crabWalk * 6.0f)) * 1.4f) : 0;
                     const int hopLift = (!lifted && crabHop > 0.01f) ? int(sinf(crabHop * 3.14159f) * 6.0f) : 0;
                     const int shyDuck = shy ? 6 : 0;
-                    const int cx = int(crabX + 0.5f) + fgSandPx;
-                    const int bottomY = int(crabY + 0.5f) + fgSandPy - walkBob - hopLift + shyDuck;
+                    const float crGroundY = std::max(sandMidSlopeY(crabX) + 6.0f, crabY);
+                    const int crPx = sandPxAt(crGroundY), crPy = sandPyAt(crGroundY);
+                    const int cx = int(crabX + 0.5f) + crPx;
+                    const int bottomY = int(crabY + 0.5f) + crPy - walkBob - hopLift + shyDuck;
+                    if (lifted) {
+                        drawSandContact(cx, int(crGroundY + 0.5f) + crPy - 1, 13, std::max(0.0f, crGroundY - crabY));
+                    }
                     const auto &crabSp = getProp(6, prop_sprites::crab);
                     drawAnimatedCrab(p, crabSp, cx, bottomY,
                                      walking, waving, shy, crabWalk, time, fRed, fGreen, fBlue,
@@ -6508,8 +6801,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                         }
                     }
                     if (shy) {
-                        blendEllipse(p, cx, CrabBottomY - 1 + fgSandPy, 17, 5, sceneColor(246, 224, 178), 15);
-                        blendEllipse(p, cx, CrabBottomY - 3 + fgSandPy, 13, 3, sceneColor(252, 236, 198), 11);
+                        const int shyY = int(crabY + 0.5f) + crPy;
+                        blendEllipse(p, cx, shyY - 1, 17, 5, sceneColor(246, 224, 178), 15);
+                        blendEllipse(p, cx, shyY - 3, 13, 3, sceneColor(252, 236, 198), 11);
                     }
                     if (crabHop > 0.35f) {
                         drawExclamation(p, cx, std::max(12, bottomY - 24));

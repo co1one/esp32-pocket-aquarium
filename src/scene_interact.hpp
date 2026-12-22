@@ -256,7 +256,8 @@ void Scene::setEquippedCharmsMask(uint8_t mask, bool markDirty) {
 void Scene::setCharmItemX(unsigned idx, float x) {
     if (idx >= SeabedCharmCount) return;
     charms[idx].x = clampf(x, 22.0f, float(W - 22));
-    charms[idx].y = CharmDefaultY;
+    const float landY = clampf(sandFrontLipY(charms[idx].x) - 1.0f, sandMidSlopeY(charms[idx].x) + 2.0f, 232.0f);
+    charms[idx].y = charms[idx].targetY = landY;
     charms[idx].settling = false;
     charms[idx].fallVelocity = 0.0f;
 }
@@ -319,7 +320,9 @@ bool Scene::toggleCharm(uint8_t charmIndex) {
             static constexpr float defaultSlots[SeabedCharmCount] = {112.0f, 146.0f, 212.0f, 258.0f};
             c.x = defaultSlots[charmIndex];
         }
-        c.y = CharmDefaultY - 34.0f;
+        const float landY = clampf(sandFrontLipY(c.x) - 1.0f, sandMidSlopeY(c.x) + 2.0f, 232.0f);
+        c.targetY = landY;
+        c.y = landY - 34.0f;
         c.fallVelocity = 0.0f;
         c.settling = true;
         c.animAge = -1.0f;
@@ -421,7 +424,9 @@ void Scene::randomizeSceneryOnly(bool celebratory) {
         for (int k = 0; k < pickCnt; ++k) {
             const uint8_t ci = unlockedList[k];
             charms[ci].x = clampf(airySpots[(ci + k) & 3] + float(int(random() % 17) - 8), 32.0f, float(W - 32));
-            charms[ci].y = celebratory ? (CharmDefaultY - 26.0f - float(k) * 8.0f) : CharmDefaultY;
+            const float landY = clampf(sandFrontLipY(charms[ci].x) - 1.0f, sandMidSlopeY(charms[ci].x) + 2.0f, 232.0f);
+            charms[ci].targetY = landY;
+            charms[ci].y = celebratory ? (landY - 26.0f - float(k) * 8.0f) : landY;
             charms[ci].settling = celebratory;
             charms[ci].fallVelocity = 0.0f;
             charms[ci].animAge = -1.0f;
@@ -2090,14 +2095,15 @@ void Scene::resetDefaultLayout() {
     static constexpr float defaultCharmX[SeabedCharmCount] = {112.0f, 146.0f, 212.0f, 258.0f};
     for (unsigned i = 0; i < SeabedCharmCount; ++i) {
         charms[i].x = defaultCharmX[i];
-        charms[i].y = CharmDefaultY;
+        const float landY = clampf(sandFrontLipY(charms[i].x) - 1.0f, sandMidSlopeY(charms[i].x) + 2.0f, 232.0f);
+        charms[i].y = charms[i].targetY = landY;
         charms[i].fallVelocity = 0.0f;
         charms[i].settling = false;
         charms[i].settleBounce = 0.0f;
     }
     draggedCharmIdx = -1;
-    chestX = 296.0f; chestY = 222.0f; chestDragged = chestSettling = false; chestFallVelocity = 0.0f;
-    airStoneX = AirStoneDefaultX; airStoneY = AirStoneDefaultY; airStoneDragged = airStoneSettling = false; airStoneFallVelocity = 0.0f;
+    chestX = 296.0f; chestY = chestTargetY = 222.0f; chestDragged = chestSettling = false; chestFallVelocity = 0.0f;
+    airStoneX = AirStoneDefaultX; airStoneY = airStoneTargetY = AirStoneDefaultY; airStoneDragged = airStoneSettling = false; airStoneFallVelocity = 0.0f;
     triggerGardenEelRelocate();
     layoutDirty = true;
     sceneryDirty = true;
@@ -2233,7 +2239,8 @@ void Scene::randomizeTank() {
     }
     applySceneryLayout(newCave, g0, g1, wp0, wp1, newClam, newAnem, newCharm);
     chestX = (newCave < 160) ? (274.0f + float(random() % 24)) : (26.0f + float(random() % 20));
-    chestY = 222.0f; chestDragged = chestSettling = false; chestFallVelocity = 0.0f;
+    chestY = chestTargetY = clampf(sandFrontLipY(chestX) - 2.5f, sandMidSlopeY(chestX) + 3.0f, 232.0f);
+    chestDragged = chestSettling = false; chestFallVelocity = 0.0f;
     randomizeSceneryOnly(false);
     if (propEnabled(PropEels)) triggerGardenEelRelocate();
     for (int k = 0; k < 5; ++k) {
@@ -3874,20 +3881,31 @@ bool Scene::beginChestDrag(int touchX, int touchY) {
 void Scene::dragChestTo(int touchX, int touchY) {
     if (!chestDragged) return;
     chestX = clampf(float(touchX + chestDragOffsetX), 24.0f, float(W - 24));
-    chestY = clampf(float(touchY + chestDragOffsetY), 76.0f, 228.0f);
+    chestY = clampf(float(touchY + chestDragOffsetY), 76.0f, 234.0f);
 }
 
 void Scene::endChestDrag() {
     if (!chestDragged) return;
     chestDragged = false;
-    chestSettling = true;
-    chestFallVelocity = 0.0f;
+    const float minY = sandMidSlopeY(chestX) + 2.0f;
+    const float defY = clampf(sandFrontLipY(chestX) - 3.2f, minY + 3.0f, 234.0f);
+    chestTargetY = planASeabedTargetY(chestY, minY, defY, 234.0f);
+    if (fabsf(chestY - chestTargetY) > 0.5f) {
+        chestSettling = true;
+        chestFallVelocity = 0.0f;
+    } else {
+        chestY = chestTargetY;
+        chestSettling = false;
+        emitSound(SoundEvent::SandDrop);
+        spawnSandBurst(chestX, chestY + 2.0f, 3, 14.0f);
+    }
     layoutDirty = true;
 }
 
 void Scene::setChestPositionX(float x) {
     chestX = clampf(x, 24.0f, float(W - 24));
-    chestY = 222.0f;
+    const float minY = sandMidSlopeY(chestX) + 2.0f;
+    chestY = chestTargetY = clampf(sandFrontLipY(chestX) - 3.2f, minY + 3.0f, 234.0f);
     chestDragged = chestSettling = false;
     chestFallVelocity = 0.0f;
 }
@@ -3941,20 +3959,31 @@ bool Scene::beginAirStoneDrag(int touchX, int touchY) {
 void Scene::dragAirStoneTo(int touchX, int touchY) {
     if (!airStoneDragged) return;
     airStoneX = clampf(float(touchX + airStoneDragOffsetX), 26.0f, float(W - 26));
-    airStoneY = clampf(float(touchY + airStoneDragOffsetY), 84.0f, 234.0f);
+    airStoneY = clampf(float(touchY + airStoneDragOffsetY), 84.0f, 235.0f);
 }
 
 void Scene::endAirStoneDrag() {
     if (!airStoneDragged) return;
     airStoneDragged = false;
-    airStoneSettling = true;
-    airStoneFallVelocity = 0.0f;
+    const float minY = sandMidSlopeY(airStoneX) + 2.0f;
+    const float defY = clampf(sandFrontLipY(airStoneX) + 6.8f, minY + 5.0f, 234.0f);
+    airStoneTargetY = planASeabedTargetY(airStoneY, minY, defY, 234.0f);
+    if (fabsf(airStoneY - airStoneTargetY) > 0.5f) {
+        airStoneSettling = true;
+        airStoneFallVelocity = 0.0f;
+    } else {
+        airStoneY = airStoneTargetY;
+        airStoneSettling = false;
+        emitSound(SoundEvent::SandDrop);
+        spawnSandBurst(airStoneX, airStoneY + 1.0f, 3, 12.0f);
+    }
     layoutDirty = true;
 }
 
 void Scene::setAirStonePositionX(float x) {
     airStoneX = clampf(x, 26.0f, float(W - 26));
-    airStoneY = AirStoneDefaultY;
+    const float minY = sandMidSlopeY(airStoneX) + 2.0f;
+    airStoneY = airStoneTargetY = clampf(sandFrontLipY(airStoneX) + 6.8f, minY + 5.0f, 234.0f);
     airStoneDragged = airStoneSettling = false;
     airStoneFallVelocity = 0.0f;
 }
@@ -5985,21 +6014,53 @@ bool Scene::beginWaterPlantDrag(int plant, int touchX, int touchY) {
 void Scene::dragWaterPlantTo(int touchX, int touchY) {
     if (draggedWaterPlant < 0) return;
     waterPlantX[draggedWaterPlant] = std::max(24, std::min(W - 24, touchX + waterPlantDragOffsetX));
-    waterPlantY[draggedWaterPlant] = std::max(72.0f, std::min(float(H - 22),
+    waterPlantY[draggedWaterPlant] = std::max(72.0f, std::min(228.0f,
         float(touchY + waterPlantDragOffsetY)));
 }
+
+float Scene::sandMidFloorAt(float x) const { return sandMidSlopeY(x); }
+float Scene::sandFrontFloorAt(float x) const { return sandFrontLipY(x); }
 
 void Scene::applySceneryLayout(int newCaveX, int g0, int g1, int wp0, int wp1,
                                float newClamX, float newAnemoneX, float newCharmX) {
     caveX = std::max(48, std::min(W - 48, newCaveX));
     caveExitX = caveX - CaveExitOffset;
+    const float caveGroundY = clampf(sandMidSlopeY(float(caveX)) - 23.0f, 184.0f, 198.0f);
+    caveYFloat = caveTargetY = caveGroundY;
+    caveY = int(caveGroundY + 0.5f);
+    caveExitY = float(caveY - 4);
+    caveSettling = false; caveFallVelocity = 0.0f;
+
     grassX[0] = std::max(30, std::min(W - 30, g0));
     grassX[1] = std::max(30, std::min(W - 30, g1));
+    for (int p = 0; p < GrassCount; ++p) {
+        const float gx = float(grassX[p]);
+        const float defRoot = clampf(sandMidSlopeY(gx) + (p == 0 ? 5.5f : 4.5f), sandMidSlopeY(gx) + 1.5f, 232.0f);
+        grassY[p] = grassTargetY[p] = defRoot - float(grassRootOffset(p));
+        grassSettling[p] = false; grassFallVelocity[p] = 0.0f;
+    }
+
     waterPlantX[0] = std::max(22, std::min(W - 22, wp0));
     waterPlantX[1] = std::max(22, std::min(W - 22, wp1));
+    for (int wp = 0; wp < 2; ++wp) {
+        const float wx = float(waterPlantX[wp]);
+        const float wy = clampf(sandBackHorizonY(wx) + 6.5f, sandBackHorizonY(wx) + 4.0f, 224.0f);
+        waterPlantY[wp] = waterPlantTargetY[wp] = wy;
+        waterPlantSettling[wp] = false; waterPlantFallVelocity[wp] = 0.0f;
+    }
+
     clamX = clampf(newClamX, 28.0f, float(W - 28));
+    clamY = clamTargetY = clampf(sandMidSlopeY(clamX) + 5.5f, sandMidSlopeY(clamX) + 2.0f, 234.0f);
+    clamSettling = false; clamFallVelocity = 0.0f;
+
     anemoneX = clampf(newAnemoneX, 24.0f, float(W - 24));
-    charms[activeCharmFocusIdx()].x = clampf(newCharmX, 22.0f, float(W - 22));
+    anemoneY = anemoneTargetY = clampf(sandMidSlopeY(anemoneX) + 3.0f, sandMidSlopeY(anemoneX), 231.0f);
+    anemoneSettling = false; anemoneFallVelocity = 0.0f;
+
+    auto &fc = charms[activeCharmFocusIdx()];
+    fc.x = clampf(newCharmX, 22.0f, float(W - 22));
+    fc.y = fc.targetY = clampf(sandFrontLipY(fc.x) - 1.0f, sandMidSlopeY(fc.x) + 2.0f, 232.0f);
+    fc.settling = false; fc.fallVelocity = 0.0f;
 }
 
 unsigned Scene::nextInTankSpecies(unsigned currentPage) const {
@@ -6018,9 +6079,19 @@ void Scene::endWaterPlantDrag() {
     waterPlantDragOffsetX = waterPlantDragOffsetY = 0;
     if (released >= 0) {
         layoutDirty = true;
-        if (fabsf(waterPlantY[released] - WaterPlants[released].rootY) > 0.5f) {
+        const float wx = float(waterPlantX[released]);
+        const float minY = sandBackHorizonY(wx) + 4.0f;
+        const float maxY = clampf(sandFrontLipY(wx) + 2.0f, minY + 4.0f, 228.0f);
+        const float defY = clampf(minY + 2.5f, minY, maxY);
+        waterPlantTargetY[released] = planASeabedTargetY(waterPlantY[released], minY, defY, maxY);
+        if (fabsf(waterPlantY[released] - waterPlantTargetY[released]) > 0.5f) {
             waterPlantSettling[released] = true;
             waterPlantFallVelocity[released] = 0;
+        } else {
+            waterPlantY[released] = waterPlantTargetY[released];
+            waterPlantSettling[released] = false;
+            emitSound(SoundEvent::SandDrop);
+            spawnSandBurst(wx, waterPlantY[released], 2, 12.0f);
         }
     }
 }
@@ -6054,7 +6125,8 @@ bool Scene::beginCaveDrag(int touchX, int touchY) {
 void Scene::dragCaveTo(int touchX, int touchY) {
     if (!caveDragged) return;
     caveX = std::max(48, std::min(W - 48, touchX + caveDragOffsetX));
-    caveY = std::max(95, std::min(H - 30, touchY + caveDragOffsetY));
+    caveY = std::max(95, std::min(206, touchY + caveDragOffsetY));
+    caveYFloat = float(caveY);
 }
 
 void Scene::endCaveDrag() {
@@ -6062,9 +6134,20 @@ void Scene::endCaveDrag() {
     caveDragged = false;
     caveDragOffsetX = caveDragOffsetY = 0;
     layoutDirty = true;
-    if (caveY != CaveDefaultY) {
+    const float minY = sandMidSlopeY(float(caveX)) - 24.0f; // cave base = caveY + 25 -> >= sandMidSlopeY + 1
+    const float maxY = 205.0f;
+    const float defY = clampf(minY + 1.5f, minY, maxY);
+    caveYFloat = float(caveY);
+    caveTargetY = planASeabedTargetY(caveYFloat, minY, defY, maxY);
+    if (fabsf(caveYFloat - caveTargetY) > 0.5f) {
         caveSettling = true;
         caveFallVelocity = 0;
+    } else {
+        caveYFloat = caveTargetY;
+        caveY = int(caveTargetY + 0.5f);
+        caveSettling = false;
+        emitSound(SoundEvent::SandDrop);
+        spawnSandBurst(float(caveX), float(caveY + 22), 4, 18.0f);
     }
 }
 
@@ -6093,8 +6176,9 @@ bool Scene::beginGrassDrag(int patch, int touchX, int touchY) {
 void Scene::dragGrassTo(int touchX, int touchY) {
     if (draggedGrass < 0) return;
     grassX[draggedGrass] = std::max(30, std::min(W - 30, touchX + grassDragOffset));
-    const float minY = std::max(58, Grass[draggedGrass].restY - 92);
-    const float maxY = std::min(float(H - 24), float(Grass[draggedGrass].restY + 16));
+    const float rOff = float(grassRootOffset(draggedGrass));
+    const float minY = 64.0f;
+    const float maxY = 232.0f - rOff; // Full 3D sandbed freedom all the way to foreground beach!
     grassY[draggedGrass] = std::max(minY, std::min(maxY, float(touchY + grassDragOffsetY)));
 }
 
@@ -6105,9 +6189,24 @@ void Scene::endGrassDrag() {
     grassDragOffsetY = 0;
     if (releasedGrass >= 0) {
         layoutDirty = true;
-        if (fabsf(grassY[releasedGrass] - Grass[releasedGrass].restY) > .5f) {
+        const float gx = float(grassX[releasedGrass]);
+        const float rOff = float(grassRootOffset(releasedGrass));
+        const float curRoot = grassY[releasedGrass] + rOff;
+        const float minRoot = sandMidSlopeY(gx) + 1.5f; // Strictly ON the sand contour at x (never floats!)
+        const float maxRoot = 232.0f;
+        const float defRoot = clampf(minRoot + 3.5f, minRoot, maxRoot);
+        const float targetRoot = planASeabedTargetY(curRoot, minRoot, defRoot, maxRoot);
+        grassTargetY[releasedGrass] = targetRoot - rOff;
+        if (fabsf(grassY[releasedGrass] - grassTargetY[releasedGrass]) > 0.5f) {
             grassSettling[releasedGrass] = true;
             grassFallVelocity[releasedGrass] = 0;
+        } else {
+            grassY[releasedGrass] = grassTargetY[releasedGrass];
+            grassSettling[releasedGrass] = false;
+            emitSound(SoundEvent::SandDrop);
+            spawnSandBurst(gx, targetRoot + 2.0f, 3, 14.0f);
+            spawnTrailDot(gx - 10.0f, targetRoot - 2.0f, -8.0f, -12.0f, 2);
+            spawnTrailDot(gx + 10.0f, targetRoot - 2.0f, 8.0f, -12.0f, 2);
         }
     }
 }
@@ -6124,7 +6223,7 @@ bool Scene::beginClamDrag(int touchX, int touchY) {
 void Scene::dragClamTo(int touchX, int touchY) {
     if (!clamDragged) return;
     clamX = clampf(float(touchX + clamDragOffsetX), 28.0f, float(W - 28));
-    clamY = clampf(float(touchY + clamDragOffsetY), 70.0f, float(H - 16));
+    clamY = clampf(float(touchY + clamDragOffsetY), 70.0f, 234.0f);
 }
 
 void Scene::endClamDrag() {
@@ -6132,9 +6231,17 @@ void Scene::endClamDrag() {
     clamDragged = false;
     clamDragOffsetX = clamDragOffsetY = 0;
     layoutDirty = true;
-    if (fabsf(clamY - ClamDefaultY) > 0.5f) {
+    const float minY = sandMidSlopeY(clamX) + 2.0f;
+    const float defY = clampf(sandMidSlopeY(clamX) + 5.5f, minY, 234.0f);
+    clamTargetY = planASeabedTargetY(clamY, minY, defY, 234.0f);
+    if (fabsf(clamY - clamTargetY) > 0.5f) {
         clamSettling = true;
         clamFallVelocity = 0.0f;
+    } else {
+        clamY = clamTargetY;
+        clamSettling = false;
+        emitSound(SoundEvent::SandDrop);
+        spawnSandBurst(clamX, clamY, 3, 14.0f);
     }
 }
 
@@ -6150,7 +6257,7 @@ bool Scene::beginAnemoneDrag(int touchX, int touchY) {
 void Scene::dragAnemoneTo(int touchX, int touchY) {
     if (!anemoneDragged) return;
     anemoneX = clampf(float(touchX + anemoneDragOffsetX), 24.0f, float(W - 24));
-    anemoneY = clampf(float(touchY + anemoneDragOffsetY), 72.0f, float(H - 18));
+    anemoneY = clampf(float(touchY + anemoneDragOffsetY), 72.0f, 231.0f);
 }
 
 void Scene::endAnemoneDrag() {
@@ -6158,9 +6265,18 @@ void Scene::endAnemoneDrag() {
     anemoneDragged = false;
     anemoneDragOffsetX = anemoneDragOffsetY = 0;
     layoutDirty = true;
-    if (fabsf(anemoneY - AnemoneDefaultY) > 0.5f) {
+    const float minY = sandMidSlopeY(anemoneX);
+    const float defY = clampf(minY + 3.0f, minY, 231.0f);
+    anemoneTargetY = planASeabedTargetY(anemoneY, minY, defY, 231.0f);
+    if (fabsf(anemoneY - anemoneTargetY) > 0.5f) {
         anemoneSettling = true;
         anemoneFallVelocity = 0.0f;
+    } else {
+        anemoneY = anemoneTargetY;
+        anemoneSettling = false;
+        anemoneBounce = 0.55f;
+        emitSound(SoundEvent::SandDrop);
+        spawnSandBurst(anemoneX, anemoneY + 2.0f, 3, 12.0f);
     }
 }
 
@@ -6178,7 +6294,7 @@ bool Scene::beginCrabDrag(int touchX, int touchY) {
 void Scene::dragCrabTo(int touchX, int touchY) {
     if (!crabDragged) return;
     crabX = clampf(float(touchX + crabDragOffsetX), 28.0f, float(W - 28));
-    crabY = clampf(float(touchY + crabDragOffsetY), 76.0f, float(CrabBottomY));
+    crabY = clampf(float(touchY + crabDragOffsetY), 76.0f, 235.0f);
     crabWaveUntil = time + 0.5f;
 }
 
@@ -6188,9 +6304,17 @@ void Scene::endCrabDrag() {
     crabDragOffsetX = crabDragOffsetY = 0;
     crabHomeX = clampf(crabX, 64.0f, float(W - 64));
     crabWaveUntil = time + 1.0f;
-    if (fabsf(crabY - float(CrabBottomY)) > 0.5f) {
+    const float minY = sandMidSlopeY(crabX) + 6.0f;
+    const float defY = clampf(sandFrontLipY(crabX) + 8.0f, minY + 2.0f, float(CrabBottomY));
+    crabTargetY = planASeabedTargetY(crabY, minY, defY, 235.0f);
+    if (fabsf(crabY - crabTargetY) > 0.5f) {
         crabSettling = true;
         crabFallVelocity = 0.0f;
+    } else {
+        crabY = crabTargetY;
+        crabSettling = false;
+        emitSound(SoundEvent::SandDrop);
+        spawnSandBurst(crabX, crabY, 3, 14.0f);
     }
 }
 
@@ -6213,7 +6337,7 @@ void Scene::dragCharmTo(int touchX, int touchY) {
     if (draggedCharmIdx < 0 || draggedCharmIdx >= SeabedCharmCount) return;
     auto &c = charms[draggedCharmIdx];
     c.x = clampf(float(touchX + charmDragOffsetX), 22.0f, float(W - 22));
-    c.y = clampf(float(touchY + charmDragOffsetY), 42.0f, float(H - 14));
+    c.y = clampf(float(touchY + charmDragOffsetY), 42.0f, 232.0f);
 }
 
 void Scene::endCharmDrag() {
@@ -6223,11 +6347,20 @@ void Scene::endCharmDrag() {
     charmDragOffsetX = charmDragOffsetY = 0;
     layoutDirty = true;
     sceneryDirty = true;
-    if (fabsf(c.y - CharmDefaultY) > 0.5f) {
+    const float minY = sandMidSlopeY(c.x) + 1.5f;
+    const float defY = clampf(sandFrontLipY(c.x) - 1.0f, minY + 2.0f, 232.0f);
+    c.targetY = planASeabedTargetY(c.y, minY, defY, 232.0f);
+    if (fabsf(c.y - c.targetY) > 0.5f) {
         c.settling = true;
         c.fallVelocity = 0.0f;
         c.flutterPhase = 0.0f;
         c.bubbleCd = 0.08f;
+    } else {
+        c.y = c.targetY;
+        c.settling = false;
+        c.settleBounce = 0.75f;
+        emitSound(SoundEvent::SandDrop);
+        spawnSandBurst(c.x, c.y + 3.0f, 3, 12.0f);
     }
 }
 

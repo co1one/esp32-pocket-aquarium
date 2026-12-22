@@ -1977,7 +1977,7 @@ static void testGesturePriorityPropDropsEelBurrowAndCavePeekFix() {
         ps.step(0.05f);
         if (ps.popSoundEvent() == SoundEvent::SandDrop) clamLanded = true;
     }
-    assert(clamLanded && fabsf(ps.clamPositionY() - 221.0f) < 0.5f && ps.clamPositionX() > 195.0f);
+    assert(clamLanded && ps.clamPositionY() >= ps.sandMidFloorAt(ps.clamPositionX()) + 1.5f && ps.clamPositionY() <= 234.0f && ps.clamPositionX() > 195.0f);
     // Quick tap on Clam still opens it, long press triggers music bubbles!
     TouchPoint clamNew{int(ps.clamPositionX()), 208};
     assert(drag.sample(ps, &clamNew, true, 2000));
@@ -1997,19 +1997,19 @@ static void testGesturePriorityPropDropsEelBurrowAndCavePeekFix() {
     assert(drag.sample(ps, &anem0, true, 4000) && drag.sample(ps, &anemLift, true, 4050) && drag.dragging());
     drag.cancel(ps);
     for (int i = 0; i < 80; ++i) ps.step(0.05f);
-    assert(fabsf(ps.anemonePositionY() - 216.0f) < 0.5f && ps.anemonePositionX() > 105.0f);
+    assert(ps.anemonePositionY() >= ps.sandMidFloorAt(ps.anemonePositionX()) - 0.5f && ps.anemonePositionY() <= 231.0f && ps.anemonePositionX() > 105.0f);
 
     TouchPoint crab0{int(ps.crabPositionX()), 224}, crabLift{120, 145};
     assert(drag.sample(ps, &crab0, true, 5000) && drag.sample(ps, &crabLift, true, 5050) && drag.dragging());
     drag.cancel(ps);
     for (int i = 0; i < 80; ++i) ps.step(0.05f);
-    assert(fabsf(ps.crabPositionY() - 233.0f) < 0.5f);
+    assert(ps.crabPositionY() >= ps.sandMidFloorAt(ps.crabPositionX()) + 5.5f && ps.crabPositionY() <= 235.0f);
 
     TouchPoint charm0{int(ps.charmPositionX()), 220}, charmLift{240, 140};
     assert(drag.sample(ps, &charm0, true, 6000) && drag.sample(ps, &charmLift, true, 6050) && drag.dragging());
     drag.cancel(ps);
     for (int i = 0; i < 80; ++i) ps.step(0.05f);
-    assert(fabsf(ps.charmPositionY() - 224.0f) < 0.5f && ps.charmPositionX() > 220.0f);
+    assert(ps.charmPositionY() >= ps.sandMidFloorAt(ps.charmPositionX()) + 1.0f && ps.charmPositionY() <= 232.0f && ps.charmPositionX() > 220.0f);
 
     // 3. Garden Eels are NEVER captured for drag, instead they burrow underground & pop up at a new sandy spot!
     Scene eelTank(131);
@@ -6582,7 +6582,7 @@ static void testV270SceneryStudioMultiCharm() {
         // Let newly dropped charms settle to the sand bed
         for (int k = 0; k < 40; ++k) s.step(0.05f);
         for (uint8_t i = 0; i < SeabedCharmCount; ++i) {
-            assert(!s.charmItemSettling(i) && std::fabs(s.charmItemY(i) - 224.0f) < 1.0f);
+            assert(!s.charmItemSettling(i) && s.charmItemY(i) >= s.sandMidFloorAt(s.charmItemX(i)) + 1.0f && s.charmItemY(i) <= 232.0f);
         }
         // Drag charm #2 (Clover) high into water & release -> drops cleanly back to sand bed while keeping new X!
         s.activeFishCount = 0;
@@ -6596,7 +6596,7 @@ static void testV270SceneryStudioMultiCharm() {
         for (int r = 0; r < 3; ++r) dg.sample(s, nullptr, true, 200 + r * 10);
         assert(s.draggedCharmIndex() < 0 && s.charmItemSettling(2));
         for (int k = 0; k < 70; ++k) s.step(0.05f);
-        assert(!s.charmItemSettling(2) && std::fabs(s.charmItemY(2) - 224.0f) < 1.0f);
+        assert(!s.charmItemSettling(2) && s.charmItemY(2) >= s.sandMidFloorAt(s.charmItemX(2)) + 1.0f && s.charmItemY(2) <= 232.0f);
         assert(std::fabs(s.charmItemX(2) - 180.0f) <= 20.0f);
         // Also drag charm #3 (Mini Bottle) independently without moving charm #2!
         const float c2FinalX = s.charmItemX(2);
@@ -6883,7 +6883,7 @@ static void testV280CraftGoldFinale() {
         static constexpr float expectX[4] = {112.0f, 146.0f, 212.0f, 258.0f};
         for (uint8_t i = 0; i < SeabedCharmCount; ++i) {
             assert(std::fabs(s.charmItemX(i) - expectX[i]) < 0.5f);
-            assert(std::fabs(s.charmItemY(i) - 224.0f) < 0.5f);
+            assert(s.charmItemY(i) >= s.sandMidFloorAt(expectX[i]) + 1.0f && s.charmItemY(i) <= 232.0f);
         }
     }
 }
@@ -8631,4 +8631,88 @@ static void testV320Turntable3DGuideGuppyCrabAndAllFrontFaces() {
     }
 }
 
-int main(){testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV330SeabedTerrainTurtleJelly() {
+    using namespace aquarium;
+    // 1. Plan-A Grounding Invariant: Right grass bush dropped in center valley NEVER hovers above sand!
+    {
+        Scene s(3301u);
+        const int gx = s.grassPositionX(1);
+        const int gyTouch = s.grassRootPositionY(1) - 18;
+        assert(s.beginGrassDrag(1, gx, gyTouch));
+        s.dragGrassTo(156, 78); // Lift high into open water above the deepest sand valley!
+        s.endGrassDrag();
+        for (int k = 0; k < 45; ++k) s.step(0.05f);
+        const float sandMid = s.sandMidFloorAt(156.0f);
+        assert(float(s.grassRootPositionY(1)) >= sandMid + 1.0f);
+        assert(float(s.grassRootPositionY(1)) <= 232.5f);
+
+        // Plan-A Free-Depth Placement: dragging Left grass forward onto foreground beach (root ~230) stays there!
+        const int g0x = s.grassPositionX(0);
+        const int g0Touch = s.grassRootPositionY(0) - 18;
+        const int deltaDown = 230 - s.grassRootPositionY(0);
+        assert(s.beginGrassDrag(0, g0x, g0Touch));
+        s.dragGrassTo(92, g0Touch + deltaDown);
+        s.endGrassDrag();
+        for (int k = 0; k < 25; ++k) s.step(0.05f);
+        assert(s.grassRootPositionY(0) >= 228 && s.grassRootPositionY(0) <= 232);
+
+        // Right ribbon kelp dropped in center valley settles strictly onto the back sand ridge (never hovers at 202)!
+        assert(s.beginWaterPlantDrag(1, s.waterPlantPositionX(1), int(s.waterPlantPositionY(1)) - 16));
+        s.dragWaterPlantTo(176, 100);
+        s.endWaterPlantDrag();
+        for (int k = 0; k < 45; ++k) s.step(0.05f);
+        assert(s.waterPlantPositionY(1) >= 208.0f && s.waterPlantPositionY(1) <= 228.0f);
+
+        // Plan-A foreground prop depth: dragging Clam slightly back (y=218) vs front (y=231) retains chosen depth!
+        const int cx = int(s.clamPositionX()), cy = int(s.clamPositionY()) - 10;
+        assert(s.beginClamDrag(cx, cy));
+        s.dragClamTo(150, cy + (231 - int(s.clamPositionY())));
+        s.endClamDrag();
+        for (int k = 0; k < 20; ++k) s.step(0.05f);
+        assert(s.clamPositionY() >= 229.5f && s.clamPositionY() <= 234.0f);
+    }
+
+    // 2. Baby Sea Turtle (id=17) True 3D Front/Rear Turnaround & Fish Guide 3D Turntable!
+    {
+        Scene sc(3302u);
+        sc.affection[17] = 100;
+        sc.setSpeciesHat(17, 5);
+        std::vector<uint16_t> tSide(W * H, 0), tFront(W * H, 0), tRear(W * H, 0);
+        drawFishGuide(tSide.data(), 17, 1.5f, 17.0f, &sc, 0.0f, -1, 0, false, 0, 0.0f, 0.0f, false);
+        drawFishGuide(tFront.data(), 17, 1.5f, 17.0f, &sc, 0.0f, -1, 0, false, 0, 1.52f, 0.0f, true);
+        drawFishGuide(tRear.data(), 17, 1.5f, 17.0f, &sc, 0.0f, -1, 0, false, 0, -1.52f, 0.0f, true);
+        int diffSF = 0, diffFR = 0;
+        for (int y = 46; y <= 128; ++y) {
+            for (int x = 176; x <= 296; ++x) {
+                if (tSide[y * W + x] != tFront[y * W + x]) ++diffSF;
+                if (tFront[y * W + x] != tRear[y * W + x]) ++diffFR;
+            }
+        }
+        assert(diffSF >= 280);
+        assert(diffFR >= 180);
+    }
+
+    // 3. Starlight Jellyfish (id=14) Bioluminescent 3D Dome + Independent Multi-Strand Tendrils + Turntable Tilt!
+    {
+        Scene sc(3303u);
+        sc.unlockHidden(0);
+        sc.affection[14] = 100;
+        std::vector<uint16_t> j0(W * H, 0), j1(W * H, 0), jNight(W * H, 0);
+        drawFishGuide(j0.data(), 14, 1.2f, 14.0f, &sc, 0.0f, -1, 0, false, 0, 0.0f, 0.0f, false);
+        drawFishGuide(j1.data(), 14, 2.3f, 14.0f, &sc, 0.0f, -1, 0, false, 0, 1.25f, 0.0f, true);
+        int jDiff = 0;
+        for (int y = 46; y <= 128; ++y)
+            for (int x = 176; x <= 296; ++x)
+                if (j0[y * W + x] != j1[y * W + x]) ++jDiff;
+        assert(jDiff >= 200);
+
+        // Live tank render (day + night + tilted foreground sand terrace parallax) completes cleanly!
+        sc.setQuiet(true, true);
+        sc.setTilt(0.35f, -0.25f);
+        sc.step(0.1f);
+        sc.draw(jNight.data());
+        assert(jNight[0] != jNight[W * H - 1]);
+    }
+}
+
+int main(){testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
