@@ -113,6 +113,8 @@ public:
                 }
                 if (!isDragging && !clamLongSent && !caveLongSent && !crabLongSent && dragThreshold) {
                     if (target == Target::Cave) isDragging = scene.beginCaveDrag(anchor.x, anchor.y);
+                    else if (target == Target::Grass) isDragging = scene.beginGrassDrag(pendingIdx, anchor.x, anchor.y);
+                    else if (target == Target::WaterPlant) isDragging = scene.beginWaterPlantDrag(pendingIdx, anchor.x, anchor.y);
                     else if (target == Target::Clam) isDragging = scene.beginClamDrag(anchor.x, anchor.y);
                     else if (target == Target::Anemone) isDragging = scene.beginAnemoneDrag(anchor.x, anchor.y);
                     else if (target == Target::Crab) isDragging = scene.beginCrabDrag(anchor.x, anchor.y);
@@ -135,10 +137,7 @@ public:
                 }
             } else if (++emptySamples >= 3) {
                 if (!isDragging && !clamLongSent && !caveLongSent && !crabLongSent &&
-                    (target == Target::Cave || target == Target::Clam ||
-                     target == Target::Anemone || target == Target::Crab ||
-                     target == Target::Charm || target == Target::Chest ||
-                     target == Target::AirStone || target == Target::Snail)) {
+                    target != Target::None) {
                     tappedTarget = target;
                     tapPoint = anchor;
                 }
@@ -176,18 +175,14 @@ public:
         if (scene.bloomOrEggAtTouch(point->x, point->y)) return false;
         const int patch = scene.grassAtTouch(point->x, point->y);
         if (patch >= 0) {
-            target = Target::Grass;
-            isDragging = scene.beginGrassDrag(patch, point->x, point->y);
-            emptySamples = 0;
-            return true;
+            pendingIdx = static_cast<int8_t>(patch);
+            return captureTapOrDrag(Target::Grass);
         }
         if (scene.caveAtTouch(point->x, point->y)) return captureTapOrDrag(Target::Cave);
         const int plant = scene.waterPlantAtTouch(point->x, point->y);
         if (plant < 0) return false;
-        target = Target::WaterPlant;
-        isDragging = scene.beginWaterPlantDrag(plant, point->x, point->y);
-        emptySamples = 0;
-        return true;
+        pendingIdx = static_cast<int8_t>(plant);
+        return captureTapOrDrag(Target::WaterPlant);
     }
 
     bool dragging() const { return isDragging; }
@@ -252,6 +247,7 @@ private:
     }
     uint8_t emptySamples = 0;
     Target target = Target::None;
+    int8_t pendingIdx = -1;
     bool isDragging = false;
     bool clamLongSent = false;
     bool clamLongPressed = false;

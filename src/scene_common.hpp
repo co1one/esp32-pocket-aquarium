@@ -1,18 +1,22 @@
 // Pocket Crayon Aquarium — Common math, constants, species metadata & shared scratch buffers
 static constexpr uint16_t rgb(int r,int g,int b){return static_cast<uint16_t>(((r>>3)<<11)|((g>>2)<<5)|(b>>3));}
-static float clampf(float v,float a,float b){return v<a?a:v>b?b:v;}
+static AQ_INLINE float clampf(float v,float a,float b){return v<a?a:v>b?b:v;}
 // Unified mutually-exclusive render scratch buffer (replaces 5 separate static BSS arrays -> saves +1.2 KB DRAM!).
 static int16_t sharedDrawScratch[W]{};
-// Ultra-fast continuous sine approximation (~0.001 max error, zero libm call overhead in per-scanline effects).
-static inline float fastSin(float rad) {
+static Scene::DrawProfile *gDrawProf = nullptr;
+// Ultra-fast continuous sine approximation (~0.001 max error, zero-wait IRAM resident -> 0 Flash I-Cache misses & 0 code bloat!).
+static AQ_IRAM __attribute__((noinline)) float fastSin(float rad) {
     constexpr float TwoPi = 6.2831853f;
     constexpr float InvTwoPi = 0.15915494f;
-    float t = rad - floorf(rad * InvTwoPi) * TwoPi;
+    const float scaled = rad * InvTwoPi;
+    int q = static_cast<int>(scaled);
+    if (scaled < static_cast<float>(q)) --q;
+    const float t = rad - static_cast<float>(q) * TwoPi;
     const float x = t - 3.14159265f;
     const float y = 1.27323954f * x - 0.40528473f * x * fabsf(x);
     return -(0.225f * (y * fabsf(y) - y) + y);
 }
-static inline float fastCos(float rad) { return fastSin(rad + 1.5707963f); }
+static AQ_INLINE float fastCos(float rad) { return fastSin(rad + 1.5707963f); }
 namespace {
 constexpr float HeartLifetime = 2.0f;
 constexpr float FoodLifetime = 12.0f;
@@ -70,6 +74,263 @@ static inline float planASeabedTargetY(float curY, float minY, float defaultLand
     if (curY < minY) return clampf(defaultLandY, minY, maxY);
     if (curY > maxY) return maxY;
     return curY;
+}
+
+// Unified Biomechanical Sea-Turtle Figure-8 Underwater Flight Kinematics (single source of truth
+// shared by physics propulsion in scene_step.hpp, side/3-4 wing articulation in scene_world.hpp,
+// and 360-deg front/rear/turntable rendering in fish_3d.hpp!).
+struct TurtleFlightKinematics {
+    float elev;       // Wing vertical elevation [-0.86 down .. +0.92 high catch]
+    float sweep;      // Wing fore-aft sweep [-0.88 swept-back glide .. +0.96 forward catch]
+    float spread;     // Lateral wingspan multiplier [0.46 tucked .. 1.00 full flight]
+    float feather;    // Blade pitch feathering [0 broadside downstroke .. +0.88 edge-on upstroke]
+    float tipFlex;    // Elastic elbow/wingtip lag [+ droop on upstroke, - lift bend on downstroke]
+    float hindPitch;  // Trailing hind-flipper hydrofoil rudder angle [-up .. +down]
+    float hindWave;   // Supple trailing-edge fluid wave on hind flippers
+    float powerSurge; // Forward thrust impulse [0..1] locked to power downstroke
+    float bodyLift;   // Vertical flight-glide bob [-0.32 .. +0.62] locked to wing downstroke
+};
+
+static inline float smootherStep01(float t) {
+    t = clampf(t, 0.0f, 1.0f);
+    return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+}
+
+static inline TurtleFlightKinematics computeTurtleFlightKinematics(float phase, bool tucked, float napPose) {
+    TurtleFlightKinematics k{};
+    constexpr float TwoPi = 6.2831853f;
+    constexpr float StrokeFreq = 0.65f; // ~3.0s serene real green-sea-turtle underwater flight + glide cadence
+    const float rawC = phase * (StrokeFreq / TwoPi);
+    int rawQ = static_cast<int>(rawC);
+    if (rawC < static_cast<float>(rawQ)) --rawQ;
+    const float c = rawC - static_cast<float>(rawQ);
+
+    if (c < 0.32f) {
+        // Phase A: Sleek Feathered Swept-Wing Recovery Upstroke (graceful soaring sea-turtle arch, zero stiff bunny ears!)
+        const float t = smootherStep01(c / 0.32f);
+        const float bell = fastSin(t * 3.1415926f);
+        const float tElev = clampf(t + 0.14f * bell, 0.0f, 1.0f);
+        const float tSweep = t * t * (1.30f - 0.30f * t);
+        k.elev = -0.26f + (0.66f - (-0.26f)) * tElev;
+        k.sweep = -0.78f + (0.24f - (-0.78f)) * tSweep;
+        k.feather = 0.40f * (1.0f - t) + 0.82f * t + 0.20f * bell;
+        k.tipFlex = 0.12f * (1.0f - t) + 0.28f * t + 0.20f * bell;
+        k.powerSurge = 0.0f;
+        k.bodyLift = 0.20f + (-0.22f - 0.20f) * t;
+    } else if (c < 0.44f) {
+        // Phase B: High Forward Catch & Smooth Pronation (serene soaring manta/turtle glide arch!)
+        const float t = smootherStep01((c - 0.32f) / 0.12f);
+        k.elev = 0.66f + (0.54f - 0.66f) * t;
+        k.sweep = 0.24f + (0.52f - 0.24f) * t;
+        k.feather = 0.82f + (-0.18f - 0.82f) * t;
+        k.tipFlex = 0.28f + (-0.08f - 0.28f) * t;
+        k.powerSurge = 0.24f * t;
+        k.bodyLift = -0.22f + (-0.12f - (-0.22f)) * t;
+    } else if (c < 0.76f) {
+        // Phase C: Broadside Figure-8 Power Downstroke (sweeps smoothly outward-down then deep back below belly!)
+        const float t = smootherStep01((c - 0.44f) / 0.32f);
+        const float bell = fastSin(t * 3.1415926f);
+        const float tDown = clampf(t + 0.16f * bell, 0.0f, 1.0f);
+        const float tSweep = t * (0.46f + 0.54f * t);
+        k.elev = 0.54f + (-0.82f - 0.54f) * tDown;
+        k.sweep = 0.52f + (-0.82f - 0.52f) * tSweep;
+        k.feather = -0.18f * (1.0f - t) - 0.10f * t - 0.20f * bell;
+        k.tipFlex = -0.08f * (1.0f - t) - 0.24f * bell;
+        k.powerSurge = clampf(0.24f * (1.0f - t) + 0.08f * t + 0.86f * bell, 0.0f, 1.0f);
+        k.bodyLift = -0.12f + (0.54f - (-0.12f)) * t;
+    } else {
+        // Phase D: Serene Streamlined Underwater Glide (broad paddles swept gracefully back & low behind flanks!)
+        const float t = smootherStep01((c - 0.76f) / 0.24f);
+        const float bell = fastSin(t * 3.1415926f);
+        k.elev = -0.82f + (-0.26f - (-0.82f)) * t;
+        k.sweep = -0.82f + (-0.78f - (-0.82f)) * t;
+        k.feather = -0.10f * (1.0f - t) + 0.40f * t + 0.14f * bell;
+        k.tipFlex = 0.12f * t;
+        k.powerSurge = 0.08f * (1.0f - t) * (1.0f - t);
+        k.bodyLift = 0.54f + (0.20f - 0.54f) * t;
+    }
+
+    k.spread = 1.0f;
+    // Paired symmetric trailing hydrofoil hind rudders counter-trimming gently with power downstroke
+    k.hindPitch = 0.22f * k.powerSurge - 0.12f * fastSin((c - 0.18f) * TwoPi);
+    k.hindWave = fastSin(c * TwoPi - 1.10f) * 0.22f;
+
+    if (tucked) {
+        k.elev = -0.22f;
+        k.sweep = -0.68f;
+        k.spread = 0.46f;
+        k.feather = 0.24f;
+        k.tipFlex = 0.10f;
+        k.hindPitch = -0.22f;
+        k.hindWave = 0.0f;
+        k.powerSurge = 0.0f;
+        k.bodyLift = 0.0f;
+    } else if (napPose > 0.001f) {
+        const float n = clampf(napPose * 0.90f, 0.0f, 0.92f);
+        const float inv = 1.0f - n;
+        k.elev = k.elev * inv + (-0.46f) * n;
+        k.sweep = k.sweep * inv + (-0.60f) * n;
+        k.spread = 1.0f * inv + 0.74f * n;
+        k.feather = k.feather * inv + 0.22f * n;
+        k.tipFlex = k.tipFlex * inv + 0.05f * n;
+        k.hindPitch = k.hindPitch * inv + 0.08f * n;
+        k.hindWave *= inv;
+        k.powerSurge *= inv;
+        k.bodyLift *= inv;
+    }
+    return k;
+}
+
+// Phase-locked real Moon/Crystal Jellyfish hydrodynamic pulsed-jet kinematics (shared by scene_step.hpp & fish_3d_special.hpp!)
+struct JellyPulseKinematics {
+    float bellWidth;     // Radial width delta [-0.18 contracted tulip .. +0.20 wide blossom parasol]
+    float bellHeight;    // Vertical height delta [-0.14 wide parasol .. +0.16 sleek jet dome]
+    float rimTuck;       // Bell margin curl [+0.34 tucked inward squeezing water .. -0.26 flared open petals]
+    float skirtWave;     // Peristaltic margin traveling wave [-1..+1]
+    float tentacleFlare; // Outer filament radial spread [0.56 sleek jet plume .. 1.26 wide blossom]
+    float trailSweep;    // Streamline drag sweep opposite swim direction [0.14..1.00]
+    float powerSurge;    // Forward/upward hydrodynamic propulsion impulse [0..1]
+    float verticalLift;  // Vertical rise/drift bias [-0.32 gentle float .. +0.96 pulse surge]
+    float glowPulse;     // Soft bioluminescent heart pulse locked to contraction [0..1]
+};
+
+static inline JellyPulseKinematics computeJellyPulseKinematics(float phase, float reaction, float napPose) {
+    JellyPulseKinematics k{};
+    constexpr float TwoPi = 6.2831853f;
+    constexpr float PulseFreq = 0.88f; // ~2.6s hypnotic real jellyfish pulse-glide-bloom cadence
+    const float rawC = phase * (PulseFreq / TwoPi);
+    int rawQ = static_cast<int>(rawC);
+    if (rawC < static_cast<float>(rawQ)) --rawQ;
+    const float c = rawC - static_cast<float>(rawQ);
+
+    if (c < 0.26f) {
+        // Stage 1: Energetic Power Contraction (crown arches first, peristaltic wave tucks scalloped margin inward!)
+        const float u = c * (1.0f / 0.26f);
+        const float t = smootherStep01(u);
+        const float tLag = smootherStep01(clampf((u - 0.16f) * (1.0f / 0.84f), 0.0f, 1.0f));
+        const float bell = fastSin(t * 3.1415926f);
+        k.bellWidth     =  0.20f + (-0.18f - 0.20f) * t;
+        k.bellHeight    = -0.14f + ( 0.16f - (-0.14f)) * t;
+        k.rimTuck       = -0.26f + ( 0.34f - (-0.26f)) * tLag;
+        k.tentacleFlare =  1.24f + ( 0.56f - 1.24f) * tLag;
+        k.trailSweep    =  0.14f + ( 1.00f - 0.14f) * t;
+        k.powerSurge    = clampf(0.12f * t + 0.90f * bell, 0.0f, 1.0f);
+        k.verticalLift  = -0.10f + 1.02f * bell + 0.48f * t;
+        k.glowPulse     =  0.28f + 0.72f * t;
+    } else if (c < 0.52f) {
+        // Stage 2: Sleek Inertial Buoyant Glide (streams smoothly forward while bell begins soft relaxation)
+        const float t = smootherStep01((c - 0.26f) * (1.0f / 0.26f));
+        k.bellWidth     = -0.18f + (-0.02f - (-0.18f)) * t;
+        k.bellHeight    =  0.16f + ( 0.02f - 0.16f) * t;
+        k.rimTuck       =  0.34f + ( 0.02f - 0.34f) * t;
+        k.tentacleFlare =  0.56f + ( 0.78f - 0.56f) * t;
+        k.trailSweep    =  1.00f + ( 0.48f - 1.00f) * t;
+        k.powerSurge    =  0.12f * (1.0f - t) + 0.52f * (1.0f - t) * (1.0f - t);
+        k.verticalLift  =  0.38f * (1.0f - t) - 0.08f * t;
+        k.glowPulse     =  1.00f + ( 0.46f - 1.00f) * t;
+    } else if (c < 0.86f) {
+        // Stage 3: Slow Graceful Parachute Recovery / Lotus Blossom (bell flares wide, silk ribbons billow softly!)
+        const float t = smootherStep01((c - 0.52f) * (1.0f / 0.34f));
+        const float bell = fastSin(t * 3.1415926f);
+        k.bellWidth     = -0.02f + ( 0.20f - (-0.02f)) * t;
+        k.bellHeight    =  0.02f + (-0.14f - 0.02f) * t;
+        k.rimTuck       =  0.02f + (-0.26f - 0.02f) * t;
+        k.tentacleFlare =  0.78f + ( 1.24f - 0.78f) * t + 0.05f * bell;
+        k.trailSweep    =  0.48f + ( 0.14f - 0.48f) * t;
+        k.powerSurge    =  0.0f;
+        k.verticalLift  = -0.08f - 0.24f * bell - 0.02f * t;
+        k.glowPulse     =  0.46f + ( 0.22f - 0.46f) * t;
+    } else {
+        // Stage 4: Serene Poised Full-Bloom Suspension (brief weightless blossom hover before next contraction)
+        const float t = smootherStep01((c - 0.86f) * (1.0f / 0.14f));
+        k.bellWidth     =  0.20f;
+        k.bellHeight    = -0.14f;
+        k.rimTuck       = -0.26f;
+        k.tentacleFlare =  1.24f;
+        k.trailSweep    =  0.14f;
+        k.powerSurge    =  0.0f;
+        k.verticalLift  = -0.10f;
+        k.glowPulse     =  0.22f + 0.06f * t;
+    }
+    k.skirtWave = fastSin((c - 0.14f) * TwoPi);
+
+    const float amp = (reaction > 0.15f ? 1.20f : 1.0f) * (1.0f - clampf(napPose, 0.0f, 1.0f) * 0.72f);
+    k.bellWidth    *= amp;
+    k.bellHeight   *= amp;
+    k.rimTuck      *= amp;
+    k.skirtWave    *= amp;
+    k.tentacleFlare = 1.0f + (k.tentacleFlare - 1.0f) * amp;
+    k.trailSweep   *= amp;
+    k.powerSurge   *= amp;
+    k.verticalLift *= amp;
+    return k;
+}
+
+// Phase-locked real Coral Baby Octopus siphon-jet & 8-arm coordinated sinuous sculling kinematics!
+struct OctoSwimKinematics {
+    float mantleWidth;  // Gentle organic mantle breath/squeeze [-0.06 jet .. +0.07 inhale] (never skinny peanut!)
+    float mantleHeight; // Gentle vertical sleekness [-0.04 inhale .. +0.06 jet]
+    float armSpread;    // 8-arm radial spread [0.56 supple trailing plume .. 1.16 open radial bloom]
+    float armSweep;     // Coordinated backward arm-pull & sinuous trailing sweep [0.04 hover .. 0.92 jet]
+    float tipCurl;      // Spiral tip curl amplitude [0.52 flowing jet waves .. 1.04 coiled ringlets]
+    float powerSurge;   // Siphon jet forward thrust [0..1]
+    float verticalLift; // Buoyant jet hop/settle bias [-0.24 settle .. +0.84 jet rise]
+};
+
+static inline OctoSwimKinematics computeOctoSwimKinematics(float phase, float reaction, float napPose) {
+    OctoSwimKinematics k{};
+    constexpr float TwoPi = 6.2831853f;
+    constexpr float SwimFreq = 0.94f; // ~2.5s playful cephalopod inhale-jet-glide cycle
+    const float rawC = phase * (SwimFreq / TwoPi);
+    int rawQ = static_cast<int>(rawC);
+    if (rawC < static_cast<float>(rawQ)) --rawQ;
+    const float c = rawC - static_cast<float>(rawQ);
+
+    if (c < 0.34f) {
+        // Stage 1: Mantle Inhale & Graceful Radial Arm Blossom
+        const float t = smootherStep01(c * (1.0f / 0.34f));
+        const float bell = fastSin(t * 3.1415926f);
+        k.mantleWidth  =  0.00f + 0.07f * t;
+        k.mantleHeight =  0.00f - 0.04f * t;
+        k.armSpread    =  0.94f + (1.16f - 0.94f) * t;
+        k.armSweep     =  0.20f + (0.04f - 0.20f) * t;
+        k.tipCurl      =  0.90f + (1.04f - 0.90f) * t;
+        k.powerSurge   =  0.0f;
+        k.verticalLift = -0.10f - 0.16f * bell;
+    } else if (c < 0.64f) {
+        // Stage 2: Siphon Jet Squeeze & Sinuous Coordinated Trailing Plume (always supple & curved, NEVER stiff spikes!)
+        const float u = (c - 0.34f) * (1.0f / 0.30f);
+        const float t = smootherStep01(u);
+        const float bell = fastSin(t * 3.1415926f);
+        k.mantleWidth  =  0.07f + (-0.06f - 0.07f) * t;
+        k.mantleHeight = -0.04f + ( 0.06f - (-0.04f)) * t;
+        k.armSpread    =  1.16f + ( 0.56f - 1.16f) * t;
+        k.armSweep     =  0.04f + ( 0.92f - 0.04f) * t;
+        k.tipCurl      =  1.04f + ( 0.52f - 1.04f) * t;
+        k.powerSurge   = clampf(0.18f * t + 0.86f * bell, 0.0f, 1.0f);
+        k.verticalLift = -0.10f + 0.88f * bell + 0.30f * t;
+    } else {
+        // Stage 3: Weightless Glide & Playful Staggered Arm Unfurl
+        const float t = smootherStep01((c - 0.64f) * (1.0f / 0.36f));
+        k.mantleWidth  = -0.06f + ( 0.00f - (-0.06f)) * t;
+        k.mantleHeight =  0.06f + ( 0.00f - 0.06f) * t;
+        k.armSpread    =  0.56f + ( 0.94f - 0.56f) * t;
+        k.armSweep     =  0.92f + ( 0.20f - 0.92f) * t;
+        k.tipCurl      =  0.52f + ( 0.90f - 0.52f) * t;
+        k.powerSurge   =  0.18f * (1.0f - t) + 0.42f * (1.0f - t) * (1.0f - t);
+        k.verticalLift =  0.20f * (1.0f - t) - 0.10f * t;
+    }
+
+    const float nap = clampf(napPose, 0.0f, 1.0f);
+    const float amp = (reaction > 0.15f ? 1.22f : 1.0f) * (1.0f - nap * 0.76f);
+    k.mantleWidth  *= amp;
+    k.mantleHeight *= amp;
+    k.armSpread     = (1.0f - nap * 0.26f) * (0.90f + (k.armSpread - 0.90f) * amp);
+    k.armSweep     *= amp;
+    k.tipCurl       = 0.86f + (k.tipCurl - 0.86f) * amp + nap * 0.18f;
+    k.powerSurge   *= amp;
+    k.verticalLift *= amp;
+    return k;
 }
 
 bool inCave(FishActivity activity) {
@@ -131,7 +392,7 @@ constexpr Species species[TotalSpeciesCount] = {
     {rgb(154,210,150), rgb(106,168,120), rgb(236,246,196), 18,12, .62f, 106, 0.20f, 0.35f, 0.36f, 0.84f, 0.28f, 0.00f, 0.00f, 0.93f, 0.39f, rgb(186,226,154), 0.16f, 1.20f}, // 17 Sea Turtle (foodie!)
     {rgb(254,220,96),  rgb(118,86,62),   rgb(255,244,186), 14,11, .76f, 130, 0.28f, 0.15f, 0.68f, 0.76f, 0.45f, 0.00f, 0.00f, 0.93f, 0.56f, rgb(254,216,66),  0.22f, 0.96f}, // 18 Yellow Boxfish
     {rgb(252,246,236), rgb(238,88,68),   rgb(255,204,174), 17,12, .88f, 94,  0.14f, 0.35f, 0.42f, 0.79f, 0.50f, 0.00f, 0.00f, 0.92f, 0.57f, rgb(252,244,228), 0.16f, 1.25f}, // 19 Tancho Koi (foodie!)
-    {rgb(246,250,255), rgb(186,216,238), rgb(255,212,216), 20,12, .78f, 88,  0.08f, 0.30f, 0.30f, 0.66f, 0.49f, 0.00f, 0.00f, 0.85f, 0.56f, rgb(248,250,246), 0.15f, 1.25f}, // 20 Baby Beluga (foodie!)
+    {rgb(246,250,255), rgb(186,216,238), rgb(255,212,216), 24,15, .78f, 88,  0.08f, 0.30f, 0.30f, 0.66f, 0.49f, 0.00f, 0.00f, 0.85f, 0.56f, rgb(248,250,246), 0.15f, 1.25f}, // 20 Baby Beluga (+22% plump hero whale calf!)
     {rgb(186,226,252), rgb(248,148,144), rgb(232,218,255), 14,15, .64f, 78,  0.18f, 0.15f, 0.40f, 0.85f, 0.32f, 0.00f, 0.00f, 0.96f, 0.44f, rgb(164,218,242), 0.28f, 0.82f}, // 21 Ice Leafy Seadragon (tiny)
 };
 // v26.1 Calibrated forehead-crown anchors (hatU, hatV in right-facing sprite coords) so Santa hats,

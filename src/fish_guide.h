@@ -56,8 +56,11 @@ public:
         if (clockPress) return PressedBtn::Clock;
         if (soundPress) return PressedBtn::Sound;
         if (quietPress) return PressedBtn::Quiet;
+        if (bookBtnPress) return PressedBtn::Guide;
         return PressedBtn::None;
     }
+    bool isHeld() const { return held; }
+    bool isBookHolding() const { return held && bookBtnPress; }
     bool overlayOpen() const { return open || settingsOpen || albumOpen || diagOpen || popup != Popup::None; }
     unsigned page() const { return selected; }
     float position() const { return visual; }
@@ -85,6 +88,7 @@ public:
         selected = page % GuidePageCount;
         if (selected < TotalSpeciesCount) lastFishPage = selected;
         visual = static_cast<float>(selected);
+        previewReact = 0.0f;
         resetPreviewSpin();
     }
     bool wristFlipGuide(int delta) {
@@ -103,21 +107,30 @@ public:
     void step(float dt) {
         if (dt > 0) {
             previewReact = std::max(0.0f, previewReact - dt);
-            // v32.0 Silky damped spring-back to facing right (0 deg) once finger lifts from 3D turntable!
+            // v36.0 Free 360-deg 3D turntable with silky water-drag inertia + double-tap smooth re-center!
             if (!previewSpinActive) {
                 const float dtCl = std::min(dt, 0.05f);
-                if (std::fabs(previewYawRad) > 0.004f || std::fabs(previewYawVel) > 0.01f) {
-                    previewYawVel += (-72.0f * previewYawRad - 13.5f * previewYawVel) * dtCl;
-                    previewYawRad += previewYawVel * dtCl;
-                    if (std::fabs(previewYawRad) < 0.006f && std::fabs(previewYawVel) < 0.04f) {
+                if (previewResetActive) {
+                    const float ease = 1.0f - std::exp(-8.5f * dtCl);
+                    previewYawRad = wrapYawPi(previewYawRad + (-previewYawRad) * ease);
+                    previewPitchRad += (0.0f - previewPitchRad) * ease;
+                    previewYawVel = 0.0f;
+                    if (std::fabs(previewYawRad) < 0.006f && std::fabs(previewPitchRad) < 0.006f) {
                         previewYawRad = 0.0f;
-                        previewYawVel = 0.0f;
+                        previewPitchRad = 0.0f;
+                        previewResetActive = false;
                     }
+                } else if (std::fabs(previewYawVel) > 0.001f) {
+                    previewYawRad = wrapYawPi(previewYawRad + previewYawVel * dtCl);
+                    previewYawVel *= std::exp(-3.5f * dtCl);
+                    const int8_t sec = yawQuadrant(previewYawRad);
+                    if (sec != lastTickSector) {
+                        lastTickSector = sec;
+                        turntableTickPending = true;
+                    }
+                    if (std::fabs(previewYawVel) < 0.015f) previewYawVel = 0.0f;
                 }
-                if (std::fabs(previewPitchRad) > 0.004f) {
-                    previewPitchRad += (0.0f - previewPitchRad) * std::min(1.0f, dtCl * 12.0f);
-                    if (std::fabs(previewPitchRad) < 0.005f) previewPitchRad = 0.0f;
-                }
+                previewPitchRad = std::max(-0.52f, std::min(0.52f, previewPitchRad));
             }
         }
         if (clearConfirmStage > 0 && dt > 0) {
@@ -169,14 +182,19 @@ public:
     float previewYaw() const { return previewYawRad; }
     float previewPitch() const { return previewPitchRad; }
     bool previewSpinning() const { return previewSpinActive; }
-    void triggerPreviewReact() { previewReact = (selected == 6 || selected == 12 || selected == 13) ? 2.6f : 1.6f; }
+    bool previewResetting() const { return previewResetActive; }
+    bool consumeTurntableTick() { const bool v = turntableTickPending; turntableTickPending = false; return v; }
+    void triggerPreviewReact() { previewReact = previewReactDurationFor(selected); }
 
     // Valid null reports debounce release. Callers skip failed I2C reads.
     Action sample(const TouchPoint *point, uint32_t nowMs, bool hudHidden = false,
                   bool clockVisible = true, bool bigClockActive = false, bool jukeboxMode = false,
-                  bool analogDialActive = false, bool nightlightActive = false) {
+                  bool analogDialActive = false, bool nightlightActive = false,
+                  bool pageUnlocked = true, bool canCycleHat = true) {
         lastSampleMs = nowMs;
         jukeActive = jukeboxMode;
+        curPageUnlocked = pageUnlocked;
+        curCanCycleHat = canCycleHat;
         if (!point) {
             if (!held || ++emptySamples != 3) return Action::None;
             held = false;
@@ -282,8 +300,8 @@ public:
                     popup = Popup::None;
                     popupTimer = 0.0f;
                     if (start.y >= 66 && start.y <= 97) {
-                        if (start.x < 137) return Action::StartPomo15;
-                        if (start.x < 183) return Action::StartPomo25;
+                        if (start.x < 134) return Action::StartPomo15;
+                        if (start.x < 186) return Action::StartPomo25;
                         return Action::StartPomo45;
                     }
                     if (start.y > 97 && start.y <= 128) {
@@ -366,13 +384,30 @@ public:
                 return Action::None;
             }
             if (startedInGuide && open && !guideGrid) {
-                // v32.0 Interactive 3D Fish Turntable: drag left/right right on the preview box to inspect 3D front/rear!
+                // v36.0 Free 360-deg + 2-axis 3D Fish Turntable: drag freely in X/Y with water-drag flick inertia!
                 if (previewSpinPress) {
-                    if (previewSpinActive || std::abs(dx) >= 6 || std::abs(dy) >= 12) {
+                    if (previewSpinActive || std::abs(dx) >= 6 || std::abs(dy) >= 10) {
                         previewSpinActive = true;
-                        previewYawRad = std::max(-2.55f, std::min(2.55f, spinStartYaw - float(dx) * 0.030f));
-                        previewPitchRad = std::max(-0.28f, std::min(0.28f, float(dy) * 0.007f));
-                        previewYawVel = 0.0f;
+                        previewResetActive = false;
+                        previewYawRad = wrapYawPi(spinStartYaw - float(dx) * 0.030f);
+                        previewPitchRad = std::max(-0.52f, std::min(0.52f, spinStartPitch + float(dy) * 0.0095f));
+                        const int ddx = point->x - lastSpinX;
+                        const uint32_t dtMs = (nowMs > lastSpinMs) ? (nowMs - lastSpinMs) : 16u;
+                        if (ddx != 0) {
+                            const float dtDrag = std::max(0.012f, std::min(0.12f, float(dtMs) * 0.001f));
+                            const float instVel = std::max(-9.5f, std::min(9.5f, (-float(ddx) * 0.030f) / dtDrag));
+                            previewYawVel = previewYawVel * 0.45f + instVel * 0.55f;
+                            lastSpinX = point->x;
+                            lastSpinMs = nowMs;
+                            lastSpinMoveMs = nowMs;
+                        } else if (nowMs > lastSpinMoveMs && (nowMs - lastSpinMoveMs) > 65u) {
+                            previewYawVel *= 0.5f;
+                        }
+                        const int8_t sec = yawQuadrant(previewYawRad);
+                        if (sec != lastTickSector) {
+                            lastTickSector = sec;
+                            turntableTickPending = true;
+                        }
                     }
                     return Action::None;
                 }
@@ -419,11 +454,18 @@ public:
         soundPress = quietPress = settingsPress = clockPress = bigClockSwipeArmed = pomoBtnPress = hudPeekPress = waterPress = dismissPress = bookBtnPress = false;
         dragFrom = visual;
 
-        if (startedInGuide && open && !guideGrid && selected < TotalSpeciesCount &&
+        if (startedInGuide && open && !guideGrid && selected < TotalSpeciesCount && curPageUnlocked &&
             point->x >= 166 && point->x <= 306 && point->y >= 40 && point->y <= 136) {
             previewSpinPress = true;
             previewSpinActive = false;
+            previewResetActive = false;
+            previewYawVel = 0.0f;
             spinStartYaw = previewYawRad;
+            spinStartPitch = previewPitchRad;
+            lastSpinX = point->x;
+            lastSpinMs = nowMs;
+            lastSpinMoveMs = nowMs;
+            lastTickSector = yawQuadrant(previewYawRad);
             return Action::None;
         }
 
@@ -506,12 +548,12 @@ public:
                 popupTimer = PopupDuration;
                 return Action::None;
             }
-            if (point->x >= 210 && point->x <= 268 && point->y > 189 && point->y <= 230) {
+            if (point->x >= 219 && point->x <= 268 && point->y > 189 && point->y <= 230) {
                 volAmbientPress = true;
                 popupTimer = PopupDuration;
                 return Action::None;
             }
-            if (jukeActive && point->x >= 166 && point->x < 210 && point->y > 189 && point->y <= 230) {
+            if (jukeActive && point->x >= 166 && point->x <= 218 && point->y > 189 && point->y <= 230) {
                 volNextPress = true;
                 popupTimer = PopupDuration;
                 return Action::None;
@@ -574,21 +616,53 @@ private:
     float popupTimer = 0.0f;
     float popupAnim = 1.0f;
     float sliderVal = 0.5f;
+    static float wrapYawPi(float a) {
+        constexpr float Pi = 3.14159265f;
+        constexpr float TwoPi = 6.28318530f;
+        while (a > Pi) a -= TwoPi;
+        while (a <= -Pi) a += TwoPi;
+        return a;
+    }
+    static int8_t yawQuadrant(float yaw) {
+        const int q = static_cast<int>(std::floor((yaw + 0.78539816f) / 1.57079633f));
+        return static_cast<int8_t>(((q % 4) + 4) % 4);
+    }
+    static float previewReactDurationFor(unsigned sp) {
+        if (sp == 6 || sp == 12 || sp == 13) return 2.6f; // Puffers: full balloon puff showcase
+        if (sp == 20) return 2.2f;                         // Beluga: bow + bubble ring
+        if (sp == 16 || sp == 17 || sp == 21) return 2.0f; // Octopus ink / Turtle tuck+soar / Seadragon shimmer
+        if (sp == 0 || sp == 2 || sp == 5 || sp == 8 ||
+            sp == 9 || sp == 10 || sp == 18 || sp == 19) return 1.9f; // Seahorse twirl / Boxfish / graceful 360 flourish
+        if (sp == 1) return 1.8f;                          // Blue Tang Dory pause + zip
+        return 1.6f;
+    }
     void resetPreviewSpin() {
         previewYawRad = 0.0f;
         previewYawVel = 0.0f;
         previewPitchRad = 0.0f;
         spinStartYaw = 0.0f;
+        spinStartPitch = 0.0f;
+        lastSpinX = 0;
+        lastSpinMs = 0;
+        lastSpinMoveMs = 0;
+        lastGuidePokeMs = 0;
+        lastTickSector = 0;
         previewSpinPress = false;
         previewSpinActive = false;
+        previewResetActive = false;
+        turntableTickPending = false;
     }
 
     float visual = 0, dragFrom = 0, previewReact = 0;
-    float previewYawRad = 0.0f, previewYawVel = 0.0f, previewPitchRad = 0.0f, spinStartYaw = 0.0f;
-    bool previewSpinPress = false, previewSpinActive = false;
+    float previewYawRad = 0.0f, previewYawVel = 0.0f, previewPitchRad = 0.0f, spinStartYaw = 0.0f, spinStartPitch = 0.0f;
+    int lastSpinX = 0;
+    uint32_t lastSpinMs = 0, lastSpinMoveMs = 0, lastGuidePokeMs = 0;
+    int8_t lastTickSector = 0;
+    bool previewSpinPress = false, previewSpinActive = false, previewResetActive = false, turntableTickPending = false;
     bool dragging = false, moved = false;
     bool open = false, guideGrid = false, settingsOpen = false, albumOpen = false, albumSlide = false, albumConfirmDel = false, diagOpen = false;
     bool held = false, startedInGuide = false, startedInSettings = false, startedInAlbum = false, startedInDiag = false;
+    bool curPageUnlocked = true, curCanCycleHat = true;
 
     Action finishAlbum() {
         if (!albumOpen) return Action::None;
@@ -632,14 +706,30 @@ private:
         if (!open) return Action::None;
         const int dx = end.x - start.x;
         const int dy = end.y - start.y;
-        // v32.0 Release from 3D Fish Preview Turntable: drag springs smoothly back to 0 deg; short tap still plays reaction!
+        // v36.0 Release from 3D Fish Preview Turntable: flick coasts smoothly; hold stops at chosen angle;
+        // short tap triggers species signature trick (and double-tap while rotated smoothly re-centers)!
         if (previewSpinPress) {
             const bool wasSpinning = previewSpinActive;
             previewSpinPress = false;
             previewSpinActive = false;
-            if (wasSpinning) return Action::None;
+            if (wasSpinning) {
+                if (lastSampleMs > lastSpinMoveMs && (lastSampleMs - lastSpinMoveMs) > 90u) {
+                    previewYawVel = 0.0f;
+                }
+                return Action::None;
+            }
             if (!moved && std::abs(dx) < 10 && std::abs(dy) < 10 && selected < TotalSpeciesCount) {
-                previewReact = (selected == 6 || selected == 12 || selected == 13) ? 2.6f : 1.6f;
+                const bool didReset = (lastGuidePokeMs != 0u && lastSampleMs >= lastGuidePokeMs &&
+                                       (lastSampleMs - lastGuidePokeMs) <= 420u &&
+                                       (std::fabs(previewYawRad) > 0.25f || std::fabs(previewPitchRad) > 0.12f));
+                if (didReset) {
+                    previewResetActive = true;
+                    previewYawVel = 0.0f;
+                    previewReact = 0.0f; // Keep smooth re-center uninterrupted by poke animation!
+                } else {
+                    previewReact = previewReactDurationFor(selected);
+                }
+                lastGuidePokeMs = lastSampleMs;
                 return Action::GuidePoke;
             }
             return Action::None;
@@ -748,15 +838,16 @@ private:
                     }
                 }
             } else if (selected < TotalSpeciesCount) {
-                if (start.x >= 94 && start.x <= 165 && start.y >= 76 && start.y <= 98) {
+                if (curPageUnlocked && curCanCycleHat && start.x >= 94 && start.x <= 165 && start.y >= 76 && start.y <= 98) {
                     previewReact = 1.15f;
                     return Action::GuideCycleHat;
-                } else if (start.x >= 16 && start.x <= 96 && start.y >= 110 && start.y <= 136) {
+                } else if (curPageUnlocked && start.x >= 16 && start.x <= 96 && start.y >= 110 && start.y <= 136) {
                     return Action::GuideInvite;
-                } else if (start.x >= 97 && start.x <= 164 && start.y >= 110 && start.y <= 136) {
+                } else if (curPageUnlocked && start.x >= 97 && start.x <= 164 && start.y >= 110 && start.y <= 136) {
                     return Action::GuidePin;
-                } else if (start.x >= 165 && start.x <= 304 && start.y >= 40 && start.y <= 136) {
-                    previewReact = 1.6f;
+                } else if (!curPageUnlocked && start.x >= 165 && start.x <= 306 && start.y >= 40 && start.y <= 136) {
+                    // Tapping a locked Mystery Card silhouette triggers gentle shimmer & audio hint without spinning!
+                    previewReact = 0.85f;
                     return Action::GuidePoke;
                 }
             }
@@ -791,7 +882,7 @@ private:
                 if (start.x >= 20 && start.x <= 142) return Action::CycleClockStyle;
                 if (start.x >= 146 && start.x <= 306) return Action::CyclePureView;
             }
-            if (start.x >= 165 && start.x <= 306) {
+            if (start.x >= 20 && start.x <= 306) {
                 if (start.y >= 151 && start.y < 173) {
                     if (jukeActive && start.x >= 253) return Action::NextJukeTrack;
                     return Action::ToggleAmbient;

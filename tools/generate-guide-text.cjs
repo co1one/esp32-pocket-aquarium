@@ -45,7 +45,8 @@ function label(id, text, size) {
   const pixels = execFileSync('convert', [...args, '-colorspace', 'gray', '-depth', '8', 'gray:-']);
   if (!w || pixels.length !== w * h) throw Error('Unexpected label raster: ' + id);
   const bytes = Buffer.alloc(Math.ceil(pixels.length / 8));
-  pixels.forEach((value, i) => { if (value >= 112) bytes[i >> 3] |= 128 >> (i & 7); });
+  const thresh = size <= 10 ? 88 : (size === 11 ? 100 : 112);
+  pixels.forEach((value, i) => { if (value >= thresh) bytes[i >> 3] |= 128 >> (i & 7); });
   const literals = [...bytes].map(byte => '0x' + byte.toString(16).padStart(2, '0'));
   output.push('constexpr uint8_t ' + id + 'Bits[] = {');
   for (let i = 0; i < literals.length; i += 24) output.push('    ' + literals.slice(i, i + 24).join(', ') + ',');

@@ -52,7 +52,8 @@ enum class SoundEvent : uint8_t {
     GiggleBubbles, CuteBurp, FlipWhoosh, PetPurr, HuffPout, KeepyBoop, ShutterClick,
     SunriseAlarm, ChimeConcert, DistantThunder,
     BloomChime, LeafTrim, EggLay, EggHatch, WaterLap,
-    MusicNote0, MusicNote1, MusicNote2, MusicNote3, MusicNote4, MusicNote5, MusicNote6, MusicNote7
+    MusicNote0, MusicNote1, MusicNote2, MusicNote3, MusicNote4, MusicNote5, MusicNote6, MusicNote7,
+    TurntableTick
 };
 
 enum class FishMood : uint8_t {
@@ -123,6 +124,10 @@ enum class FishQuirk : uint8_t {
     SideWaveDance, // v29.0 Joyful front-glass puppy-tail wiggle dance with rosy blush & floating heart!
     TailSplash,    // v29.7 Playful surface-crest tail-flick splash crown + ripple + gentle water kiss!
     AnemoneSnuggle,// v29.7 Cozy clownfish / reef-fish cuddle dive into swaying pink sea anemone tentacles!
+    AngelGlide,    // v40.0 Angelfish regal slow-mo 3D vertical sail-display flourish!
+    SeahorseTwirl, // v40.0 Seahorse joyful 3D vertical 360-deg spiral twirl + bubble tower!
+    BelugaRingBow, // v40.0 Baby Beluga front-glass 3D pitch bow + mouth-pucker expanding bubble ring!
+    OctoJetPeek,   // v40.0 Coral Octopus tentacles-first jet hop holding 3/4-front eye contact + galaxy ink!
 };
 
 enum class BigClockStyle : uint8_t {
@@ -265,6 +270,12 @@ struct Food {
     float nudgeCooldown = 0;
     bool fairy = false; // Iridescent rainbow fairy treat -> triggers 360° flip + rainbow hearts + full energy!
     bool inAir = false; // v29.5 Dropped above tilted waterline: accelerates through air and plops into surface!
+    uint8_t zQ = 148;   // v40.0 Quantized 3D depth Z in [0..255] -> [0.0..1.0] (uses tail padding: +0 B DRAM!)
+    float depthZ() const { return float(zQ) * (1.0f / 255.0f); }
+    void setDepthZ(float z) {
+        const float cz = z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z);
+        zQ = static_cast<uint8_t>(cz * 255.0f + 0.5f);
+    }
 };
 
 class Scene {
@@ -353,6 +364,25 @@ public:
     HolidayKind currentHoliday() const { return holidayForDate(calDate); }
     SeasonKind seasonKind() const { return seasonForDate(calDate); }
     unsigned fishCount() const { return activeFishCount; }
+    bool hasActiveFood() const {
+        for (int i = 0; i < MAX_FOOD; ++i) {
+            if (food[i].active) return true;
+        }
+        return false;
+    }
+    struct DrawProfile {
+        uint32_t (*nowUs)() = nullptr;
+        uint32_t bgCopyUs = 0, atmoUs = 0, causticMoonUs = 0, midPropsUs = 0, seabedPropsUs = 0;
+        uint32_t fishUs = 0, babyUs = 0, fgWorldUs = 0;
+        uint8_t bgRebaked = 0, fishLogged = 0;
+        uint8_t fishSp[12]{};
+        uint32_t fishEachUs[12]{};
+        // Sub-stage breakdown of first bilateral 3D fish (drawCute3DBody) during one-shot 'B' probe!
+        uint8_t subFishSp = 255;
+        uint32_t subZInitUs = 0, subBodyUs = 0, subFaceUs = 0, subTailUs = 0, subDfinUs = 0, subPecUs = 0;
+        uint32_t subMidVeilUs = 0, subMidKelpUs = 0, subMidLmUs = 0, subMidCaveUs = 0;
+    };
+    static void setDrawProfile(DrawProfile *prof);
     uint8_t affectionStars(unsigned id) const;
     void addAffection(unsigned id, uint8_t amount);
     void decayAffection(unsigned id, uint8_t amount, uint8_t floorScore = 20);
@@ -409,7 +439,21 @@ public:
     float lotusDepthZ() const { return lotusZ; }
     float parallaxOffsetX() const { return parallaxX; }
     float parallaxOffsetY() const { return parallaxY; }
-    static float fishDepthScale(float z) { return 0.68f + 0.54f * (z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z)); }
+    static constexpr float ForegroundFishZCutoff = 0.68f;
+    static float fishDepthScale(float z) {
+        const float cz = z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z);
+        return 0.64f + 0.60f * cz;
+    }
+    static float fishDepthSpeedMul(float z) {
+        const float cz = z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z);
+        return 0.76f + 0.34f * cz;
+    }
+    void fishParallaxOffset(float z, float &ox, float &oy) const {
+        const float cz = z < 0.0f ? 0.0f : (z > 1.0f ? 1.0f : z);
+        const float d = 0.5f - cz;
+        ox = d * parallaxX * 18.5f;
+        oy = d * parallaxY * 13.0f;
+    }
     bool crabScavenging() const { return crabTargetFood >= 0; }
     bool triggerGlassPeek(int fishIdx = -1);
     bool triggerFishLoopRoll(int fishIdx = -1);
@@ -428,17 +472,21 @@ public:
     bool removeSpecies(unsigned id);
     bool toggleSpeciesInTank(unsigned id);
     unsigned nextInTankSpecies(unsigned currentPage) const;
+    static SoundEvent guidePokeSound(uint8_t species);
     void unlockHidden(unsigned hiddenIndex);
     bool spawnVisitor(unsigned hiddenIndex);
     bool tapVisitor(float x, float y);
     bool visitorActive() const { return visitor.active; }
     uint8_t visitorSpecies() const { return visitor.species; }
+    float visitorDepthZ() const { return float(visitor.zQ) * (1.0f / 255.0f); }
+    bool visitorCelebrating() const { return visitor.active && visitor.celebrateQ > 0u; }
     bool spawnDropInGuest(int forcedSpecies = -1);
     bool tapDropInGuest(float x, float y);
     bool dropInGuestActive() const { return dropIn.active; }
     uint8_t dropInGuestSpecies() const { return dropIn.species; }
     unsigned activeLeavingFish() const;
     bool discoveryBannerActive() const { return time < discoveryUntil; }
+    uint8_t lastDiscoverySpecies() const { return discoverySpecies; }
     void setDaylight(float value);
     void applyClockMinutes(int minutes, bool initialSync = false);
     int currentClockMinutes() const { return clockMin; }
@@ -1054,6 +1102,8 @@ private:
     struct MysteryVisitor {
         bool active = false;
         uint8_t species = 14;
+        uint8_t zQ = 46;         // v40.0 Smooth 3D depth approach (0.18 -> 0.80 -> 0.94 finale; +0 B DRAM!)
+        uint8_t celebrateQ = 0;  // v40.0 >0 during 3D celebratory unlock finale
         float x = 0, y = 0, vx = 0, phase = 0, ttl = 0, sparkleTimer = 0;
     };
     struct DropInGuest {
@@ -1148,6 +1198,7 @@ private:
     void spawnMiniRipple(float x, float y);
     void spawnBioGlow(float x, float y, float vx, float vy);
     void triggerPufferBlast(int pufferIdx);
+    bool inflatePufferByIndex(int idx, float x, float y);
     void setFishMood(Fish &f, FishMood m, float duration);
     void spawnLeavingFish(const Fish &f, FishMood farewellMood = FishMood::Note);
     int pickReplaceSlot(unsigned incomingSpecies, bool isAuto) const;
@@ -1344,7 +1395,7 @@ private:
     int8_t hydrateFishIdx = -1;
     float hydratePromptAge = 0.0f;
     float hydrateDoneUntil = 0.0f;
-    char netSsid[20]{};
+    char netSsid[40]{};
     int16_t lastSyncMin = -1;
     float waterWavePhase = 0.0f;
     bool stirring = false;

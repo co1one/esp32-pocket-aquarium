@@ -119,9 +119,7 @@ void LCD_Init(void)
   //************* Start Initial Sequence **********//
 
   delay(120);
-  LCD_WriteCommand(0x29);    //Display on
-  delay(120);
-  LCD_WriteCommand(0x11);
+  LCD_WriteCommand(0x11);    // SLPOUT (must precede DISPON 0x29 at end of init!)
   delay(120);                //ms
   LCD_WriteCommand(0x36);
   LCD_WriteData(0x00);

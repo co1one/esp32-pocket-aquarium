@@ -10,13 +10,22 @@
 #include "../src/power_logic.h"
 #include "../src/grass_drag.h"
 #include "../src/v4_sprite_data.h"
+#include "../src/prop_sprite_data.h"
 #include "../src/phone_studio.h"
 #include "../src/mini_qr.h"
 #include "../src/audio_store.h"
 #include "../src/wifi_weather.h"
+#include "../src/background_sprite_data.h"
+#include "../src/wonder_sprite_data.h"
+#include "../src/guide_text.h"
+#include <cstring>
+namespace aquarium {
+#include "../src/asset_inflate.h"
+}
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <string>
 #include <vector>
 static void testTouch() {
     using namespace aquarium;
@@ -1508,6 +1517,8 @@ static void testMegaPufferAndSpeciesPersonalities() {
 
     // 4. Cross-species theater: Proud Betta flaring near timid Golden Puffer startles it into puffing!
     Scene duel(101);
+    duel.activeFishCount = 2;
+    duel.fish[0].species = 0; duel.fish[1].species = 0; // Keep neutral cast during 12s cooldown clear
     for (int i = 0; i < 120; ++i) duel.step(0.1f); // clear social cooldown
     duel.fish[0].species = 2;  // Betta
     duel.fish[1].species = 12; // Timid Golden Puffer
@@ -8530,37 +8541,66 @@ static void testV311Cute3DReliefRoundPufferAndShatterMoon() {
 
 static void testV320Turntable3DGuideGuppyCrabAndAllFrontFaces() {
     using namespace aquarium;
-    // 1. Fish Guide 3D Turntable: drag left on preview fish -> rotates smoothly toward front (+pi/2) WITHOUT flipping page,
-    //    release -> damped spring automatically returns to 0 deg (facing right), single tap STILL fires GuidePoke!
+    // 1. Fish Guide 3D Turntable (v36.0): free 360-deg water-drag flick inertia, deliberate hold-stop,
+    //    2-axis orbit pitch, double-tap smooth re-center, 90-deg quadrant tick, and single-tap GuidePoke!
     {
         FishGuide g;
         uint32_t now = 0;
         const auto sample = [&](const TouchPoint *pt) { return g.sample(pt, now += 30); };
         const auto release = [&] { sample(nullptr); sample(nullptr); return sample(nullptr); };
         const TouchPoint book{299, 22}, fishStageR{260, 88}, fishStageL{200, 88}, fishTap{236, 86};
+        const TouchPoint pitchStart{220, 76}, pitchEnd{255, 108};
         const TouchPoint lowerR{250, 170}, lowerL{80, 170};
 
         sample(&book); release();
         assert(g.opened() && g.page() == 0);
         assert(std::fabs(g.previewYaw()) < 0.001f);
 
-        // Drag left 60px right on the 3D fish stage -> rotates smoothly to front face (> +1.4 rad), page stays 0!
+        // Quick flick left 60px on the 3D fish stage -> rotates past +1.4 rad, page stays 0, and coasts freely!
         sample(&fishStageR);
         sample(&fishStageL);
         assert(g.previewSpinning());
         assert(g.previewYaw() > 1.4f);
         assert(g.page() == 0);
+        const float yawAtRelease = g.previewYaw();
         assert(release() == FishGuide::Action::None);
         assert(!g.previewSpinning() && g.page() == 0);
 
-        // Step 1.2s -> elastic damped spring returns cleanly back to 0 deg facing right!
-        for (int i = 0; i < 40; ++i) g.step(0.03f);
-        assert(std::fabs(g.previewYaw()) < 0.03f);
+        // Step 1.2s -> free 360-deg water-drag inertia coasts forward & settles at a non-zero angle (NO spring-back to 0!)
+        bool sawDetentTick = g.consumeTurntableTick();
+        for (int i = 0; i < 40; ++i) {
+            g.step(0.03f);
+            if (g.consumeTurntableTick()) sawDetentTick = true;
+        }
+        assert(std::fabs(g.previewYaw() - yawAtRelease) > 0.25f);
+        assert(sawDetentTick);
+
+        // Deliberate hold-stop + 2-axis orbit pitch: drag & hold stationary (>90ms) -> locks cleanly at chosen yaw & pitch!
+        sample(&pitchStart);
+        sample(&pitchEnd);
+        assert(g.previewSpinning());
+        assert(g.previewPitch() > 0.20f);
+        for (int h = 0; h < 4; ++h) sample(&pitchEnd); // Hold still 120ms -> zeroes flick velocity
+        const float heldYaw = g.previewYaw();
+        const float heldPitch = g.previewPitch();
+        assert(release() == FishGuide::Action::None);
+        for (int i = 0; i < 20; ++i) g.step(0.03f);
+        assert(std::fabs(g.previewYaw() - heldYaw) < 0.005f);
+        assert(std::fabs(g.previewPitch() - heldPitch) < 0.005f);
 
         // Single tap inside the 3D fish stage STILL triggers signature reaction (GuidePoke)!
         sample(&fishTap);
         assert(release() == FishGuide::Action::GuidePoke);
         assert(g.previewReaction() > 1.0f);
+
+        // Second tap within 420ms while rotated triggers smooth double-tap re-center back to (0, 0)!
+        sample(&fishTap);
+        assert(release() == FishGuide::Action::GuidePoke);
+        assert(g.previewResetting());
+        for (int i = 0; i < 45; ++i) g.step(0.03f);
+        assert(!g.previewResetting());
+        assert(std::fabs(g.previewYaw()) < 0.01f);
+        assert(std::fabs(g.previewPitch()) < 0.01f);
 
         // Swiping on the lower info card STILL flips pages cleanly!
         sample(&lowerR);
@@ -8803,4 +8843,2837 @@ static void testV331TurtleRigidJointsAndUnifiedCrabHat() {
     }
 }
 
-int main(){testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV340FullDiorama3DLightingAndAtmosphere() {
+    using namespace aquarium;
+    // 1. Packed 12-bit 2D-SDF 3D Normal invariants across ALL 7 prop_sprites (+0 B Flash/RAM)!
+    {
+        const prop_sprites::PropSprite props[7] = {
+            prop_sprites::cave, prop_sprites::grass_left, prop_sprites::grass_right,
+            prop_sprites::waterweed, prop_sprites::clam_closed, prop_sprites::clam_open,
+            prop_sprites::crab
+        };
+        for (const auto &sp : props) {
+            int opaque = 0, hasRelief = 0, upperUp = 0, lowerDown = 0;
+            for (int y = 0; y < int(sp.height); ++y) {
+                for (int x = 0; x < int(sp.width); ++x) {
+                    const uint32_t px = sp.pixels[y * sp.width + x];
+                    const unsigned alpha = (px >> 16) & 15u;
+                    if (alpha == 0u) {
+                        assert(px == 0u); // Strictly zero upper bits on transparent pixels!
+                    } else {
+                        ++opaque;
+                        const int nx = int((px >> 20) & 15u) - 7;
+                        const int ny = int((px >> 24) & 15u) - 7;
+                        const int hQ = int((px >> 28) & 15u);
+                        assert(nx >= -7 && nx <= 7 && ny >= -7 && ny <= 7);
+                        assert(hQ >= 0 && hQ <= 15); // hQ==0 allowed for cave dark cavity & 1-alpha fringe
+                        if (hQ >= 4 && (nx != 0 || ny != 0)) ++hasRelief;
+                        if (y < int(sp.height) / 3 && ny < 0) ++upperUp;
+                        if (y > (int(sp.height) * 2) / 3 && ny > 0) ++lowerDown;
+                    }
+                }
+            }
+            assert(opaque > 100);
+            assert(hasRelief > opaque / 5);
+            assert(upperUp > 5 && lowerDown > 5);
+        }
+        // Confirm v4_sprites upper bits stay strictly clean (analytic dome/cylinder normals at render time!).
+        assert((v4_sprites::eel_spotted.pixels[14 * 16 + 7] >> 16) == 0xFu);
+        // Confirm complete cave doorway cavity flood-fill: deep doorway interior center has hQ == 0!
+        int caveCavityCenter = 0;
+        for (int y = 32; y <= 46; ++y) {
+            for (int x = 32; x <= 48; ++x) {
+                const uint32_t px = prop_sprites::cave.pixels[y * prop_sprites::cave.width + x];
+                if (((px >> 16) & 15u) > 0u && ((px >> 28) & 15u) == 0u) ++caveCavityCenter;
+            }
+        }
+        assert(caveCavityCenter >= 180);
+    }
+
+    // 2. Cold-weather Cave Hearth illuminates inward-beveled cobblestone arch & doorway sand WITHOUT leaking to outer bottom corners!
+    {
+        Scene sWarm(3401u), sCold(3401u);
+        sWarm.setQuiet(true, true); sCold.setQuiet(true, true);
+        sWarm.setPureView(PureViewMode::FullClean); sCold.setPureView(PureViewMode::FullClean);
+        sWarm.activeFishCount = 0; sCold.activeFishCount = 0;
+        sWarm.setLiveWeather(22, WeatherKind::Clear);
+        sCold.setLiveWeather(-4, WeatherKind::Clear);
+        std::vector<uint16_t> fbWarm(W * H, 0), fbCold(W * H, 0);
+        sWarm.draw(fbWarm.data());
+        sCold.draw(fbCold.data());
+        const int cx = sCold.cavePositionX();
+        const int cy = sCold.cavePositionY();
+        int warmArchDiff = 0, warmSandSpill = 0, outerCornerLeak = 0;
+        for (int y = std::max(28, cy - 8); y <= std::min(H - 1, cy + 20); ++y) {
+            for (int x = std::max(0, cx - 22); x <= std::min(W - 1, cx + 22); ++x) {
+                const uint16_t cW = fbWarm[y * W + x], cC = fbCold[y * W + x];
+                if (((cC >> 11) & 31) > ((cW >> 11) & 31) + 2) ++warmArchDiff;
+            }
+        }
+        for (int y = std::min(H - 1, cy + 22); y <= std::min(H - 2, cy + 30); ++y) {
+            for (int x = std::max(0, cx - 20); x <= std::min(W - 1, cx + 20); ++x) {
+                const uint16_t cW = fbWarm[y * W + x], cC = fbCold[y * W + x];
+                if (((cC >> 11) & 31) > ((cW >> 11) & 31) + 1) ++warmSandSpill;
+            }
+        }
+        // Outer far-left & far-right stone flanks of the 80px-wide cave must stay naturally moonlit (zero orange fire bleed!)
+        for (int y = std::max(28, cy + 4); y <= std::min(H - 4, cy + 20); ++y) {
+            for (int dx : {-34, -32, -30, 30, 32, 34}) {
+                const int x = cx + dx;
+                if (x < 0 || x >= W) continue;
+                const uint16_t cW = fbWarm[y * W + x], cC = fbCold[y * W + x];
+                if (((cC >> 11) & 31) > ((cW >> 11) & 31) + 2) ++outerCornerLeak;
+            }
+        }
+        assert(warmArchDiff >= 60);
+        assert(warmSandSpill >= 25);
+        assert(outerCornerLeak == 0);
+    }
+
+    // 3. Sculpted 3-tier seabed persists cleanly on tilt, flat cached == flat uncached (0 diffs!), & tilted air has ZERO dark side-vignette bleed!
+    {
+        Scene sCachedFlat(3402u), sUncachedFlat(3402u), sCachedTilt(3402u);
+        std::vector<uint16_t> bgF(W * H, 0), bgT(W * H, 0);
+        std::vector<uint16_t> fbCF(W * H, 0), fbUF(W * H, 0), fbTilt(W * H, 0);
+        sCachedFlat.setBackgroundCache(bgF.data());
+        sCachedTilt.setBackgroundCache(bgT.data());
+        for (Scene *sp : {&sCachedFlat, &sUncachedFlat, &sCachedTilt}) {
+            sp->setPureView(PureViewMode::FullClean);
+            sp->applyClockMinutes(11 * 60, true);
+            sp->setLiveWeather(24, WeatherKind::Clear);
+            sp->setQuiet(false, true);
+            sp->activeFishCount = 0;
+        }
+        sCachedFlat.draw(fbCF.data());
+        sUncachedFlat.draw(fbUF.data());
+        int flatDiffs = 0;
+        for (int i = 0; i < W * H; ++i) if (fbCF[i] != fbUF[i]) ++flatDiffs;
+        assert(flatDiffs == 0);
+
+        sCachedTilt.setTilt(0.60f, 0.68f);
+        for (int k = 0; k < 24; ++k) sCachedTilt.step(0.05f);
+        sCachedTilt.draw(fbTilt.data());
+        int tiltBevelCheck = 0, uncachedBevelCheck = 0;
+        for (int x = 40; x < W - 40; x += 4) {
+            const uint16_t sandT = fbTilt[(H - 8) * W + x], bevT = fbTilt[(H - 1) * W + x];
+            const uint16_t sandU = fbUF[(H - 8) * W + x], bevU = fbUF[(H - 1) * W + x];
+            if (((sandT >> 11) & 31) > ((bevT >> 11) & 31) + 1) ++tiltBevelCheck;
+            if (((sandU >> 11) & 31) > ((bevU >> 11) & 31) + 1) ++uncachedBevelCheck;
+        }
+        assert(tiltBevelCheck >= 40);
+        assert(uncachedBevelCheck >= 40);
+        // Verify top-left bright air above extreme tilted waterline has NO dark side-glass vignette smudge!
+        for (int y = 30; y <= 46; y += 4) {
+            const uint16_t edgeAir  = fbTilt[y * W + 1];
+            const uint16_t edgeFlat = fbCF[y * W + 1];
+            const int rAir  = int((edgeAir >> 11) & 31u);
+            const int gAir  = int((edgeAir >> 5) & 63u);
+            const int gFlat = int((edgeFlat >> 5) & 63u);
+            assert(rAir >= 20 && gAir >= 55 && gAir >= gFlat + 5);
+        }
+        // Verify foreground sunlit seagrass retains vivid saturated green (un-bleached!)
+        int lushGreenPx = 0;
+        for (int y = 180; y <= 216; ++y) {
+            for (int x = 16; x <= 62; ++x) {
+                const uint16_t c = fbCF[y * W + x];
+                const int r = int((c >> 11) & 31u) * 2;
+                const int g = int((c >> 5) & 63u);
+                const int b = int(c & 31u) * 2;
+                if (g > r + 10 && g > b + 6) ++lushGreenPx;
+            }
+        }
+        assert(lushGreenPx >= 180);
+    }
+
+    // 4. All 4 Themes (Sunlit, Sakura, Aurora, Amber) Day & Night + Humpback Whale + Eco Mode + Upgraded 3D Fish Guide Studio Diorama!
+    {
+        std::vector<uint16_t> fb(W * H, 0), bg(W * H, 0);
+        const TankTheme themes[4] = {TankTheme::Sunlit, TankTheme::Sakura, TankTheme::Aurora, TankTheme::Amber};
+        for (int ti = 0; ti < 4; ++ti) {
+            for (int nightMode = 0; nightMode < 2; ++nightMode) {
+                Scene sc(3410u + unsigned(ti * 2 + nightMode));
+                sc.setBackgroundCache(bg.data());
+                sc.setTheme(themes[ti]);
+                sc.setQuiet(nightMode != 0, true);
+                sc.setPureView(PureViewMode::FullClean);
+                sc.setPropMask(Scene::AllSeabedPropsMask, false);
+                if (nightMode) sc.spawnLanternfish();
+                if (ti == 0 && !nightMode) {
+                    sc.spawnWonder(WonderType::Whale);
+                    sc.setWonderVariant(1u); // Humpback whale coverage
+                    for (int k = 0; k < 20; ++k) sc.step(0.1f);
+                }
+                sc.step(0.1f);
+                sc.draw(fb.data());
+                assert(fb[0] != fb[W * H - 1]);
+            }
+        }
+        // Eco mode rendering path
+        Scene ecoSc(3419u);
+        ecoSc.setBackgroundCache(bg.data());
+        ecoSc.setPureView(PureViewMode::FullClean);
+        ecoSc.setBatteryEcoMode(true);
+        ecoSc.step(0.1f);
+        ecoSc.draw(fb.data());
+        assert(fb[0] != fb[W * H - 1]);
+        // Verify upgraded 3D Fish Guide Studio Diorama renders smoothly with bobbing shadow & yaw turntable!
+        Scene gs(3420u);
+        gs.affection[17] = 100; gs.affection[12] = 100; gs.affection[14] = 100;
+        std::vector<uint16_t> gA(W * H, 0), gB(W * H, 0);
+        drawFishGuide(gA.data(), 17, 0.5f, 17.0f, &gs, 0.0f, -1, 0, false, 0, 0.0f, 0.0f, false);
+        drawFishGuide(gB.data(), 17, 1.8f, 17.0f, &gs, 0.0f, -1, 0, false, 0, 1.48f, 0.0f, true);
+        int stageDiff = 0;
+        for (int y = 44; y <= 130; ++y)
+            for (int x = 172; x <= 300; ++x)
+                if (gA[y * W + x] != gB[y * W + x]) ++stageDiff;
+        assert(stageDiff >= 300);
+    }
+}
+
+static void testV342Sculpted3DTailsAndBiomechanicalTurtle() {
+    using namespace aquarium;
+    // 1. All 16 bilateral species render sculpted 3D tails cleanly across Side, 3/4, Front, 3/4-Rear & Rear,
+    //    AND show genuine dynamic 3D tail waving in Front & Rear views (zero flat static circles!).
+    {
+        const uint8_t bilateral[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 18, 19, 20};
+        std::vector<uint16_t> fbA(W * H, 0), fbB(W * H, 0);
+        for (uint8_t sp : bilateral) {
+            Scene sc(3421u + sp);
+            sc.setPureView(PureViewMode::FullClean);
+            sc.applyClockMinutes(11 * 60, true);
+            sc.setQuiet(false, true);
+            sc.activeFishCount = 1;
+            sc.fish[0].species = sp;
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 112.0f; sc.fish[0].z = 0.90f;
+            sc.fish[0].vx = 18.0f; sc.fish[0].vy = 0.0f; sc.fish[0].swimEffort = 0.75f;
+
+            // Rear view dynamic 3D tail wave across opposing phases (must change significantly!)
+            sc.fish[0].yaw3D = -1.57f;
+            sc.fish[0].facing = 0.0f;
+            sc.fish[0].turnSide = -1;
+            sc.fish[0].phase = 0.6f;
+            sc.draw(fbA.data());
+            sc.fish[0].phase = 2.2f;
+            sc.draw(fbB.data());
+            int rearWaveDiff = 0;
+            for (int y = 76; y <= 148; ++y)
+                for (int x = 124; x <= 196; ++x)
+                    if (fbA[y * W + x] != fbB[y * W + x]) ++rearWaveDiff;
+            assert(rearWaveDiff >= 35);
+
+            // Side swimming 3D wave perspective/lighting across opposing phases & climbing/diving pitch
+            sc.fish[0].yaw3D = 0.0f;
+            sc.fish[0].facing = 1.0f;
+            sc.fish[0].smoothPitch = -0.18f;
+            sc.fish[0].phase = 0.4f;
+            sc.draw(fbA.data());
+            sc.fish[0].phase = 2.2f;
+            sc.draw(fbB.data());
+            int sideTailDiff = 0;
+            for (int y = 84; y <= 142; ++y)
+                for (int x = 118; x <= 164; ++x)
+                    if (fbA[y * W + x] != fbB[y * W + x]) ++sideTailDiff;
+            assert(sideTailDiff >= 25);
+
+            // Front view renders cleanly without crash across multiple phases
+            sc.fish[0].smoothPitch = 0.0f;
+            sc.fish[0].yaw3D = 1.52f;
+            sc.fish[0].facing = cosf(1.52f);
+            sc.fish[0].turnSide = 1;
+            sc.fish[0].phase = 1.2f;
+            sc.draw(fbA.data());
+            sc.fish[0].phase = 2.8f;
+            sc.draw(fbB.data());
+            if (sp == 5 || sp == 0 || sp == 2 || sp == 19) {
+                int frontTailDiff = 0;
+                for (int y = 80; y <= 146; ++y)
+                    for (int x = 120; x <= 200; ++x)
+                        if (fbA[y * W + x] != fbB[y * W + x]) ++frontTailDiff;
+                assert(frontTailDiff >= 30);
+            }
+        }
+        // Inflated 3D Puffer rear/front/side rendering stays crash-free and vibrant
+        Scene pf(3439u);
+        pf.setPureView(PureViewMode::FullClean);
+        pf.activeFishCount = 1;
+        pf.fish[0].species = 12;
+        pf.fish[0].activity = FishActivity::Swim;
+        pf.fish[0].x = 160.0f; pf.fish[0].y = 112.0f; pf.fish[0].z = 0.90f;
+        pf.fish[0].puff = 1.25f;
+        for (float yw : {0.0f, 1.52f, -1.52f}) {
+            pf.fish[0].yaw3D = yw; pf.fish[0].facing = cosf(yw); pf.fish[0].turnSide = yw >= 0 ? 1 : -1;
+            pf.draw(fbA.data());
+        }
+    }
+
+    // 2. Biomechanical Sea Turtle figure-8 flight: genuine large wing-sweep across catch, power downstroke & glide,
+    //    both side-pitched (climb/dive left/right), tucked, napping, and 360-deg 3D turntable views!
+    {
+        Scene s(3440u);
+        s.setPureView(PureViewMode::FullClean);
+        s.applyClockMinutes(11 * 60, true);
+        s.setQuiet(false, true);
+        s.activeFishCount = 1;
+        s.fish[0].species = 17;
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].x = 160.0f; s.fish[0].y = 116.0f; s.fish[0].z = 0.90f;
+        s.fish[0].vx = 18.0f; s.fish[0].vy = 0.0f;
+        s.fish[0].facing = 1.0f; s.fish[0].yaw3D = 0.0f;
+        std::vector<uint16_t> fbCatch(W * H, 0), fbDown(W * H, 0), fbGlide(W * H, 0);
+        const float period = 6.2831853f / 0.65f;
+        s.fish[0].phase = period * 0.38f; // High feathered forward catch
+        s.draw(fbCatch.data());
+        s.fish[0].phase = period * 0.62f; // Deep broadside power downstroke
+        s.draw(fbDown.data());
+        s.fish[0].phase = period * 0.88f; // Serene swept-back hydroplaning glide
+        s.draw(fbGlide.data());
+        int diffCD = 0, diffDG = 0, diffCG = 0;
+        for (int y = 96; y <= 146; ++y) {
+            for (int x = 124; x <= 198; ++x) {
+                const uint16_t c0 = fbCatch[y * W + x], c1 = fbDown[y * W + x], c2 = fbGlide[y * W + x];
+                if (c0 != c1) ++diffCD;
+                if (c1 != c2) ++diffDG;
+                if (c0 != c2) ++diffCG;
+            }
+        }
+        assert(diffCD >= 140);
+        assert(diffDG >= 90);
+        assert(diffCG >= 120);
+
+        // Climbing & diving Sea Turtle keeps active moving flippers (never freezes on rigid pitch!)
+        s.fish[0].smoothPitch = -0.22f;
+        s.fish[0].phase = period * 0.36f;
+        s.draw(fbCatch.data());
+        s.fish[0].phase = period * 0.64f;
+        s.draw(fbDown.data());
+        int climbFlipDiff = 0;
+        for (int y = 94; y <= 148; ++y)
+            for (int x = 124; x <= 198; ++x)
+                if (fbCatch[y * W + x] != fbDown[y * W + x]) ++climbFlipDiff;
+        assert(climbFlipDiff >= 120);
+
+        // Edge cases: Left-facing dive, Tuck, Nap, 3D Front & Rear catch vs downstroke, negative & large phase!
+        s.fish[0].facing = -1.0f; s.fish[0].yaw3D = 3.14159f; s.fish[0].smoothPitch = 0.22f;
+        s.fish[0].phase = -12.3f;
+        s.draw(fbCatch.data());
+        s.fish[0].phase = 12345.6f;
+        s.draw(fbCatch.data());
+        s.fish[0].quirk = FishQuirk::TurtleTuck;
+        s.draw(fbCatch.data());
+        s.fish[0].quirk = FishQuirk::None;
+        s.fish[0].napPose = 1.0f;
+        s.draw(fbCatch.data());
+        s.fish[0].napPose = 0.0f;
+        s.fish[0].smoothPitch = 0.0f;
+        s.fish[0].yaw3D = 1.55f; s.fish[0].facing = cosf(1.55f); s.fish[0].turnSide = 1;
+        s.fish[0].phase = period * 0.38f;
+        s.draw(fbCatch.data());
+        s.fish[0].phase = period * 0.64f;
+        s.draw(fbDown.data());
+        int front3DFlipDiff = 0;
+        int frontDihedralUpDiff = 0;
+        for (int y = 92; y <= 148; ++y)
+            for (int x = 122; x <= 198; ++x)
+                if (fbCatch[y * W + x] != fbDown[y * W + x]) {
+                    ++front3DFlipDiff;
+                    // Verify soaring V-dihedral upstroke wings genuinely lift ABOVE midline (y < 114, outer flanks)!
+                    if (y < 114 && (x < 146 || x > 174)) ++frontDihedralUpDiff;
+                }
+        assert(front3DFlipDiff >= 110);
+        assert(frontDihedralUpDiff >= 25);
+
+        // Verify Sea Turtle rear 3D view renders paired hind flippers & active wing sweep cleanly!
+        s.fish[0].yaw3D = -1.55f; s.fish[0].facing = cosf(-1.55f); s.fish[0].turnSide = -1;
+        s.fish[0].phase = period * 0.38f;
+        s.draw(fbCatch.data());
+        s.fish[0].phase = period * 0.66f;
+        s.draw(fbDown.data());
+        int rear3DFlipDiff = 0;
+        for (int y = 92; y <= 148; ++y)
+            for (int x = 122; x <= 198; ++x)
+                if (fbCatch[y * W + x] != fbDown[y * W + x]) ++rear3DFlipDiff;
+        assert(rear3DFlipDiff >= 90);
+
+        // Verify Yellow Boxfish (18) compact 3/4-rear 3D tail never explodes >22px left of center (no megaphone pop!)
+        {
+            Scene bx(3442u), bg(3442u);
+            bx.setPureView(PureViewMode::FullClean); bg.setPureView(PureViewMode::FullClean);
+            bx.applyClockMinutes(11 * 60, true); bg.applyClockMinutes(11 * 60, true);
+            bx.setQuiet(false, true); bg.setQuiet(false, true);
+            bx.activeFishCount = 1; bg.activeFishCount = 0;
+            bx.fish[0].species = 18; bx.fish[0].activity = FishActivity::Swim;
+            bx.fish[0].x = 160.0f; bx.fish[0].y = 116.0f; bx.fish[0].z = 0.88f;
+            bx.fish[0].yaw3D = -1.05f; bx.fish[0].facing = cosf(-1.05f); bx.fish[0].turnSide = -1;
+            bx.fish[0].phase = 1.4f;
+            std::vector<uint16_t> fbBx(W * H, 0), fbBg(W * H, 0);
+            bx.draw(fbBx.data()); bg.draw(fbBg.data());
+            int minX = W;
+            for (int y = 90; y <= 142; ++y)
+                for (int x = 120; x <= 200; ++x)
+                    if (fbBx[y * W + x] != fbBg[y * W + x] && x < minX) minX = x;
+            assert(minX >= 138); // Compact cute fan tail stays within 22px of body center!
+        }
+
+        // Verify non-bilateral species (10, 14, 15, 16, 21) render cleanly across side & 3/4 turns with zero artifacts!
+        {
+            const uint8_t nonBi[5] = {10, 14, 15, 16, 21};
+            Scene nb(3443u);
+            nb.setPureView(PureViewMode::FullClean);
+            nb.applyClockMinutes(11 * 60, true);
+            nb.setQuiet(false, true);
+            nb.activeFishCount = 1;
+            std::vector<uint16_t> nbA(W * H, 0), nbB(W * H, 0);
+            for (uint8_t sp : nonBi) {
+                nb.fish[0] = Fish{};
+                nb.fish[0].species = sp; nb.fish[0].activity = FishActivity::Swim;
+                nb.fish[0].x = 160.0f; nb.fish[0].y = 116.0f; nb.fish[0].z = 0.88f;
+                nb.fish[0].yaw3D = 0.0f; nb.fish[0].facing = 1.0f; nb.fish[0].phase = 0.6f;
+                nb.draw(nbA.data());
+                nb.fish[0].yaw3D = 0.85f; nb.fish[0].facing = cosf(0.85f); nb.fish[0].phase = 2.8f;
+                nb.draw(nbB.data());
+                int nbDiff = 0;
+                for (int y = 84; y <= 152; ++y)
+                    for (int x = 124; x <= 196; ++x)
+                        if (nbA[y * W + x] != nbB[y * W + x]) ++nbDiff;
+                assert(nbDiff >= 25);
+            }
+        }
+
+        // Verify Sea Turtle physics propulsion surge is phase-locked to power downstroke vs calm recovery/glide!
+        Scene spDown(3441u), spGlide(3441u);
+        spDown.activeFishCount = 1; spGlide.activeFishCount = 1;
+        for (Scene *sp : {&spDown, &spGlide}) {
+            sp->fish[0].species = 17; sp->fish[0].activity = FishActivity::Swim;
+            sp->fish[0].x = 120.0f; sp->fish[0].y = 112.0f; sp->fish[0].vx = 14.0f; sp->fish[0].vy = 0.0f;
+            sp->fish[0].facing = 1.0f; sp->fish[0].quirk = FishQuirk::None;
+        }
+        spDown.fish[0].phase = period * 0.56f;  // Mid power downstroke!
+        spGlide.fish[0].phase = period * 0.14f; // Feathered upstroke coast!
+        for (int k = 0; k < 6; ++k) { spDown.step(0.05f); spGlide.step(0.05f); }
+        assert(spDown.fish[0].vx > spGlide.fish[0].vx + 1.5f);
+
+        // Round 2 invariants:
+        // (a) Side-view Sea Turtle high upstroke catch lifts a luminous wing clearly ABOVE the anterior carapace
+        //     (never collapsing into a dark olive patch stuck inside the shell!).
+        {
+            Scene ts(3444u), tbg(3444u);
+            for (Scene *sp : {&ts, &tbg}) {
+                sp->setPureView(PureViewMode::FullClean);
+                sp->applyClockMinutes(11 * 60, true);
+                sp->setQuiet(false, true);
+            }
+            ts.activeFishCount = 1; tbg.activeFishCount = 0;
+            ts.fish[0].species = 17; ts.fish[0].activity = FishActivity::Swim;
+            ts.fish[0].x = 160.0f; ts.fish[0].y = 116.0f; ts.fish[0].z = 0.90f;
+            ts.fish[0].vx = 18.0f; ts.fish[0].vy = 0.0f; ts.fish[0].facing = 1.0f; ts.fish[0].yaw3D = 0.0f;
+            std::vector<uint16_t> fbUp(W * H, 0), fbGl(W * H, 0), fbBg(W * H, 0);
+            tbg.draw(fbBg.data());
+            ts.fish[0].phase = period * 0.36f; // High soaring catch
+            ts.draw(fbUp.data());
+            ts.fish[0].phase = period * 0.88f; // Low swept-back glide
+            ts.draw(fbGl.data());
+            int liftedBrightPx = 0;
+            for (int y = 96; y <= 112; ++y) {
+                for (int x = 160; x <= 182; ++x) {
+                    const uint16_t cUp = fbUp[y * W + x];
+                    if (cUp != fbGl[y * W + x] && cUp != fbBg[y * W + x]) {
+                        const int r5 = (cUp >> 11) & 31, g6 = (cUp >> 5) & 63;
+                        if (g6 >= 38 && r5 >= 15) ++liftedBrightPx;
+                    }
+                }
+            }
+            assert(liftedBrightPx >= 14);
+            // 3/4-rear view (yaw = -2.20) must keep solid multi-pixel blades on BOTH left & right flanks (no 1px dotted stick!)
+            ts.fish[0].yaw3D = -2.20f; ts.fish[0].facing = cosf(-2.20f); ts.fish[0].turnSide = -1;
+            ts.fish[0].phase = 6.0f;
+            ts.draw(fbUp.data());
+            int leftBladePx = 0, rightBladePx = 0;
+            for (int y = 104; y <= 134; ++y) {
+                for (int x = 132; x <= 148; ++x) if (fbUp[y * W + x] != fbBg[y * W + x]) ++leftBladePx;
+                for (int x = 172; x <= 188; ++x) if (fbUp[y * W + x] != fbBg[y * W + x]) ++rightBladePx;
+            }
+            assert(leftBladePx >= 18 && rightBladePx >= 18);
+        }
+
+        // (b) Guppy rear-view wide flowing asymmetric 3D silk fan & Beluga 3/4-rear bilateral twin-fluke readability!
+        {
+            Scene gs(3445u), gbg(3445u);
+            for (Scene *sp : {&gs, &gbg}) {
+                sp->setPureView(PureViewMode::FullClean);
+                sp->applyClockMinutes(11 * 60, true);
+                sp->setQuiet(false, true);
+            }
+            gs.activeFishCount = 1; gbg.activeFishCount = 0;
+            gs.fish[0].species = 5; gs.fish[0].activity = FishActivity::Swim;
+            gs.fish[0].x = 160.0f; gs.fish[0].y = 114.0f; gs.fish[0].z = 0.92f;
+            gs.fish[0].yaw3D = -1.57f; gs.fish[0].facing = 0.0f; gs.fish[0].turnSide = -1; gs.fish[0].phase = 1.9f;
+            std::vector<uint16_t> fbG(W * H, 0), fbB(W * H, 0), fbBg(W * H, 0);
+            gbg.draw(fbBg.data());
+            gs.draw(fbG.data());
+            int minGx = W, maxGx = 0;
+            for (int y = 92; y <= 138; ++y) {
+                for (int x = 132; x <= 188; ++x) {
+                    if (fbG[y * W + x] != fbBg[y * W + x]) {
+                        if (x < minGx) minGx = x;
+                        if (x > maxGx) maxGx = x;
+                    }
+                }
+            }
+            assert((maxGx - minGx) >= 14); // Wide lush flowing silk fan, NEVER narrow symmetric needle!
+
+            // Beluga 3/4-rear view: BOTH left & right fluke lobes clearly rendered above/across the upper back!
+            gs.fish[0].species = 20;
+            gs.fish[0].yaw3D = -1.05f; gs.fish[0].facing = cosf(-1.05f); gs.fish[0].turnSide = -1; gs.fish[0].phase = 1.6f;
+            gs.draw(fbB.data());
+            int leftFluke = 0, rightFluke = 0;
+            for (int y = 94; y <= 107; ++y) {
+                for (int x = 134; x <= 150; ++x) if (fbB[y * W + x] != fbBg[y * W + x]) ++leftFluke;
+                for (int x = 151; x <= 168; ++x) if (fbB[y * W + x] != fbBg[y * W + x]) ++rightFluke;
+            }
+            assert(leftFluke >= 14 && rightFluke >= 14);
+            // Round 3 invariant: Beluga fluke must be luminous snowy-porcelain (NEVER a dark slate-blue visor!)
+            int snowWhiteFlukePx = 0;
+            for (int y = 94; y <= 107; ++y) {
+                for (int x = 134; x <= 168; ++x) {
+                    const uint16_t cB = fbB[y * W + x];
+                    if (cB != fbBg[y * W + x]) {
+                        const int r5 = (cB >> 11) & 31, g6 = (cB >> 5) & 63, b5 = cB & 31;
+                        if (r5 >= 20 && g6 >= 44 && b5 >= 22) ++snowWhiteFlukePx;
+                    }
+                }
+            }
+            assert(snowWhiteFlukePx >= 16);
+            // Beluga pure front view must have ZERO forehead fluke peek above the bigger white melon dome!
+            gs.fish[0].yaw3D = 1.57f; gs.fish[0].facing = 0.0f; gs.fish[0].turnSide = 1; gs.fish[0].phase = 1.6f;
+            gs.draw(fbB.data());
+            int foreheadPeek = 0;
+            for (int y = 84; y <= 94; ++y)
+                for (int x = 148; x <= 172; ++x)
+                    if (fbB[y * W + x] != fbBg[y * W + x]) ++foreheadPeek;
+            assert(foreheadPeek == 0);
+        }
+
+        // (c) Round 3 invariants:
+        //     - Sea Turtle phase-boundary continuity (zero sudden elbow/sweep jumps across c=0.32/0.44/0.76/0.00),
+        //       rear-view symmetry (no asymmetric horizontal hind-flipper plank), and compact hind feet!
+        //     - Rotated-path full-resolution crispness (left/right pitched + camo + turnAmt, zero 32-bin shredding!).
+        //     - Uninflated Puffer 3/4-rear proportional tail bounds (no oversized 80% shield!).
+        {
+            Scene cs(3446u), cbg(3446u);
+            for (Scene *sp : {&cs, &cbg}) {
+                sp->setPureView(PureViewMode::FullClean);
+                sp->applyClockMinutes(11 * 60, true);
+                sp->setQuiet(false, true);
+            }
+            cs.activeFishCount = 1; cbg.activeFishCount = 0;
+            std::vector<uint16_t> fbA(W * H, 0), fbB(W * H, 0), fbBg(W * H, 0);
+            cbg.draw(fbBg.data());
+
+            // Sea Turtle phase-boundary & wraparound continuity check
+            cs.fish[0].species = 17; cs.fish[0].activity = FishActivity::Swim;
+            cs.fish[0].x = 160.0f; cs.fish[0].y = 114.0f; cs.fish[0].z = 0.92f;
+            cs.fish[0].facing = 1.0f; cs.fish[0].yaw3D = 0.0f; cs.fish[0].turnSide = 1;
+            const float bounds[4] = {0.32f, 0.44f, 0.76f, 1.00f};
+            for (float b : bounds) {
+                cs.fish[0].phase = period * (b - 0.002f);
+                cs.draw(fbA.data());
+                cs.fish[0].phase = period * (b + 0.002f);
+                cs.draw(fbB.data());
+                int jumpPx = 0;
+                for (int y = 86; y <= 146; ++y)
+                    for (int x = 122; x <= 198; ++x)
+                        if (fbA[y * W + x] != fbB[y * W + x]) ++jumpPx;
+                assert(jumpPx < 45);
+            }
+            // Sea Turtle pure rear view (yaw = -1.57) must be left-right symmetric (no crooked horizontal hind plank!)
+            cs.fish[0].yaw3D = -1.57f; cs.fish[0].facing = 0.0f; cs.fish[0].turnSide = -1;
+            cs.fish[0].phase = period * 0.36f;
+            cs.draw(fbA.data());
+            int leftRear = 0, rightRear = 0;
+            for (int y = 94; y <= 136; ++y) {
+                for (int x = 130; x <= 159; ++x) if (fbA[y * W + x] != fbBg[y * W + x]) ++leftRear;
+                for (int x = 161; x <= 190; ++x) if (fbA[y * W + x] != fbBg[y * W + x]) ++rightRear;
+            }
+            assert(std::abs(leftRear - rightRear) <= 28);
+
+            // Rotated-path full-resolution + camo + left/right pitch safety (exercises rotSuDeltaQ12 + rotTwistX!)
+            const uint8_t rotSp[4] = {5, 7, 3, 0};
+            for (uint8_t spId : rotSp) {
+                cs.fish[0] = Fish{};
+                cs.fish[0].species = spId; cs.fish[0].activity = FishActivity::Swim;
+                cs.fish[0].x = 160.0f; cs.fish[0].y = 114.0f; cs.fish[0].z = 0.92f;
+                cs.fish[0].yaw3D = 2.65f; cs.fish[0].facing = cosf(2.65f); cs.fish[0].turnSide = 1;
+                cs.fish[0].smoothPitch = -0.16f; cs.fish[0].phase = 1.8f; cs.fish[0].swimEffort = 0.7f;
+                cs.draw(fbA.data());
+                cs.fish[0].camoUntil = cs.time + 1.2f;
+                cs.fish[0].smoothPitch = 0.16f;
+                cs.draw(fbB.data());
+                int rotPx = 0;
+                for (int y = 84; y <= 144; ++y)
+                    for (int x = 124; x <= 196; ++x)
+                        if (fbA[y * W + x] != fbBg[y * W + x]) ++rotPx;
+                assert(rotPx >= 80);
+            }
+
+            // Uninflated Puffers (6, 12, 13) keep dainty proportional 3/4-rear tails (never ballooning >21px left!)
+            const uint8_t pufSp[3] = {6, 12, 13};
+            for (uint8_t spId : pufSp) {
+                cs.fish[0] = Fish{};
+                cs.fish[0].species = spId; cs.fish[0].activity = FishActivity::Swim;
+                cs.fish[0].x = 160.0f; cs.fish[0].y = 114.0f; cs.fish[0].z = 0.92f;
+                cs.fish[0].yaw3D = -1.05f; cs.fish[0].facing = cosf(-1.05f); cs.fish[0].turnSide = -1;
+                cs.fish[0].phase = 1.6f;
+                cs.draw(fbA.data());
+                int minPx = W;
+                for (int y = 90; y <= 140; ++y)
+                    for (int x = 120; x <= 200; ++x)
+                        if (fbA[y * W + x] != fbBg[y * W + x] && x < minPx) minPx = x;
+                assert(minPx >= 139);
+            }
+        }
+    }
+}
+
+static void testV350Unified360Continuity() {
+    using namespace aquarium;
+    Scene sc(3501u);
+    sc.unlockHidden(0); sc.unlockHidden(1); sc.unlockHidden(2); sc.unlockHidden(3);
+    for (int i = 0; i < TotalSpeciesCount; ++i) sc.affection[i] = 40;
+
+    // 1. Verify ZERO 2D<->3D engine-swap pop across the old 56 deg & 124 deg seam boundaries (all flagship species + Sea Turtle)!
+    // Measure pixel diff over a 2-deg step at the old seam (55->57 deg) vs a smooth interior 2-deg step (35->37 deg):
+    // In a truly unified 360-deg 3D renderer, crossing 56 deg is just as smooth as 36 deg!
+    const unsigned checkSp[8] = {0, 1, 2, 3, 5, 8, 17, 20};
+    std::vector<uint16_t> fbA(W * H, 0), fbB(W * H, 0);
+    constexpr float Deg2Rad = 3.14159265f / 180.0f;
+    for (unsigned sp : checkSp) {
+        auto measureStepDiff = [&](float deg0, float deg1) -> int {
+            drawFishGuide(fbA.data(), sp, 0.50f, float(sp), &sc, 0.0f, -1, 0, false, 0, deg0 * Deg2Rad, 0.0f, true);
+            drawFishGuide(fbB.data(), sp, 0.50f, float(sp), &sc, 0.0f, -1, 0, false, 0, deg1 * Deg2Rad, 0.0f, true);
+            int d = 0;
+            for (int y = 46; y <= 126; ++y)
+                for (int x = 180; x <= 292; ++x)
+                    if (fbA[y * W + x] != fbB[y * W + x]) ++d;
+            return d;
+        };
+        const int dRef  = measureStepDiff(35.0f, 37.0f);
+        const int dSeam = measureStepDiff(55.0f, 57.0f);
+        const int dBack = measureStepDiff(123.0f, 125.0f);
+        assert(dRef > 10);
+        // Seam steps must never exhibit a 2D<->3D pop spike (must stay close to smooth 2-deg rotation delta)!
+        assert(dSeam <= dRef * 2 + 120);
+        assert(dBack <= dRef * 2 + 120);
+    }
+
+    // 2. Verify Sea Turtle side-view (yaw = 0) renders visible dark eye + warm carapace in unified 3D!
+    drawFishGuide(fbA.data(), 17, 0.6f, 17.0f, &sc, 0.0f, -1, 0, false, 0, 0.0f, 0.0f, false);
+    int darkEyePx = 0;
+    for (int y = 72; y <= 90; ++y) {
+        for (int x = 250; x <= 272; ++x) {
+            uint16_t c = fbA[y * W + x];
+            if (((c >> 11) & 31u) < 10u && (((c >> 5) & 63u) < 22u)) ++darkEyePx;
+        }
+    }
+    assert(darkEyePx >= 3);
+
+    // 3. Verify ALL 17 unified 3D species render cleanly across 0, 56, 90, 180, -90 deg in live tank!
+    Scene tank(3502u);
+    tank.setPureView(PureViewMode::FullClean);
+    tank.applyClockMinutes(11 * 60, true);
+    tank.setQuiet(false, true);
+    tank.activeFishCount = 1;
+    const unsigned all17[17] = {0,1,2,3,4,5,6,7,8,9,11,12,13,17,18,19,20};
+    const float yaws[5] = {0.0f, 0.98f, 1.57f, 3.14f, -1.57f};
+    for (unsigned sp : all17) {
+        for (float yw : yaws) {
+            tank.fish[0] = Fish{};
+            tank.fish[0].species = uint8_t(sp);
+            tank.fish[0].activity = FishActivity::Swim;
+            tank.fish[0].x = 160.0f; tank.fish[0].y = 114.0f; tank.fish[0].z = 0.88f;
+            tank.fish[0].yaw3D = yw; tank.fish[0].facing = cosf(yw);
+            tank.fish[0].turnSide = (sinf(yw) >= 0.0f) ? 1 : -1;
+            tank.fish[0].phase = 1.4f;
+            tank.draw(fbA.data());
+            assert(fbA[0] != fbA[W * H - 1]);
+        }
+    }
+}
+
+static void testV36FullOverhaul() {
+    using namespace aquarium;
+    constexpr float Deg2Rad = 3.14159265f / 180.0f;
+
+    // 1. F1-Lite ROM-Deflate Asset Inflate (background + all 6 wonders + dedicated Bottle cache slot!)
+    {
+        assert(background_sprite::zsize > 10000u && background_sprite::zsize < 50000u);
+        std::vector<uint16_t> bgDec(W * H, 0);
+        decodeBackgroundSprite(bgDec.data());
+        int nonZeroBg = 0;
+        for (uint16_t px : bgDec) if (px != 0u) ++nonZeroBg;
+        assert(nonZeroBg > W * H * 9 / 10);
+
+        assert(wonder_sprites::Count == 6);
+        const uint32_t *whalePx = getWonderPixels(wonder_sprites::IdWhale);
+        assert(whalePx != nullptr);
+        const uint32_t whaleSig = whalePx[120];
+        const uint32_t *bottlePx = getWonderPixels(wonder_sprites::IdBottle);
+        assert(bottlePx != nullptr && bottlePx != whalePx);
+        assert(whalePx[120] == whaleSig); // Dedicated bottle slot MUST NOT evict active big wonder!
+        for (unsigned wi = 0; wi < wonder_sprites::Count; ++wi) {
+            const auto &sp = wonder_sprites::sprites[wi];
+            assert(sp.zdata != nullptr && sp.zsize > 100u && sp.pixels == nullptr);
+            const uint32_t *px = getWonderPixels(wi);
+            assert(px != nullptr);
+            int opaque = 0;
+            const int nPx = int(sp.width) * int(sp.height);
+            for (int i = 0; i < nPx; ++i) if (((px[i] >> 16) & 15u) >= 8u) ++opaque;
+            assert(opaque > nPx / 8);
+        }
+
+        // Exercise ALL 6 ROM-deflate wonders through live Scene rendering under ASan+UBSan!
+        std::vector<uint16_t> fb(W * H, 0);
+        const WonderType wTypes[5] = {
+            WonderType::Whale, WonderType::Manta, WonderType::Submarine, WonderType::Mermaid, WonderType::Bottle
+        };
+        for (WonderType wt : wTypes) {
+            Scene ws(3601u + unsigned(wt));
+            ws.setPureView(PureViewMode::FullClean);
+            ws.setQuiet(wt == WonderType::Mermaid, true);
+            ws.activeFishCount = 0;
+            ws.spawnWonder(wt);
+            if (wt == WonderType::Whale) {
+                ws.setWonderVariant(0u);
+                for (int k = 0; k < 140; ++k) ws.step(0.1f);
+                ws.draw(fb.data());
+                ws.spawnWonder(WonderType::Whale);
+                ws.setWonderVariant(1u);
+            }
+            for (int k = 0; k < 120; ++k) ws.step(0.1f);
+            ws.draw(fb.data());
+            assert(fb[0] != fb[W * H - 1]);
+        }
+    }
+
+    // 2. All 20 unified 3D species (16 bilateral + #17 Turtle + #14 Jellyfish, #15 Axolotl, #16 Octopus)
+    //    across 360 deg + 2-axis pitch + isBaby + sulky + 3D gaze + 3-star outHatBehind!
+    {
+        Scene sc(3602u), bgSc(3602u);
+        for (Scene *sp : {&sc, &bgSc}) {
+            sp->setPureView(PureViewMode::FullClean);
+            sp->applyClockMinutes(11 * 60, true);
+            sp->setQuiet(false, true);
+            sp->unlockHidden(0); sp->unlockHidden(1); sp->unlockHidden(2); sp->unlockHidden(3);
+            for (int i = 0; i < TotalSpeciesCount; ++i) sp->affection[i] = 100; // Exercise 3-star 2.5D hats + outHatBehind!
+        }
+        bgSc.activeFishCount = 0;
+        std::vector<uint16_t> fbBg(W * H, 0), fbA(W * H, 0), fbB(W * H, 0);
+        bgSc.draw(fbBg.data());
+
+        const unsigned all20[20] = {0,1,2,3,4,5,6,7,8,9,11,12,13,14,15,16,17,18,19,20};
+        const float yaws[8] = {0.0f, 35.0f, 90.0f, 150.0f, 180.0f, -135.0f, -90.0f, -35.0f};
+        const float pitches[2] = {-0.45f, 0.45f};
+
+        sc.activeFishCount = 1;
+        for (unsigned spId : all20) {
+            for (int yi = 0; yi < 8; ++yi) {
+                const float yw = yaws[yi] * Deg2Rad;
+                sc.fish[0] = Fish{};
+                sc.fish[0].species = uint8_t(spId);
+                sc.fish[0].activity = FishActivity::Swim;
+                sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.88f;
+                sc.fish[0].yaw3D = yw;
+                sc.fish[0].facing = cosf(yw);
+                sc.fish[0].turnSide = (sinf(yw) >= 0.0f) ? 1 : -1;
+                sc.fish[0].smoothPitch = pitches[yi & 1];
+                sc.fish[0].bankRoll = (yi & 1) ? 0.14f : -0.14f;
+                sc.fish[0].phase = 1.1f + yi * 0.4f;
+                sc.fish[0].swimEffort = 0.72f;
+                sc.fish[0].turnWhip = (yi & 1) ? 0.6f : -0.6f;
+                sc.fish[0].finDrag = 0.45f;
+                sc.fish[0].eatOpen = (yi == 2) ? 0.8f : 0.0f;
+                sc.fish[0].quirk = (yi == 3) ? FishQuirk::SulkyPout : FishQuirk::None;
+                sc.draw(fbA.data());
+                int pxCnt = 0;
+                for (int y = 66; y <= 162; ++y)
+                    for (int x = 110; x <= 210; ++x)
+                        if (fbA[y * W + x] != fbBg[y * W + x]) ++pxCnt;
+                assert(pxCnt >= 100);
+            }
+            // Exercise Fish Guide 3D studio at front, rear, and tilted 2-axis pitch for every 3D species!
+            drawFishGuide(fbA.data(), spId, 0.8f, float(spId), &sc, 1.2f, -1, 0, false, 0, 1.57f, 0.36f, true);
+            drawFishGuide(fbB.data(), spId, 0.8f, float(spId), &sc, 0.0f, -1, 0, false, 0, -1.57f, -0.36f, true);
+            int gDiff = 0;
+            for (int y = 44; y <= 130; ++y)
+                for (int x = 176; x <= 298; ++x)
+                    if (fbA[y * W + x] != fbB[y * W + x]) ++gDiff;
+            assert(gDiff >= 120);
+        }
+
+        // Verify Special 3D Trio (#14 Jellyfish, #15 Axolotl, #16 Octopus) render true 3D front vs rear views
+        // AND night bioluminescence on #14 Jellyfish!
+        const unsigned special3[3] = {14, 15, 16};
+        for (unsigned spId : special3) {
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = uint8_t(spId);
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.90f;
+            sc.fish[0].yaw3D = 1.57f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = 1; sc.fish[0].phase = 1.2f;
+            sc.draw(fbA.data());
+            sc.fish[0].yaw3D = -1.57f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = -1;
+            sc.draw(fbB.data());
+            int frDiff = 0;
+            for (int y = 72; y <= 156; ++y)
+                for (int x = 118; x <= 202; ++x)
+                    if (fbA[y * W + x] != fbB[y * W + x]) ++frDiff;
+            assert(frDiff >= 80);
+        }
+        // #14 Jellyfish night bioluminescence + +90 deg front face vs -90 deg starry rear (no eyes stuck on rear!)
+        sc.setQuiet(true, true);
+        sc.fish[0] = Fish{};
+        sc.fish[0].species = 14; sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f; sc.fish[0].y = 110.0f; sc.fish[0].z = 0.90f;
+        sc.fish[0].yaw3D = 1.570796f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = 1; sc.fish[0].phase = 0.8f;
+        sc.draw(fbA.data());
+        sc.fish[0].yaw3D = -1.570796f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = -1;
+        sc.draw(fbB.data());
+        int jellyFrontBackDiff = 0;
+        for (int y = 84; y <= 122; ++y)
+            for (int x = 138; x <= 182; ++x)
+                if (fbA[y * W + x] != fbB[y * W + x]) ++jellyFrontBackDiff;
+        assert(jellyFrontBackDiff >= 25);
+
+        // Verify live 3D gaze tracking shifts eye pixels when a pellet is left vs right of a front-facing 3D fish!
+        sc.setQuiet(false, true);
+        sc.fish[0] = Fish{};
+        sc.fish[0].species = 12; // Golden Puffer (large clear white-sclera googly eyes!)
+        sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+        sc.fish[0].yaw3D = 1.57f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = 1; sc.fish[0].phase = 1.0f;
+        sc.food[0] = Food{}; sc.food[0].active = true; sc.food[0].x = 112.0f; sc.food[0].y = 104.0f;
+        sc.draw(fbA.data());
+        sc.food[0].x = 208.0f; sc.food[0].y = 124.0f;
+        sc.draw(fbB.data());
+        int gazeDiff = 0;
+        for (int y = 94; y <= 132; ++y)
+            for (int x = 140; x <= 180; ++x)
+                if (fbA[y * W + x] != fbB[y * W + x]) ++gazeDiff;
+        assert(gazeDiff >= 4);
+        sc.food[0].active = false;
+
+        // Verify isBaby path via hatched depth-lit fry & 3-star companion babies for bilateral, Turtle, and special 3D!
+        const unsigned babySp[4] = {0, 14, 16, 17};
+        for (unsigned spId : babySp) {
+            Scene bs(3605u + spId);
+            bs.setPureView(PureViewMode::FullClean);
+            bs.applyClockMinutes(11 * 60, true);
+            bs.setQuiet(false, true);
+            bs.unlockHidden(0); bs.unlockHidden(1); bs.unlockHidden(2); bs.unlockHidden(3);
+            bs.fish[0].species = uint8_t(spId);
+            bs.affection[spId] = 100;
+            bs.spawnEggClutch(0, 0);
+            bs.restoreEggClutch(true, 0, uint8_t(spId), 1, 0.99f);
+            for (int k = 0; k < 240 && bs.activeHatchlings() == 0; ++k) bs.step(0.1f);
+            assert(bs.activeHatchlings() >= 1);
+            bs.draw(fbA.data());
+            assert(fbA[0] != fbA[W * H - 1]);
+        }
+    }
+
+    // 3. #10 Seahorse & #21 Ice Leafy Seadragon rotated-space tilt-articulation (never freeze when tilted!)
+    {
+        Scene sc(3610u);
+        sc.setPureView(PureViewMode::FullClean);
+        sc.applyClockMinutes(11 * 60, true);
+        sc.setQuiet(false, true);
+        sc.activeFishCount = 1;
+        std::vector<uint16_t> fb1(W * H, 0), fb2(W * H, 0);
+        for (uint8_t spId : {uint8_t(10), uint8_t(21)}) {
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = spId;
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.90f;
+            sc.fish[0].facing = 1.0f; sc.fish[0].yaw3D = 0.0f;
+            sc.fish[0].smoothPitch = 0.24f;
+            sc.fish[0].rollAngle = 0.16f;
+            sc.fish[0].phase = 0.2f;
+            sc.draw(fb1.data());
+            sc.fish[0].phase = 2.0f;
+            sc.draw(fb2.data());
+            int animDiff = 0;
+            for (int y = 78; y <= 152; ++y)
+                for (int x = 122; x <= 198; ++x)
+                    if (fb1[y * W + x] != fb2[y * W + x]) ++animDiff;
+            assert(animDiff >= 20);
+        }
+    }
+
+    // 4. Fixed territory species IDs (#16 Octopus favors lower sand/clam clearing; #17 Sea Turtle favors upper-mid sunbeams!)
+    {
+        Scene ts(3614u);
+        ts.setQuiet(false, true);
+        ts.activeFishCount = 2;
+        ts.fish[0] = Fish{}; ts.fish[0].species = 16; ts.fish[0].activity = FishActivity::Swim;
+        ts.fish[0].x = 150.0f; ts.fish[0].y = 92.0f; ts.fish[0].vx = 8.0f; ts.fish[0].nextRest = 9999.0f; ts.fish[0].quirkTimer = 9999.0f;
+        ts.fish[1] = Fish{}; ts.fish[1].species = 17; ts.fish[1].activity = FishActivity::Swim;
+        ts.fish[1].x = 150.0f; ts.fish[1].y = 172.0f; ts.fish[1].vx = 8.0f; ts.fish[1].nextRest = 9999.0f; ts.fish[1].quirkTimer = 9999.0f;
+        for (int k = 0; k < 180; ++k) ts.step(0.05f);
+        assert(ts.fish[0].y > 118.0f); // #16 Coral Octopus settles lower toward sand/clam clearing
+        assert(ts.fish[1].y < 146.0f); // #17 Sea Turtle rises toward sunlit upper-mid water
+    }
+
+    // 5. GuidePoke species sounds, SoundEvent::TurntableTick & AudioSynth::MaxVoices == 8!
+    {
+        static_assert(AudioSynth::MaxVoices == 8, "v36 AudioSynth must have 8 polyphonic voices");
+        assert(Scene::guidePokeSound(6)  == SoundEvent::PufferPuff);
+        assert(Scene::guidePokeSound(12) == SoundEvent::PufferPuff);
+        assert(Scene::guidePokeSound(13) == SoundEvent::PufferPuff);
+        assert(Scene::guidePokeSound(20) == SoundEvent::BelugaRing);
+        assert(Scene::guidePokeSound(18) == SoundEvent::BoxfishBubbles);
+        assert(Scene::guidePokeSound(1)  == SoundEvent::TangZip);
+        assert(Scene::guidePokeSound(16) == SoundEvent::OctopusInk);
+        assert(Scene::guidePokeSound(17) == SoundEvent::BubblePop);
+        assert(Scene::guidePokeSound(2)  == SoundEvent::FlipWhoosh);
+        assert(Scene::guidePokeSound(8)  == SoundEvent::FlipWhoosh);
+        assert(Scene::guidePokeSound(14) == SoundEvent::SurfaceKiss);
+        assert(Scene::guidePokeSound(21) == SoundEvent::SurfaceKiss);
+        assert(Scene::guidePokeSound(15) == SoundEvent::FishHappy);
+
+        AudioSynth synth;
+        synth.setMuted(false);
+        synth.setVolume(80);
+        synth.setAmbientEnabled(false);
+        synth.trigger(SoundEvent::TurntableTick, 0.25f);
+        int16_t pcm[256 * 2]{};
+        synth.renderStereo(pcm, 256);
+        int64_t tickEnergy = 0;
+        for (int i = 0; i < 512; ++i) tickEnergy += std::abs(int(pcm[i]));
+        assert(tickEnergy > 500);
+
+        // Trigger 8 simultaneous voices cleanly without clipping/UB
+        const SoundEvent evs[8] = {
+            SoundEvent::TapWater, SoundEvent::BubblePop, SoundEvent::TurntableTick, SoundEvent::FishHappy,
+            SoundEvent::BelugaRing, SoundEvent::TangZip, SoundEvent::PufferPuff, SoundEvent::BoxfishBubbles
+        };
+        for (int i = 0; i < 8; ++i) synth.trigger(evs[i], -0.7f + float(i) * 0.2f);
+        synth.renderStereo(pcm, 256);
+        int64_t polyEnergy = 0;
+        for (int i = 0; i < 512; ++i) polyEnergy += std::abs(int(pcm[i]));
+        assert(polyEnergy > 10000);
+    }
+
+    // 6. Secondary creatures: 3D Garden Eels, Hermit Crab, Wall-Lit Golden Snail, living Lanternfish & Fresnel Egg!
+    {
+        Scene sc(3620u);
+        sc.setPureView(PureViewMode::FullClean);
+        sc.applyClockMinutes(22 * 60 + 30, true);
+        sc.setQuiet(true, true);
+        sc.activeFishCount = 0;
+        assert(sc.spawnLanternfish());
+        sc.spawnEggClutch(0, 0);
+        sc.restoreEggClutch(true, 0, 14, 2, 0.55f);
+        std::vector<uint16_t> fb1(W * H, 0), fb2(W * H, 0);
+        for (int k = 0; k < 40; ++k) sc.step(0.05f);
+        sc.draw(fb1.data());
+        for (int k = 0; k < 20; ++k) sc.step(0.05f);
+        sc.draw(fb2.data());
+        int nightDiff = 0;
+        for (size_t i = 0; i < fb1.size(); ++i) if (fb1[i] != fb2[i]) ++nightDiff;
+        assert(nightDiff >= 200);
+        // Hermit & Sand Crab stay safely separated during daytime patrol
+        sc.setQuiet(false, true);
+        for (int k = 0; k < 120; ++k) sc.step(0.05f);
+        sc.draw(fb1.data());
+        assert(std::fabs(sc.hermitPositionX() - sc.crabPositionX()) >= 14.0f);
+    }
+}
+
+static void testV37Full22Species3D() {
+    using namespace aquarium;
+    constexpr float Deg2Rad = 3.14159265f / 180.0f;
+
+    // 1. 22/22 Unified True 360-deg 3D Cast — including NEW #10 Seahorse & #21 Ice Leafy Seadragon
+    //    across 360 deg + 2-axis pitch + isBaby + GuidePoke signature sounds & tricks!
+    {
+        assert(Scene::guidePokeSound(10) == SoundEvent::GiggleBubbles);
+        assert(Scene::guidePokeSound(21) == SoundEvent::SurfaceKiss);
+
+        Scene sc(3701u), bgSc(3701u);
+        for (Scene *sp : {&sc, &bgSc}) {
+            sp->setActiveFishSramCache(nullptr, 0); // v37 retired legacy 12 KB SRAM 2D fish cache!
+            sp->setPureView(PureViewMode::FullClean);
+            sp->applyClockMinutes(11 * 60, true);
+            sp->setQuiet(false, true);
+            sp->unlockHidden(0); sp->unlockHidden(1); sp->unlockHidden(2); sp->unlockHidden(3);
+            for (int i = 0; i < TotalSpeciesCount; ++i) sp->affection[i] = 100;
+        }
+        bgSc.activeFishCount = 0;
+        std::vector<uint16_t> fbBg(W * H, 0), fbA(W * H, 0), fbB(W * H, 0);
+        bgSc.draw(fbBg.data());
+
+        // Verify ALL 22 species render cleanly in true 3D at 0, 90, 180, -90 deg + 2-axis pitch
+        sc.activeFishCount = 1;
+        const float yaws4[4] = {0.0f, 90.0f, 180.0f, -90.0f};
+        for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+            for (int yi = 0; yi < 4; ++yi) {
+                const float yw = yaws4[yi] * Deg2Rad;
+                sc.fish[0] = Fish{};
+                sc.fish[0].species = uint8_t(sp);
+                sc.fish[0].activity = FishActivity::Swim;
+                sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.90f;
+                sc.fish[0].yaw3D = yw; sc.fish[0].facing = cosf(yw);
+                sc.fish[0].turnSide = (sinf(yw) >= 0.0f) ? 1 : -1;
+                sc.fish[0].smoothPitch = (yi & 1) ? 0.36f : -0.36f;
+                sc.fish[0].phase = 0.9f + yi * 0.4f;
+                sc.draw(fbA.data());
+                int pxCnt = 0;
+                for (int y = 66; y <= 162; ++y)
+                    for (int x = 110; x <= 210; ++x)
+                        if (fbA[y * W + x] != fbBg[y * W + x]) ++pxCnt;
+                assert(pxCnt >= 90);
+            }
+        }
+
+        // Deep verification on NEW #10 Seahorse & #21 Ice Leafy Seadragon: 360 deg front vs rear distinct,
+        // GuidePoke reaction duration > 1.5s, and hatched isBaby fry path!
+        for (unsigned sp : {10u, 21u}) {
+            FishGuide g;
+            g.setPage(sp);
+            g.triggerPreviewReact();
+            assert(g.previewReaction() >= 1.5f);
+
+            drawFishGuide(fbA.data(), sp, 0.7f, float(sp), &sc, g.previewReaction(), -1, 0, false, 0, 1.57f, 0.34f, true);
+            drawFishGuide(fbB.data(), sp, 0.7f, float(sp), &sc, 0.0f, -1, 0, false, 0, -1.57f, -0.34f, true);
+            int gDiff = 0;
+            for (int y = 42; y <= 134; ++y)
+                for (int x = 168; x <= 304; ++x)
+                    if (fbA[y * W + x] != fbB[y * W + x]) ++gDiff;
+            assert(gDiff >= 150);
+
+            Scene bs(3705u + sp);
+            bs.setActiveFishSramCache(nullptr, 0);
+            bs.setPureView(PureViewMode::FullClean);
+            bs.unlockHidden(0); bs.unlockHidden(1); bs.unlockHidden(2); bs.unlockHidden(3);
+            bs.fish[0].species = uint8_t(sp);
+            bs.affection[sp] = 100;
+            bs.spawnEggClutch(0, 0);
+            bs.restoreEggClutch(true, 0, uint8_t(sp), 1, 0.99f);
+            for (int k = 0; k < 240 && bs.activeHatchlings() == 0; ++k) bs.step(0.1f);
+            assert(bs.activeHatchlings() >= 1);
+            bs.draw(fbA.data());
+            assert(fbA[0] != fbA[W * H - 1]);
+        }
+    }
+
+    // 2. Single-pass Z-buffered inflated 3D Puffer spines (zero binary occlusion pop!) + Coral Puffer resting nubs!
+    {
+        Scene ps(3710u), bgPs(3710u);
+        for (Scene *sp : {&ps, &bgPs}) {
+            sp->setPureView(PureViewMode::FullClean);
+            sp->applyClockMinutes(11 * 60, true);
+            sp->setQuiet(false, true);
+        }
+        bgPs.activeFishCount = 0;
+        ps.activeFishCount = 1;
+        std::vector<uint16_t> fbBg(W * H, 0), fbA(W * H, 0), fbB(W * H, 0);
+        bgPs.draw(fbBg.data());
+        for (uint8_t sp : {uint8_t(6), uint8_t(12), uint8_t(13)}) {
+            ps.fish[0] = Fish{};
+            ps.fish[0].species = sp; ps.fish[0].activity = FishActivity::Swim;
+            ps.fish[0].x = 160.0f; ps.fish[0].y = 112.0f; ps.fish[0].z = 0.92f;
+            ps.fish[0].puff = 1.20f; ps.fish[0].puffHold = 2.0f; ps.fish[0].phase = 1.0f;
+            // Smooth 2.3-deg step across old binary split boundary (yaw = 0.30 rad) vs interior step (0.52 rad): zero pop!
+            auto measureYawDelta = [&](float y0, float y1, int *outArea = nullptr) -> int {
+                ps.fish[0].yaw3D = y0; ps.fish[0].facing = cosf(y0); ps.fish[0].turnSide = 1;
+                ps.draw(fbA.data());
+                ps.fish[0].yaw3D = y1; ps.fish[0].facing = cosf(y1); ps.fish[0].turnSide = 1;
+                ps.draw(fbB.data());
+                int d = 0, a = 0;
+                for (int y = 76; y <= 148; ++y)
+                    for (int x = 124; x <= 196; ++x) {
+                        if (fbA[y * W + x] != fbBg[y * W + x]) ++a;
+                        if (fbA[y * W + x] != fbB[y * W + x]) ++d;
+                    }
+                if (outArea) *outArea = a;
+                return d;
+            };
+            int area = 0;
+            const int dBound = measureYawDelta(0.28f, 0.32f, &area);
+            const int dRef   = measureYawDelta(0.50f, 0.54f);
+            assert(area >= 650);
+            assert(dRef > 10 && dBound <= dRef * 2 + 120);
+        }
+        // Uninflated #13 Coral Puffer resting nubs render cleanly across front & rear!
+        ps.fish[0] = Fish{};
+        ps.fish[0].species = 13; ps.fish[0].activity = FishActivity::Swim;
+        ps.fish[0].x = 160.0f; ps.fish[0].y = 112.0f; ps.fish[0].z = 0.92f;
+        ps.fish[0].yaw3D = 1.57f; ps.fish[0].facing = 0.0f; ps.fish[0].turnSide = 1;
+        ps.draw(fbA.data());
+        ps.fish[0].yaw3D = -1.57f; ps.fish[0].facing = 0.0f; ps.fish[0].turnSide = -1;
+        ps.draw(fbB.data());
+        int nubDiff = 0;
+        for (int y = 84; y <= 140; ++y)
+            for (int x = 132; x <= 188; ++x)
+                if (fbA[y * W + x] != fbB[y * W + x]) ++nubDiff;
+        assert(nubDiff >= 80);
+    }
+
+    // 3. Organic 3D spine flex on streamlined swimmers (#1,#2,#4,#5,#7,#19,#20) + sleeping napPose droop
+    //    + night bioluminescent #7 Neon Tetra!
+    {
+        Scene sc(3712u);
+        sc.setPureView(PureViewMode::FullClean);
+        sc.applyClockMinutes(11 * 60, true);
+        sc.setQuiet(false, true);
+        sc.activeFishCount = 1;
+        std::vector<uint16_t> fbA(W * H, 0), fbB(W * H, 0);
+
+        const uint8_t flexSp[7] = {1, 2, 4, 5, 7, 19, 20};
+        for (uint8_t sp : flexSp) {
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = sp; sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 112.0f; sc.fish[0].z = 0.92f;
+            sc.fish[0].yaw3D = 0.55f; sc.fish[0].facing = cosf(0.55f); sc.fish[0].turnSide = 1;
+            sc.fish[0].phase = 1.2f; sc.fish[0].swimEffort = 0.85f;
+            sc.fish[0].turnWhip = -1.0f;
+            sc.draw(fbA.data());
+            sc.fish[0].turnWhip = 1.0f;
+            sc.draw(fbB.data());
+            int flexDiff = 0;
+            for (int y = 80; y <= 144; ++y)
+                for (int x = 118; x <= 202; ++x)
+                    if (fbA[y * W + x] != fbB[y * W + x]) ++flexDiff;
+            assert(flexDiff >= 25);
+        }
+
+        // Sleeping napPose droop visibly softens pose & closes eyes on bilateral, Turtle & special 3D!
+        sc.time = 1.0f; // Avoid time=0.0f simultaneous blink
+        for (uint8_t sp : {uint8_t(0), uint8_t(11), uint8_t(15), uint8_t(17)}) {
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = sp; sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 112.0f; sc.fish[0].z = 0.92f;
+            const float nyw = (sp == 15) ? 1.25f : 0.35f;
+            sc.fish[0].yaw3D = nyw; sc.fish[0].facing = cosf(nyw); sc.fish[0].turnSide = 1;
+            sc.fish[0].phase = 1.4f; sc.fish[0].napPose = 0.0f;
+            sc.draw(fbA.data());
+            sc.fish[0].napPose = 1.0f;
+            sc.draw(fbB.data());
+            int napDiff = 0;
+            for (int y = 80; y <= 144; ++y)
+                for (int x = 120; x <= 200; ++x)
+                    if (fbA[y * W + x] != fbB[y * W + x]) ++napDiff;
+            assert(napDiff >= (sp == 15 ? 8 : 20));
+        }
+
+        // Night bioluminescent #7 Neon Tetra emits vivid electric-cyan pixels in moonlit water!
+        sc.applyClockMinutes(22 * 60 + 30, true);
+        sc.setQuiet(false, true);
+        sc.fish[0] = Fish{};
+        sc.fish[0].species = 7; sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f; sc.fish[0].y = 112.0f; sc.fish[0].z = 0.92f;
+        sc.fish[0].yaw3D = 0.0f; sc.fish[0].facing = 1.0f; sc.fish[0].phase = 1.0f;
+        sc.draw(fbA.data());
+        int neonGlowPx = 0;
+        for (int y = 100; y <= 124; ++y) {
+            for (int x = 136; x <= 184; ++x) {
+                const uint16_t c = fbA[y * W + x];
+                const unsigned g6 = (c >> 5) & 63u, b5 = c & 31u;
+                if (g6 >= 48u && b5 >= 24u) ++neonGlowPx;
+            }
+        }
+        assert(neonGlowPx >= 10);
+    }
+
+    // 4. Curious front-glass +90 deg peek + new #10/#15/#16/#21 behaviors + warm v37 audio envelopes!
+    {
+        Scene gs(3715u);
+        gs.setQuiet(false, true);
+        gs.activeFishCount = 4;
+        const uint8_t spList[4] = {10, 15, 16, 21};
+        for (int i = 0; i < 4; ++i) {
+            gs.fish[i] = Fish{};
+            gs.fish[i].species = spList[i];
+            gs.fish[i].activity = FishActivity::Swim;
+            gs.fish[i].x = 65.0f + float(i) * 60.0f;
+            gs.fish[i].y = 112.0f;
+            gs.fish[i].z = 0.50f;
+            gs.fish[i].vx = 12.0f;
+            gs.fish[i].nextRest = 9999.0f;
+        }
+        // Trigger curious front-glass peek on fish[0] -> glides to z~0.92 & rotates yaw3D toward +90 deg (+1.57)!
+        gs.fish[0].glassPeekUntil = gs.time + 3.0f;
+        gs.fish[0].quirkAnchorX = 140.0f;
+        gs.fish[0].quirkAnchorY = 104.0f;
+        for (int k = 0; k < 45; ++k) gs.step(0.05f);
+        assert(gs.fish[0].z >= 0.80f);
+        assert(std::fabs(gs.fish[0].yaw3D - 1.5708f) < 0.45f);
+
+        // Warm S-curve audio envelopes across all newly tuned SFX (clean non-zero energy, MaxVoices=8)
+        AudioSynth synth;
+        synth.setMuted(false);
+        synth.setVolume(80);
+        synth.setAmbientEnabled(false);
+        const SoundEvent warmEvs[6] = {
+            SoundEvent::TurntableTick, SoundEvent::FishHappy, SoundEvent::GiggleBubbles,
+            SoundEvent::SurfaceKiss, SoundEvent::ChimeBell, SoundEvent::FeedEat
+        };
+        int16_t pcm[512 * 2]{};
+        for (SoundEvent ev : warmEvs) {
+            synth.trigger(ev, 0.1f);
+            synth.renderStereo(pcm, 512);
+            int64_t energy = 0;
+            for (int i = 0; i < 1024; ++i) energy += std::abs(int(pcm[i]));
+            assert(energy > 200);
+        }
+    }
+
+    // 5. Pruned drawFishSprite2D (camo + lit==nullptr 22-species thumbnail grid + shutdown 3D Puffer)
+    //    + activeFishSramBuf == nullptr safety + Phone Studio BMP/gzip integrity!
+    {
+#ifdef ARDUINO
+        assert(kPhoneStudioHtmlGzSize > 5000u && kPhoneStudioHtmlGzSize < 15000u);
+        assert(kPhoneStudioHtmlGz[0] == 0x1fu && kPhoneStudioHtmlGz[1] == 0x8bu && kPhoneStudioHtmlGz[2] == 0x08u);
+#else
+        uint8_t bmpHdr[BmpHeaderSize]{};
+        encodeBmpHeader24(bmpHdr, W, H);
+        assert(bmpHdr[0] == 'B' && bmpHdr[1] == 'M');
+#endif
+
+        Scene cs(3720u);
+        cs.setActiveFishSramCache(nullptr, 0);
+        cs.setPureView(PureViewMode::FullClean);
+        cs.unlockHidden(0); cs.unlockHidden(1); cs.unlockHidden(2); cs.unlockHidden(3);
+        cs.activeFishCount = 1;
+        std::vector<uint16_t> fb(W * H, 0);
+        // Exercise pruned drawFishSprite2D camo path across species (including rotated camo!)
+        for (uint8_t sp : {uint8_t(0), uint8_t(10), uint8_t(14), uint8_t(16), uint8_t(21)}) {
+            cs.fish[0] = Fish{};
+            cs.fish[0].species = sp; cs.fish[0].activity = FishActivity::Swim;
+            cs.fish[0].x = 160.0f; cs.fish[0].y = 112.0f; cs.fish[0].z = 0.85f;
+            cs.fish[0].camoUntil = cs.time + 2.0f;
+            cs.fish[0].smoothPitch = 0.22f;
+            cs.draw(fb.data());
+        }
+        // Exercise lit==nullptr 22-species Quick-Jump Grid & 3D Goodnight Shutdown screen!
+        drawFishGuide(fb.data(), 0, 1.0f, 0.0f, &cs, 0.0f, -1, 0, true);
+        assert(fb[0] != fb[W * H / 2]);
+        drawShutdownAnimation(fb.data(), 0.45f, 1.2f, &cs);
+        assert(fb[0] != fb[W * H / 2]);
+    }
+}
+
+static void testV38SystemReliabilityAndFixes() {
+    using namespace aquarium;
+
+    // 1. P0 Wi-Fi Auto-Connect -> Time Sync Pure Host-Testable Parsers (#54: wifi_weather.h)
+    {
+        int64_t utcEp = 0;
+        assert(parseHttpDateToUtcEpoch("Wed, 24 Dec 2026 07:15:30 GMT", utcEp));
+        uint16_t yr = 0; uint8_t mo = 0, dy = 0, hh = 0, mm = 0, ss = 0;
+        assert(civilFromUnixEpoch(utcEp + 8 * 3600, yr, mo, dy, hh, mm, ss));
+        assert(yr == 2026 && mo == 12 && dy == 24 && hh == 15 && mm == 15 && ss == 30);
+        assert(unixEpochFromCivil(2026, 12, 24, 7, 15, 30) == utcEp);
+
+        // Negative TZ crossing year boundary backward (2026-01-01 02:30 UTC -> 2025-12-31 21:30 UTC-5)
+        int64_t nyUtc = 0;
+        assert(parseHttpDateToUtcEpoch("Thu, 01 Jan 2026 02:30:00 GMT", nyUtc));
+        assert(civilFromUnixEpoch(nyUtc - 5 * 3600, yr, mo, dy, hh, mm, ss));
+        assert(yr == 2025 && mo == 12 && dy == 31 && hh == 21 && mm == 30 && ss == 0);
+
+        // Leap year 2028-02-29 + 1s -> 2028-03-01 00:00:00, while non-leap 2026-02-29 is rejected!
+        int64_t leapEp = 0;
+        assert(parseHttpDateToUtcEpoch("Tue, 29 Feb 2028 23:59:59 GMT", leapEp));
+        assert(civilFromUnixEpoch(leapEp + 1, yr, mo, dy, hh, mm, ss));
+        assert(yr == 2028 && mo == 3 && dy == 1 && hh == 0 && mm == 0 && ss == 0);
+        assert(!parseHttpDateToUtcEpoch("Sun, 29 Feb 2026 12:00:00 GMT", leapEp));
+        assert(!parseHttpDateToUtcEpoch(nullptr, leapEp));
+        assert(!parseHttpDateToUtcEpoch("", leapEp));
+        assert(!parseHttpDateToUtcEpoch("Mon, 01 Jan 2020 00:00:00 GMT", leapEp));
+
+        // Timezone JSON offsets (ip-api / ipwho.is / Open-Meteo + invalid range rejection)
+        int32_t tzOff = 0;
+        assert(parseTimezoneOffsetFromJson("{\"offset\":28800}", "\"offset\"", tzOff) && tzOff == 28800);
+        assert(parseTimezoneOffsetFromJson("{\"offset\":-18000}", "\"offset\"", tzOff) && tzOff == -18000);
+        assert(parseTimezoneOffsetFromJson("{\"utc_offset_seconds\":32400}", "\"utc_offset_seconds\"", tzOff) && tzOff == 32400);
+        assert(!parseTimezoneOffsetFromJson("{\"offset\":999999}", "\"offset\"", tzOff));
+    }
+
+    // 2. Clock Rollover, InitialSync Daylight Snap, Midnight Digestion, NetworkInfo, AI, Drags, UI & Audio (#53)
+    {
+        Scene s(3801u);
+        s.applyCalendarDate({2026, 6, 15});
+        // Midnight rollover normalization (>= 1440 wraps cleanly instead of wiping clockMin = -1!)
+        s.applyClockMinutes(1440 + 45, true);
+        assert(s.currentClockMinutes() == 45);
+        assert(s.daylightLevel() < 0.25f); // initialSync snapped cleanly to night!
+
+        // Midnight rollover before date update MUST NOT cause fake 24h starvation!
+        {
+            Scene sm(3801u);
+            sm.applyCalendarDate({2026, 6, 15});
+            sm.applyClockMinutes(23 * 60 + 59, true); // Anchor lastDigestMin at 23:59 on Day 1
+            sm.fish[0].hunger = 0.20f;
+            sm.applyClockMinutes(0, false); // 00:00 arrives before date advances
+            sm.applyCalendarDate({2026, 6, 16});
+            sm.applyClockMinutes(1, false);
+            assert(sm.fish[0].hunger < 0.45f);
+        }
+
+        // setNetworkInfo clears stale lastSyncMin on SSID switch or clear!
+        s.setNetworkInfo("HomeWiFi", 615);
+        assert(s.lastSyncMinutes() == 615);
+        s.setNetworkInfo("OfficeWiFi", -1);
+        assert(s.lastSyncMinutes() == -1);
+        s.setNetworkInfo("OfficeWiFi", 1440 + 30);
+        assert(s.lastSyncMinutes() == 30);
+
+        // gentleGlassKnock initializes valid non-(0,0) quirkAnchorX/Y!
+        s.applyClockMinutes(11 * 60, true);
+        s.setQuiet(false, true);
+        s.fish[0].activity = FishActivity::Swim;
+        s.fish[0].quirkAnchorX = 0.0f; s.fish[0].quirkAnchorY = 0.0f;
+        s.gentleGlassKnock();
+        bool sawValidPeekAnchor = false;
+        for (int i = 0; i < s.activeFishCount; ++i) {
+            if (s.fish[i].glassPeekUntil > s.time) {
+                assert(s.fish[i].quirkAnchorX >= 40.0f && s.fish[i].quirkAnchorY >= 40.0f);
+                sawValidPeekAnchor = true;
+            }
+        }
+        assert(sawValidPeekAnchor);
+
+        // Roster swap resets stale 3D pose & quirk!
+        s.fish[0].bankRoll = 0.19f; s.fish[0].rollAngle = 1.2f; s.fish[0].quirk = FishQuirk::SeahorseCling;
+        s.applyEcoPreset(EcoPreset::SakuraKoi);
+        assert(s.fish[0].quirk == FishQuirk::None && std::fabs(s.fish[0].rollAngle) < 0.001f && std::fabs(s.fish[0].bankRoll) < 0.001f);
+
+        // 10-prop drag mutual exclusion (Chest drag blocks AirStone/Snail/Crab/Clam)
+        const int cx = int(s.chestPositionX() + 0.5f), cy = int(s.chestPositionY() + 0.5f);
+        assert(s.beginChestDrag(cx, cy));
+        assert(!s.beginAirStoneDrag(int(s.airStonePositionX()), int(s.airStonePositionY())));
+        assert(!s.beginSnailDrag(int(s.snailPositionX()), int(s.snailPositionY())));
+        assert(!s.beginCrabDrag(int(s.crabPositionX()), int(s.crabPositionY())));
+        assert(!s.beginClamDrag(int(s.clamPositionX()), int(s.clamPositionY())));
+        s.endChestDrag();
+
+        // Guide horizontal swipe OOB safety (drawGuideCard & drawArchiveCard at fractional swipe offsets under ASan!)
+        std::vector<uint16_t> fb(W * H, 0);
+        for (int i = 0; i < TotalSpeciesCount; ++i) s.affection[i] = 100;
+        drawFishGuide(fb.data(), 0, 1.0f, 0.42f, &s, 0.0f, -1, 0, false, 0, 0.0f, 0.0f, false);
+        drawFishGuide(fb.data(), ArchivePage, 1.0f, float(ArchivePage) - 0.35f, &s, 0.0f, -1, 0, false, 0, 0.0f, 0.0f, false);
+        drawFishGuide(fb.data(), ArchivePage, 1.0f, float(ArchivePage) + 0.35f, &s, 0.0f, -1, 0, false, 0, 0.0f, 0.0f, false);
+
+        // Settings Tab 0 left-half Row 1 (背景声景) & Row 3 (安静模式) hitboxes + Tab 1 Wi-Fi ribbon render!
+        FishGuide g;
+        uint32_t now = 100;
+        auto tapAt = [&](int x, int y) {
+            TouchPoint pt{x, y};
+            g.sample(&pt, now += 25);
+            FishGuide::Action act = FishGuide::Action::None;
+            for (int k = 0; k < 3; ++k) {
+                auto a = g.sample(nullptr, now += 25);
+                if (a != FishGuide::Action::None) act = a;
+            }
+            return act;
+        };
+        tapAt(50, 21); // Open Settings Tab 0
+        assert(g.settingsOpened() && g.settingsTab() == 0);
+        assert(tapAt(42, 162) == FishGuide::Action::ToggleAmbient); // Row 1 (y=151..173) left half!
+        assert(tapAt(42, 207) == FishGuide::Action::ToggleQuiet);   // Row 3 (y=195..219) left half!
+        g.close();
+        // Pomodoro Row 1 visual midpoint boundaries (134 / 186 for 84..132, 136..184, 188..236)
+        tapAt(156, 21); // Open Pomodoro popup
+        assert(tapAt(133, 80) == FishGuide::Action::StartPomo15);
+        tapAt(156, 21);
+        assert(tapAt(137, 80) == FishGuide::Action::StartPomo25);
+        tapAt(156, 21);
+        assert(tapAt(187, 80) == FishGuide::Action::StartPomo45);
+        PowerStatus ps{}; ps.usbPowered = true; ps.percent = 90;
+        drawSettingsMenu(fb.data(), s, ps, 1, -1, 0, 0.0f, 0.0f);
+        assert(fb[0] != fb[W * H / 2]);
+
+        // Audio NaN poison scrub & mute smooth zero-settle
+        AudioSynth synth;
+        synth.setMuted(false); synth.setVolume(80); synth.setAmbientEnabled(true);
+        synth.setRainLevel(NAN); synth.setWhalePresence(INFINITY);
+        synth.trigger(SoundEvent::TapWater, NAN);
+        int16_t pcm[256 * 2]{};
+        synth.renderStereo(pcm, 256);
+        synth.setMuted(true);
+        for (int k = 0; k < 4; ++k) synth.renderStereo(pcm, 256);
+        synth.setMuted(false);
+        synth.setRainLevel(0.0f); synth.setWhalePresence(0.0f);
+        synth.trigger(SoundEvent::FishHappy, 0.0f);
+        synth.renderStereo(pcm, 256);
+        int64_t energy = 0;
+        for (int i = 0; i < 512; ++i) energy += std::abs(int(pcm[i]));
+        assert(energy > 200);
+    }
+
+    // 3. Extreme 3D Poses, Boxfish Pitch, Turtle Roll Hat, Off-Screen Zero Bleed & Discus Symmetry (#55)
+    {
+        Scene sc(3802u), bgSc(3802u);
+        for (Scene *sp : {&sc, &bgSc}) {
+            sp->setPureView(PureViewMode::FullClean);
+            sp->applyClockMinutes(11 * 60, true);
+            sp->setQuiet(false, true);
+            sp->affection[17] = 100; sp->affection[18] = 45;
+        }
+        bgSc.activeFishCount = 0;
+        sc.activeFishCount = 1;
+        std::vector<uint16_t> fbBg(W * H, 0), fbA(W * H, 0), fbB(W * H, 0);
+        bgSc.draw(fbBg.data());
+
+        // #18 Boxfish +-0.50 rad pitch visibly pitches the 3D cube bevel/spots!
+        drawFishGuide(fbA.data(), 18, 0.6f, 18.0f, &sc, 0.0f, -1, 0, false, 0, 1.57f, -0.50f, true);
+        drawFishGuide(fbB.data(), 18, 0.6f, 18.0f, &sc, 0.0f, -1, 0, false, 0, 1.57f,  0.50f, true);
+        int boxPitchDiff = 0;
+        for (int y = 44; y <= 132; ++y)
+            for (int x = 176; x <= 296; ++x)
+                if (fbA[y * W + x] != fbB[y * W + x]) ++boxPitchDiff;
+        assert(boxPitchDiff >= 120);
+
+        // #17 Sea Turtle 90 deg & 180 deg LoopRoll with crown hat renders cleanly & shifts hat anchor!
+        sc.fish[0] = Fish{}; sc.fish[0].species = 17; sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+        sc.fish[0].yaw3D = 0.15f; sc.fish[0].facing = cosf(0.15f); sc.fish[0].turnSide = 1;
+        sc.fish[0].rollAngle = 1.57f;
+        sc.draw(fbA.data());
+        sc.fish[0].rollAngle = 3.14f;
+        sc.draw(fbB.data());
+        int rollDiff = 0;
+        for (int y = 76; y <= 152; ++y)
+            for (int x = 122; x <= 198; ++x)
+                if (fbA[y * W + x] != fbB[y * W + x]) ++rollDiff;
+        assert(rollDiff >= 250);
+
+        // Off-screen #12 Golden Puffer (cy=6 & cy=254): ZERO stray D-smile bar bleed on rows y=27 or y=239!
+        sc.fish[0] = Fish{}; sc.fish[0].species = 12; sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f; sc.fish[0].y = 6.0f; sc.fish[0].z = 0.90f;
+        sc.fish[0].yaw3D = 1.57f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = 1;
+        sc.draw(fbA.data());
+        int topBleed = 0;
+        for (int x = 140; x <= 180; ++x) if (fbA[27 * W + x] != fbBg[27 * W + x]) ++topBleed;
+        assert(topBleed == 0);
+        sc.fish[0].y = 254.0f;
+        sc.draw(fbA.data());
+        int botBleed = 0;
+        for (int x = 140; x <= 180; ++x) if (fbA[239 * W + x] != fbBg[239 * W + x]) ++botBleed;
+        assert(botBleed == 0);
+
+        // #9 Discus left vs right facing renders cleanly!
+        sc.fish[0] = Fish{}; sc.fish[0].species = 9; sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+        sc.fish[0].yaw3D = 0.0f; sc.fish[0].facing = 1.0f; sc.draw(fbA.data());
+        sc.fish[0].yaw3D = 3.14159f; sc.fish[0].facing = -1.0f; sc.draw(fbB.data());
+        assert(fbA[114 * W + 160] != fbBg[114 * W + 160] && fbB[114 * W + 160] != fbBg[114 * W + 160]);
+    }
+
+    // 4. Dusk Smooth Ramp, Nocturnal Hats, Hermit Santa Hat, Tilted Waterline, Cave-Over-Eel & Special 3D Sleep (#56)
+    {
+        // Nocturnal hat darkening on fish + Hermit Crab Santa hat visible & hidden when hiding!
+        Scene sDay(3803u), sNight(3803u);
+        for (Scene *sp : {&sDay, &sNight}) {
+            sp->setPureView(PureViewMode::FullClean);
+            sp->applyCalendarDate({2026, 12, 24});
+            sp->setQuiet(false, true);
+            sp->affection[0] = 100;
+            sp->activeFishCount = 0;
+        }
+        sDay.applyClockMinutes(12 * 60, true);
+        sNight.applyClockMinutes(23 * 60, true);
+        std::vector<uint16_t> fbDay(W * H, 0), fbNight(W * H, 0), fbHide(W * H, 0);
+        sDay.draw(fbDay.data());
+        sNight.draw(fbNight.data());
+        const int hx = int(sDay.hermitPositionX() + 0.5f), hy = int(sDay.hermitPositionY() + 0.5f);
+        int dayMaxR = 0, nightMaxR = 0;
+        for (int y = std::max(28, hy - 26); y <= std::min(H - 1, hy - 6); ++y) {
+            for (int x = std::max(0, hx - 12); x <= std::min(W - 1, hx + 12); ++x) {
+                dayMaxR = std::max(dayMaxR, int((fbDay[y * W + x] >> 11) & 31u));
+                nightMaxR = std::max(nightMaxR, int((fbNight[y * W + x] >> 11) & 31u));
+            }
+        }
+        assert(dayMaxR >= 22);
+        assert(nightMaxR < dayMaxR - 3); // Hermit Santa hat visibly darkened at night!
+        assert(sDay.tapHermit(float(hx), float(hy)));
+        assert(sDay.hermitHiding());
+        sDay.draw(fbHide.data());
+        int hideDiff = 0;
+        for (int y = std::max(28, hy - 26); y <= std::min(H - 1, hy - 8); ++y)
+            for (int x = std::max(0, hx - 10); x <= std::min(W - 1, hx + 10); ++x)
+                if (fbDay[y * W + x] != fbHide[y * W + x]) ++hideDiff;
+        assert(hideDiff >= 8); // Hiding Hermit Crab hides its Santa hat!
+
+        // Smooth dusk transition (18:50 vs 18:56 straddling old night=0.45 binary cliff: no abrupt RGB jump!)
+        Scene d1(3804u), d2(3804u);
+        for (Scene *sp : {&d1, &d2}) {
+            sp->setPureView(PureViewMode::FullClean);
+            sp->applyCalendarDate({2026, 6, 15});
+            sp->activeFishCount = 0;
+        }
+        d1.applyClockMinutes(18 * 60 + 50, true);
+        d2.applyClockMinutes(18 * 60 + 56, true);
+        d1.draw(fbDay.data());
+        d2.draw(fbNight.data());
+        double sqSum = 0.0; int nSand = 0;
+        for (int y = 205; y < 236; ++y) {
+            for (int x = 20; x < 300; ++x) {
+                const uint16_t a = fbDay[y * W + x], b = fbNight[y * W + x];
+                const int dr = int((a >> 11) & 31u) - int((b >> 11) & 31u);
+                const int dg = int((a >> 5) & 63u) - int((b >> 5) & 63u);
+                const int db = int(a & 31u) - int(b & 31u);
+                sqSum += double(dr * dr + dg * dg + db * db);
+                ++nSand;
+            }
+        }
+        assert(std::sqrt(sqSum / double(nSand)) < 6.0);
+
+        // Tilted winter snow + Lanternfish underwater + Cave-over-Eel suppression + All 5 special 3D napPose!
+        Scene spSc(3805u);
+        spSc.setPureView(PureViewMode::FullClean);
+        spSc.applyCalendarDate({2026, 12, 24});
+        spSc.applyClockMinutes(22 * 60 + 30, true);
+        spSc.setLiveWeather(0, WeatherKind::Snow);
+        spSc.setTilt(0.42f, -0.25f);
+        spSc.spawnLanternfish();
+        for (int k = 0; k < 20; ++k) spSc.step(0.05f);
+        spSc.draw(fbNight.data());
+        // Drag stone cave right over Garden Eel 0 -> draws cleanly without stalk poking through stone!
+        const int ex0 = int(spSc.gardenEelX(0) + 0.5f);
+        if (spSc.beginCaveDrag(spSc.cavePositionX(), spSc.cavePositionY())) {
+            spSc.dragCaveTo(ex0, 212);
+            spSc.endCaveDrag();
+        }
+        spSc.draw(fbNight.data());
+
+        // All 5 special 3D species (#10,#14,#15,#16,#21) napPose=0 vs 1 & pitch +0.35 hat visibility!
+        spSc.setTilt(0.0f, 0.0f);
+        spSc.applyClockMinutes(11 * 60, true);
+        spSc.setQuiet(false, true);
+        spSc.time = 1.0f;
+        spSc.activeFishCount = 1;
+        for (uint8_t spId : {uint8_t(10), uint8_t(14), uint8_t(15), uint8_t(16), uint8_t(21)}) {
+            spSc.affection[spId] = 100;
+            spSc.fish[0] = Fish{};
+            spSc.fish[0].species = spId; spSc.fish[0].activity = FishActivity::Swim;
+            spSc.fish[0].x = 160.0f; spSc.fish[0].y = 114.0f; spSc.fish[0].z = 0.92f;
+            const float yw = (spId == 14 || spId == 16) ? 1.35f : 0.35f;
+            spSc.fish[0].yaw3D = yw; spSc.fish[0].facing = cosf(yw); spSc.fish[0].turnSide = 1;
+            spSc.fish[0].smoothPitch = 0.35f; spSc.fish[0].phase = 1.1f;
+            spSc.fish[0].napPose = 0.0f;
+            spSc.draw(fbDay.data());
+            spSc.fish[0].napPose = 1.0f;
+            spSc.draw(fbNight.data());
+            int dNap = 0;
+            for (int y = 76; y <= 152; ++y)
+                for (int x = 118; x <= 202; ++x)
+                    if (fbDay[y * W + x] != fbNight[y * W + x]) ++dNap;
+            assert(dNap >= 10);
+        }
+    }
+}
+
+static void testV381DeepDetailPolish() {
+    using namespace aquarium;
+
+    // 1. Lossless HTML escaping for Wi-Fi Captive Portal SSIDs (apostrophes, ampersands, angle brackets, tight caps!)
+    {
+        char buf[64]{};
+        const size_t n1 = appendHtmlEscaped("Chaoyi's iPhone", buf, sizeof(buf));
+        assert(n1 == std::strlen(buf) && std::strcmp(buf, "Chaoyi&#39;s iPhone") == 0);
+        const size_t n2 = appendHtmlEscaped("AT&T <5G> \"Home\"", buf, sizeof(buf));
+        assert(n2 == std::strlen(buf) && std::strcmp(buf, "AT&amp;T &lt;5G&gt; &quot;Home&quot;") == 0);
+        // Tight buffer boundary: never splits an HTML entity or overflows!
+        char tiny[8]{};
+        const size_t n3 = appendHtmlEscaped("ab'cd", tiny, sizeof(tiny));
+        assert(n3 == 7 && std::strcmp(tiny, "ab&#39;") == 0);
+        char tiny2[7]{};
+        const size_t n4 = appendHtmlEscaped("ab'cd", tiny2, sizeof(tiny2));
+        assert(n4 == 2 && std::strcmp(tiny2, "ab") == 0);
+        assert(appendHtmlEscaped(nullptr, tiny, sizeof(tiny)) == 0 && tiny[0] == '\0');
+        assert(appendHtmlEscaped("abc", tiny, 1) == 0 && tiny[0] == '\0');
+        assert(appendHtmlEscaped("abc", nullptr, 8) == 0);
+    }
+
+    // 2. 10px CJK glyph integrity regression test: center vertical strokes of '中' and '带伞' MUST be lit!
+    {
+        auto labelHasInk = [](const guide_text::Label &lbl, int x0, int x1, int y0, int y1) {
+            int cnt = 0;
+            for (int y = std::max(0, y0); y <= std::min(int(lbl.h) - 1, y1); ++y) {
+                for (int x = std::max(0, x0); x <= std::min(int(lbl.w) - 1, x1); ++x) {
+                    const int bi = y * int(lbl.w) + x;
+                    if ((lbl.bits[bi >> 3] >> (7 - (bi & 7))) & 1u) ++cnt;
+                }
+            }
+            return cnt;
+        };
+        // Last char '中' in moodBestie ("和好朋友贴贴中") & eggGuardLabel ("护卵中"): center vertical bar must span top & bottom!
+        const int mbW = int(guide_text::moodBestie.w);
+        assert(labelHasInk(guide_text::moodBestie, mbW - 7, mbW - 4, 2, 4) >= 1);
+        assert(labelHasInk(guide_text::moodBestie, mbW - 7, mbW - 4, 10, 13) >= 1);
+        const int egW = int(guide_text::eggGuardLabel.w);
+        assert(labelHasInk(guide_text::eggGuardLabel, egW - 7, egW - 4, 2, 4) >= 1);
+        assert(labelHasInk(guide_text::eggGuardLabel, egW - 7, egW - 4, 10, 13) >= 1);
+        // '带伞' center vertical stems on both characters must be lit!
+        assert(labelHasInk(guide_text::badgeUmbrella, 3, 6, 9, 13) >= 2);
+        assert(labelHasInk(guide_text::badgeUmbrella, 13, 17, 7, 13) >= 2);
+        // 11px CJK glyph integrity: '白' in clueWhale ("白天...") must keep BOTH left & right vertical walls,
+        // and '布' in tabScenery ("布景") must keep the center vertical stem of '巾'!
+        assert(labelHasInk(guide_text::clueWhale, 0, 2, 6, 12) >= 4);
+        assert(labelHasInk(guide_text::clueWhale, 7, 9, 6, 12) >= 4);
+        assert(labelHasInk(guide_text::tabCharm, 4, 6, 9, 13) >= 4);
+    }
+
+    // 3. Shutdown animation late-fade (progress=0.94): sleeping 3D Coral Puffer MUST dim smoothly with the card!
+    {
+        Scene sc(3810u);
+        sc.applyClockMinutes(22 * 60, true);
+        std::vector<uint16_t> fbEarly(W * H, 0), fbLate(W * H, 0);
+        drawShutdownAnimation(fbEarly.data(), 0.30f, 1.5f, &sc);
+        drawShutdownAnimation(fbLate.data(), 0.94f, 2.2f, &sc);
+        int maxREarly = 0, maxGEarly = 0, maxRLate = 0, maxGLate = 0, maxBLate = 0;
+        for (int y = 70; y <= 116; ++y) {
+            for (int x = 136; x <= 184; ++x) {
+                const uint16_t ce = fbEarly[y * W + x];
+                const uint16_t cl = fbLate[y * W + x];
+                maxREarly = std::max(maxREarly, int((ce >> 11) & 31u));
+                maxGEarly = std::max(maxGEarly, int((ce >> 5) & 63u));
+                maxRLate = std::max(maxRLate, int((cl >> 11) & 31u));
+                maxGLate = std::max(maxGLate, int((cl >> 5) & 63u));
+                maxBLate = std::max(maxBLate, int(cl & 31u));
+            }
+        }
+        assert(maxREarly >= 20 && maxGEarly >= 40);
+        assert(maxRLate <= 9 && maxGLate <= 18 && maxBLate <= 11);
+    }
+
+    // 4. Settings Tab 1 dynamic SSID ribbon (long ASCII, pure UTF-8, offline), Archive bottom border integrity,
+    //    and Diagnostics live CPU MHz readout!
+    {
+        Scene sc(3811u);
+        sc.applyCalendarDate({2026, 12, 24});
+        sc.applyClockMinutes(19 * 60 + 42, true);
+        sc.setLiveWeather(18, WeatherKind::Clear);
+        sc.setDailyForecast(12, 21, 75);
+        PowerStatus ps{}; ps.usbPowered = true; ps.percent = 88; ps.voltage = 4.12f;
+        std::vector<uint16_t> fb1(W * H, 0), fb2(W * H, 0);
+
+        // Lossless UTF-8 storage in setNetworkInfo + clean ASCII extraction / WIFI fallback (NEVER '???'!)
+        sc.setNetworkInfo("Chaoyi's_iPhone_ProMax_5GHz", 19 * 60 + 40);
+        assert(std::strcmp(sc.networkSsid(), "Chaoyi's_iPhone_ProMax_5GHz") == 0);
+        sc.setNetworkInfo("\xe5\xb0\x8f\xe6\x98\x8e\xe7\x9a\x84\xe7\x83\xad\xe7\x82\xb9", 19 * 60 + 40); // Pure UTF-8 SSID
+        assert(std::strchr(sc.networkSsid(), '?') == nullptr);
+        drawSettingsMenu(fb1.data(), sc, ps, 1, 19 * 60 + 42);
+        sc.setNetworkInfo("WIFI", 19 * 60 + 40);
+        drawSettingsMenu(fb2.data(), sc, ps, 1, 19 * 60 + 42);
+        assert(fb1 == fb2); // Pure UTF-8 SSID must render identically to "WIFI", NEVER "??????????"!
+        // Mixed UTF-8 + ASCII SSID ("小明的 iPhone") must strip UTF-8 & leading space to match "iPhone"!
+        sc.setNetworkInfo("\xe5\xb0\x8f\xe6\x98\x8e\xe7\x9a\x84 iPhone", 19 * 60 + 40);
+        drawSettingsMenu(fb1.data(), sc, ps, 1, 19 * 60 + 42);
+        sc.setNetworkInfo("iPhone", 19 * 60 + 40);
+        drawSettingsMenu(fb2.data(), sc, ps, 1, 19 * 60 + 42);
+        assert(fb1 == fb2);
+        // Apostrophe & ampersand glyphs must render visible ink (NOT blank gaps!)
+        sc.setNetworkInfo("Chaoyi's & AT&T", 19 * 60 + 40);
+        drawSettingsMenu(fb1.data(), sc, ps, 1, 19 * 60 + 42);
+        sc.setNetworkInfo("Chaoyi s   AT T", 19 * 60 + 40);
+        drawSettingsMenu(fb2.data(), sc, ps, 1, 19 * 60 + 42);
+        int symDiff = 0;
+        for (int y = 74; y <= 84; ++y)
+            for (int x = 24; x <= 210; ++x)
+                if (fb1[y * W + x] != fb2[y * W + x]) ++symDiff;
+        assert(symDiff >= 25);
+        // Archive Page Weather/Net box (y=110..145): bottom navy border row y=144 must remain clean solid ink!
+        sc.setNetworkInfo("CrayonHomeWiFi_2G", 19 * 60 + 40);
+        drawFishGuide(fb1.data(), ArchivePage, 1.0f, float(ArchivePage), &sc);
+        const uint16_t expectedBorder = fb1[144 * W + 150];
+        for (int x = 28; x <= 290; ++x) {
+            assert(fb1[144 * W + x] == expectedBorder);
+        }
+        // Diagnostics live CPU MHz (80M vs 240M) renders distinct pixels in Tile 4!
+        HardwareDiagView dv{};
+        dv.fps = 30.0f; dv.cpuMhz = 240; std::strncpy(dv.wifiSsid, "CrayonHomeWiFi_2G", sizeof(dv.wifiSsid) - 1);
+        drawDiagnosticsCard(fb1.data(), dv, 1.0f);
+        dv.cpuMhz = 80;
+        drawDiagnosticsCard(fb2.data(), dv, 1.0f);
+        int cpuDiff = 0;
+        for (int y = 149; y <= 160; ++y)
+            for (int x = 174; x <= 280; ++x)
+                if (fb1[y * W + x] != fb2[y * W + x]) ++cpuDiff;
+        assert(cpuDiff >= 8);
+    }
+
+    // 5. 24-hour rebaseTimeClock shifts paradeNextBubble, food.nudgeCooldown, bigBubbles.bounceCooldown,
+    //    crownGiftCooldown, and waveWindowStart cleanly across the 86400s boundary!
+    {
+        Scene sc(3812u);
+        sc.applyClockMinutes(9 * 60 + 59, true);
+        sc.setQuiet(false, true);
+        sc.time = 86399.5f;
+        assert(sc.triggerHourlyParade(10));
+        // Seed active food pellet with nudgeCooldown + active wave gesture right before 86400s rebase!
+        assert(sc.feed(160.0f, 90.0f));
+        sc.food[0].nudgeCooldown = sc.time + 1.5f;
+        sc.stirWater(120.0f, 110.0f);
+        sc.stirWater(160.0f, 110.0f);
+        sc.stirWater(125.0f, 110.0f);
+        // Cross 86400s boundary to trigger automatic rebaseTimeClock(86400.0f) while paradeTimer > 0
+        for (int k = 0; k < 20 && sc.time >= 100.0f; ++k) sc.step(0.05f);
+        assert(sc.time < 100.0f && sc.hourlyParadeActive());
+        assert(sc.food[0].nudgeCooldown < 10.0f); // Rebased from ~86401 down to ~1s (NOT stuck at 86401!)
+        // Completing the 2nd wave reversal right after rebase must still trigger waveGreeting (waveWindowStart preserved!)
+        sc.stirWater(165.0f, 110.0f);
+        assert(sc.waveGreetingActive());
+        sc.endStir();
+        // Count newly spawned BigBubbles over the next 3.5s (every 0.55s -> >= 4 spawns; would be 0 if paradeNextBubble stalled!)
+        unsigned prevB = sc.activeBigBubbles();
+        int newSpawns = 0;
+        for (int k = 0; k < 70; ++k) {
+            sc.step(0.05f);
+            const unsigned curB = sc.activeBigBubbles();
+            if (curB > prevB) newSpawns += int(curB - prevB);
+            prevB = curB;
+        }
+        assert(newSpawns >= 3);
+    }
+
+    // 6. Upgraded 3D species (#2 Betta symmetric 90 deg front, #4 Gourami, #5 Guppy, #9 Discus, #11 Lionfish,
+    //    #17 Turtle hat, #19 Koi, #14 Jellyfish, #21 Seadragon) + BigClock Flip/Analog pill + Night grass sprouts!
+    {
+        Scene sc(3813u);
+        sc.setPureView(PureViewMode::FullClean);
+        sc.applyClockMinutes(11 * 60, true);
+        sc.setQuiet(false, true);
+        sc.activeFishCount = 1;
+        sc.time = 1.0f;
+        std::vector<uint16_t> fbA(W * H, 0), fbB(W * H, 0);
+
+        // #2 Betta 90 deg front view: dorsal/anal silk veils render cleanly without extreme one-sided skew!
+        sc.fish[0] = Fish{}; sc.fish[0].species = 2; sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+        sc.fish[0].yaw3D = 1.5708f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = 1; sc.fish[0].phase = 1.1f;
+        sc.draw(fbA.data());
+        // #11 Lionfish 0 deg & 90 deg crisp spines + #4 Pearl Gourami + #21 Seadragon sleep!
+        for (uint8_t spId : {uint8_t(4), uint8_t(5), uint8_t(9), uint8_t(11), uint8_t(14), uint8_t(17), uint8_t(19), uint8_t(21)}) {
+            sc.fish[0] = Fish{}; sc.fish[0].species = spId; sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+            sc.fish[0].yaw3D = 0.61f; sc.fish[0].facing = cosf(0.61f); sc.fish[0].turnSide = 1; sc.fish[0].phase = 1.1f;
+            sc.fish[0].napPose = 0.0f;
+            sc.draw(fbA.data());
+            sc.fish[0].napPose = 1.0f;
+            sc.draw(fbB.data());
+            int dNap = 0;
+            for (int y = 76; y <= 152; ++y)
+                for (int x = 118; x <= 202; ++x)
+                    if (fbA[y * W + x] != fbB[y * W + x]) ++dNap;
+            assert(dNap >= 8);
+        }
+        // BigClock AnalogDial & FlipClock frosted date/temp pill + Pomodoro non-overlap check!
+        sc.applyCalendarDate({2026, 6, 15});
+        sc.setLiveWeather(22, WeatherKind::Clear);
+        sc.setDailyForecast(16, 26, 15);
+        sc.setPureView(PureViewMode::BigClock);
+        sc.setBigClockStyle(BigClockStyle::FlipClock);
+        sc.draw(fbA.data());
+        sc.startPomodoro(25);
+        sc.draw(fbB.data());
+        // Row y=114 is the clean breathing gap between FlipClock frosted pill (y=102..114 -> Wait: sy=105, pill=102..114) and barY=117!
+        int gapDiff = 0, barDiff = 0;
+        for (int x = 104; x < 216; ++x) {
+            if (fbA[115 * W + x] != fbB[115 * W + x]) ++gapDiff;
+            if (fbA[118 * W + x] != fbB[118 * W + x]) ++barDiff;
+        }
+        assert(gapDiff == 0 && barDiff >= 80);
+        sc.setBigClockStyle(BigClockStyle::AnalogDial);
+        sc.draw(fbA.data());
+        assert(fbA[100 * W + 160] != fbB[100 * W + 160]);
+    }
+
+    // 7. Phone Studio Backup/Restore completeness (crabHat, 4 charm X positions, user preferences cfg, ecoDirty)
+    //    + worst-case 640-byte cap + backwards-compatible legacy "v":4 JSON restore!
+    {
+        Scene src(3814u);
+        for (uint8_t c = 0; c < SeabedCharmCount; ++c) src.unlockCharm(c);
+        src.setEquippedCharmsMask(0x0Fu, true);
+        src.setCharmItemX(0, 58.0f);
+        src.setCharmItemX(1, 124.0f);
+        src.setCharmItemX(2, 218.0f);
+        src.setCharmItemX(3, 282.0f);
+        src.affection[0] = 100;
+        src.setSpeciesHat(0, 2);
+        src.setCrabHat(5); // Santa hat on Little Crab!
+        src.setModeBrightness(72, 14);
+        src.setQuiet(true, true);
+        src.restoreSavedVolume(64);
+        src.setMuted(true);
+        src.setGlassMistEnabled(false);
+        src.setAutoDayNight(false);
+        src.setShowBubbleClock(false);
+        src.setHourlyChimeEnabled(false);
+        src.setHydrateMinutes(45);
+        src.setAutoSleepMinutes(15);
+        src.setPureView(PureViewMode::BigClock);
+        src.setTheme(TankTheme::Sakura);
+        src.setAmbientMode(AmbientMode::MusicBox);
+        src.setEcoPresetState(EcoPreset::SakuraKoi);
+        src.setPinnedMask(0x3FFFFFu);
+        src.totalFocusMinutes = 4294967295u; // Absolute UINT32_MAX worst-case decimal width!
+        src.restoreMilestoneBadges(0x3Fu, 65535u);
+        src.restoreDailyGoals(20991231u, 0x0Fu);
+
+        // Worst-case extreme values MUST still fit strictly inside legacy 640-byte caller buffers!
+        char bk640[640]{};
+        const size_t n = encodeBackupJson(src, bk640, sizeof(bk640));
+        assert(n > 500 && n < sizeof(bk640));
+
+        Scene dst(3815u);
+        dst.ecoDirty = false;
+        dst.hatsDirty = false;
+        assert(restoreBackupJson(dst, bk640));
+        assert(dst.crabHat() == 5 && dst.speciesHat(0) == 2);
+        assert(std::fabs(dst.charmItemX(0) - 58.0f) < 1.0f);
+        assert(std::fabs(dst.charmItemX(1) - 124.0f) < 1.0f);
+        assert(std::fabs(dst.charmItemX(2) - 218.0f) < 1.0f);
+        assert(std::fabs(dst.charmItemX(3) - 282.0f) < 1.0f);
+        assert(dst.dayBrightnessValue() == 72 && dst.nightBrightnessValue() == 14);
+        assert(dst.isQuiet());
+        assert(dst.storedVolume() == 64 && dst.isManualMuted());
+        assert(!dst.isGlassMistEnabled() && !dst.isAutoDayNight());
+        assert(!dst.isBubbleClockShown() && !dst.isHourlyChimeEnabled());
+        assert(dst.hydrateMinutes() == 45 && dst.autoSleepMinutes() == 15);
+        assert(dst.pureView() == PureViewMode::BigClock);
+        assert(dst.currentEcoPreset() == EcoPreset::SakuraKoi);
+        assert(dst.totalFocusMinutes == 4294967295u);
+        assert(dst.ecoDirty && dst.hatsDirty && dst.sceneryDirty);
+
+        // cycleAmbientMode() MUST mark ecoPreset as Custom (matching setAmbientMode & aquarium.ino persistence)!
+        dst.cycleAmbientMode();
+        assert(dst.currentEcoPreset() == EcoPreset::Custom);
+
+        // Pretty-printed JSON with tabs/newlines AND reordered keys ("cfg" BEFORE "theme"/"amb") restores cleanly!
+        {
+            std::string pretty(bk640);
+            const size_t cfgPos = pretty.find(",\"cfg\":");
+            assert(cfgPos != std::string::npos);
+            const std::string cfgEntry = pretty.substr(cfgPos + 1, pretty.size() - cfgPos - 2); // "cfg":"..."
+            pretty.erase(cfgPos, pretty.size() - cfgPos - 1);
+            pretty.insert(1, "\n\t" + cfgEntry + ",\n  ");
+            Scene reordered(38151u);
+            assert(restoreBackupJson(reordered, pretty.c_str()));
+            assert(reordered.isQuiet() && reordered.currentEcoPreset() == EcoPreset::SakuraKoi);
+            assert(reordered.dayBrightnessValue() == 72 && reordered.nightBrightnessValue() == 14);
+        }
+
+        // Backwards compatibility: legacy "v":4 JSON omitting "chat", "cx", and "cfg" MUST restore cleanly!
+        std::string legacyJson(bk640);
+        auto eraseField = [&](const char *keyPrefix) {
+            const size_t pos = legacyJson.find(keyPrefix);
+            assert(pos != std::string::npos);
+            size_t end = legacyJson.find(',', pos + 1);
+            if (end == std::string::npos) end = legacyJson.find('}', pos + 1);
+            assert(end != std::string::npos);
+            legacyJson.erase(pos, end - pos);
+        };
+        eraseField(",\"chat\":");
+        eraseField(",\"cx\":");
+        eraseField(",\"cfg\":");
+        Scene legacyDst(3816u);
+        legacyDst.restoreCrabHat(3);
+        legacyDst.setModeBrightness(66, 16);
+        assert(restoreBackupJson(legacyDst, legacyJson.c_str()));
+        assert(legacyDst.speciesHat(0) == 2);
+        assert(legacyDst.crabHat() == 3); // Unmodified when omitted in legacy backup!
+        assert(legacyDst.dayBrightnessValue() == 66 && legacyDst.nightBrightnessValue() == 16);
+
+        // Invalid/malformed optional fields (out-of-range, negative, trailing garbage, odd/overlong hex, overflow) are safely ignored!
+        std::string badOpt = legacyJson;
+        {
+            const size_t fmPos = badOpt.find(",\"fm\":");
+            assert(fmPos != std::string::npos);
+            size_t fmEnd = badOpt.find(',', fmPos + 1);
+            if (fmEnd == std::string::npos) fmEnd = badOpt.find('}', fmPos + 1);
+            badOpt.erase(fmPos, fmEnd - fmPos);
+        }
+        badOpt.pop_back(); // strip '}'
+        badOpt += ",\"chat\":3xyz,\"cx\":\"70009200d4000201f\",\"cfg\":\"013212500000000099\",\"fm\":99999999999999999999999999}";
+        Scene safeDst(3817u);
+        safeDst.restoreCrabHat(2);
+        safeDst.setModeBrightness(55, 18);
+        safeDst.setCharmItemX(1, 77.0f);
+        safeDst.totalFocusMinutes = 123u;
+        assert(restoreBackupJson(safeDst, badOpt.c_str()));
+        assert(safeDst.crabHat() == 2);
+        assert(safeDst.dayBrightnessValue() == 55 && safeDst.nightBrightnessValue() == 18);
+        assert(std::fabs(safeDst.charmItemX(0) - 58.0f) < 1.0f); // From lay (not rejected odd-length cx=112)!
+        assert(std::fabs(safeDst.charmItemX(1) - 77.0f) < 1.0f); // Unchanged (rejected odd-length cx=146)!
+        assert(safeDst.totalFocusMinutes == 123u);               // Unchanged (rejected ERANGE overflow)!
+
+        // Atomic rejection: corrupted "lay" record MUST return false WITHOUT half-mutating collection/stats!
+        std::string badLay(bk640);
+        const size_t layPos = badLay.find("\"lay\":\"");
+        assert(layPos != std::string::npos);
+        badLay[layPos + 7] = '9'; // Corrupt LayoutRecord version byte from 01 -> 91!
+        badLay[layPos + 8] = '1';
+        Scene intact(38171u);
+        intact.meals = 42;
+        intact.companionDays = 7;
+        intact.affection[0] = 33;
+        intact.collectionDirty = true;
+        assert(!restoreBackupJson(intact, badLay.c_str()));
+        assert(intact.meals == 42 && intact.companionDays == 7 && intact.affection[0] == 33 && intact.collectionDirty);
+    }
+
+    // 8. Guide card line-2 vs Mood pill clearance (#9 Discus 211px line 2 + widest mood pill),
+    //    Egg-Guardian vs Nickname separation, and Pomodoro sub-zero forecast non-overflow!
+    {
+        Scene sc(3818u);
+        sc.applyCalendarDate({2026, 12, 24});
+        sc.applyClockMinutes(12 * 60 + 30, true);
+        sc.setQuiet(false, true);
+        sc.fish[0].species = 9; // #9 Discus (longest 211px description line 2!)
+        sc.fish[0].hunger = 0.05f;
+        sc.affection[9] = 100;
+        sc.setSpeciesHat(9, 5);
+        std::vector<uint16_t> fb(W * H, 0);
+        drawFishGuide(fb.data(), 9, 1.2f, 9.0f, &sc, 0.0f, -1, 3);
+        // Rows y=180..183 inside the white description card MUST be 100% pure cream paper (zero line2/pill overlap!)
+        const uint16_t paperCol = fb[181 * W + 20];
+        for (int y = 180; y <= 183; ++y) {
+            for (int x = 24; x <= 298; ++x) {
+                assert(fb[y * W + x] == paperCol);
+            }
+        }
+        // Row y=78 between subtitle card[1] (ink y=65..77) and 3-star hat pill (y=79..95) MUST be 100% pure aqua!
+        const uint16_t aquaCol = fb[41 * W + 20];
+        for (int x = 22; x <= 158; ++x) {
+            assert(fb[78 * W + x] == aquaCol);
+        }
+        // Egg-Guardian lifts cleanly to top row (y=42..55) when custom nickname occupies the bottom (y=117..132)!
+        sc.restoreEggClutch(true, 0, 9, 1, 0.72f);
+        std::vector<uint16_t> fbNoNick(W * H, 0), fbWithNick(W * H, 0);
+        drawFishGuide(fbNoNick.data(), 9, 1.2f, 9.0f, &sc, 0.0f, -1, 3);
+        sc.setFishNickname(9, 0, 0, nullptr, "Discus");
+        drawFishGuide(fbWithNick.data(), 9, 1.2f, 9.0f, &sc, 0.0f, -1, 3);
+        int topEggDiff = 0;
+        for (int y = 42; y <= 55; ++y)
+            for (int x = 180; x <= 245; ++x)
+                if (fbNoNick[y * W + x] != fbWithNick[y * W + x]) ++topEggDiff;
+        assert(topEggDiff >= 400);
+
+        // Pomodoro popup with sub-zero forecast (-12* -18~-6* Snow): right cream margin (x=236..241) stays clean!
+        sc.setLiveWeather(-12, WeatherKind::Snow);
+        sc.setDailyForecast(-18, -6, 80);
+        PowerStatus ps{}; ps.usbPowered = true; ps.batteryPresent = true; ps.percent = 86; ps.voltage = 4.08f;
+        drawAquarium(fb.data(), sc, &ps, FishGuide::Popup::Pomodoro);
+        const uint16_t popupCream = fb[44 * W + 160];
+        for (int y = 50; y <= 60; ++y) {
+            for (int x = 236; x <= 241; ++x) {
+                assert(fb[y * W + x] == popupCream);
+            }
+        }
+    }
+
+    // 9. Snug 3-star hat seating across ALL 22 species + inflated puffers (Crown must sit flush on head, zero air gap)!
+    {
+        Scene sc(3819u);
+        sc.setPureView(PureViewMode::FullClean);
+        sc.applyCalendarDate({2026, 6, 15});
+        sc.applyClockMinutes(11 * 60, true);
+        sc.setQuiet(false, true);
+        sc.setPropMask(0, false);
+        sc.time = 1.2f;
+        std::vector<uint16_t> fbBg(W * H, 0), fbNoHat(W * H, 0), fbHat(W * H, 0);
+        sc.activeFishCount = 0;
+        sc.draw(fbBg.data());
+        sc.activeFishCount = 1;
+        auto checkSeated = [&](uint8_t sp, float puff, float yaw) {
+            sc.affection[sp] = 100;
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = sp;
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 116.0f; sc.fish[0].z = 0.88f;
+            sc.fish[0].yaw3D = yaw; sc.fish[0].facing = cosf(yaw);
+            sc.fish[0].turnSide = 1; sc.fish[0].puff = puff; sc.fish[0].phase = 1.0f;
+            sc.setSpeciesHat(sp, 4); // None
+            sc.draw(fbNoHat.data());
+            sc.setSpeciesHat(sp, 0); // Crown
+            sc.draw(fbHat.data());
+            int hatPx = 0, hatMinY = 999;
+            long sumHx = 0;
+            for (int y = 70; y <= 135; ++y) {
+                for (int x = 126; x <= 194; ++x) {
+                    if (fbHat[y * W + x] != fbNoHat[y * W + x]) {
+                        ++hatPx;
+                        sumHx += x;
+                        if (y < hatMinY) hatMinY = y;
+                    }
+                }
+            }
+            assert(hatPx >= 45);
+            const int hcx = int(sumHx / hatPx);
+            int fishTopY = 999;
+            for (int y = 70; y <= 135; ++y) {
+                for (int x = hcx - 2; x <= hcx + 2; ++x) {
+                    if (fbNoHat[y * W + x] != fbBg[y * W + x] && y < fishTopY) fishTopY = y;
+                }
+            }
+            // Crown is ~7-8px tall: its top sits above the skull (or inside tall dorsal spines on Lionfish/Angel),
+            // and its bottom (hatMinY + 8) MUST reach at least fishTopY (zero floating gap)!
+            assert(fishTopY < 135 && hatMinY + 8 >= fishTopY);
+        };
+        for (uint8_t sp = 0; sp < TotalSpeciesCount; ++sp) {
+            checkSeated(sp, 0.0f, 0.22f);
+            checkSeated(sp, 0.0f, 0.72f);
+        }
+        checkSeated(6, 1.0f, 0.22f);
+        checkSeated(12, 1.0f, 0.22f);
+        checkSeated(13, 1.0f, 0.22f);
+        checkSeated(13, 1.0f, 0.72f);
+
+        // 10. Pitch hat-tilt direction parity, tucked Sea Turtle hat hiding, & Pirate front-view width!
+        {
+            auto crownSlope = [&](float pitch) -> float {
+                sc.affection[0] = 100;
+                sc.fish[0] = Fish{};
+                sc.fish[0].species = 0;
+                sc.fish[0].activity = FishActivity::Swim;
+                sc.fish[0].x = 160.0f; sc.fish[0].y = 116.0f; sc.fish[0].z = 0.88f;
+                sc.fish[0].yaw3D = 0.22f; sc.fish[0].facing = cosf(0.22f);
+                sc.fish[0].turnSide = 1; sc.fish[0].phase = 1.0f;
+                sc.fish[0].smoothPitch = pitch;
+                sc.setSpeciesHat(0, 4);
+                sc.draw(fbNoHat.data());
+                sc.setSpeciesHat(0, 0);
+                sc.draw(fbHat.data());
+                int leftSum = 0, leftCnt = 0, rightSum = 0, rightCnt = 0;
+                int minX = 999, maxX = -1;
+                for (int y = 75; y <= 135; ++y)
+                    for (int x = 130; x <= 190; ++x)
+                        if (fbHat[y * W + x] != fbNoHat[y * W + x]) {
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                        }
+                const int midX = (minX + maxX) / 2;
+                for (int y = 75; y <= 135; ++y)
+                    for (int x = minX; x <= maxX; ++x)
+                        if (fbHat[y * W + x] != fbNoHat[y * W + x]) {
+                            if (x < midX) { leftSum += y; ++leftCnt; }
+                            else if (x > midX) { rightSum += y; ++rightCnt; }
+                        }
+                assert(leftCnt > 10 && rightCnt > 10);
+                return float(rightSum) / float(rightCnt) - float(leftSum) / float(leftCnt);
+            };
+            // Diving nose-down (smoothPitch > 0) tilts right side of crown DOWN (+y), climbing tilts right side UP (-y)!
+            assert(crownSlope(0.32f) > 0.8f);
+            assert(crownSlope(-0.32f) < -0.8f);
+
+            // Tucked Sea Turtle (#17) hides hat cleanly inside shell (zero carapace clipping)!
+            sc.affection[17] = 100;
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = 17;
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 116.0f; sc.fish[0].z = 0.88f;
+            sc.fish[0].yaw3D = 0.22f; sc.fish[0].facing = cosf(0.22f);
+            sc.fish[0].turnSide = 1; sc.fish[0].phase = 1.0f;
+            sc.fish[0].quirk = FishQuirk::TurtleTuck; sc.fish[0].quirkUntil = sc.time + 4.0f;
+            sc.setSpeciesHat(17, 4);
+            sc.draw(fbNoHat.data());
+            sc.setSpeciesHat(17, 0);
+            sc.draw(fbHat.data());
+            assert(fbHat == fbNoHat);
+
+            // Pirate hat (style=2) at dead-front view (yaw=1.57) keeps plump readable width (>= 9px, not pinched)!
+            sc.affection[0] = 100;
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = 0;
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 116.0f; sc.fish[0].z = 0.88f;
+            sc.fish[0].yaw3D = 1.57f; sc.fish[0].facing = cosf(1.57f);
+            sc.fish[0].turnSide = 1; sc.fish[0].phase = 1.0f;
+            sc.setSpeciesHat(0, 4);
+            sc.draw(fbNoHat.data());
+            sc.setSpeciesHat(0, 2);
+            sc.draw(fbHat.data());
+            int pMinX = 999, pMaxX = -1, pTopMinX = 999, pTopMaxX = -1, pMinY = 999;
+            for (int y = 75; y <= 135; ++y)
+                for (int x = 130; x <= 190; ++x)
+                    if (fbHat[y * W + x] != fbNoHat[y * W + x]) {
+                        if (x < pMinX) pMinX = x;
+                        if (x > pMaxX) pMaxX = x;
+                        if (y < pMinY) pMinY = y;
+                    }
+            for (int y = pMinY; y <= pMinY + 3; ++y)
+                for (int x = 130; x <= 190; ++x)
+                    if (fbHat[y * W + x] != fbNoHat[y * W + x]) {
+                        if (x < pTopMinX) pTopMinX = x;
+                        if (x > pTopMaxX) pTopMaxX = x;
+                    }
+            assert(pMaxX - pMinX + 1 >= 10 && pTopMaxX - pTopMinX + 1 >= 7);
+        }
+    }
+}
+
+static void testV40DepthInteractionsAndHiddenUnlocks() {
+    using namespace aquarium;
+    std::vector<uint16_t> fb(W * H), fb2(W * H);
+
+    // 1. 3D Depth Scale, Speed Parallax, Food.z & Unified Parallax / Front-Most Z Hit-Testing!
+    assert(fabsf(Scene::fishDepthScale(0.0f) - 0.64f) < 0.001f);
+    assert(fabsf(Scene::fishDepthScale(1.0f) - 1.24f) < 0.001f);
+    assert(Scene::fishDepthSpeedMul(1.0f) > Scene::fishDepthSpeedMul(0.0f) + 0.30f);
+    {
+        Scene spd(4001u);
+        spd.activeFishCount = 2;
+        for (int i = 0; i < 2; ++i) {
+            spd.fish[i] = Fish{};
+            spd.fish[i].species = 0;
+            spd.fish[i].activity = FishActivity::Swim;
+            spd.fish[i].x = 80.0f;
+            spd.fish[i].y = (i == 0) ? 80.0f : 140.0f;
+            spd.fish[i].vx = 30.0f;
+            spd.fish[i].z = (i == 0) ? 0.12f : 0.92f;
+            spd.fish[i].zTarget = spd.fish[i].z;
+            spd.fish[i].nextZChange = 99.0f;
+            spd.fish[i].nextRest = 9999.0f;
+        }
+        for (int k = 0; k < 10; ++k) spd.step(0.05f);
+        assert(spd.fish[1].x > spd.fish[0].x + 1.5f); // Foreground fish visibly outpaces far fish!
+    }
+    // 3D Food depth scatter + fish converging to target->depthZ() + layered foreground/back draw!
+    {
+        Scene fd(4003u);
+        fd.activeFishCount = 1;
+        fd.fish[0] = Fish{};
+        fd.fish[0].species = 1;
+        fd.fish[0].activity = FishActivity::Swim;
+        fd.fish[0].x = 120.0f; fd.fish[0].y = 100.0f; fd.fish[0].z = 0.25f; fd.fish[0].zTarget = 0.25f;
+        fd.fish[0].hunger = 0.85f; fd.fish[0].nextRest = 9999.0f;
+        float minFz = 1.0f, maxFz = 0.0f;
+        for (int k = 0; k < 10; ++k) {
+            assert(fd.feed(160.0f + float(k - 5) * 4.0f, 60.0f));
+            const float fz = fd.food[k].depthZ();
+            assert(fz >= 0.39f && fz <= 0.79f);
+            minFz = std::min(minFz, fz);
+            maxFz = std::max(maxFz, fz);
+        }
+        assert(maxFz - minFz > 0.12f); // Genuine 3D pellet depth spread!
+        // Force a foreground pellet and confirm chasing fish tracks its exact Z instead of flat 0.58f!
+        for (int k = 1; k < MAX_FOOD; ++k) fd.food[k].active = false;
+        fd.food[0].x = 175.0f; fd.food[0].y = 100.0f; fd.food[0].setDepthZ(0.82f);
+        fd.step(0.10f);
+        assert(fabsf(fd.fish[0].zTarget - 0.82f) < 0.02f);
+        drawAquarium(fb.data(), fd);
+        assert(fb[0] != fb[120 * W + 160]);
+    }
+    // Unified parallax & front-most Z priority on Puffers (fixes old inflatePuffer 0-parallax/0-scale bug!)
+    {
+        Scene puf(4007u);
+        puf.activeFishCount = 2;
+        puf.setTilt(0.85f, 0.55f);
+        for (int k = 0; k < 20; ++k) puf.step(0.05f);
+        puf.fish[0] = Fish{};
+        puf.fish[0].species = 6; puf.fish[0].activity = FishActivity::Swim;
+        puf.fish[0].x = 160.0f; puf.fish[0].y = 110.0f; puf.fish[0].z = 0.15f; puf.fish[0].zTarget = 0.15f;
+        puf.fish[1] = Fish{};
+        puf.fish[1].species = 12; puf.fish[1].activity = FishActivity::Swim;
+        puf.fish[1].x = 160.0f; puf.fish[1].y = 110.0f; puf.fish[1].z = 0.92f; puf.fish[1].zTarget = 0.92f;
+        float ox = 0.0f, oy = 0.0f;
+        puf.fishParallaxOffset(0.92f, ox, oy);
+        assert(fabsf(ox) > 2.5f);
+        assert(puf.interactFish(160.0f + ox, 110.0f + oy));
+        assert(puf.fish[1].puffLevel == 1 && puf.fish[0].puffLevel == 0); // Hit front-most Golden Puffer via exact parallax!
+        // Mega-blast Golden Puffer (#12) -> joyful rollAngle & golden wave!
+        for (int k = 0; k < 8; ++k) puf.step(0.05f);
+        puf.fishParallaxOffset(puf.fish[1].z, ox, oy);
+        assert(puf.interactFish(puf.fish[1].x + ox, puf.fish[1].y + oy));
+        assert(puf.fish[1].puffLevel == 2);
+        for (int k = 0; k < 12; ++k) puf.step(0.05f);
+        assert(puf.fish[1].dizzyUntil > puf.time);
+    }
+
+    // 2. All 22 Species 3D Tap Interactions (Main Tank + Front-Facing Yaw + 3-Star Hat Guard + Guide Tricks)!
+    {
+        Scene all(4011u);
+        for (unsigned h = 0; h < HiddenSpeciesCount; ++h) all.unlockHidden(h);
+        // 3-star hat guard check: <3 stars must NOT cycle hat, >=3 stars cycles cleanly!
+        all.affection[0] = 20;
+        const uint8_t beforeHat = all.speciesHat(0);
+        assert(all.cycleSpeciesHat(0) == beforeHat);
+        all.affection[0] = 100;
+        assert(all.cycleSpeciesHat(0) == uint8_t((beforeHat + 1u) % Scene::HatStyleCount));
+
+        for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+            all.activeFishCount = 1;
+            all.fish[0] = Fish{};
+            all.fish[0].species = uint8_t(sp);
+            all.fish[0].activity = FishActivity::Swim;
+            all.fish[0].x = 160.0f; all.fish[0].y = 112.0f;
+            all.fish[0].vx = 18.0f; all.fish[0].facing = 1.0f;
+            all.fish[0].yaw3D = 0.0f;
+            all.fish[0].z = 0.54f; all.fish[0].zTarget = 0.54f;
+            all.fish[0].nextRest = 9999.0f; all.fish[0].nextZChange = 99.0f;
+            all.affection[sp] = 35; // 1 star
+            // Even a slight front-center tap (+0.28*hw) must trigger species signature trick, NOT generic HeadPet!
+            assert(all.interactFish(163.0f, 112.0f));
+            const bool spPuffer = (sp == 6 || sp == 12 || sp == 13);
+            if (spPuffer) {
+                assert(all.fish[0].puffLevel == 1 && all.fish[0].zTarget > 0.68f);
+            } else {
+                assert(all.lastFishTouchZone() == TouchZone::Body);
+                if (sp == 0)  assert(all.fish[0].quirk == FishQuirk::GoldfishSpin);
+                if (sp == 2)  assert(all.fish[0].quirk == FishQuirk::TerritorialFlare && all.fish[0].zTarget >= 0.85f);
+                if (sp == 5)  assert(all.fish[0].quirk == FishQuirk::GuppyWaltz);
+                if (sp == 7)  assert(all.fish[0].quirk == FishQuirk::NeonFlash);
+                if (sp == 8)  assert(all.fish[0].quirk == FishQuirk::AngelGlide);
+                if (sp == 9)  assert(all.fish[0].quirk == FishQuirk::DiscusParade);
+                if (sp == 10) assert(all.fish[0].quirk == FishQuirk::SeahorseTwirl);
+                if (sp == 11) assert(all.fish[0].quirk == FishQuirk::TerritorialFlare);
+                if (sp == 14) assert(all.fish[0].quirk == FishQuirk::JellyPulse);
+                if (sp == 15) assert(all.fish[0].quirk == FishQuirk::AxolotlStroll && all.fish[0].zTarget >= 0.84f);
+                if (sp == 16) assert(all.fish[0].quirk == FishQuirk::OctoJetPeek && all.fish[0].vx < 0.0f);
+                if (sp == 18) assert(all.fish[0].quirk == FishQuirk::BoxfishHover && all.fish[0].eatOpen > 0.5f);
+                if (sp == 19) assert(all.fish[0].quirk == FishQuirk::KoiZen);
+                if (sp == 20) assert(all.fish[0].quirk == FishQuirk::BelugaRingBow && all.activeBubbleRings() >= 1);
+                if (sp == 21) assert(all.fish[0].quirk == FishQuirk::AngelHeart);
+            }
+            // Step 1.2s and confirm smooth 3D yaw evolution (spin/front-turn!) and zero NaN!
+            float maxAbsYaw = 0.0f;
+            for (int k = 0; k < 24; ++k) {
+                all.step(0.05f);
+                assert(std::isfinite(all.fish[0].x) && std::isfinite(all.fish[0].y) && std::isfinite(all.fish[0].yaw3D));
+                maxAbsYaw = std::max(maxAbsYaw, fabsf(all.fish[0].yaw3D));
+            }
+            if (sp == 0 || sp == 2 || sp == 5 || sp == 8 || sp == 10 || sp == 11 || sp == 18 || sp == 20 || sp == 21) {
+                assert(maxAbsYaw > 0.55f); // Genuine 3D yaw turn/spin executed!
+            }
+            // Also verify Guide turntable signature trick renders distinct active pixels for ALL 22 species!
+            drawFishGuide(fb.data(), sp, 1.2f, float(sp), &all, 0.0f);
+            drawFishGuide(fb2.data(), sp, 1.2f, float(sp), &all, 1.1f);
+            int diffPx = 0;
+            for (int idx = 0; idx < W * H; ++idx) diffPx += (fb[idx] != fb2[idx]);
+            assert(diffPx > 60);
+        }
+        // Front-facing fish (yaw3D = +90 deg) tap anywhere on face triggers species trick, NOT HeadPet!
+        all.activeFishCount = 1;
+        all.fish[0] = Fish{};
+        all.fish[0].species = 20;
+        all.fish[0].activity = FishActivity::Swim;
+        all.fish[0].x = 160.0f; all.fish[0].y = 112.0f;
+        all.fish[0].vx = 10.0f; all.fish[0].facing = 0.0f; all.fish[0].yaw3D = 1.57f;
+        assert(all.interactFish(170.0f, 110.0f));
+        assert(all.lastFishTouchZone() == TouchZone::Body && all.fish[0].quirk == FishQuirk::BelugaRingBow);
+
+        // Regression check (#109): showcaseYaw turns (#18/#15/#13/#20/#2) MUST keep f.facing synced to cosf(f.yaw3D)
+        // so drawFish() renders true +90 deg / 3/4-front views (never snapping back to 0 deg!) & exit cleanly after quirk!
+        static constexpr uint8_t showcaseIds[5] = {18, 15, 13, 20, 2};
+        for (uint8_t spId : showcaseIds) {
+            Scene sc(4051u + spId);
+            for (unsigned h = 0; h < HiddenSpeciesCount; ++h) sc.unlockHidden(h);
+            sc.activeFishCount = 1;
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = spId;
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 116.0f;
+            sc.fish[0].vx = 18.0f; sc.fish[0].facing = 1.0f; sc.fish[0].yaw3D = 0.0f;
+            sc.fish[0].z = 0.78f; sc.fish[0].zTarget = 0.78f;
+            sc.fish[0].nextRest = 9999.0f; sc.fish[0].nextZChange = 99.0f;
+            assert(sc.interactFish(160.0f, 116.0f));
+            for (int k = 0; k < 12; ++k) sc.step(0.05f); // 0.60s into showcase turn
+            assert(fabsf(cosf(sc.fish[0].yaw3D) - sc.fish[0].facing) < 0.05f);
+            assert(sc.fish[0].yaw3D > 0.75f && sc.fish[0].yaw3D < 2.40f);
+            assert(sc.fish[0].turnSide == 1);
+            // After showcase finishes (~3.0s), fish smoothly recovers to normal horizontal swim facing!
+            for (int k = 0; k < 65; ++k) sc.step(0.05f);
+            assert(fabsf(sc.fish[0].facing) > 0.85f);
+        }
+    }
+
+    // 3. Hidden Unlock UX (#15 Sakura Axolotl & #21 Ice Seadragon): Milestones, 3D Visitor, Auto-Invite & 3D Silhouettes!
+    {
+        // #15: Sunlit + 3 meals does NOT unlock yet, switching to Sakura theme unlocks immediately!
+        Scene axo(4019u);
+        axo.setTheme(TankTheme::Sunlit);
+        axo.meals = 3; axo.pets = 0;
+        axo.step(0.1f);
+        assert(!axo.visitorActive());
+        axo.setTheme(TankTheme::Sakura);
+        axo.step(0.1f);
+        assert(axo.visitorActive() && axo.visitorSpecies() == 15);
+        assert(axo.visitorDepthZ() < 0.28f); // Emerges from deep water!
+        for (int k = 0; k < 45; ++k) axo.step(0.08f);
+        assert(axo.visitorActive() && axo.visitorDepthZ() > 0.55f); // Swims smoothly into foreground!
+        // Remove 1 fish so open slot exists -> tapping #15 auto-invites straight into tank & starts 3D celebration!
+        assert(axo.removeSpecies(axo.fish[0].species));
+        assert(axo.fishCount() == N - 1);
+        while (axo.popSoundEvent() != SoundEvent::None) {}
+        bool tappedAxo = false;
+        for (int tx = 16; tx < W - 16 && !tappedAxo; tx += 12)
+            for (int ty = 60; ty < 190 && !tappedAxo; ty += 12)
+                tappedAxo = axo.tapVisitor(float(tx), float(ty));
+        assert(tappedAxo);
+        assert(axo.isUnlocked(15) && axo.isInTank(15) && axo.fishCount() == N);
+        assert(axo.visitorCelebrating() && axo.lastDiscoverySpecies() == 15);
+        assert(axo.popSoundEvent() == SoundEvent::Discovery);
+        drawAquarium(fb.data(), axo);
+    }
+    {
+        // #21 Ice Seadragon: Aurora 20s + 2 bubbles triggers #21 visitor; persisted night-wonder fallback also works!
+        Scene drg(4021u);
+        drg.setTheme(TankTheme::Aurora);
+        drg.bubblesPopped = 2;
+        for (int k = 0; k < 180; ++k) drg.step(0.1f); // 18s < 20s
+        assert(!drg.visitorActive());
+        for (int k = 0; k < 30; ++k) drg.step(0.1f); // 21s >= 20s
+        assert(drg.visitorActive() && drg.visitorSpecies() == 21);
+
+        // Reboot-proof persisted fallback: Aurora 12s + MoonJellies wonderCount >= 1!
+        Scene drgFb(4027u);
+        drgFb.setTheme(TankTheme::Aurora);
+        drgFb.wonderCounts[4] = 1; // MoonJellies seen previously!
+        for (int k = 0; k < 130; ++k) drgFb.step(0.1f);
+        assert(drgFb.visitorActive() && drgFb.visitorSpecies() == 21);
+
+        // 3D Silhouette Mystery Cards: locked #15 and locked #21 MUST have distinct 3D silhouettes + tap shimmer!
+        Scene lockView(4031u);
+        assert(!lockView.isUnlocked(15) && !lockView.isUnlocked(21));
+        drawFishGuide(fb.data(), 15, 1.0f, 15.0f, &lockView, 0.0f);
+        drawFishGuide(fb2.data(), 21, 1.0f, 21.0f, &lockView, 0.0f);
+        int silDiff = 0;
+        for (int y = 48; y <= 126; ++y)
+            for (int x = 180; x <= 296; ++x)
+                silDiff += (fb[y * W + x] != fb2[y * W + x]);
+        assert(silDiff > 180); // Truly distinct species-authentic 3D silhouettes (not generic oval+triangle!)
+        drawFishGuide(fb2.data(), 15, 1.0f, 15.0f, &lockView, 0.75f);
+        int shimDiff = 0;
+        for (int y = 48; y <= 126; ++y)
+            for (int x = 180; x <= 296; ++x)
+                shimDiff += (fb[y * W + x] != fb2[y * W + x]);
+        assert(shimDiff > 120); // Tapping locked Mystery Card triggers live silhouette shimmer!
+    }
+}
+
+static void testV41FiveSpeciesSculptSwimAndBoxfishEyes() {
+    using namespace aquarium;
+    std::vector<uint16_t> fbBg(W * H, 0), fbA(W * H, 0), fbB(W * H, 0);
+
+    auto makeCleanTank = [&](uint32_t seed) {
+        Scene sc(seed);
+        sc.setPureView(PureViewMode::FullClean);
+        sc.applyCalendarDate({2026, 6, 15});
+        sc.applyClockMinutes(11 * 60, true);
+        sc.setQuiet(false, true);
+        sc.setPropMask(0, false);
+        for (unsigned h = 0; h < HiddenSpeciesCount; ++h) sc.unlockHidden(h);
+        return sc;
+    };
+
+    // 1. #18 Yellow Boxfish 360-deg Rounded-Corner Eye Continuity (NO premature vanishing at +45/+35/+20 or -45/-65!)
+    {
+        Scene sc = makeCleanTank(4101u); sc.activeFishCount = 1; sc.time = 1.2f;
+        auto countEyePx = [&](float yawDeg, int xMin, int xMax, float pitch = 0.0f, float roll = 0.0f) -> int {
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = 18;
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+            const float yRad = yawDeg * 3.1415926f / 180.0f;
+            sc.fish[0].yaw3D = yRad;
+            sc.fish[0].facing = cosf(yRad);
+            sc.fish[0].turnSide = (sinf(yRad) >= 0.0f) ? 1 : -1;
+            sc.fish[0].smoothPitch = pitch;
+            sc.fish[0].rollAngle = roll;
+            sc.fish[0].phase = 0.9f;
+            // Compare open glossy sclera eye (reactionUntil=0) vs closed happy arc (reactionUntil>time) at identical pose (sc.time=1.2 avoids blink, zero fin motion)!
+            sc.fish[0].reactionUntil = 0.0f;
+            sc.draw(fbA.data());
+            sc.fish[0].reactionUntil = sc.time + 1.0f;
+            sc.draw(fbB.data());
+            int cnt = 0;
+            for (int y = 104; y <= 118; ++y) {
+                for (int x = xMin; x <= xMax; ++x) {
+                    const uint16_t cA = fbA[y * W + x];
+                    if (cA != fbB[y * W + x]) {
+                        const int r5 = (cA >> 11) & 31, g6 = (cA >> 5) & 63, b5 = cA & 31;
+                        // Bright white sclera in open-eye frame that disappears when eye closes!
+                        if (r5 >= 22 && g6 >= 44 && b5 >= 20) ++cnt;
+                    }
+                }
+            }
+            return cnt;
+        };
+        // Front-to-side turn: BOTH near eye (left/center) & far eye (right front corner) MUST stay visible at +45, +35, +20 deg!
+        assert(countEyePx(90.0f, 146, 159) >= 8 && countEyePx(90.0f, 161, 174) >= 8);
+        assert(countEyePx(45.0f, 152, 167) >= 8 && countEyePx(45.0f, 168, 180) >= 6);
+        assert(countEyePx(35.0f, 154, 168) >= 8 && countEyePx(35.0f, 169, 180) >= 4);
+        assert(countEyePx(20.0f, 158, 170) >= 8 && countEyePx(20.0f, 171, 180) >= 2);
+        // Left-facing mirror symmetry (+145 deg): BOTH near (right) and far (left) eyes visible!
+        assert(countEyePx(145.0f, 140, 151) >= 4 && countEyePx(145.0f, 152, 166) >= 8);
+        // Side-to-rear turn: turning side eye MUST stay visible at -30, -45, -65 deg (old v40 killed it at -34 deg!)
+        assert(countEyePx(-30.0f, 165, 180) >= 6);
+        assert(countEyePx(-45.0f, 166, 180) >= 5);
+        assert(countEyePx(-65.0f, 166, 180) >= 2);
+        // Dead rear (-90 deg): ZERO leaked eye sclera pixels!
+        assert(countEyePx(-90.0f, 145, 175) == 0);
+        // Extreme pitch & roll edge cases stay crisp, zero-overhang, and crash-free!
+        assert(countEyePx(35.0f, 150, 182, 0.42f, 0.35f) >= 8);
+        assert(countEyePx(35.0f, 150, 182, -0.42f, -0.35f) >= 8);
+        // Zero silhouette overhang: grazing +15/-75 deg sclera stays strictly inside box boundary (no bright white leaking at x>=176)!
+        assert(countEyePx(15.0f, 176, 186) == 0);
+        assert(countEyePx(-75.0f, 176, 186) == 0);
+    }
+
+    // 2. #14 Starlight Jellyfish Phase-Locked Hydrodynamic Jet Swim, Dome-Leading Tilt & Bell Contraction!
+    {
+        Scene sw = makeCleanTank(4102u);
+        sw.activeFishCount = 1;
+        sw.fish[0] = Fish{};
+        sw.fish[0].species = 14;
+        sw.fish[0].activity = FishActivity::Swim;
+        sw.fish[0].x = 70.0f; sw.fish[0].y = 122.0f; sw.fish[0].z = 0.85f; sw.fish[0].zTarget = 0.85f;
+        sw.fish[0].vx = 20.0f; sw.fish[0].facing = 1.0f; sw.fish[0].yaw3D = 0.0f;
+        sw.fish[0].nextRest = 9999.0f; sw.fish[0].nextZChange = 9999.0f;
+        float minVx = 999.0f, maxVx = -999.0f, minY = 999.0f, maxY = -999.0f, maxBankR = -99.0f;
+        for (int k = 0; k < 68; ++k) {
+            sw.step(0.05f);
+            if (sw.fish[0].vx > 2.0f) {
+                minVx = std::min(minVx, sw.fish[0].vx);
+                maxVx = std::max(maxVx, sw.fish[0].vx);
+                maxBankR = std::max(maxBankR, sw.fish[0].bankRoll);
+            }
+            minY = std::min(minY, sw.fish[0].y);
+            maxY = std::max(maxY, sw.fish[0].y);
+        }
+        assert(maxVx > minVx * 1.35f);     // Real hydrodynamic jet-surge cadence!
+        assert((maxY - minY) > 3.5f);      // Buoyant vertical pulse-and-float arc!
+        assert(maxBankR > 0.14f);          // Dome apex tilts smoothly RIGHT when swimming right!
+
+        // Reverse direction -> dome tilts smoothly LEFT!
+        sw.fish[0].x = 250.0f; sw.fish[0].vx = -22.0f; sw.fish[0].facing = -1.0f; sw.fish[0].yaw3D = 3.1415926f;
+        float minBankL = 99.0f;
+        for (int k = 0; k < 48; ++k) {
+            sw.step(0.05f);
+            if (sw.fish[0].vx < -2.0f) minBankL = std::min(minBankL, sw.fish[0].bankRoll);
+        }
+        assert(minBankL < -0.14f);
+
+        // Bell contraction vs umbrella bloom visual shape check + negative/huge phase safety!
+        Scene bg = makeCleanTank(4103u); bg.activeFishCount = 0; bg.draw(fbBg.data());
+        Scene vs = makeCleanTank(4103u); vs.activeFishCount = 1;
+        auto measureBellWidth = [&](float ph, std::vector<uint16_t> &out) -> int {
+            vs.fish[0] = Fish{}; vs.fish[0].species = 14; vs.fish[0].activity = FishActivity::Swim;
+            vs.fish[0].x = 160.0f; vs.fish[0].y = 118.0f; vs.fish[0].z = 0.90f;
+            vs.fish[0].yaw3D = 0.0f; vs.fish[0].facing = 1.0f; vs.fish[0].phase = ph;
+            vs.draw(out.data());
+            int minX = W, maxX = 0;
+            for (int y = 98; y <= 112; ++y)
+                for (int x = 132; x <= 188; ++x)
+                    if (out[y * W + x] != fbBg[y * W + x]) { minX = std::min(minX, x); maxX = std::max(maxX, x); }
+            return (maxX >= minX) ? (maxX - minX + 1) : 0;
+        };
+        const int wContract = measureBellWidth(1.86f, fbA); // c ~= 0.26 (peak tulip contraction!)
+        const int wBloom    = measureBellWidth(6.35f, fbB); // c ~= 0.89 (wide parasol blossom!)
+        assert(wContract >= 18 && wBloom >= wContract + 4); // Wide parasol bloom vs sleek tulip dome (never skinny lightbulb!)
+        // Boundary phases (-12.5 & +10000.0) render cleanly with zero UB/crash!
+        assert(measureBellWidth(-12.5f, fbA) >= 14);
+        assert(measureBellWidth(10000.0f, fbB) >= 14);
+    }
+
+    // 3. #16 Coral Octopus Phase-Locked Siphon-Jet Swim, Mantle Lean & 8-Arm Multi-Tier Sweep!
+    {
+        Scene sw = makeCleanTank(4104u);
+        sw.activeFishCount = 1;
+        sw.fish[0] = Fish{};
+        sw.fish[0].species = 16;
+        sw.fish[0].activity = FishActivity::Swim;
+        sw.fish[0].x = 74.0f; sw.fish[0].y = 128.0f; sw.fish[0].z = 0.85f; sw.fish[0].zTarget = 0.85f;
+        sw.fish[0].vx = 20.0f; sw.fish[0].facing = 1.0f; sw.fish[0].yaw3D = 0.0f;
+        sw.fish[0].nextRest = 9999.0f; sw.fish[0].nextZChange = 9999.0f;
+        float minVx = 999.0f, maxVx = -999.0f, maxBankR = -99.0f;
+        for (int k = 0; k < 64; ++k) {
+            sw.step(0.05f);
+            if (sw.fish[0].vx > 2.0f) {
+                minVx = std::min(minVx, sw.fish[0].vx);
+                maxVx = std::max(maxVx, sw.fish[0].vx);
+                maxBankR = std::max(maxBankR, sw.fish[0].bankRoll);
+            }
+        }
+        assert(maxVx > minVx * 1.25f); // Genuine siphon-jet surge cadence!
+        assert(maxBankR > 0.12f);      // Pear mantle tilts gently forward into jet surge!
+
+        // Arm bloom vs streamlined sinuous jet plume visual difference + -90 deg multi-tier lower-belly fullness!
+        Scene bg = makeCleanTank(4105u); bg.activeFishCount = 0; bg.draw(fbBg.data());
+        Scene vs = makeCleanTank(4105u); vs.activeFishCount = 1;
+        vs.fish[0] = Fish{}; vs.fish[0].species = 16; vs.fish[0].activity = FishActivity::Swim;
+        vs.fish[0].x = 160.0f; vs.fish[0].y = 118.0f; vs.fish[0].z = 0.90f;
+        vs.fish[0].yaw3D = 0.0f; vs.fish[0].facing = 1.0f;
+        vs.fish[0].phase = 2.1f; // c ~= 0.31 (wide curled arm bloom!)
+        vs.draw(fbA.data());
+        vs.fish[0].phase = 4.2f; // c ~= 0.63 (peak sinuous jet sweep!)
+        vs.draw(fbB.data());
+        int armDiff = 0;
+        for (int y = 104; y <= 148; ++y)
+            for (int x = 128; x <= 192; ++x)
+                if (fbA[y * W + x] != fbB[y * W + x]) ++armDiff;
+        assert(armDiff >= 160); // Strong 8-arm coordinated sweep between bloom and jet!
+
+        // Rear -90 deg multi-tier check: lower-center arms fill cleanly under the skirt (ZERO empty duck-foot gap!)
+        vs.fish[0].yaw3D = -1.5708f; vs.fish[0].facing = 0.0f; vs.fish[0].turnSide = -1; vs.fish[0].phase = 1.8f;
+        vs.draw(fbA.data());
+        int rearMidArms = 0;
+        for (int y = 122; y <= 138; ++y)
+            for (int x = 152; x <= 168; ++x)
+                if (fbA[y * W + x] != fbBg[y * W + x]) ++rearMidArms;
+        assert(rearMidArms >= 36);
+
+        // Boundary phases (-8.0 & 9999.0) + Night/Sakura/Aurora themes & tilted 3-star hats render cleanly!
+        vs.fish[0].phase = -8.0f; vs.draw(fbA.data());
+        vs.fish[0].phase = 9999.0f; vs.draw(fbB.data());
+        vs.affection[14] = 100; vs.affection[16] = 100;
+        vs.setSpeciesHat(14, 0); vs.setSpeciesHat(16, 2);
+        for (TankTheme th : {TankTheme::Sunlit, TankTheme::Sakura, TankTheme::Aurora}) {
+            vs.setTheme(th);
+            vs.applyClockMinutes(th == TankTheme::Aurora ? 23 * 60 : 11 * 60, true);
+            vs.fish[0].species = 14; vs.fish[0].bankRoll = 0.40f; vs.fish[0].phase = 1.86f; vs.draw(fbA.data());
+            vs.fish[0].species = 16; vs.fish[0].bankRoll = -0.34f; vs.fish[0].phase = 4.20f; vs.draw(fbB.data());
+        }
+    }
+
+    // 4. #20 Baby Beluga 2D-Faithful Proportions, Proportional -45/-90 Fluke + #21 Seadragon Flute Snout!
+    {
+        Scene bg = makeCleanTank(4106u); bg.activeFishCount = 0; bg.draw(fbBg.data());
+        Scene sc = makeCleanTank(4106u); sc.activeFishCount = 1;
+        sc.fish[0] = Fish{}; sc.fish[0].species = 20; sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+        sc.fish[0].yaw3D = 0.0f; sc.fish[0].facing = 1.0f; sc.fish[0].phase = 0.9f;
+        sc.draw(fbA.data());
+        int minX = W, maxX = 0, minY = H, maxY = 0;
+        for (int y = 86; y <= 146; ++y)
+            for (int x = 116; x <= 196; ++x)
+                if (fbA[y * W + x] != fbBg[y * W + x]) {
+                    minX = std::min(minX, x); maxX = std::max(maxX, x);
+                    minY = std::min(minY, y); maxY = std::max(maxY, y);
+                }
+        const float aspect = float(maxX - minX + 1) / float(std::max(1, maxY - minY + 1));
+        assert(aspect >= 1.20f && aspect <= 1.85f); // Plump beluga.png aspect (~1.5), NOT stretched >2.0 torpedo!
+
+        // -45 deg 3/4-rear proportional fluke invariant: fluke top stays proportional to 0 deg (ZERO doubled-up monster ear!)
+        sc.fish[0].yaw3D = -0.7854f; sc.fish[0].facing = cosf(-0.7854f); sc.fish[0].turnSide = -1;
+        sc.draw(fbB.data());
+        int minY45 = H;
+        for (int y = 82; y <= 146; ++y)
+            for (int x = 116; x <= 196; ++x)
+                if (fbB[y * W + x] != fbBg[y * W + x]) minY45 = std::min(minY45, y);
+        assert(minY45 >= minY - 4); // Never shoots way above 0 deg height!
+
+        // -90 deg dead-rear broad snowy heart-fluke clearly visible across BOTH left & right lobes!
+        sc.fish[0].yaw3D = -1.5708f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = -1;
+        sc.draw(fbB.data());
+        int rearLeft = 0, rearRight = 0;
+        for (int y = 96; y <= 114; ++y) {
+            for (int x = 140; x <= 158; ++x) if (fbB[y * W + x] != fbBg[y * W + x]) ++rearLeft;
+            for (int x = 162; x <= 180; ++x) if (fbB[y * W + x] != fbBg[y * W + x]) ++rearRight;
+        }
+        assert(rearLeft >= 24 && rearRight >= 24);
+
+        // #20 2D-faithful smooth melon dome & blunt lip at 0 deg (both 1.0x z=0.60 and 1.2x z=0.92),
+        // +90 deg inset front eyes (generous white cheek margin outside both eyes!), and proportional -65 deg rear-3/4 fluke!
+        {
+            for (float zTest : {0.60f, 0.92f}) {
+                sc.fish[0] = Fish{}; sc.fish[0].species = 20; sc.fish[0].activity = FishActivity::Swim;
+                sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = zTest;
+                sc.fish[0].yaw3D = 0.0f; sc.fish[0].facing = 1.0f; sc.fish[0].phase = 0.9f;
+                sc.draw(fbA.data());
+                int bMinX = W, bMaxX = 0, bMinY = H, bMaxY = 0;
+                for (int y = 86; y <= 146; ++y)
+                    for (int x = 116; x <= 198; ++x)
+                        if (fbA[y * W + x] != fbBg[y * W + x]) {
+                            bMinX = std::min(bMinX, x); bMaxX = std::max(bMaxX, x);
+                            bMinY = std::min(bMinY, y); bMaxY = std::max(bMaxY, y);
+                        }
+                // Crown top (within 2px of body top over head region x >= 156) peaks FORWARD above the face, NOT a rear hump!
+                int crownSumX = 0, crownCnt = 0;
+                int headMinY = H;
+                for (int y = 86; y <= 120; ++y)
+                    for (int x = 154; x <= bMaxX; ++x)
+                        if (fbA[y * W + x] != fbBg[y * W + x]) headMinY = std::min(headMinY, y);
+                for (int y = headMinY; y <= headMinY + 1; ++y)
+                    for (int x = 154; x <= bMaxX; ++x)
+                        if (fbA[y * W + x] != fbBg[y * W + x]) { crownSumX += x; ++crownCnt; }
+                assert(crownCnt >= 3 && (crownSumX / crownCnt) >= 162);
+                // Blunt rounded front wall (NOT a 1-2px pointed bird beak): 2px behind nose tip has generous vertical span!
+                int noseMinY = H, noseMaxY = 0;
+                const int probeX = bMaxX - 2;
+                for (int y = 90; y <= 140; ++y)
+                    if (fbA[y * W + probeX] != fbBg[y * W + probeX]) {
+                        noseMinY = std::min(noseMinY, y); noseMaxY = std::max(noseMaxY, y);
+                    }
+                assert((noseMaxY - noseMinY + 1) >= (zTest > 0.8f ? 11 : 8));
+            }
+            // +90 deg Front inset eyes: BOTH eyes sit warmly INSIDE the snowy cheeks (>=2px inside body outer silhouette!)
+            sc.time = 1.2f;
+            sc.fish[0] = Fish{}; sc.fish[0].species = 20; sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+            sc.fish[0].yaw3D = 1.5708f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = 1; sc.fish[0].phase = 0.9f;
+            sc.fish[0].reactionUntil = 0.0f;
+            sc.draw(fbA.data());
+            sc.fish[0].reactionUntil = sc.time + 1.0f;
+            sc.draw(fbB.data());
+            int headL = W, headR = 0, eyeL = W, eyeR = 0, eyeDiff = 0;
+            for (int y = 109; y <= 121; ++y) {
+                for (int x = 140; x <= 180; ++x) {
+                    if (fbA[y * W + x] != fbBg[y * W + x]) { headL = std::min(headL, x); headR = std::max(headR, x); }
+                    if (fbA[y * W + x] != fbB[y * W + x]) { eyeL = std::min(eyeL, x); eyeR = std::max(eyeR, x); ++eyeDiff; }
+                }
+            }
+            assert(eyeDiff >= 16 && eyeL >= headL + 2 && eyeR <= headR - 2);
+            // -65 deg rear-3/4 proportional fluke: stays compact (NO diagonal spatula shooting far left) with bright snow lobes!
+            sc.fish[0].reactionUntil = 0.0f;
+            sc.fish[0].yaw3D = -1.1345f; sc.fish[0].facing = cosf(-1.1345f); sc.fish[0].turnSide = -1;
+            sc.draw(fbB.data());
+            int minX65 = W, snow65 = 0;
+            for (int y = 84; y <= 116; ++y) {
+                for (int x = 116; x <= 180; ++x) {
+                    const uint16_t c = fbB[y * W + x];
+                    if (c != fbBg[y * W + x]) {
+                        minX65 = std::min(minX65, x);
+                        const int r5 = (c >> 11) & 31, g6 = (c >> 5) & 63, b5 = c & 31;
+                        if (r5 >= 22 && g6 >= 48 && b5 >= 24) ++snow65;
+                    }
+                }
+            }
+            assert(minX65 >= 126 && snow65 >= 28);
+            // Downstroke phase (sin(phase*1.65) ~= -1) at -111 deg (mirror of -69 deg) + slight pitch keeps a plump open fluke (ZERO razor-thin horizontal slit!)
+            sc.fish[0].yaw3D = -1.9373f; sc.fish[0].facing = cosf(-1.9373f); sc.fish[0].turnSide = -1;
+            sc.fish[0].phase = 2.85f; sc.fish[0].smoothPitch = -0.13f;
+            sc.draw(fbB.data());
+            int dnMinY = H, dnMaxY = 0;
+            for (int y = 84; y <= 116; ++y)
+                for (int x = 174; x <= 194; ++x)
+                    if (fbB[y * W + x] != fbBg[y * W + x]) { dnMinY = std::min(dnMinY, y); dnMaxY = std::max(dnMaxY, y); }
+            assert((dnMaxY - dnMinY + 1) >= 6);
+
+            // Steep climbing pitch (-0.35 & -0.46) + peak downstroke at -65 deg & -90 deg NEVER collapses fluke to 1px needle or vanishes!
+            for (float steepP : {-0.35f, -0.46f}) {
+                for (float rearDeg : {-65.0f, -90.0f}) {
+                    const float rRad = rearDeg * 3.1415926f / 180.0f;
+                    sc.fish[0] = Fish{}; sc.fish[0].species = 20; sc.fish[0].activity = FishActivity::Swim;
+                    sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+                    sc.fish[0].yaw3D = rRad; sc.fish[0].facing = cosf(rRad); sc.fish[0].turnSide = -1;
+                    sc.fish[0].phase = 2.85f; sc.fish[0].smoothPitch = steepP;
+                    sc.draw(fbB.data());
+                    int fMinY = H, fMaxY = 0, fSnow = 0;
+                    for (int y = 84; y <= 114; ++y) {
+                        for (int x = 128; x <= 182; ++x) {
+                            const uint16_t c = fbB[y * W + x];
+                            if (c != fbBg[y * W + x]) {
+                                fMinY = std::min(fMinY, y); fMaxY = std::max(fMaxY, y);
+                                if (((c >> 11) & 31) >= 20 && ((c >> 5) & 63) >= 44 && (c & 31) >= 22) ++fSnow;
+                            }
+                        }
+                    }
+                    assert((fMaxY - fMinY + 1) >= 7 && fSnow >= 24);
+                }
+            }
+
+            // -90 deg dead-rear center rump must be spotless creamy snow-white (ZERO dark circular peduncle butt-ring scar!)
+            {
+                sc.fish[0] = Fish{}; sc.fish[0].species = 20; sc.fish[0].activity = FishActivity::Swim;
+                sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+                sc.fish[0].yaw3D = -1.5708f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = -1;
+                sc.fish[0].phase = 0.9f;
+                sc.draw(fbB.data());
+                int darkScarPx = 0;
+                for (int y = 107; y <= 116; ++y) {
+                    for (int x = 155; x <= 165; ++x) {
+                        const uint16_t c = fbB[y * W + x];
+                        const int r5 = (c >> 11) & 31, g6 = (c >> 5) & 63, b5 = c & 31;
+                        if (r5 < 16 && g6 < 34 && b5 < 18) ++darkScarPx;
+                    }
+                }
+                assert(darkScarPx == 0);
+            }
+
+            // +55 deg front-3/4 cleanly tucks tail behind round snowy body (ZERO stray stub outside enlarged body silhouette!)
+            {
+                const float rad55 = 55.0f * 3.1415926f / 180.0f;
+                sc.fish[0] = Fish{}; sc.fish[0].species = 20; sc.fish[0].activity = FishActivity::Swim;
+                sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+                sc.fish[0].yaw3D = rad55; sc.fish[0].facing = cosf(rad55); sc.fish[0].turnSide = 1;
+                sc.fish[0].phase = 0.9f;
+                sc.draw(fbB.data());
+                int stubPx = 0;
+                for (int y = 92; y <= 110; ++y)
+                    for (int x = 124; x <= 136; ++x)
+                        if (fbB[y * W + x] != fbBg[y * W + x]) ++stubPx;
+                assert(stubPx == 0);
+            }
+
+            // +90 deg Front open mouth (eatOpen=0.85) sits adorably BELOW eye centers (ZERO clown-nose collision between eyes!)
+            {
+                sc.time = 1.2f;
+                sc.fish[0] = Fish{}; sc.fish[0].species = 20; sc.fish[0].activity = FishActivity::Swim;
+                sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+                sc.fish[0].yaw3D = 1.5708f; sc.fish[0].facing = 0.0f; sc.fish[0].turnSide = 1;
+                sc.fish[0].phase = 0.9f; sc.fish[0].eatOpen = 0.0f;
+                sc.draw(fbA.data());
+                sc.fish[0].eatOpen = 0.85f;
+                sc.draw(fbB.data());
+                int mSumY = 0, mCnt = 0;
+                for (int y = 108; y <= 128; ++y)
+                    for (int x = 154; x <= 166; ++x)
+                        if (fbA[y * W + x] != fbB[y * W + x]) { mSumY += y; ++mCnt; }
+                // Eye center at z=0.92 (by~12.9, eyeLy=0.08) sits around y=115; open mouth centroid must sit cleanly lower (>= 118)!
+                assert(mCnt >= 6 && (mSumY / mCnt) >= 118);
+            }
+
+            // 180 deg mirror symmetry & extreme +-0.42 pitch render cleanly!
+            sc.fish[0].yaw3D = 3.1415926f; sc.fish[0].facing = -1.0f; sc.fish[0].turnSide = 1;
+            sc.fish[0].smoothPitch = 0.42f; sc.draw(fbA.data());
+            sc.fish[0].smoothPitch = -0.42f; sc.draw(fbB.data());
+            assert(fbA != fbB);
+        }
+
+        // #21 Ice Leafy Seadragon refined 2-segment flute snout across yaw/pitch & eating flare!
+        sc.fish[0] = Fish{}; sc.fish[0].species = 21; sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.90f;
+        sc.fish[0].yaw3D = 0.0f; sc.fish[0].facing = 1.0f; sc.fish[0].eatOpen = 0.0f;
+        sc.draw(fbA.data());
+        sc.fish[0].eatOpen = 0.85f;
+        sc.draw(fbB.data());
+        int snoutDiff = 0;
+        for (int y = 96; y <= 122; ++y)
+            for (int x = 172; x <= 198; ++x)
+                if (fbA[y * W + x] != fbB[y * W + x]) ++snoutDiff;
+        assert(snoutDiff >= 4); // Organic trumpet snout lip flares smoothly when eating!
+    }
+}
+
+static void testV42BettaOutlineBelugaScaleAndPerf() {
+    using namespace aquarium;
+    auto makeCleanTank = [](uint32_t seed) {
+        Scene sc(seed);
+        sc.setPureView(PureViewMode::FullClean);
+        sc.applyCalendarDate({2026, 6, 15});
+        sc.applyClockMinutes(11 * 60, true);
+        sc.setQuiet(false, true);
+        sc.setPropMask(0, false);
+        for (unsigned h = 0; h < HiddenSpeciesCount; ++h) sc.unlockHidden(h);
+        return sc;
+    };
+    {
+        Scene sc;
+        assert(!sc.hasActiveFood());
+        assert(sc.feed(160, 70));
+        assert(sc.hasActiveFood());
+        sc.food[0].active = false;
+        assert(!sc.hasActiveFood());
+    }
+    // #2 Betta softened translucent orchid-plum veil outline: no heavy dark black halo pixels around fin curtains!
+    {
+        Scene bg = makeCleanTank(4201u);
+        bg.setTheme(TankTheme::Sunlit);
+        bg.activeFishCount = 0;
+        std::vector<uint16_t> fbBg(W * H), fbBetta(W * H);
+        bg.draw(fbBg.data());
+
+        Scene sc = makeCleanTank(4201u);
+        sc.setTheme(TankTheme::Sunlit);
+        sc.activeFishCount = 1;
+        sc.fish[0] = Fish{};
+        sc.fish[0].species = 2;
+        sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 160.0f;
+        sc.fish[0].y = 114.0f;
+        sc.fish[0].z = 0.88f;
+        sc.fish[0].yaw3D = 0.0f;
+        sc.fish[0].facing = 1.0f;
+        sc.fish[0].phase = 0.7f;
+        sc.draw(fbBetta.data());
+        int finDrawn = 0, heavyBlackFin = 0;
+        long sumR5 = 0, sumB5 = 0;
+        // Tail & veil curtain zone behind the Betta's body (x=122..154)
+        for (int y = 84; y <= 144; ++y) {
+            for (int x = 122; x <= 154; ++x) {
+                const uint16_t c = fbBetta[y * W + x];
+                if (c != fbBg[y * W + x]) {
+                    ++finDrawn;
+                    const int r5 = (c >> 11) & 31, g6 = (c >> 5) & 63, b5 = c & 31;
+                    sumR5 += r5;
+                    sumB5 += b5;
+                    // Heavy near-black ink pixel (very low brightness across all channels)
+                    if (r5 <= 9 && g6 <= 18 && b5 <= 11) ++heavyBlackFin;
+                }
+            }
+        }
+        assert(finDrawn >= 260);
+        // Translucent silk fin outline must stay soft & orchid-tinted (< 3% heavy black pixels in fin zone)
+        assert(heavyBlackFin * 100 <= finDrawn * 3);
+        // 1x live-tank fin mipmap must preserve luminous pastel orchid-pink/lavender color (never muddy gray-green!)
+        assert(sumR5 >= long(finDrawn) * 18);
+        assert(sumB5 >= long(finDrawn) * 18);
+    }
+    // #20 Baby Beluga +22% larger than standard goldfish & cleanly unclipped in both live tank & Fish Guide!
+    {
+        Scene bg = makeCleanTank(4202u);
+        bg.setTheme(TankTheme::Sunlit);
+        bg.activeFishCount = 0;
+        std::vector<uint16_t> fbBg(W * H), fbGold(W * H), fbBeluga(W * H);
+        bg.draw(fbBg.data());
+
+        Scene sc = makeCleanTank(4202u);
+        sc.setTheme(TankTheme::Sunlit);
+        sc.activeFishCount = 1;
+        auto measureSpan = [&](uint8_t sp, std::vector<uint16_t>& out, int& spanW, int& spanH) {
+            sc.fish[0] = Fish{};
+            sc.fish[0].species = sp;
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 160.0f;
+            sc.fish[0].y = 114.0f;
+            sc.fish[0].z = 0.85f;
+            sc.fish[0].yaw3D = 0.0f;
+            sc.fish[0].facing = 1.0f;
+            sc.fish[0].phase = 0.9f;
+            sc.draw(out.data());
+            int minX = W, maxX = 0, minY = H, maxY = 0;
+            for (int y = 76; y <= 154; ++y)
+                for (int x = 110; x <= 210; ++x)
+                    if (out[y * W + x] != fbBg[y * W + x]) {
+                        minX = std::min(minX, x); maxX = std::max(maxX, x);
+                        minY = std::min(minY, y); maxY = std::max(maxY, y);
+                    }
+            spanW = maxX - minX + 1;
+            spanH = maxY - minY + 1;
+        };
+        int goldW = 0, goldH = 0, belW = 0, belH = 0;
+        measureSpan(0, fbGold, goldW, goldH);
+        measureSpan(20, fbBeluga, belW, belH);
+        assert(belW >= 46 && belW >= goldW + 6);
+        assert(belH >= 24);
+        // Verify Fish Guide preview for #20 Beluga renders cleanly inside dome without clipping!
+        drawFishGuide(fbBeluga.data(), 20, 1.0f, 1.5f, &sc, 0.0f, 0.0f);
+        assert(fbBeluga[90 * W + 240] != fbBg[90 * W + 240]);
+    }
+    // Live-tank fast 1-tap path (scale < 1.15f) renders all 22 species cleanly at multiple angles without UB/clipping!
+    {
+        Scene sc = makeCleanTank(4203u);
+        sc.setTheme(TankTheme::Aurora);
+        sc.activeFishCount = 1;
+        std::vector<uint16_t> fb(W * H);
+        for (uint8_t sp = 0; sp < 22; ++sp) {
+            for (float yaw : {0.0f, 0.9f, -1.57f}) {
+                sc.fish[0] = Fish{};
+                sc.fish[0].species = sp;
+                sc.fish[0].activity = FishActivity::Swim;
+                sc.fish[0].x = 160.0f;
+                sc.fish[0].y = 114.0f;
+                sc.fish[0].z = 0.72f; // depthScale ~0.97 (< 1.15f live fast path)
+                sc.fish[0].yaw3D = yaw;
+                sc.fish[0].facing = cosf(yaw);
+                sc.fish[0].phase = 1.2f;
+                sc.draw(fb.data());
+            }
+        }
+        assert(fb[114 * W + 160] != fb[0]);
+    }
+}
+
+int main(){testV42BettaOutlineBelugaScaleAndPerf();testV41FiveSpeciesSculptSwimAndBoxfishEyes();testV40DepthInteractionsAndHiddenUnlocks();testV381DeepDetailPolish();testV38SystemReliabilityAndFixes();testV37Full22Species3D();testV36FullOverhaul();testV350Unified360Continuity();testV342Sculpted3DTailsAndBiomechanicalTurtle();testV340FullDiorama3DLightingAndAtmosphere();testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

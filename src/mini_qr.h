@@ -212,16 +212,17 @@ private:
             if (rem & (1u << (i + 10))) rem ^= (0x537u << i);
         }
         const uint32_t bits = ((data << 10) | rem) ^ 0x5412u;
-        auto bit = [&](int idx) -> uint8_t { return uint8_t((bits >> idx) & 1u); };
+        // Avoid Arduino.h's `#define bit(b) (1UL << (b))` macro hijacking calls on ESP32-S3.
+        auto getBit = [&](int idx) -> uint8_t { return uint8_t((bits >> idx) & 1u); };
         // Copy 1 around top-left finder
-        for (int i = 0; i <= 5; ++i) m[8 * MaxSize + i] = bit(14 - i);
-        m[8 * MaxSize + 7] = bit(8);
-        m[8 * MaxSize + 8] = bit(7);
-        m[7 * MaxSize + 8] = bit(6);
-        for (int i = 0; i <= 5; ++i) m[(5 - i) * MaxSize + 8] = bit(5 - i);
+        for (int i = 0; i <= 5; ++i) m[8 * MaxSize + i] = getBit(14 - i);
+        m[8 * MaxSize + 7] = getBit(8);
+        m[8 * MaxSize + 8] = getBit(7);
+        m[7 * MaxSize + 8] = getBit(6);
+        for (int i = 0; i <= 5; ++i) m[(5 - i) * MaxSize + 8] = getBit(5 - i);
         // Copy 2 along bottom-left and top-right finders
-        for (int i = 0; i < 7; ++i) m[(sz - 1 - i) * MaxSize + 8] = bit(14 - i);
-        for (int i = 0; i < 8; ++i) m[8 * MaxSize + (sz - 8 + i)] = bit(7 - i);
+        for (int i = 0; i < 7; ++i) m[(sz - 1 - i) * MaxSize + 8] = getBit(14 - i);
+        for (int i = 0; i < 8; ++i) m[8 * MaxSize + (sz - 8 + i)] = getBit(7 - i);
     }
 
     int evalPenalty(const uint8_t *m) const {

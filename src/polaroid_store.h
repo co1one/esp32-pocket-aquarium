@@ -45,7 +45,7 @@ struct HardwareDiagView {
     uint16_t estMinutes = 0;
     float tiltX = 0.0f, tiltY = 0.0f;
     bool touchOk = true;
-    char wifiSsid[24]{};
+    char wifiSsid[40]{};
     // v11.0 Rolling live FPS sparkline history (28 samples, stored as uint8_t(fps * 2) for 0.5 FPS resolution!)
     static constexpr int FpsHistCap = 28;
     uint8_t fpsHist[FpsHistCap]{};
@@ -56,6 +56,7 @@ struct HardwareDiagView {
     uint16_t ffatTotalKb = 0;
     bool audioPackReady = false;
     uint8_t customAudioCount = 0;
+    uint16_t cpuMhz = 240;
 };
 
 #ifdef ARDUINO

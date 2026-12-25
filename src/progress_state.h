@@ -32,7 +32,7 @@ inline void encodeLayout(const Scene &scene, LayoutRecord &r) {
     put16(r + 15, static_cast<int16_t>(scene.charmPositionX() + 0.5f));
 }
 
-inline bool restoreLayout(Scene &scene, const LayoutRecord &r) {
+inline bool isValidLayout(const LayoutRecord &r) {
     if (r[0] != 1) return false;
     const auto get16 = [](const uint8_t *src) -> int16_t {
         return static_cast<int16_t>(uint16_t(src[0]) | (uint16_t(src[1]) << 8));
@@ -41,11 +41,20 @@ inline bool restoreLayout(Scene &scene, const LayoutRecord &r) {
     const int g0 = get16(r + 3), g1 = get16(r + 5);
     const int wp0 = get16(r + 7), wp1 = get16(r + 9);
     const int cl = get16(r + 11), an = get16(r + 13), ch = get16(r + 15);
-    if (cx < 20 || cx > W - 20 || g0 < 15 || g0 > W - 15 || g1 < 15 || g1 > W - 15 ||
-        wp0 < 15 || wp0 > W - 15 || wp1 < 15 || wp1 > W - 15 ||
-        cl < 15 || cl > W - 15 || an < 15 || an > W - 15 || ch < 15 || ch > W - 15) {
-        return false;
-    }
+    return !(cx < 20 || cx > W - 20 || g0 < 15 || g0 > W - 15 || g1 < 15 || g1 > W - 15 ||
+             wp0 < 15 || wp0 > W - 15 || wp1 < 15 || wp1 > W - 15 ||
+             cl < 15 || cl > W - 15 || an < 15 || an > W - 15 || ch < 15 || ch > W - 15);
+}
+
+inline bool restoreLayout(Scene &scene, const LayoutRecord &r) {
+    if (!isValidLayout(r)) return false;
+    const auto get16 = [](const uint8_t *src) -> int16_t {
+        return static_cast<int16_t>(uint16_t(src[0]) | (uint16_t(src[1]) << 8));
+    };
+    const int cx = get16(r + 1);
+    const int g0 = get16(r + 3), g1 = get16(r + 5);
+    const int wp0 = get16(r + 7), wp1 = get16(r + 9);
+    const int cl = get16(r + 11), an = get16(r + 13), ch = get16(r + 15);
     scene.applySceneryLayout(cx, g0, g1, wp0, wp1, float(cl), float(an), float(ch));
     scene.layoutDirty = false;
     return true;
@@ -65,15 +74,19 @@ inline void encodeStats(const Scene &scene, StatsRecord &r) {
     put32(r + 19, scene.photoCalls);
 }
 
-inline bool restoreStats(Scene &scene, const StatsRecord &r) {
+inline bool isValidStats(const StatsRecord &r) {
     if (r[0] != 1) return false;
+    const uint16_t days = uint16_t(r[1]) | (uint16_t(r[2]) << 8);
+    return days != 0 && days <= 36500;
+}
+
+inline bool restoreStats(Scene &scene, const StatsRecord &r) {
+    if (!isValidStats(r)) return false;
     const auto get16 = [](const uint8_t *src) -> uint16_t { return uint16_t(src[0]) | (uint16_t(src[1]) << 8); };
     const auto get32 = [](const uint8_t *src) -> uint32_t {
         return uint32_t(src[0]) | (uint32_t(src[1]) << 8) | (uint32_t(src[2]) << 16) | (uint32_t(src[3]) << 24);
     };
-    const uint16_t days = get16(r + 1);
-    if (days == 0 || days > 36500) return false;
-    scene.companionDays = days;
+    scene.companionDays = get16(r + 1);
     scene.lastDateCode = get32(r + 3);
     scene.meals = get32(r + 7);
     scene.focusSessions = get32(r + 11);
@@ -92,7 +105,7 @@ inline void encodeWonders(const Scene &scene, WonderRecord &record) {
     }
 }
 
-inline bool restoreWonders(Scene &scene, const WonderRecord &record) {
+inline bool isValidWonders(const WonderRecord &record) {
     if (record[0] != 3) return false;
     const uint8_t maxMask = (1u << SeabedCharmCount) - 1u;
     if (record[1] > maxMask || record[2] > SeabedCharmCount) return false;
@@ -100,6 +113,11 @@ inline bool restoreWonders(Scene &scene, const WonderRecord &record) {
     for (int i = 0; i < WonderKindCount; ++i) {
         if (record[3 + i] > 99) return false;
     }
+    return true;
+}
+
+inline bool restoreWonders(Scene &scene, const WonderRecord &record) {
+    if (!isValidWonders(record)) return false;
     scene.unlockedCharms = record[1];
     const uint8_t legacyMask = record[2] > 0 ? static_cast<uint8_t>(1u << (record[2] - 1u)) : 0u;
     scene.setEquippedCharmsMask(legacyMask, false);
@@ -136,12 +154,18 @@ inline void encodeProgress(const Scene &scene, ProgressRecord &record) {
 }
 
 template <unsigned Size>
-inline bool restoreProgress(Scene &scene, const uint8_t (&record)[Size]) {
+inline bool isValidProgress(const uint8_t (&record)[Size]) {
     static_assert(Size == N + 1 || Size == LegacyFishCount + 1);
     if (record[0] != (Size == N + 1 ? 2 : 1)) return false;
     for (unsigned i = 1; i < Size; ++i) {
         if (record[i] > 100) return false;
     }
+    return true;
+}
+
+template <unsigned Size>
+inline bool restoreProgress(Scene &scene, const uint8_t (&record)[Size]) {
+    if (!isValidProgress(record)) return false;
     for (unsigned i = 1; i < Size; ++i) {
         scene.fish[i - 1].hunger = record[i] / 100.0f;
     }
@@ -161,7 +185,7 @@ inline void encodeCollection(const Scene &scene, CollectionRecord &record) {
     }
 }
 
-inline bool restoreCollection(Scene &scene, const CollectionRecord &record) {
+inline bool isValidCollection(const CollectionRecord &record) {
     if (record[0] != 3) return false;
     const uint8_t maxMask = (1u << HiddenSpeciesCount) - 1u;
     const uint8_t count = record[3];
@@ -179,6 +203,12 @@ inline bool restoreCollection(Scene &scene, const CollectionRecord &record) {
             seen[sp] = true;
         }
     }
+    return true;
+}
+
+inline bool restoreCollection(Scene &scene, const CollectionRecord &record) {
+    if (!isValidCollection(record)) return false;
+    const uint8_t count = record[3];
     scene.unlockedHidden = record[1];
     for (int i = 0; i < TotalSpeciesCount; ++i) scene.affection[i] = record[4 + i];
     scene.customRoster = record[2] != 0;

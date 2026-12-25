@@ -6,6 +6,7 @@
 #else
 #define AQ_IRAM
 #endif
+#define AQ_INLINE __attribute__((always_inline)) inline
 #include "scene.h"
 #include "daylight.h"
 #include "fish_guide.h"

@@ -103,10 +103,14 @@ public:
 
     void stop() {
         if (!ready || stopped) return;
+        idleAck = false;
         stopped = true;
         desiredMuted = true;
         head = tail; // drop pending events
-        vTaskDelay(pdMS_TO_TICKS(35));
+        // Wait for Core 0 audio task to exit any in-flight i2s_channel_write(..., 50ms) cleanly before disabling DMA!
+        for (int w = 0; w < 20 && !idleAck; ++w) {
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
         if (txChan && !i2sIdlePaused) {
             i2s_channel_disable(txChan);
             i2sIdlePaused = true;
@@ -117,6 +121,7 @@ public:
         if (!ready || !stopped) return;
         desiredMuted = muted;
         idleSilentTicks = 0;
+        idleAck = false;
         stopped = false;
     }
 
@@ -153,6 +158,7 @@ private:
     volatile bool jukeCycleEnded = false;
     volatile bool stopped = false;
     volatile bool i2sIdlePaused = false;
+    volatile bool idleAck = false;
     uint16_t idleSilentTicks = 0;
     volatile uint8_t head = 0, tail = 0;
     SoundEvent queue[QueueCap]{};
@@ -169,9 +175,11 @@ private:
         int16_t sfxMono[SubFrames]{};
         for (;;) {
             if (stopped) {
+                idleAck = true;
                 vTaskDelay(pdMS_TO_TICKS(25));
                 continue;
             }
+            idleAck = false;
             synth.setMuted(desiredMuted);
             synth.setVolume(desiredVolume);
             synth.setAmbientMode(desiredAmbientMode);

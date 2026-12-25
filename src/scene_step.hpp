@@ -55,7 +55,12 @@ void Scene::rebaseTimeClock(float shift) {
     for (auto &fd : food) {
         if (!fd.active) continue;
         shiftUntil(fd.readyAt, 0.0f);
+        shiftUntil(fd.nudgeCooldown, 0.0f);
         if (fd.settledAt >= 0.0f) fd.settledAt -= shift;
+    }
+    for (auto &bb : bigBubbles) {
+        if (!bb.active) continue;
+        shiftUntil(bb.bounceCooldown, 0.0f);
     }
     for (auto &e : eels) {
         shiftUntil(e.hideUntil);
@@ -118,6 +123,7 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(musicSessionUntil);
     shiftUntil(musicDoneUntil);
     shiftUntil(mistWipeSfxUntil);
+    shiftUntil(paradeNextBubble, 0.0f);
     shiftUntil(mistCleanUntil);
     shiftUntil(mistBonusUntil);
     shiftUntil(begAttentionUntil);
@@ -135,7 +141,8 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(snail.nibbleUntil, -1.0f);
     shiftUntil(snail.frontStayUntil, -1.0f);
     shiftUntil(waveGreetUntil, -1.0f);
-    shiftUntil(waveWindowStart, -10.0f);
+    shiftElapsedStart(waveWindowStart, -10.0f);
+    shiftUntil(crownGiftCooldown, 0.0f);
     shiftUntil(moonRippleUntil, -1.0f);
     shiftElapsedStart(lastMoonTapAt, -10.0f);
     shiftUntil(surfaceSkimSfxUntil, -1.0f);
@@ -234,7 +241,7 @@ void Scene::step(float dt) {
             caveY = int(targetY + 0.5f);
             caveFallVelocity = 0;
             caveSettling = false;
-            emitSound(SoundEvent::SandDrop);
+            emitSoundAt(SoundEvent::SandDrop, float(caveX));
             spawnSandBurst(float(caveX), float(caveY + 23), 4, 20.0f);
             spawnTrailDot(float(caveX - 18), float(caveY + 20), -10.0f, -12.0f, 3);
             spawnTrailDot(float(caveX + 18), float(caveY + 20), 10.0f, -12.0f, 2);
@@ -252,7 +259,7 @@ void Scene::step(float dt) {
             waterPlantY[plant] = targetY;
             waterPlantFallVelocity[plant] = 0;
             waterPlantSettling[plant] = false;
-            emitSound(SoundEvent::SandDrop);
+            emitSoundAt(SoundEvent::SandDrop, float(waterPlantX[plant]));
             spawnSandBurst(float(waterPlantX[plant]), float(waterPlantY[plant]), 2, 12.0f);
             spawnTrailDot(float(waterPlantX[plant]), float(waterPlantY[plant] - 4), 0.0f, -12.0f, 2);
         }
@@ -271,7 +278,7 @@ void Scene::step(float dt) {
             grassFallVelocity[patch] = 0;
             grassSettling[patch] = false;
             const float rootY = grassY[patch] + float(grassRootOffset(patch));
-            emitSound(SoundEvent::SandDrop);
+            emitSoundAt(SoundEvent::SandDrop, float(grassX[patch]));
             spawnSandBurst(float(grassX[patch]), rootY + 2.0f, 3, 14.0f);
             spawnTrailDot(float(grassX[patch] - 10), rootY - 2.0f, -8.0f, -12.0f, 2);
             spawnTrailDot(float(grassX[patch] + 10), rootY - 2.0f, 8.0f, -12.0f, 2);
@@ -288,7 +295,7 @@ void Scene::step(float dt) {
             py = targetY;
             vel = 0.0f;
             settling = false;
-            emitSound(SoundEvent::SandDrop);
+            emitSoundAt(SoundEvent::SandDrop, px);
             spawnSandBurst(px, py, 3, 14.0f);
             spawnTrailDot(px - 8.0f, py - 4.0f, -8.0f, -12.0f, 2);
             spawnTrailDot(px + 8.0f, py - 4.0f, 8.0f, -12.0f, 2);
@@ -328,7 +335,7 @@ void Scene::step(float dt) {
                 c.fallVelocity = 0.0f;
                 c.settling = false;
                 c.settleBounce = 1.0f;
-                emitSound(SoundEvent::SandDrop);
+                emitSoundAt(SoundEvent::SandDrop, c.x);
                 spawnSandBurst(c.x, c.y + 3.0f, 3, 14.0f);
                 spawnTrailDot(c.x - 8.0f, c.y - 4.0f, -8.0f, -12.0f, 2);
                 spawnTrailDot(c.x + 8.0f, c.y - 4.0f, 8.0f, -12.0f, 2);
@@ -558,14 +565,14 @@ void Scene::step(float dt) {
             // Dissolve gently into a cluster of crystal rising bubbles & sparkles!
             for (int k = 0; k < 4; ++k) {
                 const float ang = float(k) * 1.5708f + 0.4f;
-                spawnBigBubble(clampf(vortexCx + cosf(ang) * 16.0f, 20.0f, float(W - 20)),
-                               clampf(vortexCy + sinf(ang) * 10.0f, 44.0f, 184.0f),
+                spawnBigBubble(clampf(vortexCx + fastCos(ang) * 16.0f, 20.0f, float(W - 20)),
+                               clampf(vortexCy + fastSin(ang) * 10.0f, 44.0f, 184.0f),
                                5.2f + float(k % 2) * 1.2f, uint8_t(k % 3));
             }
             for (int k = 0; k < 6; ++k) {
                 const float ang = float(k) * 1.0472f;
-                spawnTrailDot(vortexCx + cosf(ang) * 12.0f, vortexCy + sinf(ang) * 8.0f,
-                              cosf(ang) * 12.0f, -12.0f + sinf(ang) * 6.0f, 2);
+                spawnTrailDot(vortexCx + fastCos(ang) * 12.0f, vortexCy + fastSin(ang) * 8.0f,
+                              fastCos(ang) * 12.0f, -12.0f + fastSin(ang) * 6.0f, 2);
             }
         }
     } else {
@@ -582,7 +589,7 @@ void Scene::step(float dt) {
         }
     } else if (!quiet && ambientTime >= nextAmbientBigBubble) {
         nextAmbientBigBubble = ambientTime + 8.5f;
-        spawnBigBubble(clampf(clamX + sinf(ambientTime) * 28.0f, 22.0f, float(W - 22)), clamY - 14.0f,
+        spawnBigBubble(clampf(clamX + fastSin(ambientTime) * 28.0f, 22.0f, float(W - 22)), clamY - 14.0f,
                        6.2f, uint8_t(int(ambientTime) % 3));
     }
     for (auto &b : bigBubbles) {
@@ -619,13 +626,13 @@ void Scene::step(float dt) {
                         if (b.keepyHits >= 3) {
                             // 3rd fish nose-boop: Heart-Star Rainbow Firework celebration!
                             b.active = false;
-                            emitSound(SoundEvent::BubbleComboMax);
+                            emitSoundAt(SoundEvent::BubbleComboMax, b.x);
                             spawnShockWave(b.x, b.y, 58.0f, 0.90f, 3);
                             spawnHeart(clampf(b.x - 8.0f, 18.0f, float(W - 18)), std::max(38.0f, b.y - 12.0f));
                             spawnHeart(clampf(b.x + 8.0f, 18.0f, float(W - 18)), std::max(38.0f, b.y - 16.0f));
                             for (int k = 0; k < 5; ++k) {
                                 const float ang = float(k) * 1.2566f;
-                                spawnPetal(b.x, b.y, cosf(ang) * 16.0f, sinf(ang) * 12.0f - 8.0f, uint8_t(k & 1));
+                                spawnPetal(b.x, b.y, fastCos(ang) * 16.0f, fastSin(ang) * 12.0f - 8.0f, uint8_t(k & 1));
                             }
                             for (int pj = 0; pj < activeFishCount; ++pj) {
                                 if (fish[pj].activity != FishActivity::Swim) continue;
@@ -637,7 +644,7 @@ void Scene::step(float dt) {
                             }
                             completeDailyGoal(DailyPlay);
                         } else {
-                            emitSound(SoundEvent::KeepyBoop);
+                            emitSoundAt(SoundEvent::KeepyBoop, b.x);
                         }
                         break;
                     }
@@ -645,7 +652,7 @@ void Scene::step(float dt) {
             }
             continue;
         }
-        b.x = clampf(b.x + (sinf(b.phase) * 9.0f + tiltX * 28.0f + sloshVelocity * 0.08f) * dt, 14, W - 14);
+        b.x = clampf(b.x + (fastSin(b.phase) * 9.0f + tiltX * 28.0f + sloshVelocity * 0.08f) * dt, 14, W - 14);
         b.y -= b.vy * dt * (1.0f - 0.45f * quietBlend) * clampf(1.0f - tiltY * 0.25f, 0.72f, 1.32f);
         // v29.5 Pop cleanly right at the real tilted waterline (never float out into empty air!)
         const float bSurfY = waterSurfaceYAt(b.x);
@@ -721,7 +728,7 @@ void Scene::step(float dt) {
         if (!bg.active) continue;
         bg.age += dt;
         bg.x = clampf(bg.x + (bg.vx + tiltX * 20.0f) * dt, 4.0f, float(W - 4));
-        bg.y = clampf(bg.y + (bg.vy + sinf(time * 3.0f + bg.x * 0.1f) * 3.0f) * dt, 24.0f, 206.0f);
+        bg.y = clampf(bg.y + (bg.vy + fastSin(time * 3.0f + bg.x * 0.1f) * 3.0f) * dt, 24.0f, 206.0f);
         bg.vx *= std::max(0.0f, 1.0f - dt * 2.2f);
         bg.vy *= std::max(0.0f, 1.0f - dt * 1.8f);
         if (bg.age >= 1.35f) bg.active = false;
@@ -741,7 +748,7 @@ void Scene::step(float dt) {
             lantern.nextDepthAt = time + 4.5f + float((v13Rng >> 24) % 4u);
         }
         const float dyGlide = (lantern.targetY - lantern.y) * std::min(1.0f, dt * 0.48f);
-        lantern.y = clampf(lantern.y + dyGlide + sinf(lantern.phase * 0.48f) * 8.5f * dt, minLanternY, 174.0f);
+        lantern.y = clampf(lantern.y + dyGlide + fastSin(lantern.phase * 0.48f) * 8.5f * dt, minLanternY, 174.0f);
         if (time < lantern.stayUntil) {
             if (lantern.x < 34.0f && lantern.vx < 0.0f) lantern.vx = -lantern.vx;
             else if (lantern.x > W - 34.0f && lantern.vx > 0.0f) lantern.vx = -lantern.vx;
@@ -765,7 +772,7 @@ void Scene::step(float dt) {
             chestY = targetY;
             chestSettling = false;
             chestFallVelocity = 0.0f;
-            emitSound(SoundEvent::SandDrop);
+            emitSoundAt(SoundEvent::SandDrop, chestX);
             spawnSandBurst(chestX, chestY + 2.0f, 4, 18.0f);
             spawnTrailDot(chestX - 8.0f, chestY + 2.0f, -12.0f, -10.0f, 2);
             spawnTrailDot(chestX + 8.0f, chestY + 2.0f, 12.0f, -10.0f, 2);
@@ -776,8 +783,8 @@ void Scene::step(float dt) {
         if (chestBubbleCd <= 0.0f && !chestDragged) {
             const bool open = time < chestOpenUntil;
             chestBubbleCd = open ? 0.24f : (quiet ? 0.85f : 0.46f);
-            spawnTrailDot(chestX + sinf(time * 3.2f) * 2.5f, chestY - (open ? 14.0f : 11.0f),
-                          sinf(time * 2.1f) * 3.0f, open ? -26.0f : -19.0f, open ? 3 : 2);
+            spawnTrailDot(chestX + fastSin(time * 3.2f) * 2.5f, chestY - (open ? 14.0f : 11.0f),
+                          fastSin(time * 2.1f) * 3.0f, open ? -26.0f : -19.0f, open ? 3 : 2);
         }
         for (int i = 0; i < activeFishCount; ++i) {
             auto &f = fish[i];
@@ -791,7 +798,7 @@ void Scene::step(float dt) {
                     };
                     if (triggerFishTrick(surfTricks[random() % 3], i)) {
                         tankTrickCooldown = 9.0f + float(random() % 7);
-                        emitSound(SoundEvent::FlipWhoosh);
+                        emitSoundAt(SoundEvent::FlipWhoosh, f.x);
                     }
                 }
             }
@@ -808,7 +815,7 @@ void Scene::step(float dt) {
             airStoneY = targetY;
             airStoneSettling = false;
             airStoneFallVelocity = 0.0f;
-            emitSound(SoundEvent::SandDrop);
+            emitSoundAt(SoundEvent::SandDrop, airStoneX);
             spawnSandBurst(airStoneX, airStoneY + 1.0f, 3, 14.0f);
             spawnTrailDot(airStoneX - 7.0f, airStoneY + 1.0f, -10.0f, -9.0f, 2);
             spawnTrailDot(airStoneX + 7.0f, airStoneY + 1.0f, 10.0f, -9.0f, 2);
@@ -888,7 +895,7 @@ void Scene::step(float dt) {
                     };
                     if (triggerFishTrick(airTricks[nextAirRand() % 3u], i)) {
                         tankTrickCooldown = 9.0f + float(nextAirRand() % 7u);
-                        emitSound(SoundEvent::FlipWhoosh);
+                        emitSoundAt(SoundEvent::FlipWhoosh, f.x);
                     }
                 }
             }
@@ -928,7 +935,8 @@ void Scene::step(float dt) {
         }
     }
     // 2.7. Wall-Crawling Golden Mystery Snail (eats glass mist & shyly tucks/drops when tapped!)
-    {
+    // Outlined as noinline so cold 840-line snail/hideSeek/theater code does not fragment Scene::step's 32 KB I-Cache!
+    [&]() __attribute__((noinline)) {
         auto nextV7 = [&]() -> uint32_t {
             v7Rng = v7Rng * 1664525u + 1013904223u;
             return v7Rng >> 16;
@@ -942,7 +950,7 @@ void Scene::step(float dt) {
             snail.chuteBubbleCd = std::max(0.0f, snail.chuteBubbleCd - dt);
             if (snail.chuteBubbleCd <= 0.0f) {
                 snail.chuteBubbleCd = 0.42f;
-                spawnTrailDot(snail.x, snail.y - 6.0f, sinf(time * 5.0f) * 3.0f, -12.0f, 1);
+                spawnTrailDot(snail.x, snail.y - 6.0f, fastSin(time * 5.0f) * 3.0f, -12.0f, 1);
             }
         } else if (snail.falling) {
             // v26.0 Cushioned spiral bubble-parachute descent gently lands on sand floor!
@@ -991,7 +999,7 @@ void Scene::step(float dt) {
                     if (snail.mistCleaned >= 0.42f) {
                         snail.mistCleaned = 0.0f;
                         snail.cleanBannerUntil = time + 3.2f;
-                        emitSound(SoundEvent::SurfaceKiss);
+                        emitSoundAt(SoundEvent::SurfaceKiss, snail.x);
                         spawnHeart(snail.x + (snail.surface == 0 ? 10.0f : -10.0f), snail.y - 6.0f);
                     }
                 }
@@ -1248,7 +1256,7 @@ void Scene::step(float dt) {
             time >= hermit.danceUntil && fabsf(crabX - hermit.x) <= 26.0f) {
             crabHermitCooldown = 16.0f;
             crabHermitMeetUntil = time + 1.8f;
-            emitSound(SoundEvent::CrabShy);
+            emitSoundAt(SoundEvent::CrabShy, (crabX + hermit.x) * 0.5f);
             if ((nextV7() % 10u) < 6u) {
                 crabPause = 1.4f;
                 crabWaveUntil = time + 1.6f;
@@ -1285,7 +1293,7 @@ void Scene::step(float dt) {
                     rippleX = boat.x;
                     rippleY = clampf(bSurfY + 4.0f, 14.0f, 108.0f);
                     rippleTime = 0.48f;
-                    emitSound(SoundEvent::BubblePop);
+                    emitSoundAt(SoundEvent::BubblePop, boat.x);
                     spawnTrailDot(boat.x - 6.0f, clampf(bSurfY + 6.0f, 16.0f, 110.0f), -10.0f, -12.0f, 2);
                     spawnTrailDot(boat.x + 6.0f, clampf(bSurfY + 6.0f, 16.0f, 110.0f), 10.0f, -14.0f, 3);
                     spawnHeart(boat.x, clampf(bSurfY + 12.0f, 24.0f, 116.0f));
@@ -1475,6 +1483,10 @@ void Scene::step(float dt) {
                 if (sdx * sdx + sdy * sdy <= 40.0f * 40.0f) {
                     snailFishCooldown = 15.0f;
                     snailFishMeetUntil = time + 2.0f;
+                    f.quirk = FishQuirk::None;
+                    f.quirkUntil = 0.0f;
+                    f.quirkAnchorX = clampf(snail.x + (f.x >= snail.x ? 18.0f : -18.0f), 32.0f, float(W - 32));
+                    f.quirkAnchorY = clampf(snail.y, 48.0f, 182.0f);
                     f.glassPeekUntil = std::max(f.glassPeekUntil, time + 2.0f);
                     setFishMood(f, FishMood::Question, 1.0f);
                     addAffection(f.species, 2);
@@ -1764,7 +1776,7 @@ void Scene::step(float dt) {
             sp.vy += 15.0f * dt;
             if (sp.age >= 1.35f) sp.active = false;
         }
-    }
+    }();
     // 3. Shy Shell-Swapping Mini Hermit Crab patrolling left-center sand (with cozy Nighttime Nap!)
     hermitSleeping = false;
     if (propEnabled(PropHermit)) {
@@ -1790,7 +1802,7 @@ void Scene::step(float dt) {
                 hermit.inspectUntil = -1.0f;
                 hermit.danceUntil = time + 2.8f;
                 hermitBannerUntil = time + 3.2f;
-                emitSound(SoundEvent::BubblePop);
+                emitSoundAt(SoundEvent::BubblePop, hermit.x);
                 spawnPopBurst(hermit.x, hermit.y - 10.0f, hermit.shellStyle);
                 spawnHeart(hermit.x, hermit.y - 16.0f);
             }
@@ -1841,6 +1853,15 @@ void Scene::step(float dt) {
         } else {
             const float spd = (time < hermit.danceUntil) ? 0.0f : (quiet ? 3.2f : 6.8f);
             hermit.x += hermit.vx * (spd / 7.2f) * dt;
+            // v36.0 Gentle anti-overlap spacing vs Sand Crab (keeps <=26px greeting active without body walk-through!)
+            if (propEnabled(PropCrab) && !crabDragged && !crabSettling && !crabSleeping) {
+                const float sepDx = hermit.x - crabX;
+                if (fabsf(sepDx) < 19.0f) {
+                    const float pushDir = (sepDx == 0.0f) ? -1.0f : copysignf(1.0f, sepDx);
+                    hermit.x = clampf(crabX + pushDir * 19.0f, 52.0f, 124.0f);
+                    hermit.vx = pushDir * fabsf(hermit.vx);
+                }
+            }
             if (hermit.x < 52.0f) { hermit.x = 52.0f; hermit.vx = fabsf(hermit.vx); }
             else if (hermit.x > 124.0f) { hermit.x = 124.0f; hermit.vx = -fabsf(hermit.vx); }
             hermit.facing = hermit.vx >= 0.0f ? 1.0f : -1.0f;
@@ -1864,8 +1885,8 @@ void Scene::step(float dt) {
         if (laserZigIn <= 0.0f) {
             laserZigIn = 0.75f + float(random() % 7) * 0.14f;
             const float ang = float(random() % 628) * 0.01f;
-            laserVx = cosf(ang) * 98.0f;
-            laserVy = sinf(ang) * 72.0f;
+            laserVx = fastCos(ang) * 98.0f;
+            laserVy = fastSin(ang) * 72.0f;
         }
         laserX += laserVx * dt;
         laserY += laserVy * dt;
@@ -1889,7 +1910,7 @@ void Scene::step(float dt) {
                         fish[b].dizzyUntil = std::max(fish[b].dizzyUntil, time + 1.35f);
                         setFishMood(fish[a], FishMood::Dizzy, 1.35f);
                         setFishMood(fish[b], FishMood::Dizzy, 1.35f);
-                        emitSound(SoundEvent::KeepyBoop);
+                        emitSoundAt(SoundEvent::KeepyBoop, (fish[a].x + fish[b].x) * 0.5f);
                         spawnPopBurst((fish[a].x + fish[b].x) * 0.5f, (fish[a].y + fish[b].y) * 0.5f, 1);
                         break;
                     }
@@ -1907,7 +1928,7 @@ void Scene::step(float dt) {
         }
         if (ph == 2 && (random() % 18) == 0) {
             const float ang = float(random() % 628) * 0.01f;
-            spawnTrailDot(160.0f + cosf(ang) * 26.0f, 118.0f + sinf(ang) * 20.0f, cosf(ang) * 4.0f, -14.0f, 2);
+            spawnTrailDot(160.0f + fastCos(ang) * 26.0f, 118.0f + fastSin(ang) * 20.0f, fastCos(ang) * 4.0f, -14.0f, 2);
         }
     }
 
@@ -2007,7 +2028,7 @@ void Scene::step(float dt) {
                         spawnTrailDot(crabX - 5.0f, crabY - 14.0f, -6.0f, -16.0f, 2);
                         spawnTrailDot(crabX + 5.0f, crabY - 14.0f, 6.0f, -16.0f, 2);
                     }
-                    emitSound(SoundEvent::FeedEat);
+                    emitSoundAt(SoundEvent::FeedEat, crabX);
                 }
             } else if (isNightNow && time >= crabWaveUntil && time >= crabWakeUntil) {
                 // True nighttime nap: gently tuck beside sheltered anemone/left sand clearing and doze with 'zZ'!
@@ -2028,6 +2049,15 @@ void Scene::step(float dt) {
                 const float maxPatrol = std::min(float(W - 44), crabHomeX + 46.0f);
                 crabX += crabDir * speed * dt;
                 crabWalk += dt * (1.0f - 0.4f * quietBlend);
+                if (propEnabled(PropHermit) && !hermitHiding() && !hermitSleeping) {
+                    const float sepDx = crabX - hermit.x;
+                    if (fabsf(sepDx) < 19.0f) {
+                        const float awayDir = (sepDx == 0.0f) ? 1.0f : copysignf(1.0f, sepDx);
+                        crabX = clampf(hermit.x + awayDir * 19.0f, minPatrol, maxPatrol);
+                        crabDir = awayDir;
+                        crabPause = 0.8f;
+                    }
+                }
                 if (crabX <= minPatrol) { crabX = minPatrol; crabDir = 1.0f; crabPause = 1.8f; }
                 else if (crabX >= maxPatrol) { crabX = maxPatrol; crabDir = -1.0f; crabPause = 1.8f; }
                 else if (fmodf(ambientTime, 7.0f) < dt) { crabPause = 1.3f; }
@@ -2097,9 +2127,9 @@ void Scene::step(float dt) {
         }
         e.phase += dt * (2.4f - 0.9f * quietBlend);
         // Cautious left-right glance while peeking back out after hiding, else track finger/fish!
-        float targetLook = sinf(ambientTime * 0.42f + ei * 2.15f) >= 0.0f ? 0.85f : -0.85f;
+        float targetLook = fastSin(ambientTime * 0.42f + ei * 2.15f) >= 0.0f ? 0.85f : -0.85f;
         if (time >= e.hideUntil && e.retract > 0.10f) {
-            targetLook = sinf(time * 5.2f + ei * 1.4f);
+            targetLook = fastSin(time * 5.2f + ei * 1.4f);
         } else if (stirring && hypotf(stirX - e.x, stirY - e.y) < 135.0f) {
             targetLook = clampf((stirX - e.x) / 34.0f, -1.0f, 1.0f);
         } else {
@@ -2129,7 +2159,7 @@ void Scene::step(float dt) {
                     ++meals;
                     spawnHeart(e.x + e.nibbleDir * 4.0f, e.y - e.maxH - 8.0f);
                     spawnTrailDot(e.x + e.nibbleDir * 5.0f, e.y - e.maxH - 2.0f, e.nibbleDir * 4.0f, -14.0f, 2);
-                    emitSound(SoundEvent::FeedEat);
+                    emitSoundAt(SoundEvent::FeedEat, e.x);
                     break;
                 }
             }
@@ -2163,7 +2193,7 @@ void Scene::step(float dt) {
     for (auto &pt : petals) {
         if (!pt.active) continue;
         pt.age += dt;
-        pt.x += (pt.vx + sinf(time * 3.0f + pt.age * 4.5f) * 8.0f + tiltX * 32.0f) * dt;
+        pt.x += (pt.vx + fastSin(time * 3.0f + pt.age * 4.5f) * 8.0f + tiltX * 32.0f) * dt;
         pt.y += (pt.vy + tiltY * 14.0f) * dt;
         pt.vy += 4.5f * dt;
         if (pt.age >= 2.2f || pt.y < 24.0f || pt.y > 212.0f) pt.active = false;
@@ -2176,44 +2206,101 @@ void Scene::step(float dt) {
         }
     }
     if (tankTheme == TankTheme::Aurora && !isUnlocked(21)) auroraVisitTimer += dt;
-    // Hidden Mystery Visitor triggers & graceful cameo drift (4 hidden friends!).
+    // Hidden Mystery Visitor triggers & graceful 3D cameo drift (4 hidden friends; reboot-proof v40 milestones for #15 & #21!).
     if (!visitor.active && time >= visitorCooldown) {
+        const float nightNow = quiet ? 1.0f : clampf(1.0f - daylight, 0.0f, 1.0f);
+        const bool anyNightWonderSeen = (wonderCounts[3] > 0 || wonderCounts[4] > 0 || wonderCounts[7] > 0 || wonderCounts[8] > 0);
         const bool jellyReady = !(unlockedHidden & 1) && (clamOpens >= 2 || bubblesPopped >= 4 || (quiet && ambientTime >= 15.0f));
-        const bool axoReady = !(unlockedHidden & 2) && (meals >= 5 || pets >= 4 || crabTaps >= 3);
+        const bool axoReady = !(unlockedHidden & 2) && (
+            (tankTheme == TankTheme::Sakura && (meals >= 3 || pets >= 3)) ||
+            (pets >= 6 && meals >= 6) ||
+            (crabTaps >= 5 && meals >= 3) ||
+            (tankTheme == TankTheme::Sakura && meals >= 12)
+        );
         const bool belugaReady = !(unlockedHidden & 4) && (focusSessions >= 1 || photoCalls >= 3 || meals >= 18);
-        const bool angelReady = !(unlockedHidden & 8) && ((tankTheme == TankTheme::Aurora && auroraVisitTimer >= 12.0f) || nightBubblePops >= 2);
+        const bool dragonReady = !(unlockedHidden & 8) && (
+            (tankTheme == TankTheme::Aurora && auroraVisitTimer >= 20.0f && (bubblesPopped >= 2 || nightBubblePops >= 1)) ||
+            (nightNow > 0.5f && nightBubblePops >= 4) ||
+            (tankTheme == TankTheme::Aurora && auroraVisitTimer >= 12.0f && anyNightWonderSeen)
+        );
         if (jellyReady) spawnVisitor(0);
         else if (axoReady) spawnVisitor(1);
         else if (belugaReady) spawnVisitor(2);
-        else if (angelReady) spawnVisitor(3);
+        else if (dragonReady) spawnVisitor(3);
     }
-    if (visitor.active) {
-        visitor.phase += dt * 3.1f;
-        visitor.ttl -= dt;
+    if (visitor.active) [&]() __attribute__((noinline)) {
         const int hSlot = hiddenSlotForSpecies(visitor.species);
         const bool highFloat = hSlot == 0 || hSlot == 3;
-        visitor.x += visitor.vx * dt;
-        const float baseY = hSlot == 0 ? 82.0f : hSlot == 1 ? 148.0f : hSlot == 2 ? 98.0f : 86.0f;
-        visitor.y = baseY + sinf(visitor.phase * (highFloat ? 1.3f : 0.9f)) * (highFloat ? 14.0f : 9.0f);
-        if (visitor.x < 30.0f && visitor.vx < 0 && visitor.ttl > 3.0f) visitor.vx = -visitor.vx;
-        if (visitor.x > W - 30.0f && visitor.vx > 0 && visitor.ttl > 3.0f) visitor.vx = -visitor.vx;
-        visitor.sparkleTimer -= dt;
-        if (visitor.sparkleTimer <= 0.0f) {
-            visitor.sparkleTimer = 0.35f;
-            spawnTrailDot(visitor.x - copysignf(8.0f, visitor.vx), visitor.y + 4.0f, 0.0f, -8.0f, 2);
+        const bool celebrating = (visitor.celebrateQ > 0u);
+        visitor.phase += dt * (celebrating ? 5.6f : 3.1f);
+        visitor.ttl -= dt;
+        const float curZ = float(visitor.zQ) * (1.0f / 255.0f);
+        if (celebrating) {
+            // v40.0 Celebratory 3D Unlock Finale: glides right to front glass (z->0.94), spirals/bows with species magic!
+            const float prog = clampf((3.2f - visitor.ttl) * (1.0f / 3.2f), 0.0f, 1.0f);
+            const float nextZ = clampf(curZ + (0.94f - curZ) * std::min(1.0f, dt * 3.8f), 0.18f, 0.96f);
+            visitor.zQ = static_cast<uint8_t>(nextZ * 255.0f + 0.5f);
+            visitor.celebrateQ = static_cast<uint8_t>(clampf((1.0f - prog) * 255.0f, 1.0f, 255.0f));
+            if (visitor.species == 21) {
+                // Ice Seadragon 3D Frost-Helix Ascension!
+                visitor.x = clampf(visitor.x + fastCos(prog * 6.2831853f) * 20.0f * dt, 34.0f, float(W - 34));
+                visitor.y = clampf(visitor.y - 11.0f * dt + fastSin(prog * 6.2831853f) * 6.0f * dt, 44.0f, 174.0f);
+            } else if (visitor.species == 15) {
+                // Sakura Axolotl joyful front-glass rosy bounce!
+                visitor.x = clampf(visitor.x + fastSin(prog * 6.2831853f) * 10.0f * dt, 34.0f, float(W - 34));
+                visitor.y = clampf(visitor.y - fastSin(prog * 3.1415926f) * 10.0f * dt, 58.0f, 178.0f);
+            } else {
+                visitor.x = clampf(visitor.x + visitor.vx * 0.45f * dt, 30.0f, float(W - 30));
+                visitor.y = clampf(visitor.y - 6.0f * dt, 44.0f, 176.0f);
+            }
+            visitor.sparkleTimer -= dt;
+            if (visitor.sparkleTimer <= 0.0f) {
+                visitor.sparkleTimer = 0.22f;
+                if (visitor.species == 15) {
+                    spawnPetal(visitor.x + fastSin(visitor.phase) * 8.0f, visitor.y - 4.0f, fastCos(visitor.phase) * 8.0f, -12.0f, 0u);
+                } else if (visitor.species == 21) {
+                    spawnPetal(visitor.x + fastCos(visitor.phase) * 10.0f, visitor.y - 4.0f, fastSin(visitor.phase) * 10.0f, -13.0f, 2u);
+                } else {
+                    spawnTrailDot(visitor.x, visitor.y - 4.0f, 0.0f, -14.0f, 2);
+                }
+            }
+        } else {
+            // v40.0 True 3D Cameo Approach: emerges from deep back water (z: 0.18 -> 0.80) pausing gently near center!
+            const float targetZ = (visitor.ttl < 2.4f) ? 0.22f : 0.80f;
+            const float nextZ = clampf(curZ + (targetZ - curZ) * std::min(1.0f, dt * 1.15f), 0.16f, 0.88f);
+            visitor.zQ = static_cast<uint8_t>(nextZ * 255.0f + 0.5f);
+            const bool nearCenter = (visitor.x > 96.0f && visitor.x < float(W - 96) && visitor.ttl > 3.5f && visitor.ttl < 14.0f);
+            const float speedMul = (nearCenter ? 0.62f : 1.0f) * fishDepthSpeedMul(nextZ);
+            visitor.x += visitor.vx * speedMul * dt;
+            const float baseY = hSlot == 0 ? 82.0f : hSlot == 1 ? 148.0f : hSlot == 2 ? 98.0f : 86.0f;
+            visitor.y = baseY + fastSin(visitor.phase * (highFloat ? 1.3f : 0.9f)) * (highFloat ? 14.0f : 9.0f);
+            if (visitor.x < 30.0f && visitor.vx < 0 && visitor.ttl > 3.0f) visitor.vx = -visitor.vx;
+            if (visitor.x > W - 30.0f && visitor.vx > 0 && visitor.ttl > 3.0f) visitor.vx = -visitor.vx;
+            visitor.sparkleTimer -= dt;
+            if (visitor.sparkleTimer <= 0.0f) {
+                visitor.sparkleTimer = 0.34f;
+                if (visitor.species == 15) {
+                    spawnPetal(visitor.x - copysignf(8.0f, visitor.vx), visitor.y + 2.0f, -copysignf(4.0f, visitor.vx), -10.0f, 0u);
+                } else if (visitor.species == 21) {
+                    spawnPetal(visitor.x - copysignf(8.0f, visitor.vx), visitor.y + 2.0f, -copysignf(5.0f, visitor.vx), -11.0f, 2u);
+                } else {
+                    spawnTrailDot(visitor.x - copysignf(8.0f, visitor.vx), visitor.y + 4.0f, 0.0f, -8.0f, 2);
+                }
+            }
         }
         if (visitor.ttl <= 0.0f || visitor.x < -28.0f || visitor.x > W + 28.0f) {
             visitor.active = false;
+            visitor.celebrateQ = 0u;
             visitorCooldown = time + 25.0f;
         }
-    }
+    }();
     // Graceful farewell swim-out for departing fish!
     for (auto &lf : leaving) {
         if (!lf.active) continue;
         lf.age += dt;
         lf.phase += dt * 4.2f;
         lf.x += lf.vx * dt;
-        lf.y = clampf(lf.y + sinf(lf.phase * 0.9f) * 8.0f * dt, 38.0f, 188.0f);
+        lf.y = clampf(lf.y + fastSin(lf.phase * 0.9f) * 8.0f * dt, 38.0f, 188.0f);
         if (fmodf(lf.age, 0.35f) < dt) {
             spawnTrailDot(lf.x - copysignf(9.0f, lf.vx), lf.y, -copysignf(6.0f, lf.vx), -12.0f, 2);
         }
@@ -2241,7 +2328,7 @@ void Scene::step(float dt) {
             const float targetVx = dropIn.dir * 42.0f;
             dropIn.vx += (targetVx - dropIn.vx) * std::min(1.0f, dt * 2.5f);
             dropIn.x += dropIn.vx * dt;
-            dropIn.y = clampf(dropIn.y + sinf(dropIn.phase) * 9.0f * dt, 42.0f, 182.0f);
+            dropIn.y = clampf(dropIn.y + fastSin(dropIn.phase) * 9.0f * dt, 42.0f, 182.0f);
             if (dropIn.x < -30.0f || dropIn.x > float(W + 30)) dropIn.active = false;
         } else {
             // Curious drop-in guest glides in, nibbles floating & seabed leftovers if fed, and says hi to residents!
@@ -2254,7 +2341,7 @@ void Scene::step(float dt) {
                 if (d2 < bestFood) { bestFood = d2; guestFood = &pel; }
             }
             float desiredVx = dropIn.dir * 20.0f;
-            float targetY = float(species[dropIn.species].preferredDepth) + sinf(dropIn.phase * 0.5f) * 14.0f;
+            float targetY = float(species[dropIn.species].preferredDepth) + fastSin(dropIn.phase * 0.5f) * 14.0f;
             if (guestFood) {
                 const float fdx = guestFood->x - dropIn.x, fdy = guestFood->y - dropIn.y;
                 desiredVx = clampf(fdx * 2.6f, -38.0f, 38.0f);
@@ -2266,7 +2353,7 @@ void Scene::step(float dt) {
                     spawnHeart(dropIn.x, dropIn.y - 12.0f);
                     dropIn.mood = FishMood::Heart;
                     dropIn.moodUntil = time + 2.0f;
-                    emitSound(SoundEvent::FeedEat);
+                    emitSoundAt(SoundEvent::FeedEat, dropIn.x);
                 }
             } else if (dropIn.x < 42.0f && dropIn.elapsed > 1.8f) {
                 dropIn.dir = 1;
@@ -2290,7 +2377,7 @@ void Scene::step(float dt) {
         if (charm.age >= 2.8f) charm.active = false;
     }
     // Aquarium Pomodoro focus timer countdown & festive pearl/bubble celebration on completion!
-    if (pomoRemaining > 0.0f) {
+    if (pomoRemaining > 0.0f) [&]() __attribute__((noinline)) {
         pomoRemaining -= dt;
         if (pomoRemaining <= 0.0f) {
             pomoRemaining = 0.0f;
@@ -2339,8 +2426,8 @@ void Scene::step(float dt) {
                     dropFairyTreat(160.0f, 44.0f);
                     for (int k = 0; k < 10; ++k) {
                         const float ang = float(k) * 0.6283f;
-                        spawnPetal(160.0f + cosf(ang) * 28.0f, 102.0f + sinf(ang) * 16.0f,
-                                   cosf(ang) * 18.0f, sinf(ang) * 12.0f - 10.0f, uint8_t(k & 1));
+                        spawnPetal(160.0f + fastCos(ang) * 28.0f, 102.0f + fastSin(ang) * 16.0f,
+                                   fastCos(ang) * 18.0f, fastSin(ang) * 12.0f - 10.0f, uint8_t(k & 1));
                     }
                     spawnShockWave(92.0f, 102.0f, 46.0f, 0.90f, 1);
                     spawnShockWave(160.0f, 84.0f, 56.0f, 1.00f, 1);
@@ -2353,7 +2440,8 @@ void Scene::step(float dt) {
                 }
             }
         }
-    } else if (pomoBreakRemaining > 0.0f) {
+    }();
+    else if (pomoBreakRemaining > 0.0f) {
         pomoBreakRemaining -= dt;
         if (pomoBreakRemaining <= 0.0f) {
             pomoBreakRemaining = 0.0f;
@@ -2523,13 +2611,23 @@ void Scene::step(float dt) {
             if (fabsf(dx) >= 39 || fabsf(dy) >= 25) continue;
             const float distance = dx * dx / (39 * 39) + dy * dy / (25 * 25);
             if (distance >= 1) continue;
-            const float push = (1 - distance) * 28;
-            // The closer two swimmers are, the more they yield vertically.
+            const float dz = fish[i].z - fish[j].z;
+            const float zClose = 1.0f - 0.42f * clampf(fabsf(dz) * 1.6f, 0.0f, 1.0f);
+            const float push = (1 - distance) * 28 * zClose;
+            // The closer two swimmers are in 3D, the more they yield vertically & gently separate in Z depth!
             const float side = dy == 0 ? (dx < 0 ? -1 : 1) : copysignf(1, dy);
             avoidY[i] += side * push;
             avoidY[j] -= side * push;
             avoidX[i] += dx * push / 39;
             avoidX[j] -= dx * push / 39;
+            if (distance < 0.48f && fabsf(dz) < 0.22f &&
+                fish[i].quirk == FishQuirk::None && fish[j].quirk == FishQuirk::None &&
+                time >= fish[i].glassPeekUntil && time >= fish[j].glassPeekUntil) {
+                const float zDir = (fabsf(dz) > 0.01f) ? copysignf(1.0f, dz) : ((i & 1) ? 1.0f : -1.0f);
+                const float zNudge = (0.48f - distance) * 0.42f * dt;
+                fish[i].zTarget = clampf(fish[i].zTarget + zDir * zNudge, 0.14f, 0.90f);
+                fish[j].zTarget = clampf(fish[j].zTarget - zDir * zNudge, 0.14f, 0.90f);
+            }
         }
     }
 
@@ -2599,6 +2697,16 @@ void Scene::step(float dt) {
                 const float away = (f.buddyIndex >= 0 && f.buddyIndex < activeFishCount && f.x < fish[f.buddyIndex].x) ? -1.0f : 1.0f;
                 f.vx = away * 36.0f;
                 f.turnWhip = away * 0.9f;
+            } else if (f.quirk == FishQuirk::GoldfishSpin || f.quirk == FishQuirk::GuppyWaltz ||
+                       f.quirk == FishQuirk::AngelGlide || f.quirk == FishQuirk::SeahorseTwirl ||
+                       f.quirk == FishQuirk::KoiZen || f.quirk == FishQuirk::AngelHeart ||
+                       f.quirk == FishQuirk::BoxfishHover || f.quirk == FishQuirk::BelugaRingBow ||
+                       f.quirk == FishQuirk::OctoJetPeek) {
+                f.rollAngle = 0.0f;
+                const float exitDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                f.facing = exitDir;
+                if (fabsf(f.vx) < 10.0f) f.vx = exitDir * 16.0f;
+                f.vy *= 0.4f;
             }
             f.tailLookBackAt = 0.0f;
             f.quirkMidFired = false;
@@ -2721,6 +2829,17 @@ void Scene::step(float dt) {
                     f.vy = dy * distance / (length * dt);
                     f.x += f.vx * dt;
                     f.y += f.vy * dt;
+                    const float caveDir = f.vx >= 0.0f ? 1.0f : -1.0f;
+                    f.facing += (caveDir - f.facing) * std::min(1.0f, dt * 8.0f);
+                    const float caveGoalYaw = entering
+                        ? (caveDir >= 0.0f ? -0.45f : -2.69f)
+                        : (caveDir >= 0.0f ?  0.35f :  2.79f);
+                    float dCaveYaw = caveGoalYaw - f.yaw3D;
+                    while (dCaveYaw > 3.1415926f) dCaveYaw -= 6.2831853f;
+                    while (dCaveYaw < -3.1415926f) dCaveYaw += 6.2831853f;
+                    f.yaw3D += dCaveYaw * std::min(1.0f, dt * 7.5f);
+                    while (f.yaw3D > 3.1415926f) f.yaw3D -= 6.2831853f;
+                    while (f.yaw3D < -3.1415926f) f.yaw3D += 6.2831853f;
                 }
             }
             continue;
@@ -2767,7 +2886,7 @@ void Scene::step(float dt) {
         if (f.activity == FishActivity::Swim && fabsf(tiltY) > 0.14f && f.quirk == FishQuirk::None) {
             f.zTarget = clampf(f.zTarget - tiltY * 0.10f * dt, 0.16f, 0.90f);
         }
-        float targetY = profile.preferredDepth + 13 * sinf(time * .16f + i) + tiltY * 42;
+        float targetY = profile.preferredDepth + 13 * fastSin(time * .16f + i) + tiltY * 42;
         Food *target = targets[i];
         // v24.0 Staggered Morning Wake-Up Yawn & Stretch Ritual (zero text, pure pet charm!)
         if (f.morningYawnAt > 0.0f && time >= f.morningYawnAt) {
@@ -2791,44 +2910,47 @@ void Scene::step(float dt) {
         const bool burstCoastSpecies = (f.species == 0 || f.species == 1 || f.species == 3 ||
                                         f.species == 5 || f.species == 7 || f.species == 12);
         const bool hoverSpecies = (f.species == 6 || f.species == 10 || f.species == 13 || f.species == 18);
+        const bool regalGlideSpecies = (f.species == 2 || f.species == 4 || f.species == 8 || f.species == 9);
         if (f.species == 17) {
-            // Sea Turtle: power-stroke downbeat surges forward & lifts nose, followed by serene glide!
-            const float sRaw = std::max(0.0f, sinf(f.phase * 0.65f));
-            const float stroke = sRaw * sqrtf(sRaw);
-            bioCruise = cruise * (0.50f + 0.96f * stroke);
+            // Sea Turtle: phase-locked to biomechanical figure-8 power downstroke & serene glide!
+            const TurtleFlightKinematics tk = computeTurtleFlightKinematics(
+                f.phase, f.quirk == FishQuirk::TurtleTuck, f.napPose);
+            const float stroke = tk.powerSurge;
+            bioCruise = cruise * (0.52f + 0.94f * stroke);
             gaitEffortBoost = 0.34f * stroke;
-            gaitPitchBias = -0.055f * stroke;
+            gaitPitchBias = -0.062f * stroke + tk.bodyLift * 0.025f;
         } else if (f.species == 14) {
-            // Starlight Jellyfish: contraction jet surges upward/forward -> wide umbrella parachute float!
-            const float jc = fmodf(f.phase * 0.22f, 1.0f);
-            const float jet = jc < 0.30f ? sinf((jc / 0.30f) * 3.1415926f) : 0.0f;
-            bioCruise = cruise * (0.36f + 1.26f * jet);
-            targetY += (jc < 0.30f ? (-28.0f * (0.4f + 0.6f * jet)) : 15.0f);
-            gaitEffortBoost = 0.42f * jet;
+            // Starlight Jellyfish: phase-locked hydrodynamic contraction jet -> buoyant glide -> wide blossom float!
+            const JellyPulseKinematics jk = computeJellyPulseKinematics(
+                f.phase, (time < f.reactionUntil ? 1.0f : 0.0f), f.napPose);
+            bioCruise = cruise * (0.28f + 1.48f * jk.powerSurge);
+            targetY += (-34.0f * jk.verticalLift);
+            gaitEffortBoost = 0.48f * jk.powerSurge;
         } else if (f.species == 16) {
-            // Coral Baby Octopus: cute mantle-squeeze jet pulse -> floaty curled-tentacle drift!
-            const float oc = fmodf(f.phase * 0.25f, 1.0f);
-            const float jet = oc < 0.32f ? sinf((oc / 0.32f) * 3.1415926f) : 0.0f;
-            bioCruise = cruise * (0.48f + 1.08f * jet);
-            targetY += (oc < 0.32f ? (-13.0f * jet) : 9.0f);
-            gaitEffortBoost = 0.38f * jet;
+            // Coral Baby Octopus: phase-locked mantle-siphon jet surge -> weightless 8-arm curled hover!
+            const OctoSwimKinematics ok = computeOctoSwimKinematics(
+                f.phase, (time < f.reactionUntil ? 1.0f : 0.0f), f.napPose);
+            bioCruise = cruise * (0.34f + 1.38f * ok.powerSurge);
+            targetY += (-20.0f * ok.verticalLift);
+            gaitEffortBoost = 0.44f * ok.powerSurge;
         } else if (f.species == 20) {
             // Smiling Beluga: graceful dolphin sinusoidal arc + tail fluke surge!
-            const float surge = std::max(0.0f, sinf(f.phase * 0.55f));
+            const float surge = std::max(0.0f, fastSin(f.phase * 0.55f));
             bioCruise = cruise * (0.76f + 0.42f * surge);
-            targetY += sinf(f.phase * 0.55f) * 14.0f;
+            targetY += fastSin(f.phase * 0.55f) * 14.0f;
             gaitEffortBoost = 0.22f * surge;
         } else if (f.species == 21) {
             // Ice Leafy Seadragon: serene kelp-drift hover-glide!
-            const float driftWave = 0.5f + 0.5f * sinf(f.phase * 0.48f);
+            const float driftWave = 0.5f + 0.5f * fastSin(f.phase * 0.48f);
             bioCruise = cruise * (0.74f + 0.38f * driftWave);
-            targetY += sinf(f.phase * 0.52f) * 9.0f;
+            targetY += fastSin(f.phase * 0.52f) * 9.0f;
             gaitEffortBoost = 0.14f * driftWave;
         } else if (burstCoastSpecies && !target && !stirring && f.quirk == FishQuirk::None) {
             // Burst-and-Coast: rapid 2-3 tail kicks -> relaxed gliding coast!
-            const float gCyc = fmodf(f.gaitPhase * 0.56f, 1.0f);
+            const float gRaw = f.gaitPhase * 0.56f;
+            const float gCyc = gRaw - float(int(gRaw));
             if (gCyc < 0.36f) {
-                const float kick = sinf((gCyc / 0.36f) * 3.1415926f);
+                const float kick = fastSin(gCyc * (3.1415926f / 0.36f));
                 bioCruise = cruise * (0.72f + 0.58f * kick);
                 gaitEffortBoost = 0.38f * kick;
             } else {
@@ -2837,11 +2959,47 @@ void Scene::step(float dt) {
             }
         } else if (hoverSpecies && !target && !stirring && f.quirk == FishQuirk::None) {
             // Hover & Micro-Brake: calm helicopter pauses & tiny backing adjustments (Boxfish/Seahorse)!
-            const float hCyc = fmodf(f.gaitPhase * 0.34f, 1.0f);
+            const float hRaw = f.gaitPhase * 0.34f;
+            const float hCyc = hRaw - float(int(hRaw));
             if (hCyc > 0.72f) {
                 bioCruise = cruise * ((f.species == 18 || f.species == 10) && hCyc > 0.86f ? -0.18f : 0.24f);
                 gaitEffortBoost = -0.14f;
             }
+            if (f.species == 10) {
+                // v37.0 3D Seahorse gentle upright vertical bobbing cruise cadence!
+                targetY += fastSin(f.gaitPhase * 1.45f + float(i)) * 5.0f;
+            }
+        } else if (regalGlideSpecies && !target && !stirring && f.quirk == FishQuirk::None) {
+            // Regal Pectoral Glide (Betta / Pearl Gourami / Angelfish / Discus): poised silk-fin drifts & serene mid-water pauses!
+            const float rRaw = f.gaitPhase * 0.28f;
+            const float rCyc = rRaw - float(int(rRaw));
+            if (rCyc < 0.48f) {
+                const float stroke = fastSin(rCyc * (3.1415926f / 0.48f));
+                bioCruise = cruise * (0.48f + 0.60f * stroke);
+                gaitEffortBoost = 0.16f * stroke;
+            } else {
+                bioCruise = cruise * 0.38f;
+                gaitEffortBoost = -0.12f;
+            }
+            targetY += fastSin(f.gaitPhase * 0.42f + float(i)) * 5.0f;
+        } else if (f.species == 11 && !target && !stirring && f.quirk == FishQuirk::None) {
+            // Lionfish Stealth Hover: slow hypnotic stalk-and-poise ambush cadence!
+            const float lRaw = f.gaitPhase * 0.22f;
+            const float lCyc = lRaw - float(int(lRaw));
+            if (lCyc < 0.38f) {
+                const float stalk = fastSin(lCyc * (3.1415926f / 0.38f));
+                bioCruise = cruise * (0.26f + 0.66f * stalk);
+                gaitEffortBoost = 0.10f * stalk;
+            } else {
+                bioCruise = cruise * 0.22f;
+                gaitEffortBoost = -0.18f;
+            }
+        } else if (f.species == 19 && !target && !stirring && f.quirk == FishQuirk::None) {
+            // Tancho Koi: graceful sweeping pond S-curve ribbon glide!
+            const float koiWave = 0.5f + 0.5f * fastSin(f.gaitPhase * 1.15f);
+            bioCruise = cruise * (0.72f + 0.44f * koiWave);
+            targetY += fastSin(f.gaitPhase * 0.72f + float(i) * 1.3f) * 10.5f;
+            gaitEffortBoost = 0.20f * koiWave;
         }
         float desired = f.vx > 0 ? bioCruise : -bioCruise;
         float eatPitchBias = 0.0f;
@@ -2940,7 +3098,7 @@ void Scene::step(float dt) {
                     spawnShockWave(biteX, biteY, 46.0f, 0.85f, 3);
                     for (int k = 0; k < 6; ++k) {
                         const float ang = float(k) * 1.0472f;
-                        spawnPetal(biteX, biteY, cosf(ang) * 18.0f, sinf(ang) * 13.0f - 8.0f, uint8_t(k % 3));
+                        spawnPetal(biteX, biteY, fastCos(ang) * 18.0f, fastSin(ang) * 13.0f - 8.0f, uint8_t(k % 3));
                     }
                     f.hunger = 0.0f;
                     f.reactionUntil = std::max(f.reactionUntil, time + 2.8f);
@@ -2948,7 +3106,7 @@ void Scene::step(float dt) {
                     if (!isPuffer(f.species) && f.puffHold <= 0.0f) {
                         triggerFishTrick(FishQuirk::LoopRoll, i);
                     }
-                    emitSound(SoundEvent::BubbleComboMax);
+                    emitSoundAt(SoundEvent::BubbleComboMax, f.x);
                 } else if (isStar) {
                     // Golden starlight pellets from drift bottles grant double affection & festive double hearts!
                     spawnHeart(f.x + 8.0f, f.y - 20.0f);
@@ -2992,7 +3150,7 @@ void Scene::step(float dt) {
                     spawnBigBubble(clampf(f.x, 22.0f, float(W - 22)), clampf(f.y - 8.0f, 44.0f, 186.0f), 7.4f, 0);
                     spawnPopBurst(f.x, f.y - 8.0f, 0);
                 }
-                emitSound(SoundEvent::FeedEat);
+                emitSoundAt(SoundEvent::FeedEat, f.x);
             }
         } else if (stirring && f.puffHold <= 0.0f &&
                    (starlightWandActive() ||
@@ -3001,8 +3159,8 @@ void Scene::step(float dt) {
             // Curious fish playfully follow the user's fingertip — when Starlight Wand blooms (>=1.2s),
             // ALL swimming fish form an adorable trailing parade circling around the wand!
             const float orbit = starlightWandActive() ? float(i) * 0.95f + time * 1.4f : 0.0f;
-            const float wx = starlightWandActive() ? clampf(stirX + cosf(orbit) * 28.0f, 22.0f, float(W - 22)) : stirX;
-            const float wy = starlightWandActive() ? clampf(stirY + sinf(orbit) * 18.0f, 40.0f, 186.0f) : stirY;
+            const float wx = starlightWandActive() ? clampf(stirX + fastCos(orbit) * 28.0f, 22.0f, float(W - 22)) : stirX;
+            const float wy = starlightWandActive() ? clampf(stirY + fastSin(orbit) * 18.0f, 40.0f, 186.0f) : stirY;
             const float dx = wx - f.x, dy = wy - f.y;
             const float dist = hypotf(dx, dy);
             if (dist > 14.0f) {
@@ -3056,41 +3214,42 @@ void Scene::step(float dt) {
                 targetY += w * clampf((groupY / peers - targetY) * .62f, -24, 24);
                 // Softly synchronize burst-and-coast rhythm when swimming side-by-side!
                 const float avgGait = groupGait / float(peers);
-                f.gaitPhase += sinf((avgGait - f.gaitPhase) * 3.5f) * dt * 0.85f;
+                f.gaitPhase += fastSin((avgGait - f.gaitPhase) * 3.5f) * dt * 0.85f;
             } else if (f.species == 3) {
-                targetY = clampf(166.0f + 12.0f * sinf(time * 0.45f + i), 130.0f, 186.0f);
+                targetY = clampf(166.0f + 12.0f * fastSin(time * 0.45f + i), 130.0f, 186.0f);
                 if (f.x < anemoneX - 48.0f) desired = cruise;
                 if (f.x > anemoneX + 48.0f) desired = -cruise;
             }
         } else if (f.species == 2 || isPuffer(f.species) ||
-                   f.species == 10 || f.species == 11 ||
-                   f.species == 12 || f.species == 15 || f.species == 18 ||
-                   f.species == 0 || f.species == 8 || f.species == 19) {
-            // Distinct cozy home micro-territories across the whole reef!
-            if (f.species == 12 || f.species == 15 || f.species == 18) {
-                // Octopus / Axolotl / Yellow Boxfish gently favor sunny lower sand & clam clearing
+                   f.species == 10 || f.species == 11) {
+            // Distinct cozy home micro-territories for non-schooling reef residents!
+            float home = f.species == 2 ? 85.0f
+                       : f.species == 3 ? anemoneX
+                       : f.species == 13 ? float(caveX - 30)
+                       : isPuffer(f.species) ? 215.0f : 58.0f;
+            if (f.species == 3) targetY = clampf(166.0f + 12.0f * fastSin(time * 0.45f + i), 130.0f, 186.0f);
+            if (f.species == 13) targetY = clampf(float(caveY - 12), 145.0f, 184.0f);
+            if (f.species == 10) {
+                const int patch = fabsf(f.x - grassX[0]) < fabsf(f.x - grassX[1]) ? 0 : 1;
+                home = float(grassX[patch]);
+                targetY = grassY[patch] - 20.0f;
+            }
+            if (f.x < home - 48) desired = cruise;
+            if (f.x > home + 48) desired = -cruise;
+        }
+        // v36.0 Corrected & reachable reef micro-territory preferences (fixed species IDs: 16=Octopus, 17=Sea Turtle!)
+        if (!target && disturbance <= .05f && !stirring && time >= rallyUntil &&
+            time >= feedAnticipateUntil && f.quirk == FishQuirk::None) {
+            if (f.species == 16 || f.species == 15 || f.species == 18) {
+                // Coral Octopus / Sakura Axolotl / Yellow Boxfish gently favor sunny lower sand & clam clearing
                 const float sandBias = clampf(162.0f + 12.0f * fastSin(time * 0.42f + float(i)), 142.0f, 184.0f);
                 targetY += (sandBias - targetY) * 0.35f;
                 if (f.x < clamX - 78.0f) desired += cruise * 0.18f;
                 if (f.x > clamX + 78.0f) desired -= cruise * 0.18f;
-            } else if (f.species == 0 || f.species == 8 || f.species == 19) {
-                // Goldfish / Sea Turtle / Tancho Koi gracefully favor bright upper-mid sunbeams
+            } else if (f.species == 0 || f.species == 17 || f.species == 19) {
+                // Goldfish / Baby Sea Turtle / Tancho Koi gracefully favor bright upper-mid sunbeams
                 const float skyBias = clampf(92.0f + 18.0f * fastSin(time * 0.36f + float(i) * 1.1f), 62.0f, 134.0f);
                 targetY += (skyBias - targetY) * 0.25f;
-            } else {
-                float home = f.species == 2 ? 85.0f
-                           : f.species == 3 ? anemoneX
-                           : f.species == 13 ? float(caveX - 30)
-                           : isPuffer(f.species) ? 215.0f : 58.0f;
-                if (f.species == 3) targetY = clampf(166.0f + 12.0f * sinf(time * 0.45f + i), 130.0f, 186.0f);
-                if (f.species == 13) targetY = clampf(float(caveY - 12), 145.0f, 184.0f);
-                if (f.species == 10) {
-                    const int patch = fabsf(f.x - grassX[0]) < fabsf(f.x - grassX[1]) ? 0 : 1;
-                    home = float(grassX[patch]);
-                    targetY = grassY[patch] - 20.0f;
-                }
-                if (f.x < home - 48) desired = cruise;
-                if (f.x > home + 48) desired = -cruise;
             }
         }
         if (fullMoonNow && !target && !stirring && time >= feedAnticipateUntil &&
@@ -3109,7 +3268,7 @@ void Scene::step(float dt) {
         if (!target && disturbance <= .05f && !stirring && f.puffHold <= 0.0f && time >= f.puffJetUntil) {
             if (f.quirk == FishQuirk::None && !quiet) {
                 f.quirkTimer -= dt;
-                if (f.quirkTimer <= 0.0f) {
+                if (f.quirkTimer <= 0.0f) [&]() __attribute__((noinline)) {
                     // v25.2 Calm, organic pacing (12.5..23.5s per fish + global 9..15s acrobatic cooldown)
                     f.quirkTimer = 12.5f + float(random() % 12);
                     const uint32_t trickRoll = random() % 100;
@@ -3121,6 +3280,20 @@ void Scene::step(float dt) {
                     const bool bubbleSpec = (f.species == 0 || f.species == 3 || f.species == 10 || isPuffer(f.species));
                     if (bellySpec && (time < f.fullUntil || f.hunger < 0.28f) && trickRoll < 22) {
                         triggerFishTrick(FishQuirk::BellyFloat, i);
+                    } else if (stars >= 1 && !foodAvailable && trickRoll >= 92 && time >= f.glassPeekUntil) {
+                        // v37.0 Autonomous Curious Front-Glass Inspection (1 fish at a time gently glides to z=0.92 & faces user!)
+                        bool someonePeeking = false;
+                        for (int k = 0; k < activeFishCount; ++k) {
+                            if (time < fish[k].glassPeekUntil) { someonePeeking = true; break; }
+                        }
+                        if (!someonePeeking) {
+                            f.glassPeekUntil = time + 3.6f;
+                            f.zTarget = 0.92f;
+                            f.reactionUntil = std::max(f.reactionUntil, time + 2.4f);
+                            f.quirkAnchorX = clampf(108.0f + float(random() % 104), 104.0f, 216.0f);
+                            f.quirkAnchorY = clampf(92.0f + float(random() % 42), 88.0f, 138.0f);
+                            setFishMood(f, stars >= 2 ? FishMood::Heart : FishMood::Question, 2.2f);
+                        }
                     } else if (trickRoll < 14) {
                         triggerFishTrick(FishQuirk::YawnStretch, i);
                     } else if (acroSpec && f.hunger < 0.62f && tankTrickCooldown <= 0.0f &&
@@ -3205,30 +3378,220 @@ void Scene::step(float dt) {
                         // Coral Puffer lazily naps by the cave doorstep!
                         setFishMood(f, FishMood::Sleep, 2.2f);
                     } else if (f.species == 15) {
-                        // Sakura Axolotl pads along the sand and lets out a cute tiny yawn bubble!
+                        // Sakura Axolotl pads along the sunlit sand with cute gill-flutter & yawn bubble!
                         f.quirk = FishQuirk::AxolotlStroll;
-                        f.quirkUntil = time + 3.2f;
+                        f.quirkUntil = time + 3.4f;
                         spawnTrailDot(f.x + (f.vx >= 0 ? 10.0f : -10.0f), f.y - 3.0f, 0.0f, -15.0f, 3);
+                    } else if (f.species == 16) {
+                        // v37.0 3D Coral Octopus: curious stealth scout near clam/cave OR playful upward jet-hop!
+                        if (random() & 1) {
+                            f.quirk = FishQuirk::GouramiExplore;
+                            f.quirkUntil = time + 2.8f;
+                            f.quirkAnchorX = (random() & 1) ? clamX : float(caveX - 24);
+                            f.quirkAnchorY = 168.0f;
+                            setFishMood(f, FishMood::Question, 1.6f);
+                        } else {
+                            f.vy = -34.0f;
+                            f.swimEffort = 0.92f;
+                            f.reactionUntil = std::max(f.reactionUntil, time + 1.4f);
+                            setFishMood(f, FishMood::Note, 1.5f);
+                            spawnTrailDot(f.x - 4.0f, f.y + 8.0f, -5.0f, -14.0f, 2);
+                            spawnTrailDot(f.x + 4.0f, f.y + 10.0f, 5.0f, -16.0f, 2);
+                        }
                     } else if (f.species == 18) {
                         // Yellow Boxfish helicopter hover pause & curious left-right scout!
                         f.quirk = FishQuirk::BoxfishHover;
                         f.quirkUntil = time + 1.35f;
                         setFishMood(f, FishMood::Question, 1.1f);
+                    } else if (f.species == 21) {
+                        // v37.0 3D Ice Leafy Seadragon: serene floating canopy drift + twinkling frost mote!
+                        if ((random() % 3) == 0 && tankTrickCooldown <= 0.0f) {
+                            triggerFishTrick(FishQuirk::HorizontalTwirl, i);
+                            tankTrickCooldown = 8.0f;
+                        } else {
+                            f.quirk = FishQuirk::GouramiExplore;
+                            f.quirkUntil = time + 3.4f;
+                            f.quirkAnchorX = clampf(f.x + ((random() & 1) ? 36.0f : -36.0f), 42.0f, float(W - 42));
+                            f.quirkAnchorY = clampf(60.0f + float(random() % 28), 54.0f, 92.0f);
+                            spawnTrailDot(f.x, f.y - 6.0f, 0.0f, -11.0f, 2);
+                        }
                     } else if (f.species == 20 && activeBubbleRings() < 2) {
                         // Smiling Beluga playfully blows a spontaneous bubble ring!
                         const float bd = f.vx >= 0 ? 1.0f : -1.0f;
                         spawnBubbleRing(f.x + bd * 18.0f, f.y - 6.0f, bd * 9.0f);
                         setFishMood(f, FishMood::Note, 1.5f);
                     }
-                }
+                }();
             }
-            // Active quirk motion behaviors:
-            if (f.quirk == FishQuirk::DoryPause || f.quirk == FishQuirk::TurtleTuck ||
-                f.quirk == FishQuirk::TerritorialFlare || f.quirk == FishQuirk::BoxfishHover) {
-                // Yellow Boxfish flicks cutely left-right scouting both directions while hovering!
-                if (f.quirk == FishQuirk::BoxfishHover && fmodf(time * 2.2f, 1.0f) < dt * 2.2f) f.vx = -f.vx;
+            // Active quirk motion behaviors (outlined as noinline so 22 KB of rare trick code stays out of hot swim I-Cache!):
+            if (f.quirk != FishQuirk::None) [&]() __attribute__((noinline)) {
+            if (f.quirk == FishQuirk::DoryPause || f.quirk == FishQuirk::TurtleTuck) {
                 desired = f.vx * 0.10f;
                 targetY = f.y;
+                if (f.quirk == FishQuirk::TurtleTuck) {
+                    f.zTarget = std::max(f.zTarget, 0.80f);
+                }
+            } else if (f.quirk == FishQuirk::TerritorialFlare) {
+                // #2 Betta & #11 Lionfish: proud front-glass 3/4 veil/mane presentation!
+                desired = f.vx * 0.12f;
+                targetY = clampf(f.y + fastSin(time * 4.5f + float(i)) * 2.5f, 44.0f, 184.0f);
+                f.zTarget = (f.species == 2) ? 0.88f : 0.86f;
+                f.swimEffort = std::max(f.swimEffort, 0.80f);
+            } else if (f.quirk == FishQuirk::BoxfishHover) {
+                // #18 Yellow Boxfish: silky front-glass hover-kiss (+90 deg) with rhythmic mouth puckers (no 2D vx snap!)
+                desired = f.vx * 0.08f;
+                targetY = clampf(f.y + fastSin(time * 5.2f) * 2.2f, 44.0f, 182.0f);
+                f.zTarget = 0.92f;
+                f.rollAngle = fastSin(time * 10.5f) * 0.11f;
+                openMouthAim = true;
+                f.eatOpen = std::max(f.eatOpen, 0.35f + 0.45f * (0.5f + 0.5f * fastSin(time * 12.0f)));
+            } else if (f.quirk == FishQuirk::GoldfishSpin) {
+                // #0 Goldfish: joyful 3D forward-approaching eased 360-deg barrel-twirl!
+                const float dur = 1.65f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float pEase = p * p * (3.0f - 2.0f * p);
+                const float sDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float baseY = (sDir >= 0.0f) ? 0.0f : 3.1415926f;
+                float y3 = baseY + pEase * 6.2831853f * sDir;
+                while (y3 > 3.1415926f) y3 -= 6.2831853f;
+                while (y3 <= -3.1415926f) y3 += 6.2831853f;
+                f.yaw3D = y3;
+                f.facing = fastCos(y3);
+                f.turnSide = (fastSin(y3) >= 0.0f) ? 1 : -1;
+                f.zTarget = clampf(f.trickAnchorZ + fastSin(p * 3.1415926f) * 0.22f, 0.20f, 0.94f);
+                f.rollAngle = fastSin(p * 6.2831853f) * 0.18f * sDir;
+                f.swimEffort = 0.92f;
+                desired = fastCos(y3) * 18.0f;
+                targetY = clampf(f.quirkAnchorY - fastSin(p * 3.1415926f) * 10.0f, 44.0f, 184.0f);
+                if (!f.quirkMidFired && p >= 0.48f) {
+                    f.quirkMidFired = true;
+                    spawnTrailDot(f.x, f.y - 6.0f, sDir * 4.0f, -15.0f, 3);
+                }
+            } else if (f.quirk == FishQuirk::GuppyWaltz) {
+                // #5 Fancy Guppy: true 3D ribbon-tail 360-deg corkscrew pirouette!
+                const float dur = 2.0f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float pEase = p * p * (3.0f - 2.0f * p);
+                const float sDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float baseY = (sDir >= 0.0f) ? 0.0f : 3.1415926f;
+                float y3 = baseY + pEase * 6.2831853f * sDir;
+                while (y3 > 3.1415926f) y3 -= 6.2831853f;
+                while (y3 <= -3.1415926f) y3 += 6.2831853f;
+                f.yaw3D = y3;
+                f.facing = fastCos(y3);
+                f.turnSide = (fastSin(y3) >= 0.0f) ? 1 : -1;
+                f.zTarget = clampf(f.trickAnchorZ + fastSin(p * 6.2831853f) * 0.16f, 0.20f, 0.92f);
+                f.bankRoll = fastSin(p * 6.2831853f) * 0.18f;
+                f.swimEffort = 0.96f;
+                desired = fastCos(y3) * 28.0f;
+                targetY = clampf(f.quirkAnchorY + fastSin(p * 6.2831853f) * 12.0f, 44.0f, 178.0f);
+                if (!f.quirkMidFired && p >= 0.50f) {
+                    f.quirkMidFired = true;
+                    spawnTrailDot(f.x, f.y - 4.0f, -sDir * 6.0f, -14.0f, 2);
+                }
+            } else if (f.quirk == FishQuirk::NeonFlash) {
+                // #7 Neon Tetra: electric cyan shimmer + synchronized 3D schooling Z+X sweep!
+                desired = (f.vx >= 0.0f ? 1.0f : -1.0f) * 48.0f;
+                f.swimEffort = 0.95f;
+                f.reactionUntil = std::max(f.reactionUntil, time + 0.35f);
+            } else if (f.quirk == FishQuirk::AngelGlide) {
+                // #8 Angelfish: regal slow-mo 3D vertical sail-display flourish!
+                const float dur = 2.1f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float pEase = p * p * (3.0f - 2.0f * p);
+                const float sDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float baseY = (sDir >= 0.0f) ? 0.0f : 3.1415926f;
+                float y3 = baseY + pEase * 6.2831853f * sDir;
+                while (y3 > 3.1415926f) y3 -= 6.2831853f;
+                while (y3 <= -3.1415926f) y3 += 6.2831853f;
+                f.yaw3D = y3;
+                f.facing = fastCos(y3);
+                f.turnSide = (fastSin(y3) >= 0.0f) ? 1 : -1;
+                f.zTarget = clampf(f.trickAnchorZ + fastSin(p * 3.1415926f) * 0.18f, 0.22f, 0.92f);
+                gaitPitchBias -= fastSin(p * 3.1415926f) * 0.16f;
+                f.swimEffort = 0.62f;
+                desired = fastCos(y3) * 14.0f;
+                targetY = clampf(f.quirkAnchorY - fastSin(p * 3.1415926f) * 10.0f, 48.0f, 178.0f);
+            } else if (f.quirk == FishQuirk::DiscusParade) {
+                // #9 Discus: stately serene 3D crescent glide + forward parade sweep!
+                const float dur = 3.4f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                desired = (f.trickStartDir >= 0.0f ? 1.0f : -1.0f) * 20.0f;
+                targetY = clampf(f.y + fastSin(p * 6.2831853f) * 6.0f, 48.0f, 180.0f);
+                f.zTarget = clampf(f.trickAnchorZ + 0.14f, 0.26f, 0.90f);
+                f.swimEffort = 0.48f;
+            } else if (f.quirk == FishQuirk::SeahorseTwirl) {
+                // #10 Seahorse: joyful 3D vertical 360-deg spiral twirl + bouncy bob!
+                const float dur = 1.9f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float pEase = p * p * (3.0f - 2.0f * p);
+                const float sDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float baseY = (sDir >= 0.0f) ? 0.0f : 3.1415926f;
+                float y3 = baseY + pEase * 6.2831853f * sDir;
+                while (y3 > 3.1415926f) y3 -= 6.2831853f;
+                while (y3 <= -3.1415926f) y3 += 6.2831853f;
+                f.yaw3D = y3;
+                f.facing = fastCos(y3);
+                f.turnSide = (fastSin(y3) >= 0.0f) ? 1 : -1;
+                f.zTarget = clampf(f.trickAnchorZ + fastSin(p * 3.1415926f) * 0.16f, 0.22f, 0.90f);
+                f.swimEffort = 0.90f;
+                desired = (f.quirkAnchorX - f.x) * 0.9f;
+                targetY = clampf(f.quirkAnchorY - fastSin(p * 3.1415926f) * 14.0f, 44.0f, 182.0f);
+                if (!f.quirkMidFired && p >= 0.48f) {
+                    f.quirkMidFired = true;
+                    spawnTrailDot(f.x + fastCos(y3) * 5.0f, f.y - 8.0f, 0.0f, -18.0f, 3);
+                }
+            } else if (f.quirk == FishQuirk::JellyPulse) {
+                // #14 Starlight Jellyfish: 2-beat rhythmic bioluminescent bell pulse + starlight drift!
+                const float dur = 2.1f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float pulseWave = 0.5f + 0.5f * fastSin(p * 12.56637f);
+                f.phase += dt * (2.6f + pulseWave * 4.4f);
+                f.zTarget = clampf(f.trickAnchorZ + 0.16f * fastSin(p * 3.1415926f), 0.22f, 0.92f);
+                f.swimEffort = 0.55f + 0.45f * pulseWave;
+                desired = fastSin(p * 6.2831853f) * 12.0f;
+                targetY = clampf(f.y - pulseWave * 16.0f, 44.0f, 174.0f);
+                if (!f.quirkMidFired && p >= 0.52f) {
+                    f.quirkMidFired = true;
+                    spawnShockWave(f.x, f.y, 44.0f, 0.72f, 2);
+                }
+            } else if (f.quirk == FishQuirk::KoiZen) {
+                // #19 Tancho Koi: serene 3D Zen S-arc displaying flowing ribbon fins & golden petals!
+                const float dur = 2.4f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float sDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float baseY = (sDir >= 0.0f) ? 0.0f : 3.1415926f;
+                float y3 = baseY + fastSin(p * 6.2831853f) * 0.72f;
+                while (y3 > 3.1415926f) y3 -= 6.2831853f;
+                while (y3 <= -3.1415926f) y3 += 6.2831853f;
+                f.yaw3D = y3;
+                f.facing = fastCos(y3);
+                f.zTarget = clampf(f.trickAnchorZ + fastSin(p * 6.2831853f) * 0.16f, 0.22f, 0.92f);
+                f.swimEffort = 0.65f;
+                desired = sDir * 22.0f;
+                targetY = clampf(f.y + fastSin(p * 6.2831853f) * 8.0f, 48.0f, 180.0f);
+                if (!f.quirkMidFired && p >= 0.50f) {
+                    f.quirkMidFired = true;
+                    spawnPetal(f.x, f.y - 4.0f, -sDir * 6.0f, -10.0f, 1u);
+                }
+            } else if (f.quirk == FishQuirk::BelugaRingBow) {
+                // #20 Baby Beluga: front-glass 3D joyful pitch bow + mouth pucker!
+                const float dur = 1.85f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                f.zTarget = 0.88f;
+                gaitPitchBias += fastSin(p * 3.1415926f) * 0.24f;
+                if (p < 0.42f) {
+                    openMouthAim = true;
+                    f.eatOpen = std::max(f.eatOpen, fastSin((p / 0.42f) * 3.1415926f) * 0.78f);
+                }
+                desired = (f.trickStartDir >= 0.0f ? 1.0f : -1.0f) * 14.0f;
+                targetY = clampf(f.y - fastSin(p * 3.1415926f) * 8.0f, 44.0f, 178.0f);
+            } else if (f.quirk == FishQuirk::OctoJetPeek) {
+                // #16 Coral Octopus: tentacles-first jet hop keeping cute 3/4-front eyes locked on user!
+                desired = f.vx * 0.78f;
+                targetY = clampf(f.y - 4.0f, 44.0f, 182.0f);
+                f.zTarget = std::max(f.zTarget, 0.80f);
+                f.swimEffort = 0.86f;
             } else if (f.quirk == FishQuirk::SurfaceBreath) {
                 targetY = 39.0f;
                 desired *= 0.6f;
@@ -3257,26 +3620,35 @@ void Scene::step(float dt) {
                     spawnTrailDot(f.x + bd * 8.0f, 35.0f, bd * 4.0f, -12.0f, 2);
                     spawnTrailDot(f.x + bd * 11.0f, 37.0f, -bd * 3.0f, -10.0f, 1);
                     setFishMood(f, FishMood::Note, 1.4f);
-                    emitSound(SoundEvent::SurfaceKiss);
+                    emitSoundAt(SoundEvent::SurfaceKiss, f.x);
                     f.vy = 18.0f;
                     f.quirk = FishQuirk::None;
                     f.quirkUntil = 0.0f;
                 }
             } else if (f.quirk == FishQuirk::SeahorseCling) {
                 desired = clampf((f.quirkAnchorX - f.x) * 1.8f, -16.0f, 16.0f);
-                targetY = f.quirkAnchorY + sinf(time * 2.1f) * 3.0f;
+                targetY = f.quirkAnchorY + fastSin(time * 2.1f) * 3.5f;
+                f.zTarget = 0.42f;
             } else if (f.quirk == FishQuirk::ClownAnemone) {
                 const float rem = f.quirkUntil - time;
                 const float ax = rem > 1.3f ? anemoneX : clampf(anemoneX + 46.0f, 36.0f, float(W - 36));
                 const float ay = rem > 1.3f ? clampf(anemoneY - 32.0f, 64.0f, 186.0f) : 148.0f;
                 desired = clampf((ax - f.x) * 1.4f, -38.0f, 38.0f);
                 targetY = ay;
+                f.zTarget = 0.84f;
+                if (fabsf(f.x - anemoneX) < 28.0f && rem > 1.0f) {
+                    f.rollAngle = fastSin(time * 14.0f) * 0.14f;
+                }
             } else if (f.quirk == FishQuirk::GouramiExplore) {
                 desired = clampf((f.quirkAnchorX - f.x) * 0.9f, -20.0f, 20.0f);
                 targetY = f.quirkAnchorY;
+                f.zTarget = std::max(f.zTarget, 0.82f);
             } else if (f.quirk == FishQuirk::AxolotlStroll) {
-                targetY = 180.0f;
-                desired *= 0.62f;
+                targetY = clampf(sandBackHorizonY(f.x) - 18.0f, 166.0f, 186.0f);
+                desired *= 0.56f;
+                f.zTarget = 0.86f;
+                f.breathePhase += dt * 3.0f;
+                f.swimEffort = 0.30f + 0.22f * (0.5f + 0.5f * fastSin(time * 4.8f + float(i)));
                 // Sakura Axolotl is besties with the foreground Sand Crab -> shared heart, sakura petals & excited claw wave!
                 if (fabsf(f.x - crabX) < 38.0f) {
                     crabWaveUntil = std::max(crabWaveUntil, time + 2.4f);
@@ -3287,23 +3659,36 @@ void Scene::step(float dt) {
                         spawnPetal(crabX, 202.0f, 6.0f, -14.0f, 0);
                     }
                 }
-            } else if (f.quirk == FishQuirk::GuppyWaltz) {
-                targetY = clampf(f.y + sinf(time * 7.0f + i) * 18.0f, 44.0f, 178.0f);
-                desired = (f.vx >= 0 ? 1.0f : -1.0f) * 32.0f;
             } else if (f.quirk == FishQuirk::AngelHeart) {
-                const float ang = (2.2f - (f.quirkUntil - time)) * 3.2f;
-                const float hx = clampf(f.quirkAnchorX + sinf(ang) * 24.0f, 26.0f, float(W - 26));
-                const float hy = clampf(f.quirkAnchorY + sinf(ang * 2.0f) * 12.0f, 44.0f, 172.0f);
+                // #21 Ice Leafy Seadragon: mythical 3D Frost-Helix Flourish displaying all 7 leaf-wings!
+                const float dur = 2.4f;
+                const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
+                const float ang = p * 6.2831853f;
+                const float hx = clampf(f.quirkAnchorX + fastSin(ang) * 22.0f, 28.0f, float(W - 28));
+                const float hy = clampf(f.quirkAnchorY + fastSin(ang * 2.0f) * 11.0f, 44.0f, 172.0f);
+                const float sDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
+                const float baseY = (sDir >= 0.0f) ? 0.0f : 3.1415926f;
+                float y3 = baseY + fastSin(ang) * 0.82f;
+                while (y3 > 3.1415926f) y3 -= 6.2831853f;
+                while (y3 <= -3.1415926f) y3 += 6.2831853f;
+                f.yaw3D = y3;
+                f.facing = fastCos(y3);
+                f.zTarget = clampf(f.trickAnchorZ + fastSin(ang) * 0.22f, 0.20f, 0.92f);
+                f.swimEffort = 0.84f;
                 desired = clampf((hx - f.x) * 2.2f, -34.0f, 34.0f);
                 targetY = hy;
+                if (!f.quirkMidFired && p >= 0.48f) {
+                    f.quirkMidFired = true;
+                    spawnPetal(f.x, f.y - 4.0f, 0.0f, -12.0f, 2u);
+                }
             } else if (f.quirk == FishQuirk::HeadPet) {
                 // Cozy head-pet bliss: slows gently, bobs softly toward finger!
                 desired = clampf((f.quirkAnchorX - f.x) * 0.55f, -12.0f, 12.0f);
-                targetY = clampf(f.quirkAnchorY + sinf(time * 5.2f) * 3.0f, 42.0f, 184.0f);
+                targetY = clampf(f.quirkAnchorY + fastSin(time * 5.2f) * 3.0f, 42.0f, 184.0f);
             } else if (f.quirk == FishQuirk::BellyTickle) {
                 // Playful giggle-wiggle hovering & lightly twisting!
                 desired = f.vx * 0.25f;
-                targetY = clampf(f.y + sinf(time * 10.5f) * 2.5f, 42.0f, 184.0f);
+                targetY = clampf(f.y + fastSin(time * 10.5f) * 2.5f, 42.0f, 184.0f);
             } else if (f.quirk == FishQuirk::TailBoop) {
                 // Brief startled dash -> then cheeky snap U-turn to stare back with '?'!
                 if (f.tailLookBackAt > 0.0f && time >= f.tailLookBackAt) {
@@ -3324,58 +3709,62 @@ void Scene::step(float dt) {
                 // v25.2 Smooth eased 360° vertical loop-de-loop: randomly Upward back-loop (0) OR Downward dive-loop (1)!
                 const float loopDur = 1.16f;
                 const float pLoop = clampf((loopDur - (f.quirkUntil - time)) / loopDur, 0.0f, 1.0f);
-                const float pEased = pLoop - 0.04f * sinf(pLoop * 6.2831853f) / 6.2831853f;
+                const float pEased = pLoop - 0.04f * fastSin(pLoop * 6.2831853f) / 6.2831853f;
                 const float loopDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
                 const float vSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
                 const float theta = pEased * 6.2831853f;
                 f.rollAngle = -loopDir * vSign * theta;
-                const float lx = clampf(f.quirkAnchorX + sinf(theta) * 21.0f * loopDir, 22.0f, float(W - 22));
+                const float lx = clampf(f.quirkAnchorX + fastSin(theta) * 21.0f * loopDir, 22.0f, float(W - 22));
                 const float minY = std::max(38.0f, waterSurfaceYAt(lx) + 12.0f);
-                const float ly = clampf(f.quirkAnchorY - vSign * (1.0f - cosf(theta)) * 16.0f, minY, 188.0f);
+                const float ly = clampf(f.quirkAnchorY - vSign * (1.0f - fastCos(theta)) * 16.0f, minY, 188.0f);
                 f.x = lx;
                 f.y = ly;
-                desired = cosf(theta) * 24.0f * loopDir;
+                desired = fastCos(theta) * 24.0f * loopDir;
                 targetY = ly;
                 if (fmodf(pLoop * 6.0f, 1.0f) < dt * 6.0f) {
-                    spawnTrailDot(f.x, f.y, -cosf(theta) * 5.0f * loopDir, -10.0f, (random() & 1) ? 2 : 1);
+                    spawnTrailDot(f.x, f.y, -fastCos(theta) * 5.0f * loopDir, -10.0f, (random() & 1) ? 2 : 1);
                 }
             } else if (f.quirk == FishQuirk::TailChase) {
                 // v25.2 Gentler eased 1.6-loop tail-chasing whirl (randomly Upward or Downward)!
                 const float dur = 1.50f;
                 const float pSpin = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
-                const float pEased = pSpin - 0.12f * sinf(pSpin * 6.2831853f) / 6.2831853f;
+                const float pEased = pSpin - 0.12f * fastSin(pSpin * 6.2831853f) / 6.2831853f;
                 const float spinDir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
                 const float vSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
                 const float theta = pEased * 10.0531f; // Playful 1.6 loops
                 f.rollAngle = -spinDir * vSign * theta;
-                const float sx = clampf(f.quirkAnchorX + sinf(theta) * 10.5f * spinDir, 22.0f, float(W - 22));
+                const float sx = clampf(f.quirkAnchorX + fastSin(theta) * 10.5f * spinDir, 22.0f, float(W - 22));
                 const float minY = std::max(38.0f, waterSurfaceYAt(sx) + 12.0f);
-                const float sy = clampf(f.quirkAnchorY - vSign * (1.0f - cosf(theta)) * 8.0f, minY, 188.0f);
+                const float sy = clampf(f.quirkAnchorY - vSign * (1.0f - fastCos(theta)) * 8.0f, minY, 188.0f);
                 f.x = sx;
                 f.y = sy;
-                desired = cosf(theta) * 24.0f * spinDir;
+                desired = fastCos(theta) * 24.0f * spinDir;
                 targetY = sy;
                 if (fmodf(pSpin * 7.0f, 1.0f) < dt * 7.0f) {
-                    spawnTrailDot(f.x, f.y, -cosf(theta) * 4.5f * spinDir, -11.0f, 1);
+                    spawnTrailDot(f.x, f.y, -fastCos(theta) * 4.5f * spinDir, -11.0f, 1);
                 }
             } else if (f.quirk == FishQuirk::HorizontalTwirl) {
                 // v25.2 Graceful 3D Left-Right Horizontal Ballet Circle (CW front-pass OR CCW back-pass)!
                 const float dur = 1.65f;
                 const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
-                const float pEased = p - 0.12f * sinf(p * 6.2831853f) / 6.2831853f;
+                const float pEased = p - 0.12f * fastSin(p * 6.2831853f) / 6.2831853f;
                 const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
                 const float zSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
                 const float theta = pEased * 6.2831853f;
-                const float lx = clampf(f.quirkAnchorX + sinf(theta) * 24.0f * dir, 24.0f, float(W - 24));
+                const float lx = clampf(f.quirkAnchorX + fastSin(theta) * 24.0f * dir, 24.0f, float(W - 24));
                 const float minY = std::max(38.0f, waterSurfaceYAt(lx) + 12.0f);
-                const float ly = clampf(f.quirkAnchorY - sinf(theta * 2.0f) * 4.5f * zSign, minY, 186.0f);
+                const float ly = clampf(f.quirkAnchorY - fastSin(theta * 2.0f) * 4.5f * zSign, minY, 186.0f);
                 f.x = lx;
                 f.y = ly;
-                f.z = clampf(f.trickAnchorZ + (1.0f - cosf(theta)) * 0.21f * zSign, 0.14f, 0.94f);
+                f.z = clampf(f.trickAnchorZ + (1.0f - fastCos(theta)) * 0.21f * zSign, 0.14f, 0.94f);
                 f.zTarget = f.z;
-                f.facing = cosf(theta) * dir;
-                f.rollAngle = sinf(theta) * 0.20f * dir * zSign;
-                desired = cosf(theta) * 24.0f * dir;
+                f.facing = fastCos(theta) * dir;
+                const float twirlVz = fastSin(theta) * zSign;
+                f.turnSide = (twirlVz >= 0.0f) ? 1 : -1;
+                f.yaw3D = atan2f(twirlVz, fastCos(theta) * dir);
+                f.bankRoll = fastSin(theta) * 0.16f * dir * zSign;
+                f.rollAngle = fastSin(theta) * 0.20f * dir * zSign;
+                desired = fastCos(theta) * 24.0f * dir;
                 targetY = ly;
                 if (!f.quirkMidFired && p >= 0.50f) {
                     f.quirkMidFired = true;
@@ -3385,21 +3774,27 @@ void Scene::step(float dt) {
                 // v25.2 Dreamy Horizontal Figure-8 '∞' Ribbon Waltz (up-first OR down-first)!
                 const float dur = 2.05f;
                 const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
-                const float pEased = p - 0.10f * sinf(p * 6.2831853f) / 6.2831853f;
+                const float pEased = p - 0.10f * fastSin(p * 6.2831853f) / 6.2831853f;
                 const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
                 const float vSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
                 const float theta = pEased * 6.2831853f;
-                const float lx = clampf(f.quirkAnchorX + sinf(theta) * 26.0f * dir, 24.0f, float(W - 24));
+                const float lx = clampf(f.quirkAnchorX + fastSin(theta) * 26.0f * dir, 24.0f, float(W - 24));
                 const float minY = std::max(40.0f, waterSurfaceYAt(lx) + 12.0f);
-                const float ly = clampf(f.quirkAnchorY - sinf(theta * 2.0f) * 11.5f * vSign, minY, 186.0f);
+                const float ly = clampf(f.quirkAnchorY - fastSin(theta * 2.0f) * 11.5f * vSign, minY, 186.0f);
                 f.x = lx;
                 f.y = ly;
-                f.facing = cosf(theta) * dir;
-                f.rollAngle = -cosf(theta * 2.0f) * 0.24f * vSign * dir;
-                desired = cosf(theta) * 26.0f * dir;
+                f.z = clampf(f.trickAnchorZ + (1.0f - fastCos(theta)) * 0.14f * vSign, 0.16f, 0.90f);
+                f.zTarget = f.z;
+                f.facing = fastCos(theta) * dir;
+                const float figVz = fastSin(theta) * 0.65f * vSign;
+                f.turnSide = (figVz >= 0.0f) ? 1 : -1;
+                f.yaw3D = atan2f(figVz, fastCos(theta) * dir);
+                f.bankRoll = -fastCos(theta * 2.0f) * 0.16f * vSign * dir;
+                f.rollAngle = -fastCos(theta * 2.0f) * 0.24f * vSign * dir;
+                desired = fastCos(theta) * 26.0f * dir;
                 targetY = ly;
                 if (fmodf(p * 6.0f, 1.0f) < dt * 6.0f) {
-                    spawnTrailDot(f.x, f.y, -cosf(theta) * 4.0f * dir, -10.0f, 1);
+                    spawnTrailDot(f.x, f.y, -fastCos(theta) * 4.0f * dir, -10.0f, 1);
                 }
             } else if (f.quirk == FishQuirk::DolphinArc) {
                 // v25.2 Cheerful Double Dolphin Wave-Hop (upward arches OR downward swoops)!
@@ -3409,10 +3804,10 @@ void Scene::step(float dt) {
                 const float vSign = (f.trickVariant & 1) ? -1.0f : 1.0f;
                 const float startX = clampf(f.quirkAnchorX - dir * 16.0f, 24.0f, float(W - 24));
                 const float lx = clampf(startX + p * 36.0f * dir, 22.0f, float(W - 22));
-                const float sWave = sinf(p * 6.2831853f);
+                const float sWave = fastSin(p * 6.2831853f);
                 const float minY = std::max(38.0f, waterSurfaceYAt(lx) + 12.0f);
                 const float ly = clampf(f.quirkAnchorY - vSign * fabsf(sWave) * 15.0f, minY, 188.0f);
-                const float slopeCos = cosf(p * 6.2831853f) * (sWave >= 0.0f ? 1.0f : -1.0f);
+                const float slopeCos = fastCos(p * 6.2831853f) * (sWave >= 0.0f ? 1.0f : -1.0f);
                 f.x = lx;
                 f.y = ly;
                 f.facing = dir;
@@ -3429,13 +3824,13 @@ void Scene::step(float dt) {
                 const float dur = 2.15f;
                 const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
                 const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
-                const float riseEnv = sinf(p * 3.1415926f);
+                const float riseEnv = fastSin(p * 3.1415926f);
                 const float holdCurve = clampf(riseEnv * 1.45f, 0.0f, 1.0f);
-                const float swayX = sinf(p * 6.2831853f) * 5.0f * (f.trickVariant ? -1.0f : 1.0f);
+                const float swayX = fastSin(p * 6.2831853f) * 5.0f * (f.trickVariant ? -1.0f : 1.0f);
                 const float lx = clampf(f.quirkAnchorX + swayX, 26.0f, float(W - 26));
                 const float surfMinY = std::max(38.0f, waterSurfaceYAt(lx) + 12.0f);
                 const float peakY = std::max(surfMinY, std::min(f.quirkAnchorY - 34.0f, surfMinY + 12.0f));
-                const float ly = clampf(f.quirkAnchorY + (peakY - f.quirkAnchorY) * holdCurve + sinf(time * 5.2f) * 1.8f * holdCurve, surfMinY, 188.0f);
+                const float ly = clampf(f.quirkAnchorY + (peakY - f.quirkAnchorY) * holdCurve + fastSin(time * 5.2f) * 1.8f * holdCurve, surfMinY, 188.0f);
                 f.x = lx;
                 f.y = ly;
                 f.facing = dir;
@@ -3461,19 +3856,23 @@ void Scene::step(float dt) {
                 const float dir = (f.trickStartDir >= 0.0f ? 1.0f : -1.0f) * ((f.trickVariant & 1) ? -1.0f : 1.0f);
                 const float theta = p * 9.424778f; // 1.5 full 3D turns
                 const float radius = 22.0f * (1.0f - p * 0.25f);
-                const float lx = clampf(f.quirkAnchorX + sinf(theta) * radius * dir, 24.0f, float(W - 24));
-                const float lz = clampf(f.trickAnchorZ + cosf(theta) * 0.24f, 0.14f, 0.92f);
+                const float lx = clampf(f.quirkAnchorX + fastSin(theta) * radius * dir, 24.0f, float(W - 24));
+                const float lz = clampf(f.trickAnchorZ + fastCos(theta) * 0.24f, 0.14f, 0.92f);
                 const float surfMinY = std::max(40.0f, waterSurfaceYAt(lx) + 14.0f);
                 const float ly = clampf(f.quirkAnchorY - p * 68.0f, surfMinY, 186.0f);
-                const float faceTurn = cosf(theta) * dir;
+                const float faceTurn = fastCos(theta) * dir;
                 f.x = lx;
                 f.y = ly;
                 f.z = lz;
                 f.zTarget = lz;
                 f.facing = fabsf(faceTurn) > 0.08f ? faceTurn : (faceTurn >= 0.0f ? 0.08f : -0.08f);
+                const float helixVz = -fastSin(theta);
+                f.turnSide = (helixVz >= 0.0f) ? 1 : -1;
+                f.yaw3D = atan2f(helixVz, faceTurn);
+                f.bankRoll = clampf(dir * 0.16f, -0.20f, 0.20f);
                 f.rollAngle = -0.34f * (f.facing >= 0.0f ? 1.0f : -1.0f);
                 f.swimEffort = 0.85f;
-                desired = cosf(theta) * 24.0f * dir;
+                desired = fastCos(theta) * 24.0f * dir;
                 targetY = ly;
                 if (fmodf(p * 8.0f, 1.0f) < dt * 8.0f) {
                     spawnTrailDot(f.x - f.facing * 6.0f, f.y + 2.0f, -f.facing * 4.0f, -15.0f, 2);
@@ -3483,11 +3882,11 @@ void Scene::step(float dt) {
                 const float dur = 1.85f;
                 const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
                 const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
-                const float env = sinf(p * 3.1415926f);
-                const float wiggle = sinf(p * 25.13274f); // 4 playful wiggles!
+                const float env = fastSin(p * 3.1415926f);
+                const float wiggle = fastSin(p * 25.13274f); // 4 playful wiggles!
                 const float lx = clampf(f.quirkAnchorX + wiggle * 7.5f * dir * env, 26.0f, float(W - 26));
                 const float surfMinY = std::max(44.0f, waterSurfaceYAt(lx) + 16.0f);
-                const float ly = clampf(f.quirkAnchorY + sinf(p * 18.84956f) * 5.8f * env, surfMinY, 182.0f);
+                const float ly = clampf(f.quirkAnchorY + fastSin(p * 18.84956f) * 5.8f * env, surfMinY, 182.0f);
                 f.x = lx;
                 f.y = ly;
                 f.zTarget = 0.90f;
@@ -3507,7 +3906,7 @@ void Scene::step(float dt) {
                 const float dur = 1.80f;
                 const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
                 const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
-                const float arc = sinf(p * 3.1415926f);
+                const float arc = fastSin(p * 3.1415926f);
                 const float lx = clampf(f.quirkAnchorX + dir * (p - 0.5f) * 58.0f, 24.0f, float(W - 24));
                 const float surfY = waterSurfaceYAt(lx);
                 const float crestY = clampf(surfY + 7.0f, 28.0f, 126.0f);
@@ -3515,7 +3914,7 @@ void Scene::step(float dt) {
                 f.x = lx;
                 f.y = ly;
                 f.facing = dir;
-                f.rollAngle = -dir * cosf(p * 3.1415926f) * 0.58f;
+                f.rollAngle = -dir * fastCos(p * 3.1415926f) * 0.58f;
                 f.swimEffort = 0.95f;
                 f.phase += dt * 7.2f;
                 desired = dir * 32.0f;
@@ -3537,15 +3936,15 @@ void Scene::step(float dt) {
                 // v29.7 Cozy clownfish / reef-fish cuddle dive into swaying pink sea anemone tentacles!
                 const float dur = 2.55f;
                 const float p = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
-                const float nest = clampf(sinf(p * 3.1415926f) * 1.45f, 0.0f, 1.0f);
+                const float nest = clampf(fastSin(p * 3.1415926f) * 1.45f, 0.0f, 1.0f);
                 const float dir = f.trickStartDir >= 0.0f ? 1.0f : -1.0f;
-                const float wiggle = sinf(p * 18.84956f) * 4.5f * nest;
+                const float wiggle = fastSin(p * 18.84956f) * 4.5f * nest;
                 const float lx = clampf(anemoneX + wiggle, 24.0f, float(W - 24));
-                const float ly = clampf(anemoneY - 12.0f - (1.0f - nest) * 26.0f + sinf(time * 5.5f) * 1.6f, 136.0f, 212.0f);
+                const float ly = clampf(anemoneY - 12.0f - (1.0f - nest) * 26.0f + fastSin(time * 5.5f) * 1.6f, 136.0f, 212.0f);
                 f.x = f.x + (lx - f.x) * std::min(1.0f, dt * 5.2f);
                 f.y = f.y + (ly - f.y) * std::min(1.0f, dt * 5.2f);
                 f.facing = dir;
-                f.rollAngle = sinf(p * 18.84956f) * 0.18f * nest;
+                f.rollAngle = fastSin(p * 18.84956f) * 0.18f * nest;
                 f.swimEffort = 0.45f;
                 desired = wiggle * 3.0f;
                 targetY = ly;
@@ -3564,27 +3963,27 @@ void Scene::step(float dt) {
                 const float fDir = f.facing >= 0.0f ? 1.0f : -1.0f;
                 if (elapsed < 0.34f) {
                     const float t = elapsed / 0.34f;
-                    f.rollAngle = fDir * 3.1415926f * (0.5f - 0.5f * cosf(t * 3.1415926f));
+                    f.rollAngle = fDir * 3.1415926f * (0.5f - 0.5f * fastCos(t * 3.1415926f));
                 } else if (elapsed < 1.72f) {
-                    f.rollAngle = fDir * 3.1415926f + sinf(time * 3.6f) * 0.09f;
+                    f.rollAngle = fDir * 3.1415926f + fastSin(time * 3.6f) * 0.09f;
                     if (!f.quirkMidFired && elapsed >= 1.00f) {
                         f.quirkMidFired = true;
                         spawnTrailDot(f.x - fDir * 7.0f, f.y - 6.0f, 0.0f, -18.0f, 3);
                         spawnTrailDot(f.x - fDir * 3.0f, f.y - 9.0f, 3.0f, -21.0f, 2);
-                        emitSound(SoundEvent::CuteBurp);
+                        emitSoundAt(SoundEvent::CuteBurp, f.x);
                     }
                 } else {
                     const float t = clampf((elapsed - 1.72f) / 0.38f, 0.0f, 1.0f);
-                    f.rollAngle = fDir * 3.1415926f * (0.5f + 0.5f * cosf(t * 3.1415926f));
+                    f.rollAngle = fDir * 3.1415926f * (0.5f + 0.5f * fastCos(t * 3.1415926f));
                 }
                 desired = fDir * 3.5f;
-                targetY = clampf(f.quirkAnchorY - 4.0f + sinf(time * 2.5f) * 3.0f, 44.0f, 174.0f);
+                targetY = clampf(f.quirkAnchorY - 4.0f + fastSin(time * 2.5f) * 3.0f, 44.0f, 174.0f);
             } else if (f.quirk == FishQuirk::YawnStretch) {
                 // Cute sleepy big 'O' yawn + cat-stretch elongation + slow rising yawn bubble!
                 const float dur = 0.95f;
                 const float pYawn = clampf((dur - (f.quirkUntil - time)) / dur, 0.0f, 1.0f);
                 openMouthAim = true;
-                f.eatOpen = std::max(f.eatOpen, 0.90f * sinf(pYawn * 3.1415926f));
+                f.eatOpen = std::max(f.eatOpen, 0.90f * fastSin(pYawn * 3.1415926f));
                 if (!f.quirkMidFired && pYawn >= 0.48f) {
                     f.quirkMidFired = true;
                     const float bd = f.facing >= 0.0f ? 1.0f : -1.0f;
@@ -3597,7 +3996,7 @@ void Scene::step(float dt) {
                 const float dur = 2.25f;
                 const float elapsed = clampf(dur - (f.quirkUntil - time), 0.0f, dur);
                 f.quirkAnchorY -= 6.5f * dt;
-                f.quirkAnchorX = clampf(f.quirkAnchorX + sinf(time * 4.5f + i) * 5.0f * dt, 22.0f, float(W - 22));
+                f.quirkAnchorX = clampf(f.quirkAnchorX + fastSin(time * 4.5f + i) * 5.0f * dt, 22.0f, float(W - 22));
                 if (elapsed < 0.25f) {
                     desired = f.vx * 0.25f;
                     targetY = f.y;
@@ -3611,7 +4010,7 @@ void Scene::step(float dt) {
                         spawnPopBurst(f.quirkAnchorX, f.quirkAnchorY, 1);
                         setFishMood(f, FishMood::Note, 1.5f);
                         f.reactionUntil = std::max(f.reactionUntil, time + 1.2f);
-                        emitSound(SoundEvent::BubblePop);
+                        emitSoundAt(SoundEvent::BubblePop, f.quirkAnchorX);
                         f.quirk = FishQuirk::None;
                         f.quirkUntil = 0.0f;
                     }
@@ -3635,10 +4034,12 @@ void Scene::step(float dt) {
                         emitSoundAt(SoundEvent::BubblePop, f.quirkAnchorX);
                     }
                 } else {
-                    // Graceful celebratory glide out the far side of the ring!
+                    // Graceful celebratory glide + joyful 360-deg flourish out the far side of the ring!
                     const float outDir = f.facing >= 0.0f ? 1.0f : -1.0f;
                     desired = outDir * 36.0f;
                     targetY = clampf(f.quirkAnchorY - 8.0f, 42.0f, 182.0f);
+                    const float remOut = clampf(f.quirkUntil - time, 0.0f, 1.0f);
+                    f.rollAngle = -outDir * (1.0f - remOut) * 6.2831853f;
                 }
             } else if (f.quirk == FishQuirk::NoseKiss) {
                 // v18.0 Two affectionate friends pause gently nose-to-nose sharing a warm double heart!
@@ -3650,7 +4051,7 @@ void Scene::step(float dt) {
                 const auto &ahead = fish[f.buddyIndex];
                 const float aDir = ahead.facing >= 0.0f ? 1.0f : -1.0f;
                 const float tx = clampf(ahead.x - aDir * 34.0f, 22.0f, float(W - 22));
-                const float ty = clampf(ahead.y + sinf(time * 3.4f + i) * 4.5f, 40.0f, 184.0f);
+                const float ty = clampf(ahead.y + fastSin(time * 3.4f + i) * 4.5f, 40.0f, 184.0f);
                 desired = clampf((tx - f.x) * 2.2f + ahead.vx * 0.45f, -44.0f, 44.0f);
                 targetY = ty;
             } else if (f.quirk == FishQuirk::TagRunner && f.buddyIndex >= 0 && f.buddyIndex < activeFishCount &&
@@ -3660,7 +4061,7 @@ void Scene::step(float dt) {
                 const float fleeDir = (f.x >= chaser.x) ? 1.0f : -1.0f;
                 const float edgeTurn = (f.x < 46.0f) ? 1.0f : (f.x > float(W - 46) ? -1.0f : fleeDir);
                 desired = edgeTurn * 46.0f;
-                targetY = clampf(108.0f + sinf(time * 4.6f + i) * 44.0f, 42.0f, 178.0f);
+                targetY = clampf(108.0f + fastSin(time * 4.6f + i) * 44.0f, 42.0f, 178.0f);
             } else if (f.quirk == FishQuirk::TagChaser && f.buddyIndex >= 0 && f.buddyIndex < activeFishCount &&
                        fish[f.buddyIndex].activity == FishActivity::Swim) {
                 // Playful Tag Chaser: darts after runner; on touch -> sparkle pop & swap roles!
@@ -3675,7 +4076,7 @@ void Scene::step(float dt) {
                     spawnPopBurst((f.x + runner.x) * 0.5f, (f.y + runner.y) * 0.5f, 0);
                     setFishMood(f, FishMood::Note, 1.5f);
                     setFishMood(runner, FishMood::Surprised, 0.7f);
-                    emitSound(SoundEvent::SurfaceKiss);
+                    emitSoundAt(SoundEvent::SurfaceKiss, (f.x + runner.x) * 0.5f);
                 }
             } else if (f.quirk == FishQuirk::Squabble && f.buddyIndex >= 0 && f.buddyIndex < activeFishCount &&
                        fish[f.buddyIndex].activity == FishActivity::Swim) {
@@ -3689,7 +4090,7 @@ void Scene::step(float dt) {
                     f.quirkMidFired = true;
                     if (i < f.buddyIndex) {
                         spawnPopBurst((f.x + rival.x) * 0.5f, (f.y + rival.y) * 0.5f - 4.0f, 2);
-                        emitSound(SoundEvent::HuffPout);
+                        emitSoundAt(SoundEvent::HuffPout, (f.x + rival.x) * 0.5f);
                     }
                 }
             } else if (f.quirk == FishQuirk::CrabTease) {
@@ -3709,7 +4110,7 @@ void Scene::step(float dt) {
                         f.vy = -44.0f;
                         setFishMood(f, FishMood::Surprised, 1.2f);
                         spawnTrailDot(crabX, crabY - 18.0f, 0.0f, -18.0f, 3);
-                        emitSound(SoundEvent::CrabShy);
+                        emitSoundAt(SoundEvent::CrabShy, crabX);
                         f.quirkUntil = std::min(f.quirkUntil, time + 0.85f);
                     }
                 } else {
@@ -3719,8 +4120,8 @@ void Scene::step(float dt) {
             } else if (f.quirk == FishQuirk::PlantWeave) {
                 // Playful figure-S weave right through tall ribbon kelp making leaves dance!
                 const float pW = clampf((2.4f - (f.quirkUntil - time)) / 2.4f, 0.0f, 1.0f);
-                const float wx = clampf(f.quirkAnchorX + sinf(pW * 9.4248f) * 26.0f, 22.0f, float(W - 22));
-                const float wy = clampf(f.quirkAnchorY - sinf(pW * 6.2832f) * 18.0f, 52.0f, 180.0f);
+                const float wx = clampf(f.quirkAnchorX + fastSin(pW * 9.4248f) * 26.0f, 22.0f, float(W - 22));
+                const float wy = clampf(f.quirkAnchorY - fastSin(pW * 6.2832f) * 18.0f, 52.0f, 180.0f);
                 desired = clampf((wx - f.x) * 2.5f, -44.0f, 44.0f);
                 targetY = wy;
             } else if (f.quirk == FishQuirk::Sunbathe) {
@@ -3755,6 +4156,7 @@ void Scene::step(float dt) {
                 desired = clampf((px - f.x) * 2.5f, -48.0f, 48.0f);
                 targetY = clampf(py, 50.0f, 168.0f);
             }
+            }();
             // Curious fish occasionally swim up under the floating Origami Paper Boat hull!
             if (boat.active && f.quirk == FishQuirk::None && i == 0 && fabsf(f.x - boat.x) < 95.0f && !quiet) {
                 desired = clampf((boat.x - f.x) * 1.4f, -30.0f, 30.0f);
@@ -3857,12 +4259,15 @@ void Scene::step(float dt) {
                 if (d2 < 68.0f * 68.0f && f.species != 20 && f.quirk == FishQuirk::None) {
                     desired = clampf(rdx * 1.5f, -42.0f, 42.0f);
                     targetY = ring.y;
-                    if (d2 < 16.0f * 16.0f && f.mood != FishMood::Note) {
+                    if (d2 < 24.0f * 24.0f && f.mood != FishMood::Note) {
                         setFishMood(f, FishMood::Note, 1.8f);
                         f.reactionUntil = std::max(f.reactionUntil, time + 1.5f);
                         f.vx += (f.vx >= 0 ? 22.0f : -22.0f);
                         addAffection(f.species, 2);
                         spawnPopBurst(ring.x, ring.y, 1);
+                        if (f.quirk == FishQuirk::None && !isPuffer(f.species) && f.puffHold <= 0.0f) {
+                            triggerFishTrick(FishQuirk::LoopRoll, i);
+                        }
                     }
                     break;
                 }
@@ -3871,13 +4276,14 @@ void Scene::step(float dt) {
         // Gentle wonder, photo-call, glass-peek, & social behavioral nuances:
         if (!target && disturbance <= .05f && !stirring) {
             if (time < f.glassPeekUntil) {
-                // Curious Glass Peeker: glides near front-center glass, hovers calmly, zooms 1.09x & sends a heart/bubble!
+                // v37.0 Curious Glass Peeker: glides near front-center glass (z=0.92), faces user +90 deg, hovers & sends a heart/bubble!
                 desired = clampf((f.quirkAnchorX - f.x) * 0.72f, -18.0f, 18.0f);
-                targetY = f.quirkAnchorY + sinf(time * 2.2f + i) * 3.5f;
+                targetY = f.quirkAnchorY + fastSin(time * 2.2f + i) * 3.5f;
+                f.reactionUntil = std::max(f.reactionUntil, time + 0.35f);
                 const float peekRem = f.glassPeekUntil - time;
                 if (peekRem > 1.55f && peekRem <= 1.55f + dt * 1.5f) {
                     spawnHeart(f.x, f.y - 14.0f);
-                    spawnTrailDot(f.x + (f.facing >= 0 ? 10.0f : -10.0f), f.y - 4.0f, 0.0f, -15.0f, 2);
+                    spawnTrailDot(f.x + (f.facing >= 0 ? 6.0f : -6.0f), f.y - 4.0f, 0.0f, -15.0f, 2);
                 }
             } else if (breathingActive()) {
                 // Meditative 4-7-8 breath harmony: fish glide serenely and rise/fall softly with your breath!
@@ -3892,27 +4298,27 @@ void Scene::step(float dt) {
                 const float ldy = laserY - f.y;
                 if (ldx * ldx + ldy * ldy < 180.0f * 180.0f) {
                     desired = clampf(ldx * 2.2f, -52.0f, 52.0f);
-                    targetY = clampf(laserY + sinf(time * 5.0f + i) * 6.0f, 42.0f, 190.0f);
+                    targetY = clampf(laserY + fastSin(time * 5.0f + i) * 6.0f, 42.0f, 190.0f);
                 }
             } else if (time < photoRallyUntil) {
                 // Double-tap glass photo pose: all swimming fish gather in a cute curved semicircle facing you!
                 const float angle = (float(i) - float(activeFishCount - 1) * 0.5f) * 0.42f;
-                const float poseX = clampf(photoRallyX + sinf(angle) * 58.0f, 24.0f, float(W - 24));
-                const float poseY = clampf(photoRallyY + cosf(angle) * 28.0f - 8.0f, 44.0f, 184.0f);
+                const float poseX = clampf(photoRallyX + fastSin(angle) * 58.0f, 24.0f, float(W - 24));
+                const float poseY = clampf(photoRallyY + fastCos(angle) * 28.0f - 8.0f, 44.0f, 184.0f);
                 desired = clampf((poseX - f.x) * 1.45f, -38.0f, 38.0f);
                 targetY = poseY;
             } else if (time < snowglobeUntil) {
                 // Dreamy zero-G snowglobe swirl: fish float in gentle wide arcs across the starry tank!
                 const float ang = time * 1.15f + float(i) * 1.12f;
-                const float goalX = clampf(160.0f + cosf(ang) * 96.0f, 30.0f, float(W - 30));
-                const float goalY = clampf(118.0f + sinf(ang * 1.25f) * 48.0f, 46.0f, 180.0f);
+                const float goalX = clampf(160.0f + fastCos(ang) * 96.0f, 30.0f, float(W - 30));
+                const float goalY = clampf(118.0f + fastSin(ang * 1.25f) * 48.0f, 46.0f, 180.0f);
                 desired = clampf((goalX - f.x) * 0.95f, -28.0f, 28.0f);
                 targetY = goalY;
             } else if (time < deskKnockUntil) {
                 // Knock-on-Desk hello: fish gently drift inward toward front-center glass to greet you!
                 const float ang = (float(i) - float(activeFishCount - 1) * 0.5f) * 0.52f;
-                const float goalX = clampf(160.0f + sinf(ang) * 72.0f, 32.0f, float(W - 32));
-                const float goalY = clampf(118.0f + cosf(ang) * 24.0f, 48.0f, 178.0f);
+                const float goalX = clampf(160.0f + fastSin(ang) * 72.0f, 32.0f, float(W - 32));
+                const float goalY = clampf(118.0f + fastCos(ang) * 24.0f, 48.0f, 178.0f);
                 desired = clampf((goalX - f.x) * 0.92f, -24.0f, 24.0f);
                 targetY = goalY;
             } else if (time < f.socialUntil && f.buddyIndex >= 0 && f.buddyIndex < activeFishCount &&
@@ -3946,11 +4352,11 @@ void Scene::step(float dt) {
             } else if (hydratePrompt && i == hydrateFishIdx) {
                 // Beloved companion swims gently to front-center holding a cute mini water-cup reminder!
                 desired = clampf((160.0f - f.x) * 1.15f, -26.0f, 26.0f);
-                targetY = clampf(114.0f + sinf(time * 2.2f) * 6.0f, 76.0f, 150.0f);
+                targetY = clampf(114.0f + fastSin(time * 2.2f) * 6.0f, 76.0f, 150.0f);
             } else if (i == begAttentionIdx && time < begAttentionUntil) {
                 // Neglected beloved buddy gently swims to front-center glass seeking a tap or pet!
                 desired = clampf((160.0f - f.x) * 0.9f, -24.0f, 24.0f);
-                targetY = clampf(104.0f + sinf(time * 2.4f) * 8.0f, 64.0f, 152.0f);
+                targetY = clampf(104.0f + fastSin(time * 2.4f) * 8.0f, 64.0f, 152.0f);
                 if (fabsf(f.x - 160.0f) < 22.0f && fmodf(time, 2.4f) < dt) {
                     setFishMood(f, FishMood::Heart, 1.8f);
                     spawnTrailDot(f.x, f.y - 8.0f, 0.0f, -15.0f, 2);
@@ -4000,8 +4406,8 @@ void Scene::step(float dt) {
                     const float leadAng = curAng + vortexDir * 0.58f;
                     const float orbRx = 32.0f + float(i % 3) * 14.0f;
                     const float orbRy = 20.0f + float(i % 3) * 8.0f;
-                    const float tx = clampf(vortexCx + cosf(leadAng) * orbRx, 24.0f, float(W - 24));
-                    const float ty = clampf(vortexCy + sinf(leadAng) * orbRy, 42.0f, 184.0f);
+                    const float tx = clampf(vortexCx + fastCos(leadAng) * orbRx, 24.0f, float(W - 24));
+                    const float ty = clampf(vortexCy + fastSin(leadAng) * orbRy, 42.0f, 184.0f);
                     desired = clampf((tx - f.x) * 2.1f, -48.0f, 48.0f);
                     targetY = ty;
                     f.napPose = std::max(0.0f, f.napPose - dt * 5.0f);
@@ -4027,7 +4433,7 @@ void Scene::step(float dt) {
                     const int gp = fabsf(f.x - grassX[0]) < fabsf(f.x - grassX[1]) ? 0 : 1;
                     const float stemX = clampf(float(grassX[gp]) + (gp ? -5.0f : 7.0f), 26.0f, float(W - 26));
                     desired = clampf((stemX - f.x) * 1.35f, -10.0f, 10.0f);
-                    targetY = clampf(grassY[gp] - 28.0f, 128.0f, 168.0f) + sinf(f.breathePhase * 0.7f) * 1.6f;
+                    targetY = clampf(grassY[gp] - 28.0f, 128.0f, 168.0f) + fastSin(f.breathePhase * 0.7f) * 1.6f;
                 } else if (f.species == 17) {
                     if (nightSleep) {
                         // Baby Green Sea Turtle settles peacefully onto an open foreground sand clearing (clear of grass clumps!), half-tucked & snoozing!
@@ -4041,7 +4447,7 @@ void Scene::step(float dt) {
                         const float dxSand = sandX - f.x;
                         const float settle = fabsf(dxSand) < 10.0f ? (1.0f - 0.78f * f.napPose) : 1.0f;
                         desired = clampf(dxSand * 0.75f, -15.0f, 15.0f) * settle;
-                        targetY = 191.0f + sinf(f.breathePhase * 0.65f) * 1.1f;
+                        targetY = 191.0f + fastSin(f.breathePhase * 0.65f) * 1.1f;
                     } else {
                         // Daytime full food-coma: hovers dreamily above nearest seagrass clump!
                         const int gp = fabsf(f.x - grassX[0]) < fabsf(f.x - grassX[1]) ? 0 : 1;
@@ -4051,11 +4457,11 @@ void Scene::step(float dt) {
                 } else if (isPuffer(f.species) && nightSleep && f.puff < 0.08f) {
                     // Puffers drift down close to the cozy warm sand floor, gently bobbing & breathing asleep!
                     desired *= (1.0f - 0.84f * f.napPose);
-                    targetY = 186.0f + float(i % 3) * 2.5f + sinf(f.breathePhase * 0.68f) * 2.0f;
+                    targetY = 186.0f + float(i % 3) * 2.5f + fastSin(f.breathePhase * 0.68f) * 2.0f;
                 } else if (f.species == 3 && nightSleep) {
                     // Clownfish snuggles gently down into its Coral Anemone swaying with the soft tentacles!
                     desired = clampf((anemoneX - f.x) * 0.75f, -12.0f, 12.0f);
-                    targetY = clampf(anemoneY - 17.0f, 152.0f, 192.0f) + sinf(ambientTime * 1.4f) * 1.8f;
+                    targetY = clampf(anemoneY - 17.0f, 152.0f, 192.0f) + fastSin(ambientTime * 1.4f) * 1.8f;
                 } else if (f.species == 16) {
                     // Coral Baby Octopus settles gently in the open sandy clearing beside the clam, curling into a cozy coral mushroom!
                     const float side = (clamX > 142.0f) ? -22.0f : 24.0f;
@@ -4122,12 +4528,14 @@ void Scene::step(float dt) {
 
         f.vx += (desired - f.vx) * clampf(dt * (1.5f + disturbance * 4), 0, 1);
         f.vy += (clampf((targetY - f.y) * .8f + clampf(avoidY[i], -28, 28) * yield, -36, 36) - f.vy) * clampf(dt * 2, 0, 1);
-        f.x = clampf(f.x + f.vx * dt, 18, 302);
+        // v40.0 Natural 3D Perspective Speed Parallax: near-glass fish glide visibly faster than deep-tank fish!
+        const float depthSpeed = fishDepthSpeedMul(f.z);
+        f.x = clampf(f.x + f.vx * depthSpeed * dt, 18, 302);
         // v29.5 True 3D depth-aware water surface ceiling: far-back fish swim freely up into high back water
         // while near-glass fish stay cleanly below the lowered front glass waterline when tilted backward!
         const float ceilSurfY = (surfaceOpenAmount() > 0.02f) ? waterSurfaceYAtDepth(f.x, f.z) : waterSurfaceYAt(f.x);
         const float minFishY = std::max(35.0f, ceilSurfY + 12.0f);
-        f.y = clampf(f.y + f.vy * dt, minFishY, 195.0f);
+        f.y = clampf(f.y + f.vy * depthSpeed * dt, minFishY, 195.0f);
         if (f.y <= minFishY + 0.5f && f.vy < 0.0f) f.vy *= -0.35f;
         // v10.0 High-speed tail wake micro-bubbles & v25.0 low-skim golden sand tail puffs!
         if ((f.vx * f.vx + f.vy * f.vy) > 46.0f * 46.0f) {
@@ -4150,20 +4558,32 @@ void Scene::step(float dt) {
         }
 
         // Smooth 3D Z-depth roaming (0.0=far behind kelp/cave, 0.5=mid, 1.0=right up against front glass)!
+        const bool holdShowcaseZ = (f.quirk == FishQuirk::GoldfishSpin || f.quirk == FishQuirk::GuppyWaltz ||
+                                    f.quirk == FishQuirk::TerritorialFlare || f.quirk == FishQuirk::AngelGlide ||
+                                    f.quirk == FishQuirk::SeahorseTwirl || f.quirk == FishQuirk::JellyPulse ||
+                                    f.quirk == FishQuirk::AxolotlStroll || f.quirk == FishQuirk::BoxfishHover ||
+                                    f.quirk == FishQuirk::KoiZen || f.quirk == FishQuirk::BelugaRingBow ||
+                                    f.quirk == FishQuirk::DiscusParade || f.quirk == FishQuirk::GouramiExplore ||
+                                    f.quirk == FishQuirk::OctoJetPeek || f.quirk == FishQuirk::TurtleTuck ||
+                                    f.quirk == FishQuirk::AngelHeart || f.quirk == FishQuirk::NeonFlash ||
+                                    (isPuffer(f.species) && f.puff > 0.22f));
         if (time < f.glassPeekUntil || time < f.petBlissUntil || f.quirk == FishQuirk::HeadPet ||
             f.quirk == FishQuirk::BellyTickle) {
-            f.zTarget = 0.96f;
+            f.zTarget = (time < f.glassPeekUntil) ? 0.92f : 0.96f;
         } else if (f.quirk == FishQuirk::PlantWeave) {
             // Threads playfully IN FRONT of and BEHIND the tall ribbon kelp in true 3D!
-            f.zTarget = 0.36f + 0.30f * sinf(time * 3.8f + i);
+            f.zTarget = 0.36f + 0.30f * fastSin(time * 3.8f + i);
         } else if (f.quirk == FishQuirk::ClownAnemone || f.quirk == FishQuirk::CrabTease) {
             f.zTarget = 0.85f;
         } else if (f.quirk == FishQuirk::TrainFollow && f.buddyIndex >= 0 && f.buddyIndex < activeFishCount) {
             f.zTarget = fish[f.buddyIndex].z;
         } else if (f.quirk == FishQuirk::Squabble) {
             f.zTarget = 0.62f;
+        } else if (holdShowcaseZ) {
+            // Preserve the active 3D tap-showcase or puffed foreground approach target!
         } else if (target) {
-            f.zTarget = 0.58f;
+            // v40.0 Converge cleanly onto the pellet's real 3D Z-depth plane!
+            f.zTarget = clampf(target->depthZ(), 0.24f, 0.90f);
         } else {
             f.nextZChange -= dt;
             if (f.nextZChange <= 0.0f) {
@@ -4174,7 +4594,7 @@ void Scene::step(float dt) {
                 f.zTarget = clampf(rawZ + starBias, 0.10f, 0.94f);
             }
         }
-        const float zRate = (time < f.glassPeekUntil || f.quirk == FishQuirk::PlantWeave || f.quirk == FishQuirk::HeadPet) ? 2.4f : 1.38f;
+        const float zRate = (time < f.glassPeekUntil || holdShowcaseZ || f.quirk == FishQuirk::PlantWeave || f.quirk == FishQuirk::HeadPet) ? 2.6f : 1.45f;
         const float prevZ = f.z;
         f.z = clampf(f.z + (f.zTarget - f.z) * std::min(1.0f, dt * zRate), 0.0f, 1.0f);
         const float rawZVel = (dt > 0.001f) ? clampf((f.z - prevZ) / dt, -1.2f, 1.2f) : 0.0f;
@@ -4236,17 +4656,20 @@ void Scene::step(float dt) {
             if (f.species == 14) {
                 goalPitch = clampf(f.vy * 0.0045f, -0.10f, 0.10f);
             } else if (isHover) {
-                goalPitch = sinf(f.phase * 0.9f) * 0.05f + eatPitchBias * 0.5f;
+                goalPitch = fastSin(f.phase * 0.9f) * 0.05f + eatPitchBias * 0.5f;
             } else {
+                const float glidePitchWave = (f.species == 17)
+                    ? (computeTurtleFlightKinematics(f.phase, f.quirk == FishQuirk::TurtleTuck, f.napPose).bodyLift * 0.055f)
+                    : (isGlide ? fastSin(f.phase * 0.65f) * 0.055f : 0.0f);
                 goalPitch = clampf(f.vy * (isGlide ? 0.0095f : 0.0076f) + eatPitchBias + gaitPitchBias, -0.25f, 0.25f)
-                          + (isGlide ? sinf(f.phase * 0.65f) * 0.055f : 0.0f);
+                          + glidePitchWave;
             }
             // Ice Leafy Seadragon tilts gracefully nose-up like drifting camouflage kelp when resting!
             if (f.species == 21 && f.napPose > 0.05f) {
-                goalPitch += -0.18f * f.napPose + sinf(f.breathePhase * 0.65f) * 0.04f * f.napPose;
+                goalPitch += -0.18f * f.napPose + fastSin(f.breathePhase * 0.65f) * 0.04f * f.napPose;
             } else if (f.species == 10 && f.napPose > 0.05f) {
                 // Seahorse nods its tiny head gently downward while curled asleep on seagrass!
-                goalPitch += 0.13f * f.napPose + sinf(f.breathePhase * 0.7f) * 0.03f * f.napPose;
+                goalPitch += 0.13f * f.napPose + fastSin(f.breathePhase * 0.7f) * 0.03f * f.napPose;
             }
         }
         f.smoothPitch += (goalPitch - f.smoothPitch) * clampf(dt * 7.5f, 0.0f, 1.0f);
@@ -4297,12 +4720,32 @@ void Scene::step(float dt) {
         }
 
         // Graceful 2.5D S-curve turnaround (~0.28s) with anti-jitter hysteresis + caudal tail-whip lag!
-        const bool lockFacing = (f.quirk == FishQuirk::LoopRoll || f.quirk == FishQuirk::TailChase ||
-                                 f.quirk == FishQuirk::BellyFloat || f.quirk == FishQuirk::HorizontalTwirl ||
-                                 f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc ||
-                                 f.quirk == FishQuirk::SpyHop || f.quirk == FishQuirk::SpiralClimb ||
-                                 f.quirk == FishQuirk::SideWaveDance || f.quirk == FishQuirk::TailSplash ||
-                                 f.quirk == FishQuirk::AnemoneSnuggle);
+        // v40.0 Factor showcaseYaw so 3D tap showcase turns & glass peeks sync f.facing = fastCos(f.yaw3D) cleanly
+        // (preventing drawFish()'s legacy facing-vs-yaw mismatch fallback from snapping +90 deg/3/4 turns back to 0 deg!).
+        const bool showcaseYaw = (isPuffer(f.species) && f.puff > 0.22f) ||
+                                 f.quirk == FishQuirk::BoxfishHover ||
+                                 (f.quirk == FishQuirk::AxolotlStroll && f.z > 0.72f) ||
+                                 f.quirk == FishQuirk::TerritorialFlare ||
+                                 f.quirk == FishQuirk::OctoJetPeek ||
+                                 f.quirk == FishQuirk::BelugaRingBow ||
+                                 f.quirk == FishQuirk::GouramiExplore ||
+                                 f.quirk == FishQuirk::DiscusParade ||
+                                 f.quirk == FishQuirk::TurtleTuck ||
+                                 time < f.glassPeekUntil ||
+                                 time < f.petBlissUntil ||
+                                 f.quirk == FishQuirk::HeadPet ||
+                                 f.quirk == FishQuirk::BellyTickle ||
+                                 f.quirk == FishQuirk::SeahorseCling;
+        const bool lockFacing = showcaseYaw ||
+                                f.quirk == FishQuirk::LoopRoll || f.quirk == FishQuirk::TailChase ||
+                                f.quirk == FishQuirk::BellyFloat || f.quirk == FishQuirk::HorizontalTwirl ||
+                                f.quirk == FishQuirk::FigureEight || f.quirk == FishQuirk::DolphinArc ||
+                                f.quirk == FishQuirk::SpyHop || f.quirk == FishQuirk::SpiralClimb ||
+                                f.quirk == FishQuirk::SideWaveDance || f.quirk == FishQuirk::TailSplash ||
+                                f.quirk == FishQuirk::AnemoneSnuggle || f.quirk == FishQuirk::GoldfishSpin ||
+                                f.quirk == FishQuirk::GuppyWaltz || f.quirk == FishQuirk::AngelGlide ||
+                                f.quirk == FishQuirk::SeahorseTwirl || f.quirk == FishQuirk::KoiZen ||
+                                f.quirk == FishQuirk::AngelHeart;
         const bool wantTurn = !lockFacing && (fabsf(f.vx) > 3.2f || (target && fabsf(target->x - f.x) > 6.0f && fabsf(f.vx) > 1.2f));
         if (wantTurn) {
             const float prevFacing = f.facing;
@@ -4331,35 +4774,90 @@ void Scene::step(float dt) {
                     spawnTrailDot(f.x - targetFace * 11.0f, f.y + 1.0f, -targetFace * 8.0f, -10.0f, 1);
                 }
             }
-        } else if (fabsf(f.facing) < 0.99f && fabsf(f.facing) > 0.01f) {
-            // Finish any half-completed turn cleanly instead of freezing sideways.
-            const float finishDir = f.facing >= 0.0f ? 1.0f : -1.0f;
+        } else if (!lockFacing && fabsf(f.facing) < 0.99f) {
+            // Finish any half-completed turn or post-+90 deg showcase exit cleanly instead of freezing sideways.
+            const float finishDir = (fabsf(f.facing) > 0.02f) ? (f.facing >= 0.0f ? 1.0f : -1.0f)
+                                                              : (f.vx >= 0.0f ? 1.0f : -1.0f);
             f.facing = finishDir > 0.0f ? std::min(1.0f, f.facing + dt * 7.2f) : std::max(-1.0f, f.facing - dt * 7.2f);
         }
-        // v31.0 Continuous 360-deg 3D heading yaw3D + subtle turn-banking roll (real 3D U-turns & diagonal glass approaches!)
+        // v36.0/v40.0 Continuous 360-deg 3D heading yaw3D + subtle turn-banking roll + species tap showcase turns!
         {
-            constexpr float Pi = 3.1415926f;
-            float goalYaw = f.yaw3D;
-            const float absF = fabsf(f.facing);
-            if (time < f.glassPeekUntil) {
-                goalYaw = (f.vx >= 0.0f) ? 1.18f : 1.96f; // Curious 3/4 front face looking right at user!
-            } else if (absF < 0.96f) {
-                const float arcYaw = acosf(clampf(f.facing, -1.0f, 1.0f)); // 0 (right) -> pi/2 (front) -> pi (left)
-                goalYaw = (f.turnSide >= 0) ? arcYaw : -arcYaw;
-            } else {
-                const float vxRef = (f.facing >= 0.0f) ? std::max(12.0f, fabsf(f.vx)) : -std::max(12.0f, fabsf(f.vx));
-                const float vz3D = clampf(f.zVel * 26.0f, -20.0f, 20.0f);
-                goalYaw = atan2f(vz3D, vxRef);
+            const bool directOrbitYaw = (f.quirk == FishQuirk::HorizontalTwirl ||
+                                         f.quirk == FishQuirk::SpiralClimb ||
+                                         f.quirk == FishQuirk::FigureEight ||
+                                         f.quirk == FishQuirk::GoldfishSpin ||
+                                         f.quirk == FishQuirk::GuppyWaltz ||
+                                         f.quirk == FishQuirk::AngelGlide ||
+                                         f.quirk == FishQuirk::SeahorseTwirl ||
+                                         f.quirk == FishQuirk::KoiZen ||
+                                         f.quirk == FishQuirk::AngelHeart);
+            if (!directOrbitYaw) {
+                constexpr float Pi = 3.1415926f;
+                float goalYaw = f.yaw3D;
+                const float absF = fabsf(f.facing);
+                if (isPuffer(f.species) && f.puff > 0.22f) {
+                    // Puffed Puffers swing their goofy round cheeks right toward the front glass (+90 deg)!
+                    goalYaw = 1.5708f + fastSin(time * 6.0f + float(i)) * 0.18f;
+                } else if (f.quirk == FishQuirk::BoxfishHover) {
+                    // Boxfish hovers nose-on at the front glass puckering kiss bubbles!
+                    goalYaw = 1.5708f + fastSin(time * 4.5f) * 0.16f;
+                } else if (f.quirk == FishQuirk::AxolotlStroll && f.z > 0.72f) {
+                    // Sakura Axolotl smiles straight toward the viewer fluttering pink gills!
+                    goalYaw = 1.5708f + fastSin(time * 3.2f) * 0.20f;
+                } else if (f.quirk == FishQuirk::TerritorialFlare) {
+                    // #2 Betta & #11 Lionfish flare proudly 3/4-front toward viewer!
+                    const float flareA = (f.species == 2) ? 1.05f : 0.96f;
+                    goalYaw = (f.trickStartDir >= 0.0f) ? flareA : (Pi - flareA);
+                } else if (f.quirk == FishQuirk::OctoJetPeek) {
+                    // #16 Octopus holds cute 3/4-front eye contact while jet-hopping backward!
+                    goalYaw = (f.trickStartDir >= 0.0f) ? 1.15f : (Pi - 1.15f);
+                } else if (f.quirk == FishQuirk::BelugaRingBow || f.quirk == FishQuirk::GouramiExplore ||
+                           f.quirk == FishQuirk::DiscusParade || f.quirk == FishQuirk::TurtleTuck) {
+                    // Affectionate 3/4-front showcase presentation toward the user!
+                    goalYaw = (f.trickStartDir >= 0.0f) ? 0.92f : (Pi - 0.92f);
+                } else if (time < f.glassPeekUntil) {
+                    // v37.0 Smoothly turn straight toward the user (+90 deg) when hovered at front glass, with gentle curious sway!
+                    const bool arrivedPeek = (fabsf(f.x - f.quirkAnchorX) < 18.0f && f.z > 0.76f);
+                    goalYaw = arrivedPeek
+                        ? (1.5708f + fastSin(time * 2.0f + float(i)) * 0.14f)
+                        : ((f.vx >= 0.0f) ? 1.18f : 1.96f);
+                } else if (time < f.petBlissUntil || f.quirk == FishQuirk::HeadPet || f.quirk == FishQuirk::BellyTickle) {
+                    goalYaw = (f.facing >= 0.0f) ? 1.05f : 2.09f; // Affectionate 3/4 front cheek-lean toward user's finger!
+                } else if (f.quirk == FishQuirk::SeahorseCling) {
+                    goalYaw = (f.facing >= 0.0f) ? 0.45f : 2.69f; // Gentle front-3/4 view of curly tail beside foliage!
+                } else if (absF < 0.96f) {
+                    const float arcYaw = acosf(clampf(f.facing, -1.0f, 1.0f)); // 0 (right) -> pi/2 (front) -> pi (left)
+                    goalYaw = (f.turnSide >= 0) ? arcYaw : -arcYaw;
+                } else {
+                    const float vxRef = (f.facing >= 0.0f) ? std::max(12.0f, fabsf(f.vx)) : -std::max(12.0f, fabsf(f.vx));
+                    const float vz3D = clampf(f.zVel * 26.0f, -20.0f, 20.0f);
+                    goalYaw = atan2f(vz3D, vxRef);
+                }
+                float dYaw = goalYaw - f.yaw3D;
+                while (dYaw > Pi) dYaw -= 2.0f * Pi;
+                while (dYaw < -Pi) dYaw += 2.0f * Pi;
+                const float yawStep = std::min(1.0f, dt * (showcaseYaw ? 8.5f : (absF < 0.96f ? 9.5f : 5.2f)));
+                f.yaw3D += dYaw * yawStep;
+                while (f.yaw3D > Pi) f.yaw3D -= 2.0f * Pi;
+                while (f.yaw3D < -Pi) f.yaw3D += 2.0f * Pi;
+                if (showcaseYaw) {
+                    f.facing = fastCos(f.yaw3D);
+                    f.turnSide = (fastSin(f.yaw3D) >= 0.0f) ? 1 : -1;
+                }
+                float goalBank = clampf(dYaw * 0.22f, -0.20f, 0.20f);
+                if (f.species == 14 && f.activity == FishActivity::Swim && !showcaseYaw) {
+                    // Real jellyfish dome leans gracefully INTO its swim/pulse axis, then rights softly on recovery!
+                    const JellyPulseKinematics jkB = computeJellyPulseKinematics(
+                        f.phase, (time < f.reactionUntil ? 1.0f : 0.0f), f.napPose);
+                    goalBank = clampf(f.vx * (0.0110f + 0.0095f * jkB.powerSurge) * (1.0f - f.napPose * 0.78f), -0.42f, 0.42f);
+                } else if (f.species == 16 && f.activity == FishActivity::Swim && !showcaseYaw) {
+                    // Real baby octopus leans pear-mantle gently into its siphon-jet surge while 8 sinuous arms stream behind!
+                    const OctoSwimKinematics okB = computeOctoSwimKinematics(
+                        f.phase, (time < f.reactionUntil ? 1.0f : 0.0f), f.napPose);
+                    goalBank = clampf(f.vx * (0.0092f + 0.0105f * okB.powerSurge) * (1.0f - f.napPose * 0.85f), -0.36f, 0.36f);
+                }
+                f.bankRoll += (goalBank - f.bankRoll) * std::min(1.0f, dt * 6.0f);
             }
-            float dYaw = goalYaw - f.yaw3D;
-            while (dYaw > Pi) dYaw -= 2.0f * Pi;
-            while (dYaw < -Pi) dYaw += 2.0f * Pi;
-            const float yawStep = std::min(1.0f, dt * (absF < 0.96f ? 9.5f : 5.2f));
-            f.yaw3D += dYaw * yawStep;
-            while (f.yaw3D > Pi) f.yaw3D -= 2.0f * Pi;
-            while (f.yaw3D < -Pi) f.yaw3D += 2.0f * Pi;
-            const float goalBank = clampf(dYaw * 0.22f, -0.20f, 0.20f);
-            f.bankRoll += (goalBank - f.bankRoll) * std::min(1.0f, dt * 6.0f);
         }
         // Subtle lively micro-wake bubble when sprinting eagerly (+ glowing Blue Tears starlight trail at night!).
         if (f.swimEffort > 0.80f && !quiet && (random() % 45) == 0) {
@@ -4481,7 +4979,7 @@ void Scene::stepWonder(float dt) {
     switch (wonder.type) {
         case WonderType::Whale:
             wonder.x += wonder.vx * dt;
-            wonder.y = wonder.baseY + sinf(wonder.elapsed * 0.36f) * 8.5f;
+            wonder.y = wonder.baseY + fastSin(wonder.elapsed * 0.36f) * 8.5f;
             if (!wonder.cuePlayed && wonder.elapsed >= 2.2f) {
                 wonder.cuePlayed = true;
                 emitSound(SoundEvent::WhaleSong);
@@ -4494,7 +4992,7 @@ void Scene::stepWonder(float dt) {
             break;
         case WonderType::Manta:
             wonder.x += wonder.vx * dt;
-            wonder.y = wonder.baseY + sinf(wonder.elapsed * 0.82f) * 14.0f;
+            wonder.y = wonder.baseY + fastSin(wonder.elapsed * 0.82f) * 14.0f;
             if (!wonder.cuePlayed && wonder.elapsed >= 1.4f) {
                 wonder.cuePlayed = true;
                 emitSound(SoundEvent::WonderManta);
@@ -4507,7 +5005,7 @@ void Scene::stepWonder(float dt) {
             break;
         case WonderType::Submarine:
             wonder.x += wonder.vx * dt;
-            wonder.y = wonder.baseY + sinf(wonder.elapsed * (wonder.stage ? 2.2f : 1.4f)) * 4.0f;
+            wonder.y = wonder.baseY + fastSin(wonder.elapsed * (wonder.stage ? 2.2f : 1.4f)) * 4.0f;
             if (!wonder.cuePlayed && wonder.elapsed >= 1.6f) {
                 wonder.cuePlayed = true;
                 emitSound(SoundEvent::WonderSub);
@@ -4529,13 +5027,13 @@ void Scene::stepWonder(float dt) {
             if (wonder.stage == 0) { // Approach gracefully
                 const float diff = targetX - wonder.x;
                 wonder.x += clampf(diff * 1.5f, -38.0f, 38.0f) * dt;
-                wonder.y = wonder.baseY + sinf(wonder.elapsed * 2.0f) * 5.0f;
+                wonder.y = wonder.baseY + fastSin(wonder.elapsed * 2.0f) * 5.0f;
                 if (fabsf(diff) < 4.0f || wonder.stageTime >= 2.8f) {
                     wonder.stage = 1;
                     wonder.stageTime = 0.0f;
                 }
             } else if (wonder.stage == 1) { // Curiously peeking near glass!
-                wonder.y = wonder.baseY + sinf(wonder.elapsed * 1.8f) * 4.5f;
+                wonder.y = wonder.baseY + fastSin(wonder.elapsed * 1.8f) * 4.5f;
                 wonder.auxTimer -= dt;
                 if (wonder.auxTimer <= 0.0f) {
                     wonder.auxTimer = 0.75f;
@@ -4549,14 +5047,14 @@ void Scene::stepWonder(float dt) {
                 // Briefly linger 0.75s to enjoy the blown hearts, then swim away!
                 if (wonder.stageTime > 0.75f) {
                     wonder.x -= wonder.dir * 42.0f * dt;
-                    wonder.y = wonder.baseY - (wonder.stageTime - 0.75f) * 7.0f + sinf(wonder.elapsed * 3.0f) * 3.5f;
+                    wonder.y = wonder.baseY - (wonder.stageTime - 0.75f) * 7.0f + fastSin(wonder.elapsed * 3.0f) * 3.5f;
                     wonder.auxTimer -= dt;
                     if (wonder.auxTimer <= 0.0f) {
                         wonder.auxTimer = 0.16f;
                         spawnTrailDot(wonder.x + wonder.dir * 16.0f, wonder.y + 4.0f, 0.0f, -9.0f, 2);
                     }
                 } else {
-                    wonder.y = wonder.baseY - sinf(wonder.stageTime * 4.2f) * 4.0f;
+                    wonder.y = wonder.baseY - fastSin(wonder.stageTime * 4.2f) * 4.0f;
                 }
                 if (wonder.x < -46.0f || wonder.x > W + 46.0f || wonder.stageTime >= 4.2f) {
                     finishWonder();
@@ -4590,10 +5088,10 @@ void Scene::stepWonder(float dt) {
             // Drift gently down from surface, sway lazily, then float softly away if untouched.
             if (wonder.elapsed < 19.0f) {
                 if (wonder.y < 152.0f) wonder.y += 14.0f * dt;
-                wonder.x = clampf(wonder.baseY + sinf(wonder.elapsed * 1.45f) * 14.0f + tiltX * 22.0f, 34.0f, float(W - 34));
+                wonder.x = clampf(wonder.baseY + fastSin(wonder.elapsed * 1.45f) * 14.0f + tiltX * 22.0f, 34.0f, float(W - 34));
             } else {
                 wonder.y -= 18.0f * dt;
-                wonder.x += sinf(wonder.elapsed * 2.0f) * 8.0f * dt;
+                wonder.x += fastSin(wonder.elapsed * 2.0f) * 8.0f * dt;
             }
             if (wonder.elapsed >= wonder.duration || (wonder.elapsed >= 19.0f && wonder.y < 14.0f)) {
                 finishWonder();
@@ -4640,7 +5138,7 @@ void Scene::stepSocialTheater(float dt) {
                     b.vx = push * 34.0f;
                     a.vy = b.vy = -9.0f;
                     spawnTrailDot((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, 0.0f, -16.0f, 3);
-                    emitSound(SoundEvent::PufferPuff);
+                    emitSoundAt(SoundEvent::PufferPuff, (a.x + b.x) * 0.5f);
                     ++socialMoments;
                     pufferBumpCooldown = 14.0f;
                     break;
@@ -4699,7 +5197,7 @@ void Scene::stepSocialTheater(float dt) {
                         timid.puffHold = 2.0f;
                         timid.vx = push * 30.0f;
                         setFishMood(timid, FishMood::Surprised, 1.5f);
-                        emitSound(SoundEvent::PufferPuff);
+                        emitSoundAt(SoundEvent::PufferPuff, timid.x);
                     } else if (timid.species == 7) {
                         timid.vx = push * 52.0f;
                         setFishMood(timid, FishMood::Surprised, 1.1f);
@@ -5065,7 +5563,7 @@ void Scene::stepLivingEcosystem(float dt) {
                 farewell.phase = h.phase;
                 spawnLeavingFish(farewell, FishMood::Heart);
                 dropFairyTreat(clampf(h.x, 44.0f, float(W - 44)), 54.0f);
-                emitSound(SoundEvent::Discovery);
+                emitSoundAt(SoundEvent::Discovery, h.x);
                 queueFfatSfx(2); // Lush FFat Coral Celebration Fanfare!
                 ecoBannerKind = 5;
                 ecoBannerUntil = time + 3.8f;

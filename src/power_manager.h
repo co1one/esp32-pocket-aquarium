@@ -59,20 +59,25 @@ public:
     // - Pure battery: hardware cuts VCC to 0V as soon as Key_BAT is released (function never returns).
     // - USB powered: USB_5V->D3->VCC keeps MCU alive after release -> enters UsbStandby with
     //   BAT_Control kept LOW so unplugging USB later immediately cuts power cleanly.
-    void releasePowerHold() {
+    void releasePowerHold(void (*wdtCb)() = nullptr) {
         mode = PowerMode::ShuttingDown;
         digitalWrite(power_hw::PinBatControl, LOW);
         latched = false;
 
-        // Wait until user releases Key_BAT cleanly (150ms continuously HIGH).
+        // Wait until user releases Key_BAT cleanly (150ms continuously HIGH) while feeding Task WDT so
+        // holding the power button >12s never triggers an accidental WDT reboot instead of clean power-off!
         uint32_t releaseHighMs = 0;
         while (releaseHighMs < 150) {
+            if (wdtCb) wdtCb();
             if (digitalRead(power_hw::PinKeyBat) == HIGH) releaseHighMs += 10;
             else releaseHighMs = 0;
             delay(10);
         }
         // On pure battery, power drops to 0V right here. If still alive after 350ms, USB is powering VCC.
-        delay(350);
+        for (int i = 0; i < 35; ++i) {
+            if (wdtCb) wdtCb();
+            delay(10);
+        }
         mode = PowerMode::UsbStandby;
         key.begin(false);
     }
