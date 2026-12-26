@@ -623,6 +623,8 @@ async function prepareFlashParts() {
 
 /* ==================== Hardware Reset & Core Flash Flow ==================== */
 
+const ESPRESSIF_VID = 0x303a;
+
 async function hardResetSerialPort(port) {
   if (!port) return;
   try {
@@ -635,7 +637,120 @@ async function hardResetSerialPort(port) {
   }
 }
 
-function translateWebSerialError(err) {
+function summarizeBootEcho(bytes) {
+  if (!bytes || bytes.length === 0) {
+    return "收到 0 字节（芯片未回传引导日志）";
+  }
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const bootMatch = text.match(/boot:(0x[0-9a-fA-F]+)([\s\S]*?waiting for download)?/i);
+  if (bootMatch) {
+    const modeHex = bootMatch[1];
+    if (bootMatch[2]) {
+      return `检测到 ${modeHex} (已进入 DOWNLOAD 下载模式 ✓，共 ${bytes.length} B)`;
+    }
+    return `检测到 ${modeHex} (普通启动模式，未进入下载模式，共 ${bytes.length} B)`;
+  }
+  const clean = text.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim().slice(0, 72);
+  return `收到 ${bytes.length} B: ${clean || "(二进制数据)"}`;
+}
+
+function createSmartUsbJtagReset(transport, port, logFn, onSignalError) {
+  let attempt = 0;
+
+  async function safeSetSignals(sigObj) {
+    try {
+      await port.setSignals(sigObj);
+      if ("dataTerminalReady" in sigObj) transport._DTR_state = sigObj.dataTerminalReady;
+      if ("requestToSend" in sigObj) transport._RTS_state = sigObj.requestToSend;
+      return true;
+    } catch (err) {
+      onSignalError(err);
+      logFn(`[信号警告] setSignals(${JSON.stringify(sigObj)}) 异常: ${err?.message || err}`);
+      return false;
+    }
+  }
+
+  async function atomicUsbJtagPulse(d1, d2, d3, d4, settleMs) {
+    // Clean USB-Serial-JTAG sequence with explicit (DTR=1,RTS=1) corner dwell
+    // so Linux cdc_acm / macOS / Windows usbser.sys never coalesce (1,0)->(0,1).
+    transport.flushInput();
+    await safeSetSignals({ dataTerminalReady: false, requestToSend: false });
+    await sleep(d1);
+    await safeSetSignals({ dataTerminalReady: true, requestToSend: false });
+    await sleep(d2);
+    await safeSetSignals({ dataTerminalReady: true, requestToSend: true });
+    await sleep(d3);
+    await safeSetSignals({ dataTerminalReady: false, requestToSend: true });
+    await sleep(d4);
+    await safeSetSignals({ dataTerminalReady: false, requestToSend: false });
+    await sleep(settleMs);
+  }
+
+  async function sequentialUsbJtagPulse(settleMs) {
+    // Exact esptool.py USBJTAGSerialReset ordering (DTR=false before RTS=false at end)
+    transport.flushInput();
+    try {
+      await transport.setRTS(false);
+      await transport.setDTR(false);
+      await sleep(100);
+      await transport.setDTR(true);
+      await transport.setRTS(false);
+      await sleep(100);
+      await transport.setRTS(true);
+      await sleep(40);
+      await transport.setDTR(false);
+      await transport.setRTS(true);
+      await sleep(120);
+      await transport.setDTR(false);
+      await transport.setRTS(false);
+      await sleep(settleMs);
+    } catch (err) {
+      onSignalError(err);
+      logFn(`[信号警告] 序列复位异常: ${err?.message || err}`);
+    }
+  }
+
+  async function classicEnIo0Pulse(settleMs) {
+    transport.flushInput();
+    await safeSetSignals({ dataTerminalReady: false, requestToSend: true });
+    await sleep(100);
+    await safeSetSignals({ dataTerminalReady: true, requestToSend: false });
+    await sleep(80);
+    await safeSetSignals({ dataTerminalReady: false, requestToSend: false });
+    await sleep(settleMs);
+  }
+
+  return {
+    async reset() {
+      const idx = attempt++;
+      if (idx === 0) {
+        logFn("[握手] 尝试 #1：ESP32-S3 原生 USB-JTAG 原子复位序列...");
+        await atomicUsbJtagPulse(100, 100, 40, 120, 160);
+      } else if (idx === 1) {
+        logFn("[握手] 尝试 #2：无复位直接探测（兼容已进入下载模式或手动 BOOT+RST）...");
+        await sleep(140);
+      } else if (idx === 2) {
+        logFn("[握手] 尝试 #3：esptool.py 兼容分步 USB-JTAG 复位序列...");
+        await sequentialUsbJtagPulse(200);
+      } else if (idx === 3) {
+        logFn("[握手] 尝试 #4：无复位直接探测...");
+        await sleep(160);
+      } else if (idx === 4) {
+        logFn("[握手] 尝试 #5：长脉宽 USB-JTAG 复位（兼容慢速 USB Hub / 虚拟机）...");
+        await atomicUsbJtagPulse(150, 150, 60, 150, 240);
+      } else if (idx === 5) {
+        logFn("[握手] 尝试 #6：经典 EN/IO0 复位回退...");
+        await classicEnIo0Pulse(200);
+      } else {
+        logFn(`[握手] 尝试 #${idx + 1}：无复位直接探测...`);
+        await sleep(180);
+      }
+      logFn(`[芯片回显] ${summarizeBootEcho(transport.peek())}`);
+    },
+  };
+}
+
+function translateWebSerialError(err, ctx = {}) {
   const msg = String(err?.message || err || "未知错误");
   if (err?.name === "NotFoundError") {
     return { cancelled: true, text: "已取消选择串口，未对设备做任何改动。" };
@@ -646,10 +761,16 @@ function translateWebSerialError(err) {
       text: "无法打开串口：设备可能正被 Arduino IDE、串口助手或其他网页占用，请关闭后拔插 USB 重试。",
     };
   }
+  if (/setSignals|control signals/i.test(msg) || ctx.signalError) {
+    return {
+      cancelled: false,
+      text: "浏览器控制 DTR/RTS 信号受限（部分新版 Chrome 存在 Web Serial 信号兼容问题）：请先按住开发板 BOOT 键 → 点按 RST 键 → 松开 BOOT 键进入下载模式，再点击烧录按钮即可绕过自动复位。",
+    };
+  }
   if (/timed out|failed to connect|no serial data/i.test(msg)) {
     return {
       cancelled: false,
-      text: "未能与 ESP32-S3 引导程序握手：请更换支持数据传输的 USB-C 线，或按下方「BOOT + RST 物理救砖」进入下载模式后重试。",
+      text: "未能与 ESP32-S3 引导程序握手：请确认使用支持数据传输的 USB-C 线，或先按住 BOOT 键再点按 RST 键（松开 BOOT）进入下载模式后点击重试。",
     };
   }
   return { cancelled: false, text: msg };
@@ -675,17 +796,20 @@ async function runFlashPipeline() {
   let transport = null;
   let esploader = null;
   let didReset = false;
+  let signalError = null;
+  let lastSyncErr = "";
   const startedAt = performance.now();
 
   try {
-    appendFlashLog(`[准备] 烧录模式=${state.settings.mode} · 波特率=${state.settings.baudrate} · 硬件MD5校验=${state.settings.md5Verify ? "ON" : "OFF"}`);
+    appendFlashLog(`[准备] 烧录模式=${state.settings.mode} · 期望波特率=${state.settings.baudrate} · 硬件MD5校验=${state.settings.md5Verify ? "ON" : "OFF"}`);
 
     // 1. Prompt user for serial port (must happen directly inside user gesture!)
     port = await navigator.serial.requestPort();
     const portInfo = port.getInfo ? port.getInfo() : {};
     const vidHex = portInfo.usbVendorId ? `0x${portInfo.usbVendorId.toString(16).padStart(4, "0")}` : "N/A";
     const pidHex = portInfo.usbProductId ? `0x${portInfo.usbProductId.toString(16).padStart(4, "0")}` : "N/A";
-    const isNativeJtag = portInfo.usbProductId === USB_JTAG_SERIAL_PID;
+    const isNativeJtag = portInfo.usbProductId === USB_JTAG_SERIAL_PID &&
+      (!portInfo.usbVendorId || portInfo.usbVendorId === ESPRESSIF_VID);
     appendFlashLog(`[串口] 已选择设备 VID=${vidHex} PID=${pidHex}${isNativeJtag ? " (原生 ESP32-S3 USB-JTAG/CDC)" : ""}`);
 
     // 2. Fetch / validate all firmware binaries before touching the chip
@@ -697,6 +821,37 @@ async function runFlashPipeline() {
     // 3. Connect & run ESP32-S3 RAM stub
     setProgress(10, "正在唤醒芯片并加载 ESP32-S3 RAM 烧录 Stub...");
     transport = new Transport(port, false);
+    transport.setDeviceLostCallback(() => {
+      appendFlashLog("[串口警告] 检测到 USB 设备断开或重新枚举！");
+    });
+
+    // Tolerate leading ASCII boot banner / firmware telemetry before 0xC0 SLIP frame ONLY during sync().
+    // Stock esptool-js Transport.read() throws immediately on any non-0xC0 byte, which races with
+    // asynchronous Chrome WebSerial ReadableStream chunks right after USB_UART_CHIP_RESET.
+    let allowSyncPreambleSkip = false;
+    const origRead = transport.read.bind(transport);
+    transport.read = async function patchedRead(timeout) {
+      if (!allowSyncPreambleSkip) {
+        return origRead(timeout);
+      }
+      const deadline = Date.now() + Math.max(150, timeout || 100);
+      while (Date.now() < deadline) {
+        if (transport.buffer.length > 0) {
+          const idx = transport.buffer.indexOf(transport.SLIP_END);
+          if (idx === 0) {
+            return origRead(Math.max(50, deadline - Date.now()));
+          }
+          if (idx > 0) {
+            transport.buffer = transport.buffer.subarray(idx);
+            return origRead(Math.max(50, deadline - Date.now()));
+          }
+          // Entire pending chunk is non-SLIP text (ROM banner or firmware logs); drop and keep waiting
+          transport.buffer = new Uint8Array(0);
+        }
+        await sleep(2);
+      }
+      return origRead(20);
+    };
 
     const terminal = {
       clean() {},
@@ -712,12 +867,36 @@ async function runFlashPipeline() {
       },
     };
 
+    // On native ESP32-S3 USB-Serial-JTAG (PID 0x1001), USB transfers run at full 12 Mbps regardless
+    // of virtual CDC baudrate. Keeping 115200 avoids closing & reopening the WebSerial port mid-flash.
+    const effectiveBaudrate = isNativeJtag ? 115200 : state.settings.baudrate;
+    if (isNativeJtag && state.settings.baudrate !== 115200) {
+      appendFlashLog("[串口] 原生 ESP32-S3 USB-JTAG 走全速 USB 通道，自动跳过串口重开改波特率以防断连。");
+    }
+
     esploader = new ESPLoader({
       transport,
-      baudrate: state.settings.baudrate,
+      baudrate: effectiveBaudrate,
       romBaudrate: 115200,
       terminal,
+      resetConstructors: {
+        usbJTAGSerialReset: (t) => createSmartUsbJtagReset(t, port, appendFlashLog, (e) => { signalError = e; }),
+      },
     });
+
+    const origSync = esploader.sync.bind(esploader);
+    esploader.sync = async function patchedSync() {
+      allowSyncPreambleSkip = true;
+      try {
+        return await origSync();
+      } catch (e) {
+        lastSyncErr = e?.message || String(e);
+        await sleep(50);
+        throw e;
+      } finally {
+        allowSyncPreambleSkip = false;
+      }
+    };
 
     const chipDesc = await esploader.main("default_reset");
     setStepState("connect", "done");
@@ -816,8 +995,17 @@ async function runFlashPipeline() {
       true
     );
   } catch (err) {
-    const translated = translateWebSerialError(err);
+    const translated = translateWebSerialError(err, { signalError });
     appendFlashLog(`[${translated.cancelled ? "取消" : "错误"}] ${translated.text}`);
+    if (!translated.cancelled) {
+      appendFlashLog(`[底层错误] ${err?.name || "Error"}: ${err?.message || err}`);
+      if (lastSyncErr) {
+        appendFlashLog(`[最后握手反馈] ${lastSyncErr}`);
+      }
+      if (signalError) {
+        appendFlashLog(`[信号异常] ${signalError?.name || "Error"}: ${signalError?.message || signalError}`);
+      }
+    }
     if (translated.cancelled) {
       setProgress(0, translated.text);
       el.progressPanel.classList.add("hidden");
