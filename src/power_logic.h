@@ -23,6 +23,7 @@ constexpr float DividerTopKohm = 200.0f;
 constexpr float DividerBottomKohm = 100.0f;
 constexpr float DividerRatio = (DividerTopKohm + DividerBottomKohm) / DividerBottomKohm; // 3.0f
 constexpr uint32_t DebounceMs = 30;
+constexpr uint32_t BootReleaseGuardMs = 350;
 constexpr uint32_t ShortPressMaxMs = 1200;
 constexpr uint32_t HoldIndicatorStartMs = 450;
 constexpr uint32_t ShutdownHoldMs = 3000;
@@ -126,19 +127,16 @@ inline float slewBacklightPercent(float currentPct, float targetPct, float dt) {
     return std::fabs(targetPct - next) <= 0.15f ? targetPct : next;
 }
 
-// v22.0 Pure-battery smart active CPU frequency recommendation (80 / 160 / 240 MHz):
-// - Active touch, overlays, or Wi-Fi/sync -> 240 MHz (zero-latency responsiveness)
-// - Idle Bedside Nightlight -> 80 MHz
-// - Pure-battery calm BigClock or Eco mode -> 80 MHz (~35-45% MCU power savings!)
-// - Pure-battery normal calm idle -> 160 MHz (~20-25% MCU power savings while holding silky ~30 FPS!)
-// - USB powered normal -> 240 MHz (uncapped 35+ FPS)
+// v22.0/v42.8 Smart Active CPU Frequency Recommendation (80 / 240 MHz):
+// - Active tank viewing (USB or healthy pure-battery), touch, overlays, or Wi-Fi/sync -> 240 MHz (silky full 3D FPS!)
+// - Idle Bedside Nightlight, calm BigClock, or Low-Battery Eco (<=28%) -> 80 MHz (~35-45% MCU power savings!)
 inline uint32_t recommendedActiveCpuMhz(bool usbPowered, bool nightlight, bool bigClock,
                                         bool ecoMode, bool recentActivity, bool overlayOpen, bool netBusy) {
     if (netBusy || overlayOpen || recentActivity) return 240u;
     if (nightlight) return 80u;
     if (usbPowered) return 240u;
     if (bigClock || ecoMode) return 80u;
-    return 160u;
+    return 240u;
 }
 
 // v22.0 Smart USB & Dumb 5V Wall-Charger Detector:
@@ -313,10 +311,15 @@ public:
         stablePressed = rawPressed = pressedAtBoot;
         ignoreUntilRelease = pressedAtBoot;
         shutdownSent = false;
+        releaseGuardActive = false;
+        releaseGuardUntilMs = 0;
         holdProgress = 0.0f;
     }
 
     PowerEvent update(bool pressedNow, uint32_t nowMs, PowerMode mode) {
+        if (releaseGuardActive && int32_t(nowMs - releaseGuardUntilMs) >= 0) {
+            releaseGuardActive = false;
+        }
         if (pressedNow != rawPressed) {
             rawPressed = pressedNow;
             rawChangeMs = nowMs;
@@ -338,9 +341,14 @@ public:
                 ignoreUntilRelease = false;
                 shutdownSent = false;
                 holdProgress = 0.0f;
-                if (!wasIgnored && !wasShutdown &&
-                    (mode == PowerMode::Active || mode == PowerMode::ScreenOff) &&
-                    heldMs >= power_hw::DebounceMs && heldMs <= power_hw::ShortPressMaxMs) {
+                if (wasIgnored) {
+                    // Post-boot key release bounce guard: prevents a shaky lift/bounce from
+                    // immediately firing ToggleScreen right after pure-battery cold power-on!
+                    releaseGuardActive = true;
+                    releaseGuardUntilMs = nowMs + power_hw::BootReleaseGuardMs;
+                } else if (!wasShutdown && !releaseGuardActive &&
+                           (mode == PowerMode::Active || mode == PowerMode::ScreenOff) &&
+                           heldMs >= power_hw::DebounceMs && heldMs <= power_hw::ShortPressMaxMs) {
                     return PowerEvent::ToggleScreen;
                 }
             }
@@ -373,8 +381,10 @@ private:
     bool stablePressed = false;
     bool ignoreUntilRelease = false;
     bool shutdownSent = false;
+    bool releaseGuardActive = false;
     uint32_t rawChangeMs = 0;
     uint32_t pressStartMs = 0;
+    uint32_t releaseGuardUntilMs = 0;
     float holdProgress = 0.0f;
 };
 

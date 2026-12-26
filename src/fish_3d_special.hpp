@@ -1107,15 +1107,20 @@ static bool drawCoralOctopus3D(uint16_t *p, int cx, int cy, float scale,
                     baseCol = lerp565Fast(colPeach, colCoralLo, t16);
                 }
 
-                // True 3D chromatophore cream crown freckles + cute rear coral mantle spots (matching dumbo-octopus.png!)
-                const float f0 = (lxU + 0.42f) * (lxU + 0.42f) + (lyU + 0.62f) * (lyU + 0.62f) + (lzU - 0.44f) * (lzU - 0.44f);
-                const float f1 = (lxU + 0.58f) * (lxU + 0.58f) + (lyU + 0.40f) * (lyU + 0.40f) + (lzU - 0.50f) * (lzU - 0.50f);
-                const float f2 = (lxU + 0.24f) * (lxU + 0.24f) + (lyU + 0.72f) * (lyU + 0.72f) + (lzU + 0.48f) * (lzU + 0.48f);
-                const float f3 = (lxU + 0.48f) * (lxU + 0.48f) + (lyU + 0.48f) * (lyU + 0.48f) + (lzU + 0.50f) * (lzU + 0.50f);
-                const float f4 = (lxU - 0.16f) * (lxU - 0.16f) + (lyU + 0.78f) * (lyU + 0.78f) + (lzU - 0.34f) * (lzU - 0.34f);
-                if (f0 < 0.056f || f1 < 0.028f || f2 < 0.048f || f3 < 0.026f || f4 < 0.026f) {
-                    baseCol = colFreckle;
-                } else {
+                // True 3D chromatophore cream crown freckles + cute rear coral mantle spots (fast bbox guards -> 100% bit-exact!)
+                if (lyU < -0.15f) {
+                    const float f0 = (lxU + 0.42f) * (lxU + 0.42f) + (lyU + 0.62f) * (lyU + 0.62f) + (lzU - 0.44f) * (lzU - 0.44f);
+                    const float f1 = (lxU + 0.58f) * (lxU + 0.58f) + (lyU + 0.40f) * (lyU + 0.40f) + (lzU - 0.50f) * (lzU - 0.50f);
+                    const float f2 = (lxU + 0.24f) * (lxU + 0.24f) + (lyU + 0.72f) * (lyU + 0.72f) + (lzU + 0.48f) * (lzU + 0.48f);
+                    const float f3 = (lxU + 0.48f) * (lxU + 0.48f) + (lyU + 0.48f) * (lyU + 0.48f) + (lzU + 0.50f) * (lzU + 0.50f);
+                    const float f4 = (lxU - 0.16f) * (lxU - 0.16f) + (lyU + 0.78f) * (lyU + 0.78f) + (lzU - 0.34f) * (lzU - 0.34f);
+                    if (f0 < 0.056f || f1 < 0.028f || f2 < 0.048f || f3 < 0.026f || f4 < 0.026f) {
+                        baseCol = colFreckle;
+                    } else if (lxU < -0.35f) {
+                        const float b0 = (lxU + 0.72f) * (lxU + 0.72f) + (lyU + 0.16f) * (lyU + 0.16f) + (lzU - 0.28f) * (lzU - 0.28f);
+                        if (b0 < 0.040f) baseCol = colRearDot;
+                    }
+                } else if (lxU < -0.35f) {
                     const float b0 = (lxU + 0.72f) * (lxU + 0.72f) + (lyU + 0.16f) * (lyU + 0.16f) + (lzU - 0.28f) * (lzU - 0.28f);
                     const float b1 = (lxU + 0.74f) * (lxU + 0.74f) + (lyU - 0.06f) * (lyU - 0.06f) + (lzU + 0.30f) * (lzU + 0.30f);
                     const float b2 = (lxU + 0.66f) * (lxU + 0.66f) + (lyU - 0.36f) * (lyU - 0.36f) + (lzU - 0.04f) * (lzU - 0.04f);
@@ -1144,8 +1149,13 @@ static bool drawCoralOctopus3D(uint16_t *p, int cx, int cy, float scale,
         // 8 evenly distributed octopod arms around 360 deg:
         // - Lower-draping front & rear pairs (k=0,7,3,4) hang deep & curled below skirt (fills -90° rear & 0° belly cleanly!)
         // - Wide sweeping flank pairs (k=1,2,5,6) arch gracefully outward with delicate spiral curls (NEVER hooking into eyes!)
-        static constexpr float kOctoAng[8] = {
-            0.3927f, 1.1781f, 1.9635f, 2.7489f, 3.5343f, 4.3197f, 5.1051f, 5.8905f
+        static constexpr float kOctoCos[8] = {
+             0.923880f,  0.382683f, -0.382683f, -0.923880f,
+            -0.923880f, -0.382683f,  0.382683f,  0.923880f
+        };
+        static constexpr float kOctoSin[8] = {
+             0.382683f,  0.923880f,  0.923880f,  0.382683f,
+            -0.382683f, -0.923880f, -0.923880f, -0.382683f
         };
         const bool hdOcto = (lit != nullptr && lit->hdShowcase);
         const OctoTentCtx octCtx{colPeach, colCoralLo, colCream, colSuckRim};
@@ -1167,14 +1177,14 @@ static bool drawCoralOctopus3D(uint16_t *p, int cx, int cy, float scale,
 
         TriVert3D *const rowT = cache->meshScratch.cols[0];
         TriVert3D *const rowB = cache->meshScratch.cols[1];
-        const int Ns = hdOcto ? 6 : 4; // 5 quads (80 tris) in Guide zoom, 3 quads (48 IRAM tris) in 1x live tank!
+        const bool farMidOcto = (!hdOcto && lit != nullptr && lit->depthZ < 0.58f);
+        const int Ns = hdOcto ? 6 : (farMidOcto ? 3 : 4); // 80 tris Guide, 48 front, 32 mid/far!
         const float invSeg = 1.0f / float(Ns - 1);
         // Sinuous trailing hydrodynamic sweep opposite the mantle's jet lean!
         const float swimTrailX = -sroll * (8.5f + 6.5f * ok.armSweep) * scEff;
 
         for (int k = 0; k < 8; ++k) {
-            const float ang = kOctoAng[k];
-            const float ca = fastCos(ang), sa = fastSin(ang);
+            const float ca = kOctoCos[k], sa = kOctoSin[k];
             const float armPh = float(k) * 0.92f;
             const float armWavePh = phase * 1.95f + armPh;
             // Multi-tier organic posture matching dumbo-octopus.png: outer flank arms sweep wider & curl gently up,

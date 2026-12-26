@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include <new>
 #include <Preferences.h>
+#include <Update.h>
+#include <esp_ota_ops.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <esp_random.h>
@@ -38,6 +40,61 @@ static uint16_t appliedDuty10 = 0xFFFFu;
 static bool brightnessSlidingNow = false;
 static uint32_t screenOffSinceMs = 0;
 static uint32_t lightSleepDeferUntilMs = 0;
+static uint32_t bootReadyMs = 0;
+static bool otaConfirmPending = false;
+
+struct BootTraceRecord {
+  uint32_t magic;
+  uint32_t bootSeq;
+  uint32_t setupMs;
+  uint32_t lcdDoneMs;
+  uint32_t blDoneMs;
+  uint32_t offMs;
+  uint32_t wakeMs;
+  uint16_t vbatMv;
+  uint8_t resetReason;
+  uint8_t flags;          // bit0=keyBoot, bit1=usb, bit2=blOk, bit3=frameOk, bit4=touchOk, bit5=imuOk
+  uint8_t bootBl;
+  uint8_t offReasonCode;  // 0=none, 1=short_press, 2=flip, 3=auto_idle, 4=touch_sleep, 5=shutdown
+  uint8_t wakeReasonCode; // 0=none, 1=short_press, 2=usb_standby, 3=flip, 4=knock, 5=touch, 6=alarm
+  uint8_t pad;
+};
+static constexpr uint32_t BootTraceMagic = 0x42545231u; // "BTR1"
+static BootTraceRecord prevBootTrace{};
+static BootTraceRecord curBootTrace{};
+static bool hasPrevBootTrace = false;
+
+static void printBootTraceLine(const char *tag, const BootTraceRecord &tr) {
+  Serial.printf(
+      "aquarium %s seq=%lu reset=%u key=%u usb=%u vbat=%umV setup=%lums lcd=%lums bl=%lums bl_ok=%u f_ok=%u t_ok=%u i_ok=%u bbl=%u off=%lums(r=%u) wake=%lums(r=%u)\n",
+      tag, (unsigned long)tr.bootSeq, unsigned(tr.resetReason),
+      unsigned(tr.flags & 1u), unsigned((tr.flags >> 1) & 1u), unsigned(tr.vbatMv),
+      (unsigned long)tr.setupMs, (unsigned long)tr.lcdDoneMs, (unsigned long)tr.blDoneMs,
+      unsigned((tr.flags >> 2) & 1u), unsigned((tr.flags >> 3) & 1u),
+      unsigned((tr.flags >> 4) & 1u), unsigned((tr.flags >> 5) & 1u), unsigned(tr.bootBl),
+      (unsigned long)tr.offMs, unsigned(tr.offReasonCode),
+      (unsigned long)tr.wakeMs, unsigned(tr.wakeReasonCode));
+}
+
+static uint8_t encodeScreenOffReason(const char *reason) {
+  if (!reason) return 0u;
+  if (strstr(reason, "short")) return 1u;
+  if (strstr(reason, "flip")) return 2u;
+  if (strstr(reason, "idle")) return 3u;
+  if (strstr(reason, "touch")) return 4u;
+  return 5u;
+}
+
+static uint8_t encodeWakeReason(const char *reason, bool fromUsbStandby) {
+  if (fromUsbStandby) return 2u;
+  if (!reason) return 0u;
+  if (strstr(reason, "short")) return 1u;
+  if (strstr(reason, "flip")) return 3u;
+  if (strstr(reason, "knock")) return 4u;
+  if (strstr(reason, "touch")) return 5u;
+  if (strstr(reason, "alarm")) return 6u;
+  return 1u;
+}
 static uint8_t lastVolCueStep = 255;
 static uint32_t lastVolCueMs = 0;
 static bool progressDirty;
@@ -128,6 +185,10 @@ static void audioBakerTask(void *) {
 }
 static uint16_t *polaroidGallery[PolaroidGalleryCap]{};
 static aquarium::PolaroidMeta polaroidMetas[PolaroidGalleryCap]{};
+static bool polaroidSlotLoaded[PolaroidGalleryCap]{};
+static uint8_t polaroidDiskIdx[PolaroidGalleryCap]{};
+static SemaphoreHandle_t polaroidMutex = nullptr;
+static volatile bool polaroidBgLoading = false;
 static uint8_t polaroidGalleryCount = 0;
 static uint8_t polaroidGalleryHead = 0;
 static uint16_t polaroidTotalShots = 0;
@@ -240,30 +301,31 @@ static bool wdtActive = false;
 static uint8_t imuConsecFails = 0;
 static bool guidePageDirty = false;
 static uint8_t savedGuidePage = 0;
-static uint16_t settingsNvsMask = 0;
+static uint32_t settingsNvsMask = 0;
 static uint32_t settingsDirtySinceMs = 0;
 static uint8_t prevUnlockedHidden = 0;
 static int8_t pendingDiscoverySpecies = -1;
 static uint32_t lastSleepImuMs = 0;
 static float smoothTiltX = 0.0f;
 static float smoothTiltY = 0.0f;
-static constexpr uint16_t SetBitBright    = 1u << 0;
-static constexpr uint16_t SetBitVolMute   = 1u << 1;
-static constexpr uint16_t SetBitQuiet     = 1u << 2;
-static constexpr uint16_t SetBitAmbPreset = 1u << 3;
-static constexpr uint16_t SetBitPureView  = 1u << 4;
-static constexpr uint16_t SetBitClockSty  = 1u << 5;
-static constexpr uint16_t SetBitGlassMist = 1u << 6;
-static constexpr uint16_t SetBitHydrate   = 1u << 7;
-static constexpr uint16_t SetBitAutoDim   = 1u << 8;
-static constexpr uint16_t SetBitAlarm     = 1u << 9;
-static constexpr uint16_t SetBitAutoDay   = 1u << 10;
-static constexpr uint16_t SetBitShowClock = 1u << 11;
-static constexpr uint16_t SetBitHrChime   = 1u << 12;
-static constexpr uint16_t SetBitAutoSleep = 1u << 13;
-static constexpr uint16_t SetBitTheme     = 1u << 14;
-static constexpr uint16_t SetBitAirMode   = 1u << 15;
-static inline void markSettingsNvsDirty(uint16_t bits, uint32_t nowMs) {
+static constexpr uint32_t SetBitBright    = 1u << 0;
+static constexpr uint32_t SetBitVolMute   = 1u << 1;
+static constexpr uint32_t SetBitQuiet     = 1u << 2;
+static constexpr uint32_t SetBitAmbPreset = 1u << 3;
+static constexpr uint32_t SetBitPureView  = 1u << 4;
+static constexpr uint32_t SetBitClockSty  = 1u << 5;
+static constexpr uint32_t SetBitGlassMist = 1u << 6;
+static constexpr uint32_t SetBitHydrate   = 1u << 7;
+static constexpr uint32_t SetBitAutoDim   = 1u << 8;
+static constexpr uint32_t SetBitAlarm     = 1u << 9;
+static constexpr uint32_t SetBitAutoDay   = 1u << 10;
+static constexpr uint32_t SetBitShowClock = 1u << 11;
+static constexpr uint32_t SetBitHrChime   = 1u << 12;
+static constexpr uint32_t SetBitAutoSleep = 1u << 13;
+static constexpr uint32_t SetBitTheme     = 1u << 14;
+static constexpr uint32_t SetBitAirMode   = 1u << 15;
+static constexpr uint32_t SetBitWxMode    = 1u << 16;
+static inline void markSettingsNvsDirty(uint32_t bits, uint32_t nowMs) {
   settingsNvsMask |= bits;
   settingsDirtySinceMs = nowMs;
 }
@@ -282,6 +344,10 @@ static uint32_t transferTotalUs;
 static float diagFps = 0.0f;
 static uint16_t diagRenderMs = 0;
 static uint16_t diagSpiMs = 0;
+static uint16_t diagStepTenths = 0;
+static uint16_t diagSeabedTenths = 0;
+static uint16_t diagFishTenths = 0;
+static bool silentDiagProf = false;
 static uint8_t fpsHistBuf[aquarium::HardwareDiagView::FpsHistCap]{};
 static uint8_t fpsHistCount = 0;
 static uint8_t fpsHistHead = 0;
@@ -298,17 +364,68 @@ static uint16_t workHistogram[101];
 
 static bool cpuSleepClocked = false;
 static void waitLcdIdle();
+static bool ensurePolaroidSlotLoaded(int physIdx) {
+  if (physIdx < 0 || physIdx >= PolaroidGalleryCap || !polaroidGallery[physIdx]) return false;
+  if (polaroidSlotLoaded[physIdx]) return true;
+  if (!polaroidStore.isReady() || !polaroidMetas[physIdx].valid) return false;
+  if (polaroidMutex && xSemaphoreTake(polaroidMutex, pdMS_TO_TICKS(1500)) == pdTRUE) {
+    if (!polaroidSlotLoaded[physIdx]) {
+      const bool ok = polaroidStore.loadSingleSlot(polaroidDiskIdx[physIdx], polaroidGallery[physIdx]);
+      if (ok) polaroidSlotLoaded[physIdx] = true;
+    }
+    xSemaphoreGive(polaroidMutex);
+  }
+  return polaroidSlotLoaded[physIdx];
+}
+static void ensureAllPolaroidsLoaded() {
+  for (int i = 0; i < PolaroidGalleryCap; ++i) {
+    if (polaroidMetas[i].valid && !polaroidSlotLoaded[i]) ensurePolaroidSlotLoaded(i);
+  }
+}
+static void polaroidLazyLoadTask(void *) {
+  // v43.3 Core 0 idle-priority background Polaroid pixel pre-loader:
+  // Keeps cold boot ~1s faster while silently hydrating all saved snapshots after Frame 1!
+  while (audioBakerRunning) vTaskDelay(pdMS_TO_TICKS(40));
+  vTaskDelay(pdMS_TO_TICKS(600));
+  for (int i = 0; i < PolaroidGalleryCap; ++i) {
+    if (!polaroidStore.isReady()) break;
+    if (polaroidMetas[i].valid && !polaroidSlotLoaded[i] && polaroidGallery[i]) {
+      if (polaroidMutex && xSemaphoreTake(polaroidMutex, pdMS_TO_TICKS(500)) == pdTRUE) {
+        if (polaroidMetas[i].valid && !polaroidSlotLoaded[i]) {
+          if (polaroidStore.loadSingleSlot(polaroidDiskIdx[i], polaroidGallery[i])) {
+            polaroidSlotLoaded[i] = true;
+          }
+        }
+        xSemaphoreGive(polaroidMutex);
+      }
+      vTaskDelay(pdMS_TO_TICKS(18));
+    }
+  }
+  polaroidBgLoading = false;
+  vTaskDelete(nullptr);
+}
 static void savePolaroidSnapshot(const uint16_t *src, bool persistFlash = true) {
   if (!src) return;
   const uint8_t physIdx = polaroidGalleryHead;
   uint16_t *dst = polaroidGallery[physIdx];
   if (!dst) return;
-  memcpy(dst, src, aquarium::W * aquarium::H * sizeof(uint16_t));
+  // If any not-yet-loaded slot still references disk file `physIdx`, hydrate before overwriting it!
+  if (persistFlash) {
+    for (int k = 0; k < PolaroidGalleryCap; ++k) {
+      if (k != int(physIdx) && polaroidMetas[k].valid && !polaroidSlotLoaded[k] && polaroidDiskIdx[k] == physIdx) {
+        ensurePolaroidSlotLoaded(k);
+      }
+    }
+  }
+  if (polaroidMutex) xSemaphoreTake(polaroidMutex, pdMS_TO_TICKS(1500));
+  aquarium::fastCopyFrame(dst, src, aquarium::W * aquarium::H * sizeof(uint16_t));
   polaroidMetas[physIdx].year = rtcDate.valid() ? rtcDate.year : 0;
   polaroidMetas[physIdx].month = rtcDate.valid() ? rtcDate.month : 0;
   polaroidMetas[physIdx].day = rtcDate.valid() ? rtcDate.day : 0;
   polaroidMetas[physIdx].shotNum = persistFlash ? ++polaroidTotalShots : polaroidTotalShots;
   polaroidMetas[physIdx].valid = 1;
+  polaroidSlotLoaded[physIdx] = true;
+  polaroidDiskIdx[physIdx] = physIdx;
   polaroidGalleryHead = uint8_t((polaroidGalleryHead + 1) % PolaroidGalleryCap);
   if (polaroidGalleryCount < PolaroidGalleryCap) ++polaroidGalleryCount;
   if (persistFlash && polaroidStore.isReady()) {
@@ -318,6 +435,7 @@ static void savePolaroidSnapshot(const uint16_t *src, bool persistFlash = true) 
     Serial.printf("aquarium polaroid saved slot=%u count=%u shot=#%u ffat=%d\n",
                   unsigned(physIdx), unsigned(polaroidGalleryCount), unsigned(polaroidTotalShots), ok ? 1 : 0);
   }
+  if (polaroidMutex) xSemaphoreGive(polaroidMutex);
 }
 static int polaroidPhysicalIndex(int newestSlot) {
   if (polaroidGalleryCount == 0 || newestSlot < 0 || newestSlot >= polaroidGalleryCount) return -1;
@@ -325,7 +443,9 @@ static int polaroidPhysicalIndex(int newestSlot) {
 }
 static const uint16_t *getPolaroidSlot(int slot) {
   const int idx = polaroidPhysicalIndex(slot);
-  return idx >= 0 ? polaroidGallery[idx] : nullptr;
+  if (idx < 0) return nullptr;
+  ensurePolaroidSlotLoaded(idx);
+  return polaroidGallery[idx];
 }
 static aquarium::PolaroidMeta getPolaroidMeta(int slot) {
   const int idx = polaroidPhysicalIndex(slot);
@@ -333,8 +453,10 @@ static aquarium::PolaroidMeta getPolaroidMeta(int slot) {
 }
 static void deletePolaroidSlot(uint8_t newestSlot) {
   if (polaroidGalleryCount == 0 || newestSlot >= polaroidGalleryCount) return;
+  ensureAllPolaroidsLoaded();
+  if (polaroidMutex) xSemaphoreTake(polaroidMutex, pdMS_TO_TICKS(1500));
   const int dropPhys = polaroidPhysicalIndex(int(newestSlot));
-  if (dropPhys < 0) return;
+  if (dropPhys < 0) { if (polaroidMutex) xSemaphoreGive(polaroidMutex); return; }
   // Compact remaining valid photos in chronological order (oldest -> newest)
   int keepPhys[PolaroidGalleryCap]{};
   int keepCnt = 0;
@@ -361,6 +483,8 @@ static void deletePolaroidSlot(uint8_t newestSlot) {
   for (int i = 0; i < PolaroidGalleryCap; ++i) {
     polaroidGallery[i] = newPtrs[i];
     polaroidMetas[i] = newMetas[i];
+    polaroidSlotLoaded[i] = (i < keepCnt);
+    polaroidDiskIdx[i] = uint8_t(i);
   }
   polaroidGalleryCount = uint8_t(keepCnt);
   polaroidGalleryHead = uint8_t(keepCnt % PolaroidGalleryCap);
@@ -369,6 +493,7 @@ static void deletePolaroidSlot(uint8_t newestSlot) {
     waitLcdIdle();
     polaroidStore.rewriteAll(polaroidGallery, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
   }
+  if (polaroidMutex) xSemaphoreGive(polaroidMutex);
   Serial.printf("aquarium polaroid deleted remaining=%u\n", unsigned(polaroidGalleryCount));
 }
 static uint32_t currentCpuMhz = 240u;
@@ -425,7 +550,7 @@ static uint32_t submitFrameAsync() {
       frame = presentFrame;
       presentFrame = tmp;
     } else {
-      memcpy(presentFrame, frame, aquarium::W * aquarium::H * sizeof(uint16_t));
+      aquarium::fastCopyFrame(presentFrame, frame, aquarium::W * aquarium::H * sizeof(uint16_t));
     }
     xSemaphoreGive(lcdStartSem);
     return micros() - t0;
@@ -476,6 +601,7 @@ static void reportRuntime(uint32_t nowMs) {
   diagFps = static_cast<float>(sampleFrames * 1000.0 / elapsed);
   diagRenderMs = static_cast<uint16_t>((sampleFrames ? renderTotalUs / sampleFrames : 0) / 1000u);
   diagSpiMs = static_cast<uint16_t>(lastLcdPushUs / 1000u);
+  if (!guide.overlayOpen()) silentDiagProf = true;
   Serial.printf(
       "aquarium uptime_ms=%lu frames=%lu fps=%.2f render_avg_us=%lu "
       "lcd_sync_us=%lu lcd_spi_us=%lu async=%d work_p95_ms%s%lu heap=%u psram_free=%u touch=%s taps=%lu rtc_min=%d date=%04u-%02u-%02u days=%u temp=%d weather=%u imu_samples=%lu shakes=%lu accel=%.2f,%.2f,%.2f tilt=%.2f,%.2f fish=%u babies=%u sheltered=%u grass=%u peeking=%u quiet=%d muted=%d vol=%u ambient=%d theme=%u air=%u alarm=%d pomo=%u wonder=%u brightness=%u vbat=%.2fV pct=%d usb=%d pmode=%u\n",
@@ -538,8 +664,8 @@ static void pollTouch() {
       Serial.printf("aquarium hide-and-seek started hidden=%u\n", unsigned(scene.hideSeekTotalCount()));
     }
     if (dragGesture.consumeCrabLongPress()) {
-      const uint8_t st = scene.cycleCrabHat();
-      Serial.printf("aquarium crab hat cycled style=%u\n", unsigned(st));
+      scene.cheerCrab();
+      Serial.println("aquarium crab cheered!");
     }
     aquarium::AquariumDragGesture::Target tapWhich{};
     aquarium::TouchPoint propTap{};
@@ -594,7 +720,8 @@ static void pollTouch() {
                                scene.pureView() == aquarium::PureViewMode::BigClock,
                                scene.ambientMode() == aquarium::AmbientMode::Jukebox,
                                scene.bigClockStyle() == aquarium::BigClockStyle::AnalogDial,
-                               scene.isNightlightMode(), curPageUnlocked, curCanHat);
+                               scene.isNightlightMode(), curPageUnlocked, curCanHat,
+                               scene.currentClockMinutes() < 0);
   // Zero-lag hardware tap release: when CST3530 INT pin is already HIGH (finger physically off glass) and the
   // controller reported 0 touches, verify once after 3ms instead of waiting 3 full render frames (105..300ms -> ~6ms)!
   if (!pressed && action == Action::None && guide.isHeld() && digitalRead(CST3530_INT_PIN) == HIGH) {
@@ -610,7 +737,8 @@ static void pollTouch() {
                                 scene.pureView() == aquarium::PureViewMode::BigClock,
                                 scene.ambientMode() == aquarium::AmbientMode::Jukebox,
                                 scene.bigClockStyle() == aquarium::BigClockStyle::AnalogDial,
-                                scene.isNightlightMode(), curPageUnlocked, curCanHat);
+                                scene.isNightlightMode(), curPageUnlocked, curCanHat,
+                                scene.currentClockMinutes() < 0);
         }
       }
     }
@@ -680,6 +808,12 @@ static void pollTouch() {
     Serial.printf("aquarium quiet=%d curtain=%d muted=%d manual_mute=%d day_bright=%u night_bright=%u\n",
                   scene.isQuiet(), scene.isCurtainActive(), scene.isMuted(), scene.isManualMuted(),
                   scene.dayBrightnessValue(), scene.nightBrightnessValue());
+  } else if (action == Action::CycleWeatherMode) {
+    scene.cycleWeatherOverride();
+    markSettingsNvsDirty(SetBitWxMode, nowMs);
+    Serial.printf("aquarium wx_mode=%u live_wx=%u\n",
+                  static_cast<unsigned>(scene.weatherOverride()),
+                  static_cast<unsigned>(scene.liveWeatherKind()));
   } else if (action == Action::ToggleMute) {
     scene.toggleMute();
     audio.setMuted(scene.isMuted());
@@ -1029,7 +1163,7 @@ static void pollTouch() {
 }
 
 static bool loadProgress() {
-  progressReady = progressStore.begin("aquarium", false);
+  if (!progressReady) progressReady = progressStore.begin("aquarium", false);
   if (progressReady) {
     const uint8_t savedDay = progressStore.getUChar("day_bright", 50);
     const uint8_t savedNight = progressStore.getUChar("night_bright", aquarium::NightDefaultBrightness);
@@ -1075,6 +1209,10 @@ static bool loadProgress() {
     const uint8_t savedWk = progressStore.getUChar("weather_k", 0);
     if (savedTemp != aquarium::Scene::InvalidTempC && savedTemp >= -60 && savedTemp <= 65 && savedWk <= 5) {
       scene.setLiveWeather(savedTemp, static_cast<aquarium::WeatherKind>(savedWk));
+    }
+    const uint8_t savedWxMode = progressStore.getUChar("wx_mode", 0);
+    if (savedWxMode < aquarium::WeatherOverrideCount) {
+      scene.setWeatherOverride(static_cast<aquarium::WeatherOverride>(savedWxMode), false);
     }
     const int8_t savedTMin = progressStore.getChar("t_min_c", aquarium::Scene::InvalidTempC);
     const int8_t savedTMax = progressStore.getChar("t_max_c", aquarium::Scene::InvalidTempC);
@@ -1236,7 +1374,7 @@ __attribute__((noinline))
 static void flushSettingsNvsIfDue(uint32_t nowMs, bool force) {
   if (!progressReady || settingsNvsMask == 0u) return;
   if (!force && (nowMs - settingsDirtySinceMs) < 1500UL) return;
-  const uint16_t m = settingsNvsMask;
+  const uint32_t m = settingsNvsMask;
   settingsNvsMask = 0u;
   if (m & SetBitBright) {
     progressStore.putUChar("day_bright", scene.dayBrightnessValue());
@@ -1266,6 +1404,7 @@ static void flushSettingsNvsIfDue(uint32_t nowMs, bool force) {
   if (m & SetBitAutoSleep) progressStore.putUChar("auto_sleep", scene.autoSleepMinutes());
   if (m & SetBitTheme) progressStore.putUChar("theme", static_cast<uint8_t>(scene.theme()));
   if (m & SetBitAirMode) progressStore.putUChar("air_m", scene.airStoneLevel());
+  if (m & SetBitWxMode) progressStore.putUChar("wx_mode", static_cast<uint8_t>(scene.weatherOverride()));
 }
 
 __attribute__((noinline))
@@ -1539,7 +1678,8 @@ static bool startBackgroundNetSync(uint32_t timeoutMs = 9500) {
   bgNetSyncDone = false;
   bgNetSyncRunning = true;
   lastNetSyncMs = millis();
-  if (xTaskCreatePinnedToCore(bgNetSyncTask, "aq_netsync", 7168, nullptr, 1, nullptr, 0) != pdPASS) {
+  // Priority 0 (tskIDLE_PRIORITY) on Core 0 so Wi-Fi scan/HTTP NEVER preempts priority-2 audio or LCD SPI!
+  if (xTaskCreatePinnedToCore(bgNetSyncTask, "aq_netsync", 7168, nullptr, tskIDLE_PRIORITY, nullptr, 0) != pdPASS) {
     bgNetSyncRunning = false;
     allocHotSramCaches();
     Serial.println("aquarium bg net sync: task create failed");
@@ -1758,6 +1898,8 @@ static void applyPhoneStudioRemoteCmd(const String &remoteCmd, int remoteId,
     scene.dropFairyTreat(112.0f, 44.0f);
     scene.dropFairyTreat(160.0f, 38.0f);
     scene.dropFairyTreat(208.0f, 46.0f);
+  } else if (remoteCmd == "sprinkle") {
+    scene.scatterFood(160.0f, 42.0f, 5);
   } else if (remoteCmd == "airstone") {
     scene.cycleAirStoneMode();
     if (progressReady) progressStore.putUChar("air_m", scene.airStoneLevel());
@@ -1802,6 +1944,8 @@ static void applyPhoneStudioRemoteCmd(const String &remoteCmd, int remoteId,
     }
   } else if (remoteCmd == "lotus") {
     scene.bloomLotusNow();
+  } else if (remoteCmd == "meteor") {
+    scene.spawnShootingStar();
   } else if (remoteCmd == "juke") {
     jukeTrackIdx = uint8_t(remoteId % 6);
     scene.setAmbientMode(aquarium::AmbientMode::Jukebox);
@@ -1843,7 +1987,7 @@ static void performPhoneStudio() {
   pendingPhoneStudio = false;
   restoreActiveCpuClock();
   flushSettingsNvsIfDue(millis(), true);
-  Serial.println("aquarium starting on-demand Phone Wireless Studio 6.0");
+  Serial.println("aquarium starting on-demand Phone Wireless Studio 6.7");
   while (audioBakerRunning) { feedWdt(); delay(10); }
   waitLcdIdle();
   audio.stop();
@@ -1854,8 +1998,10 @@ static void performPhoneStudio() {
     uint8_t bmpHdr[aquarium::BmpHeaderSize];
     uint8_t noteBits[aquarium::Scene::BottleNoteBytes];
     uint8_t nameBits[aquarium::Scene::FishNameBytes];
+    uint8_t otaHdr[aquarium::EspImageHeaderSize];
+    char otaMd5[34];
     char backupBuf[1024];
-    char statusJson[1240];
+    char statusJson[1536];
     char sceneryResp[96];
     char urlBuf[40];
     char hintBuf[48];
@@ -1948,6 +2094,8 @@ static void performPhoneStudio() {
   });
   server.on("/status", HTTP_GET, [&]() {
     const auto pwr = power.status();
+    const esp_partition_t *otaRunPart = esp_ota_get_running_partition();
+    const char *otaSlotLabel = (otaRunPart && otaRunPart->label[0]) ? otaRunPart->label : "app0";
     uint32_t weekFocus = 0;
     for (int d = 0; d < 7; ++d) weekFocus += scene.focusWeekDayMinutes(d);
     char *js = scratch->statusJson;
@@ -1955,9 +2103,12 @@ static void performPhoneStudio() {
     int pos = snprintf(js, jsCap,
              "{\"fw\":\"%s\",\"cpu\":%lu,\"eco\":%d,\"bright\":%u,\"vol\":%u,\"muted\":%d,\"amb\":%u,\"hasAlarm\":%d,\"hasGreet\":%d,"
              "\"notes\":%u,\"names\":%u,\"gallery\":%u,\"alarm\":\"%02u:%02u\",\"alarmOn\":%d,"
-             "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"days\":%u,\"meals\":%lu,"
+             "\"vbat\":%.2f,\"batPct\":%d,\"usb\":%d,\"temp\":%d,\"tMin\":%d,\"tMax\":%d,\"fps\":%.1f,\"rMs\":%u,\"heap\":%lu,\"psram\":%lu,"
+             "\"stMs\":%.1f,\"sbMs\":%.1f,\"fiMs\":%.1f,\"days\":%u,\"meals\":%lu,"
              "\"fsUsed\":%lu,\"fsTot\":%lu,\"hatched\":%u,\"blooms\":%u,\"bgmMask\":%u,\"favSp\":%u,\"weekFocus\":%lu,"
-             "\"pm\":%u,\"cm\":%u,\"cu\":%u,\"ar\":%d,\"uh\":%u,\"roster\":[",
+             "\"pm\":%u,\"cm\":%u,\"cu\":%u,\"ar\":%d,\"uh\":%u,"
+             "\"wx\":%u,\"eggOn\":%d,\"eggSp\":%u,\"eggNest\":%u,\"eggPct\":%u,\"babies\":%u,\"fry\":%u,"
+             "\"canRb\":%d,\"otaSlot\":\"%s\",\"roster\":[",
              aquarium::FirmwareVersion, static_cast<unsigned long>(currentCpuMhz), pwr.ecoMode ? 1 : 0,
              unsigned(scene.brightness()), unsigned(scene.volume()), scene.isMuted() ? 1 : 0,
              unsigned(scene.ambientMode()), audioStore.hasCustomAlarm() ? 1 : 0, audioStore.hasCustomGreet() ? 1 : 0,
@@ -1966,13 +2117,25 @@ static void performPhoneStudio() {
              unsigned(scene.alarmMinuteValue()), scene.isAlarmEnabled() ? 1 : 0,
              double(pwr.voltage), int(pwr.percent), pwr.usbPowered ? 1 : 0,
              int(scene.realTemperatureC()), int(scene.dailyTempMinC()), int(scene.dailyTempMaxC()), double(diagFps),
+             unsigned(diagRenderMs), static_cast<unsigned long>(ESP.getFreeHeap() / 1024u),
+             static_cast<unsigned long>(ESP.getFreePsram() / 1024u),
+             double(diagStepTenths) * 0.1, double(diagSeabedTenths) * 0.1, double(diagFishTenths) * 0.1,
              unsigned(scene.companionDays), (unsigned long)scene.meals,
              (unsigned long)audioStore.usedKb(), (unsigned long)audioStore.totalKb(),
              unsigned(scene.hatchedFryCount()), unsigned(scene.totalBloomsCount()),
              unsigned(audioStore.customBgmMask()), unsigned(scene.favoriteSpecies()),
              (unsigned long)weekFocus, unsigned(scene.propMask()), unsigned(scene.equippedCharms()),
              unsigned(scene.unlockedCharms), scene.dailySceneryRotateEnabled() ? 1 : 0,
-             unsigned(scene.unlockedHidden));
+             unsigned(scene.unlockedHidden),
+             static_cast<unsigned>(scene.weatherOverride()),
+             scene.eggClutchActive() ? 1 : 0,
+             unsigned(scene.eggClutchSpecies()),
+             static_cast<unsigned>(scene.eggClutchNestKind()),
+             unsigned(scene.eggIncubationProgress() * 100.0f + 0.5f),
+             unsigned(scene.activeBabies()),
+             unsigned(scene.activeHatchlings()),
+             Update.canRollBack() ? 1 : 0,
+             otaSlotLabel);
     if (pos < 0) pos = 0;
     else if (pos >= int(jsCap) - 3) pos = int(jsCap) - 3;
     for (unsigned i = 0; i < scene.fishCount() && pos < int(jsCap) - 3; ++i) {
@@ -2077,6 +2240,257 @@ static void performPhoneStudio() {
     jukeAlarmLoaded = false;
     server.send(200, "text/plain", "CLEARED");
   });
+  // v43.4 Phone Studio 6.7 Streaming A/B Wireless OTA (zero big RAM buffers, header-validated before flash erase!)
+  bool otaOk = false;
+  bool otaStarted = false;
+  bool otaFinalOk = false;
+  size_t otaExpectedSize = 0;
+  size_t otaBytes = 0;
+  size_t otaHdrLen = 0;
+  float otaLastFrac = 0.0f;
+  uint32_t otaLastLcdMs = 0;
+  int otaLastLcdPct = -1;
+  const char *otaErr = "BAD_HEADER";
+  uint32_t otaHoldOverlayUntilMs = 0;
+  uint32_t studioDeadlineMs = millis() + 180000UL;
+  server.on("/ota", HTTP_POST,
+    [&]() {
+      if (otaFinalOk) {
+        server.sendHeader("Connection", "close");
+        server.send(200, "text/plain", "OTA_OK");
+        server.client().flush();
+        Serial.printf("aquarium OTA success (%u B, md5=%s) -> rebooting!\n",
+                      unsigned(otaBytes), scratch->otaMd5[0] ? scratch->otaMd5 : "-");
+        Serial.flush();
+        for (int d = 0; d < 9; ++d) { feedWdt(); delay(50); }
+        ESP.restart();
+      } else {
+        if (Update.isRunning()) Update.abort();
+        otaStarted = false;
+        const char *reason = otaErr ? otaErr : "WRITE_ERR";
+        if (frame) {
+          aquarium::drawOtaProgressOverlay(frame, otaLastFrac, 3, reason);
+          LCD_DrawLandscape(frame);
+          otaHoldOverlayUntilMs = millis() + 2800UL;
+        }
+        server.sendHeader("Connection", "close");
+        server.send(400, "text/plain", reason);
+        Serial.printf("aquarium OTA failed reason=%s written=%u/%u\n",
+                      reason, unsigned(otaBytes), unsigned(otaExpectedSize));
+        otaErr = "BAD_HEADER";
+      }
+    },
+    [&]() {
+      HTTPUpload &up = server.upload();
+      if (up.status == UPLOAD_FILE_START) {
+        feedWdt();
+        studioDeadlineMs = millis() + 180000UL;
+        otaOk = false;
+        otaStarted = false;
+        otaFinalOk = false;
+        otaExpectedSize = 0;
+        otaBytes = 0;
+        otaHdrLen = 0;
+        otaLastFrac = 0.0f;
+        otaLastLcdMs = 0;
+        otaLastLcdPct = -1;
+        otaErr = "WRITE_ERR";
+        scratch->otaMd5[0] = '\0';
+        const auto pwr = power.status();
+        if (!pwr.usbPowered && pwr.batteryPresent && pwr.percent >= 0 && pwr.percent < 20) {
+          otaErr = "LOW_BAT";
+          Serial.printf("aquarium OTA rejected: LOW_BAT (%d%%)\n", int(pwr.percent));
+          return;
+        }
+        const String szStr = server.arg("size");
+        const long long parsedSz = szStr.length() > 0 ? atoll(szStr.c_str()) : 0LL;
+        if (parsedSz < static_cast<long long>(aquarium::OtaMinImageBytes) ||
+            parsedSz > static_cast<long long>(aquarium::OtaMaxImageBytes)) {
+          otaErr = "BAD_HEADER";
+          Serial.printf("aquarium OTA rejected: bad size=%lld\n", parsedSz);
+          return;
+        }
+        otaExpectedSize = static_cast<size_t>(parsedSz);
+        const String md5Str = server.arg("md5");
+        if (md5Str.length() > 0) {
+          if (!aquarium::isValidMd5Hex(md5Str.c_str())) {
+            otaErr = "MD5_FAIL";
+            Serial.println("aquarium OTA rejected: invalid md5 format");
+            return;
+          }
+          strncpy(scratch->otaMd5, md5Str.c_str(), 32);
+          scratch->otaMd5[32] = '\0';
+        }
+        while (audioBakerRunning || polaroidBgLoading) { feedWdt(); delay(10); }
+        waitLcdIdle();
+        if (Update.isRunning()) Update.abort();
+        otaOk = true;
+        if (frame) {
+          aquarium::drawOtaProgressOverlay(frame, 0.0f, 0, "CHECKING S3 HEADER...");
+          LCD_DrawLandscape(frame);
+        }
+        Serial.printf("aquarium OTA stream start size=%u md5=%s\n",
+                      unsigned(otaExpectedSize), scratch->otaMd5[0] ? scratch->otaMd5 : "-");
+      } else if (up.status == UPLOAD_FILE_WRITE) {
+        feedWdt();
+        if (!otaOk || up.currentSize == 0) return;
+        const uint8_t *chunk = up.buf;
+        size_t chunkLen = up.currentSize;
+        if (!otaStarted) {
+          // Validate full 24-byte ESP32-S3 header BEFORE Update.begin() so wrong files erase ZERO flash sectors!
+          const size_t need = aquarium::EspImageHeaderSize - otaHdrLen;
+          const size_t take = std::min(need, chunkLen);
+          memcpy(scratch->otaHdr + otaHdrLen, chunk, take);
+          otaHdrLen += take;
+          chunk += take;
+          chunkLen -= take;
+          if (otaHdrLen < aquarium::EspImageHeaderSize) return;
+          if (!aquarium::validateEsp32S3AppHeader(scratch->otaHdr, otaHdrLen, otaExpectedSize)) {
+            otaErr = "BAD_HEADER";
+            otaOk = false;
+            Serial.printf("aquarium OTA rejected: BAD_HEADER magic=0x%02x chip=%u\n",
+                          unsigned(scratch->otaHdr[0]),
+                          unsigned(uint16_t(scratch->otaHdr[12]) | (uint16_t(scratch->otaHdr[13]) << 8)));
+            return;
+          }
+          if (!Update.begin(otaExpectedSize, U_FLASH)) {
+            otaErr = "WRITE_ERR";
+            otaOk = false;
+            Serial.printf("aquarium OTA Update.begin failed: %s\n", Update.errorString());
+            return;
+          }
+          if (scratch->otaMd5[0] && !Update.setMD5(scratch->otaMd5)) {
+            Update.abort();
+            otaErr = "MD5_FAIL";
+            otaOk = false;
+            Serial.println("aquarium OTA Update.setMD5 failed");
+            return;
+          }
+          otaStarted = true;
+          if (Update.write(scratch->otaHdr, otaHdrLen) != otaHdrLen) {
+            Update.abort();
+            otaStarted = false;
+            otaErr = "WRITE_ERR";
+            otaOk = false;
+            Serial.printf("aquarium OTA header write err: %s\n", Update.errorString());
+            return;
+          }
+          otaBytes += otaHdrLen;
+        }
+        if (chunkLen > 0) {
+          if (otaBytes + chunkLen > otaExpectedSize) {
+            Update.abort();
+            otaStarted = false;
+            otaErr = "WRITE_ERR";
+            otaOk = false;
+            Serial.printf("aquarium OTA overflow %u > %u\n",
+                          unsigned(otaBytes + chunkLen), unsigned(otaExpectedSize));
+            return;
+          }
+          if (Update.write(const_cast<uint8_t *>(chunk), chunkLen) != chunkLen) {
+            Update.abort();
+            otaStarted = false;
+            otaErr = "WRITE_ERR";
+            otaOk = false;
+            Serial.printf("aquarium OTA write err at %u: %s\n",
+                          unsigned(otaBytes), Update.errorString());
+            return;
+          }
+          otaBytes += chunkLen;
+        }
+        const float frac = otaExpectedSize > 0 ? std::min(1.0f, float(otaBytes) / float(otaExpectedSize)) : 0.0f;
+        otaLastFrac = frac;
+        const uint32_t nowMs = millis();
+        const int pctNow = int(frac * 100.0f + 0.5f);
+        if (frame && (otaLastLcdMs == 0 || (nowMs - otaLastLcdMs >= 120UL) ||
+                      (pctNow - otaLastLcdPct >= 3 && nowMs - otaLastLcdMs >= 60UL))) {
+          otaLastLcdMs = nowMs;
+          otaLastLcdPct = pctNow;
+          char det[40];
+          snprintf(det, sizeof(det), "%u / %u KB",
+                   unsigned(otaBytes / 1024u), unsigned(otaExpectedSize / 1024u));
+          aquarium::drawOtaProgressOverlay(frame, frac, 0, det);
+          LCD_DrawLandscape(frame);
+        }
+      } else if (up.status == UPLOAD_FILE_END) {
+        feedWdt();
+        if (!otaOk || !otaStarted) {
+          if (otaOk && !otaStarted) {
+            otaErr = "BAD_HEADER";
+            otaOk = false;
+          }
+          if (Update.isRunning()) Update.abort();
+          otaStarted = false;
+          return;
+        }
+        if (frame) {
+          aquarium::drawOtaProgressOverlay(frame, 1.0f, 1, "VERIFYING MD5 & FLASH");
+          LCD_DrawLandscape(frame);
+        }
+        feedWdt();
+        if (Update.end(false)) {
+          otaStarted = false;
+          otaFinalOk = true;
+          flushAllStateNow();
+          if (progressReady) {
+            progressStore.putUChar("ota_pend", 1u);
+            progressStore.putUChar("ota_tries", 0u);
+          }
+          if (frame) {
+            aquarium::drawOtaProgressOverlay(frame, 1.0f, 2, "DONE - REBOOTING...");
+            LCD_DrawLandscape(frame);
+          }
+        } else {
+          const uint8_t errCode = Update.getError();
+          otaErr = (errCode == UPDATE_ERROR_MD5) ? "MD5_FAIL" : "WRITE_ERR";
+          Serial.printf("aquarium OTA Update.end failed err=%u (%s) written=%u/%u\n",
+                        unsigned(errCode), Update.errorString(),
+                        unsigned(otaBytes), unsigned(otaExpectedSize));
+          Update.abort();
+          otaStarted = false;
+          otaOk = false;
+        }
+      } else if (up.status == UPLOAD_FILE_ABORTED) {
+        if (Update.isRunning()) Update.abort();
+        otaStarted = false;
+        otaOk = false;
+        otaFinalOk = false;
+        otaErr = "WRITE_ERR";
+        Serial.printf("aquarium OTA upload aborted at %u/%u B\n",
+                      unsigned(otaBytes), unsigned(otaExpectedSize));
+        if (frame) {
+          aquarium::drawOtaProgressOverlay(frame, otaLastFrac, 3, "UPLOAD ABORTED");
+          LCD_DrawLandscape(frame);
+          otaHoldOverlayUntilMs = millis() + 2800UL;
+        }
+      }
+    });
+  server.on("/ota_rollback", HTTP_POST, [&]() {
+    if (Update.canRollBack()) {
+      flushAllStateNow();
+      if (progressReady) {
+        progressStore.putUChar("ota_pend", 0u);
+        progressStore.putUChar("ota_tries", 0u);
+      }
+      if (Update.rollBack()) {
+        if (frame) {
+          aquarium::drawOtaProgressOverlay(frame, 1.0f, 2, "ROLLING BACK...");
+          LCD_DrawLandscape(frame);
+        }
+        server.sendHeader("Connection", "close");
+        server.send(200, "text/plain", "ROLLBACK_OK");
+        server.client().flush();
+        Serial.println("aquarium OTA manual rollback -> rebooting!");
+        Serial.flush();
+        for (int d = 0; d < 8; ++d) { feedWdt(); delay(50); }
+        ESP.restart();
+      } else {
+        server.send(500, "text/plain", "ROLLBACK_ERR");
+      }
+    } else {
+      server.send(400, "text/plain", "NO_BACKUP");
+    }
+  });
   server.on("/controls", HTTP_POST, [&]() {
     if (server.hasArg("bright")) {
       const int b = std::max(6, std::min(100, int(server.arg("bright").toInt())));
@@ -2113,6 +2527,13 @@ static void performPhoneStudio() {
           progressStore.putUChar("amb_mode", uint8_t(a));
           progressStore.putUChar("eco_preset", static_cast<uint8_t>(scene.currentEcoPreset()));
         }
+      }
+    }
+    if (server.hasArg("wx")) {
+      const int w = server.arg("wx").toInt();
+      if (w >= 0 && w < int(aquarium::WeatherOverrideCount)) {
+        scene.setWeatherOverride(static_cast<aquarium::WeatherOverride>(w), false);
+        if (progressReady) progressStore.putUChar("wx_mode", uint8_t(w));
       }
     }
     audio.setMuted(scene.isMuted());
@@ -2341,14 +2762,18 @@ static void performPhoneStudio() {
                 urlBuf, usingAp, unsigned(polaroidGalleryCount));
 
   const uint32_t startMs = millis();
+  studioDeadlineMs = startMs + 180000UL;
   uint32_t lastDrawMs = 0;
   float anim = scene.time;
-  while (millis() - startMs < 180000UL) {
+  while (int32_t(millis() - studioDeadlineMs) < 0) {
     feedWdt();
     server.handleClient();
     const uint32_t now = millis();
     if (autoExitAtMs && int32_t(now - autoExitAtMs) >= 0) break;
-    if (frame && (lastDrawMs == 0 || now - lastDrawMs >= 85)) {
+    if (otaHoldOverlayUntilMs && int32_t(now - otaHoldOverlayUntilMs) >= 0) {
+      otaHoldOverlayUntilMs = 0;
+    }
+    if (frame && !otaHoldOverlayUntilMs && (lastDrawMs == 0 || now - lastDrawMs >= 85)) {
       lastDrawMs = now;
       anim += 0.085f;
       aquarium::drawPhoneStudioOverlay(frame, anim, urlBuf, hintBuf);
@@ -2363,6 +2788,7 @@ static void performPhoneStudio() {
     if (pev == aquarium::PowerEvent::ToggleScreen || pev == aquarium::PowerEvent::RequestShutdown) break;
     delay(8);
   }
+  if (Update.isRunning()) Update.abort();
   server.stop();
   delete serverPtr;
   free(scratch);
@@ -2579,6 +3005,12 @@ static void pollImuCalibration() {
   }
   if (command == 'B' || command == 'b') {
     profNextFrame = true;
+    return;
+  }
+  if (command == 'L' || command == 'l') {
+    if (hasPrevBootTrace) printBootTraceLine("prev_boot", prevBootTrace);
+    else Serial.println("aquarium prev_boot none");
+    printBootTraceLine("cur_boot", curBootTrace);
     return;
   }
   if (command == 'Q' || command == 'q') {
@@ -2870,6 +3302,7 @@ static void flushAllStateNow() {
   progressStore.putBool("hr_chime", scene.isHourlyChimeEnabled());
   progressStore.putUChar("auto_sleep", scene.autoSleepMinutes());
   progressStore.putUChar("theme", static_cast<uint8_t>(scene.theme()));
+  progressStore.putUChar("wx_mode", static_cast<uint8_t>(scene.weatherOverride()));
   progressStore.putUChar("eco_preset", static_cast<uint8_t>(scene.currentEcoPreset()));
   if (scene.lastFedDate() >= 20240101u) {
     if (progressStore.putUInt("last_fed_d", scene.lastFedDate()) == sizeof(uint32_t)) {
@@ -2922,11 +3355,13 @@ static void executeSafeShutdown(const char *reason, bool silent = false) {
       audio.play(aquarium::SoundEvent::Shutdown);
     }
     if (frame) {
+      const uint8_t sleepSp = aquarium::pickShutdownSpecies(&scene, esp_random() ^ millis());
+      Serial.printf("aquarium goodnight companion species=%u\n", unsigned(sleepSp));
       constexpr int AnimFrames = 48; // ~1.6s smooth goodnight animation
       for (int f = 0; f < AnimFrames; ++f) {
         feedWdt();
         const float prog = float(f) / float(AnimFrames - 1);
-        aquarium::drawShutdownAnimation(frame, prog, scene.time + f * 0.033f, &scene);
+        aquarium::drawShutdownAnimation(frame, prog, scene.time + f * 0.033f, &scene, int8_t(sleepSp));
         LCD_DrawLandscape(frame);
         const float bl = prog > 0.60f
             ? startBright * (1.0f - (prog - 0.60f) / 0.40f)
@@ -2960,28 +3395,53 @@ void setup() {
   // so releasing Key_BAT on pure battery power never drops VCC during startup.
   power.latchEarly();
   // Keep LCD backlight completely dark until ALL hardware & Frame 1 are ready (zero static freeze!).
+  digitalWrite(LCD_Backlight_PIN, LOW);
   pinMode(LCD_Backlight_PIN, OUTPUT);
   digitalWrite(LCD_Backlight_PIN, LOW);
   // Start touch controller hardware reset early so its 100ms LOW + 500ms HIGH recovery overlaps LCD_Init()!
   TOUCH2_BeginReset();
   Serial.begin(115200);
   power.begin();
+  // v43.4 A/B Safe-Boot Auto-Rollback Guard (runs BEFORE scene/LCD/FFat init so even early boot faults roll back!)
+  progressReady = progressStore.begin("aquarium", false);
+  if (progressReady && progressStore.getUChar("ota_pend", 0) == 1u) {
+    const uint8_t otaTries = progressStore.getUChar("ota_tries", 0);
+    if (otaTries >= 2u) {
+      Serial.printf("aquarium OTA auto-rollback triggered! (tries=%u)\n", unsigned(otaTries));
+      Serial.flush();
+      progressStore.putUChar("ota_pend", 0u);
+      progressStore.putUChar("ota_tries", 0u);
+      if (Update.canRollBack()) {
+        const bool rbOk = Update.rollBack();
+        Serial.printf("aquarium OTA rollBack=%d -> restarting\n", rbOk ? 1 : 0);
+        Serial.flush();
+        delay(80);
+        ESP.restart();
+      } else {
+        Serial.println("aquarium OTA rollback skipped: no bootable backup slot");
+      }
+    } else {
+      progressStore.putUChar("ota_tries", uint8_t(otaTries + 1u));
+      otaConfirmPending = true;
+      Serial.printf("aquarium OTA pending confirmation (attempt %u/2)\n", unsigned(otaTries + 1u));
+    }
+  }
   // Construct directly in global BSS storage via placement-new to avoid pinning a ~5.5 KB temporary Scene on setup()'s stack!
   new (&scene) aquarium::Scene(esp_random());
   const bool restored = loadProgress();
-  // Prefer fast zero-wait internal SRAM for the 153 KB framebuffer (avoids Flash/PSRAM cache thrash);
+  // Prefer 32-byte aligned fast zero-wait internal SRAM for the 153 KB framebuffer (unlocks full 128-bit PIE burst copy!);
   // fall back cleanly to OPI PSRAM if internal heap is fragmented.
-  frame = static_cast<uint16_t *>(heap_caps_malloc(
-      aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  frame = static_cast<uint16_t *>(heap_caps_aligned_alloc(
+      32, aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   if (!frame) {
-    frame = static_cast<uint16_t *>(heap_caps_malloc(
-        aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    frame = static_cast<uint16_t *>(heap_caps_aligned_alloc(
+        32, aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   }
-  bgCache = static_cast<uint16_t *>(heap_caps_malloc(
-      aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  bgCache = static_cast<uint16_t *>(heap_caps_aligned_alloc(
+      32, aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (bgCache) scene.setBackgroundCache(bgCache);
-  presentFrame = static_cast<uint16_t *>(heap_caps_malloc(
-      aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  presentFrame = static_cast<uint16_t *>(heap_caps_aligned_alloc(
+      32, aquarium::W * aquarium::H * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   frameZeroCopySwap = (frame != nullptr && presentFrame != nullptr && !esp_ptr_internal(frame));
   // Cache all fish & prop sprites in OPI PSRAM (active 6 species comfortably fit in ESP32-S3's 32KB L1 D-cache!),
   // reclaiming ~65 KB of internal SRAM for rock-solid Wi-Fi / WebServer / DMA headroom!
@@ -2996,17 +3456,23 @@ void setup() {
   if (propSpriteBuf) scene.setPropSpriteCache(propSpriteBuf, propPx);
   allocHotSramCaches();
 
-  // Release CST3530 reset HIGH now so its 500ms boot window overlaps completely with LCD_Init()'s ~510ms!
+  // Release CST3530 reset HIGH now so its 500ms boot window overlaps completely with LCD_Init()!
   TOUCH2_ReleaseReset();
+  // On pure-battery cold boot, give the 3V3 LDO & ST7789 charge-pump rails an extra 30ms to settle before SPI init.
+  if (power.bootedFromBatteryKey()) delay(30);
   LCD_Init();
+  const uint32_t lcdDoneMs = millis() - bootT0;
   // v19.0 Silky Crayon Cold-Boot Progress Bar: light gently right after LCD_Init so FFat/Album/Audio mount feels alive!
   const uint8_t bootBl = scene.isNightlightMode()
       ? 14u : std::min<uint8_t>(36u, std::max<uint8_t>(16u, scene.dayBrightnessValue()));
+  bool blInitOk = false;
+  uint32_t blDoneMs = 0;
   if (frame) {
-    aquarium::drawBootProgressScreen(frame, 0.35f, 0);
+    aquarium::drawBootProgressScreen(frame, 0.35f, 0, &scene);
     LCD_DrawLandscape(frame);
     LCD_Backlight = bootBl;
-    Backlight_Init();
+    blInitOk = Backlight_Init();
+    blDoneMs = millis() - bootT0;
     smoothBrightness = float(bootBl);
     appliedBrightness = bootBl;
     appliedDuty10 = aquarium::perceptualBacklightDuty10Bit(smoothBrightness);
@@ -3018,11 +3484,15 @@ void setup() {
   }
   const bool ffatOk = polaroidStore.begin();
   if (frame) {
-    aquarium::drawBootProgressScreen(frame, 0.62f, 1);
+    aquarium::drawBootProgressScreen(frame, 0.62f, 1, &scene);
     LCD_DrawLandscape(frame);
   }
   if (ffatOk) {
-    polaroidStore.loadAll(polaroidGallery, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
+    // v43.3 Instant cold boot: read only the 104B Polaroid metadata index (~5ms) now;
+    // actual 153KB snapshots stream silently on Core 0 idle priority AFTER Frame 1!
+    polaroidMutex = xSemaphoreCreateMutex();
+    polaroidStore.loadMetaIndex(polaroidMetas, polaroidDiskIdx, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
+    for (int i = 0; i < PolaroidGalleryCap; ++i) polaroidSlotLoaded[i] = false;
     jukePsramBuf = static_cast<uint8_t *>(heap_caps_malloc(aquarium::AudioFlashStore::MaxTrackBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     sfxPsramBuf = static_cast<uint8_t *>(heap_caps_malloc(aquarium::AudioFlashStore::MaxSfxBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (audioStore.begin()) {
@@ -3041,13 +3511,14 @@ void setup() {
     lcdDoneSem = xSemaphoreCreateBinary();
     if (lcdStartSem && lcdDoneSem) {
       xSemaphoreGive(lcdDoneSem);
-      if (xTaskCreatePinnedToCore(lcdDisplayTask, "lcd_spi", 4096, nullptr, 1, nullptr, 0) == pdPASS) {
+      // Priority 2 on Core 0: matches audio & stays strictly above idle-priority Wi-Fi sync & lazy album loader!
+      if (xTaskCreatePinnedToCore(lcdDisplayTask, "lcd_spi", 4096, nullptr, 2, nullptr, 0) == pdPASS) {
         lcdAsyncReady = true;
       }
     }
   }
   if (frame) {
-    aquarium::drawBootProgressScreen(frame, 0.90f, 2);
+    aquarium::drawBootProgressScreen(frame, 0.90f, 2, &scene);
     LCD_DrawLandscape(frame);
   }
   Wire.begin(11, 10, 400000); // 400 kHz Fast-Mode I2C for QMI8658C IMU & PCF85063A RTC (cuts per-frame IMU read 4x!)
@@ -3063,6 +3534,8 @@ void setup() {
   audio.setTheme(scene.theme());
   audio.setNightAmbience(scene.isQuiet() || scene.isLateNightAwake());
   audio.setRainLevel(scene.rainAudioLevel());
+  audio.setSnowLevel(scene.snowAudioLevel());
+  audio.setWindLevel(scene.windAudioLevel());
   audio.setWhalePresence(scene.whaleAudioPresence());
   audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
 
@@ -3076,17 +3549,60 @@ void setup() {
     bootFadeActive = true;
     bootFadeStartMs = millis();
   }
+  if (ffatOk && polaroidGalleryCount > 0 && polaroidMutex) {
+    polaroidBgLoading = true;
+    if (xTaskCreatePinnedToCore(polaroidLazyLoadTask, "aq_pload", 4096, nullptr, tskIDLE_PRIORITY, nullptr, 0) != pdPASS) {
+      polaroidBgLoading = false;
+    }
+  }
   Serial.printf("aquarium imu=%s axes=%d,%d audio=%s muted=%d vol=%u ambient=%d fish=%u vbat=%.2fV pct=%d usb=%d key_boot=%d\n",
                 imuReady ? "QMI8658C" : "unavailable", screenAxes.right, screenAxes.down,
                 audioReady ? "PCM5101" : "unavailable", scene.isMuted(), scene.volume(), scene.isAmbientSound(),
                 scene.fishCount(), pwr.voltage, int(pwr.percent), pwr.usbPowered ? 1 : 0, power.bootedFromBatteryKey() ? 1 : 0);
-  Serial.printf("aquarium boot setup_ms=%lu reset=%d psram=%u framebuffer=%s fcache=%d pcache=%d ffat=%d album=%u touch=%s rtc_min=%d progress=%s\n",
+  const esp_partition_t *bootPart = esp_ota_get_running_partition();
+  Serial.printf("aquarium boot fw=%s slot=%s setup_ms=%lu reset=%d psram=%u framebuffer=%s fcache=%d pcache=%d ffat=%d album=%u touch=%s rtc_min=%d progress=%s\n",
+                aquarium::FirmwareVersion,
+                (bootPart && bootPart->label[0]) ? bootPart->label : "app0",
                 (unsigned long)(millis() - bootT0), esp_reset_reason(), unsigned(ESP.getPsramSize()),
                 frame ? "ok" : "unavailable",
                 fishSpriteBuf != nullptr, propSpriteBuf != nullptr,
                 polaroidStore.isReady() ? 1 : 0, unsigned(polaroidGalleryCount),
                 touchReady ? "CST3530" : "unavailable", rtcMinutes,
                 restored ? "restored" : progressReady ? "default" : "unavailable");
+  // Persistent cold-boot black-box flight recorder: prints previous unplugged battery boot on next USB connect!
+  if (progressReady) {
+    BootTraceRecord loaded{};
+    if (progressStore.getBytesLength("boot_tr") == sizeof(loaded) &&
+        progressStore.getBytes("boot_tr", &loaded, sizeof(loaded)) == sizeof(loaded) &&
+        loaded.magic == BootTraceMagic) {
+      prevBootTrace = loaded;
+      hasPrevBootTrace = true;
+      printBootTraceLine("prev_boot", prevBootTrace);
+    }
+    curBootTrace = {};
+    curBootTrace.magic = BootTraceMagic;
+    curBootTrace.bootSeq = hasPrevBootTrace ? (prevBootTrace.bootSeq + 1u) : 1u;
+    curBootTrace.setupMs = millis() - bootT0;
+    curBootTrace.lcdDoneMs = lcdDoneMs;
+    curBootTrace.blDoneMs = blDoneMs;
+    curBootTrace.vbatMv = static_cast<uint16_t>(std::max(0.0f, std::min(65535.0f, pwr.voltage * 1000.0f + 0.5f)));
+    curBootTrace.resetReason = static_cast<uint8_t>(esp_reset_reason());
+    curBootTrace.flags = uint8_t(
+        (power.bootedFromBatteryKey() ? 1u : 0u) |
+        (pwr.usbPowered ? 2u : 0u) |
+        (blInitOk ? 4u : 0u) |
+        (frame ? 8u : 0u) |
+        (touchReady ? 16u : 0u) |
+        (imuReady ? 32u : 0u));
+    curBootTrace.bootBl = bootBl;
+    // Persist NVS boot trace ONLY on anomaly (or to clear a previous anomaly) to avoid routine Flash wear!
+    const bool curAnomaly = (!blInitOk || !frame || curBootTrace.setupMs > 5000UL || curBootTrace.lcdDoneMs > 2500UL);
+    const bool prevAnomaly = hasPrevBootTrace &&
+        (((prevBootTrace.flags & 12u) != 12u) || prevBootTrace.setupMs > 5000UL || prevBootTrace.lcdDoneMs > 2500UL);
+    if (curAnomaly || prevAnomaly) {
+      progressStore.putBytes("boot_tr", &curBootTrace, sizeof(curBootTrace));
+    }
+  }
   // v21.0 7x24 Hardware Task Watchdog (15s timeout on loopTask -> automatic recovery from any rare bus hang!)
   {
     const esp_task_wdt_config_t wdtCfg = {15000, 0, true};
@@ -3095,7 +3611,7 @@ void setup() {
     if (we == ESP_OK && esp_task_wdt_add(nullptr) == ESP_OK) wdtActive = true;
   }
   lastFrameUs = micros();
-  lastReportMs = lastActivityMs = millis();
+  bootReadyMs = lastReportMs = lastActivityMs = millis();
 }
 
 static void drawDiagnosticsOverlay(uint32_t nowMs, const aquarium::PowerStatus &pwr, bool lowBatEco);
@@ -3123,6 +3639,10 @@ static void enterScreenOffCleanly(const char *reason, bool byFlip, uint32_t nowM
   guide.cancel();
   dragGesture.cancel(scene);
   // Immediately flush any pending NVS progress & settings before sleeping so battery removal never loses changes!
+  if (curBootTrace.magic == BootTraceMagic && curBootTrace.offMs == 0u) {
+    curBootTrace.offMs = nowMs ? nowMs : 1u;
+    curBootTrace.offReasonCode = encodeScreenOffReason(reason);
+  }
   flushSettingsNvsIfDue(nowMs, true);
   saveProgressIfDue(nowMs, true);
   power.setMode(aquarium::PowerMode::ScreenOff);
@@ -3140,6 +3660,10 @@ static void enterScreenOffCleanly(const char *reason, bool byFlip, uint32_t nowM
 
 static void wakeScreenCleanly(const char *reason, bool fromUsbStandby, uint32_t nowMs) {
   Serial.printf("aquarium screen ON (%s)\n", reason);
+  if (curBootTrace.magic == BootTraceMagic && curBootTrace.wakeMs == 0u) {
+    curBootTrace.wakeMs = nowMs ? nowMs : 1u;
+    curBootTrace.wakeReasonCode = encodeWakeReason(reason, fromUsbStandby);
+  }
   flipSlept = false;
   criticalBatSinceMs = 0;
   touchWake.reset();
@@ -3492,6 +4016,8 @@ static void serviceActiveAudioAndBacklight(uint32_t nowMs, float dt, uint32_t au
   audio.setTheme(scene.theme());
   audio.setNightAmbience(scene.isQuiet() || scene.isLateNightAwake());
   audio.setRainLevel(scene.rainAudioLevel());
+  audio.setSnowLevel(scene.snowAudioLevel());
+  audio.setWindLevel(scene.windAudioLevel());
   audio.setWhalePresence(scene.whaleAudioPresence());
   audio.setAirStoneLevel(scene.propEnabled(aquarium::Scene::PropAirStone) ? scene.airStoneLevel() : 0);
   for (;;) {
@@ -3634,6 +4160,9 @@ static void drawDiagnosticsOverlay(uint32_t nowMs, const aquarium::PowerStatus &
   dv.tiltY = motion.tiltY();
   dv.touchOk = touchReady;
   dv.cpuMhz = static_cast<uint16_t>(currentCpuMhz ? currentCpuMhz : 240u);
+  dv.stepTenthsMs = diagStepTenths;
+  dv.seabedTenthsMs = diagSeabedTenths;
+  dv.fishTenthsMs = diagFishTenths;
   const char *activeSsid = scene.networkSsid();
   if (!activeSsid || !activeSsid[0]) activeSsid = wifiSsid[0] ? wifiSsid : wifiSsid2;
   strncpy(dv.wifiSsid, activeSsid ? activeSsid : "", sizeof(dv.wifiSsid) - 1);
@@ -3707,7 +4236,10 @@ void loop() {
   if (powerEvent == aquarium::PowerEvent::ToggleScreen) {
     lastActivityMs = nowMs;
     if (power.currentMode() == aquarium::PowerMode::Active) {
-      enterScreenOffCleanly("short press", false, nowMs, 300);
+      // Ignore accidental boot-tail release bounces within 700ms of cold startup completing.
+      if (nowMs - bootReadyMs >= 700UL) {
+        enterScreenOffCleanly("short press", false, nowMs, 300);
+      }
     } else if (power.currentMode() == aquarium::PowerMode::ScreenOff) {
       wakeScreenCleanly("short press", false, nowMs);
       return;
@@ -3791,7 +4323,8 @@ void loop() {
   flushSettingsNvsIfDue(nowMs);
   saveProgressIfDue(nowMs);
   const uint32_t renderStart = micros();
-  const bool doProf = profNextFrame;
+  const bool printProf = profNextFrame;
+  const bool doProf = printProf || silentDiagProf;
   const float dt = std::min(0.10f, elapsed / 1000000.0f);
   if (serviceActiveImuAndNetwork(nowMs, dt, lowBatEco)) return;
   const uint32_t tAfterImu = doProf ? micros() : 0u;
@@ -3853,12 +4386,16 @@ void loop() {
   }
   if (guide.diagnosticsOpened()) {
     drawDiagnosticsOverlay(nowMs, pwr, lowBatEco);
+    if (pwr.shutdownHold > 0.01f) aquarium::drawPowerHoldOverlay(frame, pwr.shutdownHold);
   } else if (guide.albumOpened()) {
     drawPolaroidAlbumOverlay();
+    if (pwr.shutdownHold > 0.01f) aquarium::drawPowerHoldOverlay(frame, pwr.shutdownHold);
   } else if (guide.opened()) {
     aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount, guide.guideGridOpened(), guide.sceneryTab(), guide.previewYaw(), guide.previewPitch(), guide.previewSpinning());
+    if (pwr.shutdownHold > 0.01f) aquarium::drawPowerHoldOverlay(frame, pwr.shutdownHold);
   } else if (guide.settingsOpened()) {
     aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac(), guide.touchShutdownHold());
+    if (pwr.shutdownHold > 0.01f) aquarium::drawPowerHoldOverlay(frame, pwr.shutdownHold);
   } else {
     const auto tp = guide.touchPosition();
     aquarium::drawAquarium(frame, scene, &pwr, guide.activePopup(), guide.pressedButton(),
@@ -3881,37 +4418,45 @@ void loop() {
   const uint32_t syncUs = submitFrameAsync();
   const uint32_t end = micros();
   if (doProf) {
-    profNextFrame = false;
+    if (printProf) profNextFrame = false;
+    silentDiagProf = false;
     profImuUs = tAfterImu - renderStart;
     profStepUs = tAfterStep - tAfterImu;
     profAudioUs = tAfterAudio - tAfterStep;
     profDrawUs = renderEnd - tAfterAudio;
     profSyncUs = syncUs;
-    const uint32_t sumStages = dp.bgCopyUs + dp.atmoUs + dp.causticMoonUs + dp.midPropsUs + dp.seabedPropsUs + dp.fishUs + dp.babyUs + dp.fgWorldUs;
-    const uint32_t hudUs = profDrawUs > sumStages ? (profDrawUs - sumStages) : 0u;
-    Serial.printf("aquarium prof imu=%lu step=%lu audio=%lu draw=%lu sync=%lu total=%lu zbuf_int=%d frame_int=%d hot_int=%d cpu=%u heap=%u\n",
-                  (unsigned long)profImuUs, (unsigned long)profStepUs, (unsigned long)profAudioUs,
-                  (unsigned long)profDrawUs, (unsigned long)profSyncUs, (unsigned long)(end - renderStart),
-                  fish3dZBufSram && esp_ptr_internal(fish3dZBufSram) ? 1 : 0,
-                  frame && esp_ptr_internal(frame) ? 1 : 0,
-                  hotPropSramBuf && esp_ptr_internal(hotPropSramBuf) ? 1 : 0,
-                  unsigned(getCpuFrequencyMhz()), unsigned(ESP.getFreeHeap()));
-    Serial.printf("aquarium stages bg=%lu(rebake=%u) atmo=%lu caust=%lu mid=%lu(v=%lu,k=%lu,l=%lu,c=%lu) seabed=%lu fish=%lu baby=%lu fg=%lu hud=%lu\n",
-                  (unsigned long)dp.bgCopyUs, unsigned(dp.bgRebaked), (unsigned long)dp.atmoUs,
-                  (unsigned long)dp.causticMoonUs, (unsigned long)dp.midPropsUs,
-                  (unsigned long)dp.subMidVeilUs, (unsigned long)dp.subMidKelpUs,
-                  (unsigned long)dp.subMidLmUs, (unsigned long)dp.subMidCaveUs,
-                  (unsigned long)dp.seabedPropsUs, (unsigned long)dp.fishUs, (unsigned long)dp.babyUs,
-                  (unsigned long)dp.fgWorldUs, (unsigned long)hudUs);
-    Serial.printf("aquarium subfish #%u zinit=%lu body=%lu face=%lu tail=%lu dfin=%lu pec=%lu\n",
-                  unsigned(dp.subFishSp), (unsigned long)dp.subZInitUs, (unsigned long)dp.subBodyUs,
-                  (unsigned long)dp.subFaceUs, (unsigned long)dp.subTailUs,
-                  (unsigned long)dp.subDfinUs, (unsigned long)dp.subPecUs);
-    Serial.print("aquarium fish_us");
-    for (uint8_t fi = 0; fi < dp.fishLogged; ++fi) {
-      Serial.printf(" #%u=%lu", unsigned(dp.fishSp[fi]), (unsigned long)dp.fishEachUs[fi]);
+    if (dp.fishUs > 0u) {
+      diagStepTenths = static_cast<uint16_t>(std::min<uint32_t>(999u, (profStepUs + 50u) / 100u));
+      diagSeabedTenths = static_cast<uint16_t>(std::min<uint32_t>(999u, (dp.seabedPropsUs + 50u) / 100u));
+      diagFishTenths = static_cast<uint16_t>(std::min<uint32_t>(999u, (dp.fishUs + 50u) / 100u));
     }
-    Serial.println();
+    if (printProf) {
+      const uint32_t sumStages = dp.bgCopyUs + dp.atmoUs + dp.causticMoonUs + dp.midPropsUs + dp.seabedPropsUs + dp.fishUs + dp.babyUs + dp.fgWorldUs;
+      const uint32_t hudUs = profDrawUs > sumStages ? (profDrawUs - sumStages) : 0u;
+      Serial.printf("aquarium prof imu=%lu step=%lu audio=%lu draw=%lu sync=%lu total=%lu zbuf_int=%d frame_int=%d hot_int=%d cpu=%u heap=%u\n",
+                    (unsigned long)profImuUs, (unsigned long)profStepUs, (unsigned long)profAudioUs,
+                    (unsigned long)profDrawUs, (unsigned long)profSyncUs, (unsigned long)(end - renderStart),
+                    fish3dZBufSram && esp_ptr_internal(fish3dZBufSram) ? 1 : 0,
+                    frame && esp_ptr_internal(frame) ? 1 : 0,
+                    hotPropSramBuf && esp_ptr_internal(hotPropSramBuf) ? 1 : 0,
+                    unsigned(getCpuFrequencyMhz()), unsigned(ESP.getFreeHeap()));
+      Serial.printf("aquarium stages bg=%lu(rebake=%u) atmo=%lu caust=%lu mid=%lu(v=%lu,k=%lu,l=%lu,c=%lu) seabed=%lu fish=%lu baby=%lu fg=%lu hud=%lu\n",
+                    (unsigned long)dp.bgCopyUs, unsigned(dp.bgRebaked), (unsigned long)dp.atmoUs,
+                    (unsigned long)dp.causticMoonUs, (unsigned long)dp.midPropsUs,
+                    (unsigned long)dp.subMidVeilUs, (unsigned long)dp.subMidKelpUs,
+                    (unsigned long)dp.subMidLmUs, (unsigned long)dp.subMidCaveUs,
+                    (unsigned long)dp.seabedPropsUs, (unsigned long)dp.fishUs, (unsigned long)dp.babyUs,
+                    (unsigned long)dp.fgWorldUs, (unsigned long)hudUs);
+      Serial.printf("aquarium subfish #%u zinit=%lu body=%lu face=%lu tail=%lu dfin=%lu pec=%lu\n",
+                    unsigned(dp.subFishSp), (unsigned long)dp.subZInitUs, (unsigned long)dp.subBodyUs,
+                    (unsigned long)dp.subFaceUs, (unsigned long)dp.subTailUs,
+                    (unsigned long)dp.subDfinUs, (unsigned long)dp.subPecUs);
+      Serial.print("aquarium fish_us");
+      for (uint8_t fi = 0; fi < dp.fishLogged; ++fi) {
+        Serial.printf(" #%u=%lu", unsigned(dp.fishSp[fi]), (unsigned long)dp.fishEachUs[fi]);
+      }
+      Serial.println();
+    }
   }
   // Catch mid-frame taps immediately right after pushing frame to LCD DMA!
   if (touchReady && (digitalRead(CST3530_INT_PIN) == LOW || guide.isHeld() || dragGesture.captured())) {
@@ -3924,6 +4469,14 @@ void loop() {
   ++workHistogram[workMs < 100 ? workMs : 100];
   ++totalFrames;
   ++sampleFrames;
+  if (otaConfirmPending && totalFrames >= 15u && (nowMs - bootReadyMs >= 5000UL)) {
+    if (progressReady) {
+      progressStore.putUChar("ota_pend", 0u);
+      progressStore.putUChar("ota_tries", 0u);
+    }
+    otaConfirmPending = false;
+    Serial.println("aquarium OTA confirmed healthy!");
+  }
   // Adaptive Eco-FPS pacing + v22.0 Pure-Battery Smart CPU Scaling (80 / 160 / 240 MHz)!
   const bool recentAct = (nowMs - lastActivityMs < 4500UL) || dragGesture.captured() || guide.previewSpinning() || uiFadeStep > 0;
   const bool netBusy = bgNetSyncRunning || pendingNetSync || pendingWifiPortal || pendingPhoneStudio;

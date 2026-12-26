@@ -700,17 +700,72 @@ unsigned Scene::activeBabies() const {
     return n;
 }
 
+BreedingStyle Scene::speciesBreedingStyle(uint8_t sp) {
+    return sp < TotalSpeciesCount ? kSpeciesBreedMeta[sp].style : BreedingStyle::None;
+}
+
+BabyFollowStyle Scene::speciesBabyFollowStyle(uint8_t sp) {
+    return sp < TotalSpeciesCount ? kSpeciesBreedMeta[sp].follow : BabyFollowStyle::None;
+}
+
+uint8_t Scene::speciesBreedingWeight(uint8_t sp) {
+    return sp < TotalSpeciesCount ? kSpeciesBreedMeta[sp].weight : 0u;
+}
+
+EggNestKind Scene::eggClutchNestKind() const {
+    if (!eggs.active) return EggNestKind::Grass;
+    switch (speciesBreedingStyle(eggs.species)) {
+        case BreedingStyle::BubbleNest:
+            return EggNestKind::BubbleNest;
+        case BreedingStyle::AnemoneOrCave:
+            return propEnabled(PropAnemone) ? EggNestKind::Anemone : EggNestKind::Cave;
+        case BreedingStyle::CaveEggs:
+            return EggNestKind::Cave;
+        default:
+            return EggNestKind::Grass;
+    }
+}
+
 void Scene::syncBabies() {
+    // Only biologically parenting/schooling species spawn 3-star companion babies
+    // (never already-baby Beluga/Sea Turtle or broadcast spawners!), prioritizing natural doting parents.
+    int chosen[MaxBabyFish];
+    int chosenCount = 0;
+    bool used[N]{};
+    for (int slot = 0; slot < MaxBabyFish; ++slot) {
+        int bestIdx = -1;
+        int bestScore = -1;
+        for (int i = 0; i < activeFishCount && i < N; ++i) {
+            if (used[i]) continue;
+            const auto &parent = fish[i];
+            if (affectionStars(parent.species) < 3) continue;
+            if (speciesBabyFollowStyle(parent.species) == BabyFollowStyle::None) continue;
+            // Slight sticky bonus if already assigned to an active baby slot so babies don't flicker!
+            bool alreadyActive = false;
+            for (const auto &eb : babies) {
+                if (eb.active && eb.parentIdx == uint8_t(i) && eb.species == parent.species) {
+                    alreadyActive = true;
+                    break;
+                }
+            }
+            const int sc = int(speciesBreedingWeight(parent.species)) * 2 + (alreadyActive ? 16 : 0);
+            if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+        }
+        if (bestIdx < 0) break;
+        used[bestIdx] = true;
+        chosen[chosenCount++] = bestIdx;
+    }
+
     int slot = 0;
-    for (int i = 0; i < activeFishCount && slot < MaxBabyFish; ++i) {
+    for (int c = 0; c < chosenCount && slot < MaxBabyFish; ++c) {
+        const int i = chosen[c];
         const auto &parent = fish[i];
-        if (affectionStars(parent.species) < 3) continue;
         auto &b = babies[slot];
         if (!b.active || b.species != parent.species || b.parentIdx != uint8_t(i)) {
             b.active = true;
             b.parentIdx = uint8_t(i);
             b.species = parent.species;
-            const float back = parent.vx >= 0 ? -18.0f : 18.0f;
+            const float back = parent.vx >= 0 ? -16.0f : 16.0f;
             b.x = clampf(parent.x + back, 20.0f, float(W - 20));
             b.y = clampf(parent.y + 5.0f, 38.0f, 190.0f);
             b.vx = parent.vx;
@@ -729,12 +784,13 @@ void Scene::stepBabies(float dt) {
         if (b.parentIdx >= activeFishCount) { b.active = false; continue; }
         const auto &parent = fish[b.parentIdx];
         if (parent.activity != FishActivity::Swim) continue;
+        const BabyFollowStyle fStyle = speciesBabyFollowStyle(b.species);
         const bool joinPet = time < parent.petBlissUntil && stirring;
         if (joinPet) {
             b.petJoinUntil = std::max(b.petJoinUntil, time + 1.2f);
             b.wandering = false;
         }
-        // Mischievous baby fish occasionally wanders off to peek at Crab or Pearl Clam until Mom/Dad herds it back!
+        // Mischievous baby fish occasionally wanders off to peek at Crab, Anemone, or Pearl Clam until Mom/Dad herds it back!
         if (b.wandering) {
             const float pdx = parent.x - b.x, pdy = parent.y - b.y;
             if (time >= b.wanderUntil || pdx * pdx + pdy * pdy < 26.0f * 26.0f) {
@@ -745,37 +801,85 @@ void Scene::stepBabies(float dt) {
                     ++socialMoments;
                 }
             }
-        } else if (!quiet && !stirring && time > 22.0f && (random() % 1100) == 0 && fabsf(parent.x - crabX) > 48.0f) {
+        } else if (!quiet && !stirring && time > 22.0f && fStyle != BabyFollowStyle::SideHug &&
+                   (random() % 1100) == 0 && fabsf(parent.x - crabX) > 48.0f) {
             b.wandering = true;
             b.wanderUntil = time + 5.0f;
-            const bool toCrab = (random() & 1) == 0;
-            b.wanderX = clampf(toCrab ? crabX : clamX, 34.0f, float(W - 34));
-            b.wanderY = 178.0f;
+            if (fStyle == BabyFollowStyle::AnemoneStay && propEnabled(PropAnemone)) {
+                b.wanderX = clampf(anemoneX, 30.0f, float(W - 30));
+                b.wanderY = clampf(anemoneY - 22.0f, 150.0f, 190.0f);
+            } else {
+                const bool toCrab = (random() & 1) == 0;
+                b.wanderX = clampf(toCrab ? crabX : clamX, 34.0f, float(W - 34));
+                b.wanderY = 178.0f;
+            }
             setFishMood(fish[b.parentIdx], FishMood::Surprised, 1.4f);
         }
         const float dir = parent.vx >= 0 ? 1.0f : -1.0f;
-        const float tx = b.wandering ? b.wanderX
+        float followTx = clampf(parent.x - dir * 19.0f, 20.0f, float(W - 20));
+        float followTy = clampf(parent.y + 5.0f + fastSin(time * 2.8f + b.phase) * 3.5f, 38.0f, 190.0f);
+        if (fStyle == BabyFollowStyle::SideHug) {
+            // Discus (#9) iconic flank-hugging parenting: baby snuggles closely right beside parent's side!
+            followTx = clampf(parent.x - dir * 5.0f + fastSin(time * 2.2f + b.phase) * 3.5f, 20.0f, float(W - 20));
+            followTy = clampf(parent.y + 3.5f + fastSin(time * 3.1f + b.phase) * 2.4f, 38.0f, 190.0f);
+        } else if (fStyle == BabyFollowStyle::SchoolMate) {
+            // Neon Tetra (#7) crisp parallel schooling wingmate formation!
+            followTx = clampf(parent.x - dir * 11.0f, 20.0f, float(W - 20));
+            followTy = clampf(parent.y - 6.0f + fastSin(time * 3.4f + b.phase) * 2.0f, 38.0f, 190.0f);
+        } else if (fStyle == BabyFollowStyle::AnemoneStay && propEnabled(PropAnemone) &&
+                   ((parent.x - anemoneX) * (parent.x - anemoneX) + (parent.y - (anemoneY - 22.0f)) * (parent.y - (anemoneY - 22.0f))) < 62.0f * 62.0f) {
+            // Clownfish (#3) baby playfully hovers right over the cozy pink Anemone whenever parent visits!
+            followTx = clampf(anemoneX + fastSin(time * 2.6f + b.phase) * 11.0f, 22.0f, float(W - 22));
+            followTy = clampf(anemoneY - 24.0f + fastCos(time * 3.0f + b.phase) * 4.5f, 146.0f, 192.0f);
+        }
+        // v43.3 Parent-Child Care Feeding Theater: baby eagerly darts for parent's shared golden crumb!
+        if (b.treatActive) {
+            b.treatAge += dt;
+            b.treatX = clampf(b.treatX + b.treatVx * dt, 20.0f, float(W - 20));
+            b.treatY = clampf(b.treatY + b.treatVy * dt, 36.0f, 194.0f);
+            b.treatVx *= std::max(0.0f, 1.0f - dt * 1.35f);
+            b.treatVy = clampf(b.treatVy + 4.5f * dt, -14.0f, 10.0f);
+            const float cdx = b.treatX - b.x, cdy = b.treatY - b.y;
+            if (cdx * cdx + cdy * cdy <= 11.5f * 11.5f) {
+                b.treatActive = false;
+                b.spinUntil = time + 1.05f;
+                b.happyUntil = time + 2.8f;
+                spawnHeart(clampf(b.x, 14.0f, float(W - 14)), std::max(34.0f, b.y - 10.0f));
+                spawnPopBurst(b.x, b.y - 2.0f, 0);
+                emitSoundAt(SoundEvent::BabyGiggle, b.x);
+                ++socialMoments;
+            } else if (b.treatAge >= 3.8f) {
+                b.treatActive = false;
+            }
+        }
+        const float tx = b.treatActive ? b.treatX
+            : b.wandering ? b.wanderX
             : (time < b.petJoinUntil && stirring)
             ? clampf(stirX + (b.x >= stirX ? 14.0f : -14.0f), 20.0f, float(W - 20))
-            : clampf(parent.x - dir * 19.0f, 20.0f, float(W - 20));
-        const float ty = b.wandering ? b.wanderY
+            : followTx;
+        const float ty = b.treatActive ? b.treatY
+            : b.wandering ? b.wanderY
             : (time < b.petJoinUntil && stirring)
-            ? clampf(stirY + 6.0f + sinf(time * 4.5f + b.phase) * 3.0f, 38.0f, 190.0f)
-            : clampf(parent.y + 5.0f + sinf(time * 2.8f + b.phase) * 3.5f, 38.0f, 190.0f);
-        const float desiredVx = clampf((tx - b.x) * 2.6f, -40.0f, 40.0f);
-        b.vx += (desiredVx - b.vx) * std::min(1.0f, dt * 4.5f);
+            ? clampf(stirY + 6.0f + fastSin(time * 4.5f + b.phase) * 3.0f, 38.0f, 190.0f)
+            : followTy;
+        const float chaseGain = b.treatActive ? 3.9f : (fStyle == BabyFollowStyle::SideHug ? 3.4f : 2.6f);
+        const float chaseCap = b.treatActive ? 54.0f : 42.0f;
+        const float desiredVx = clampf((tx - b.x) * chaseGain, -chaseCap, chaseCap);
+        b.vx += (desiredVx - b.vx) * std::min(1.0f, dt * (b.treatActive ? 6.2f : 4.5f));
         b.x = clampf(b.x + b.vx * dt, 18.0f, float(W - 18));
-        b.y = clampf(b.y + (ty - b.y) * std::min(1.0f, dt * 3.8f), 36.0f, 192.0f);
+        b.y = clampf(b.y + (ty - b.y) * std::min(1.0f, dt * (b.treatActive ? 5.6f : (fStyle == BabyFollowStyle::SideHug ? 4.8f : 3.8f))), 36.0f, 192.0f);
         b.phase += dt * (7.2f + fabsf(b.vx) * 0.14f);
-        const float bTargetDir = b.vx >= 0.0f ? 1.0f : -1.0f;
+        const float bTargetDir = (fStyle == BabyFollowStyle::SideHug && !b.wandering)
+            ? dir
+            : (b.vx >= 0.0f ? 1.0f : -1.0f);
         if (b.facing < bTargetDir) b.facing = std::min(bTargetDir, b.facing + dt * 13.0f);
         else if (b.facing > bTargetDir) b.facing = std::max(bTargetDir, b.facing - dt * 13.0f);
         // Cute baby fish occasionally does a goofy mini tail-chase spin!
         if (time < b.spinUntil) {
             const float pSpin = clampf((1.15f - (b.spinUntil - time)) / 1.15f, 0.0f, 1.0f);
             b.rollAngle = -(b.facing >= 0.0f ? 1.0f : -1.0f) * pSpin * 12.56637f;
-            b.x = clampf(b.x + cosf(pSpin * 12.56637f) * 28.0f * dt, 18.0f, float(W - 18));
-            b.y = clampf(b.y + sinf(pSpin * 12.56637f) * 22.0f * dt, 36.0f, 192.0f);
+            b.x = clampf(b.x + fastCos(pSpin * 12.56637f) * 28.0f * dt, 18.0f, float(W - 18));
+            b.y = clampf(b.y + fastSin(pSpin * 12.56637f) * 22.0f * dt, 36.0f, 192.0f);
         } else {
             b.rollAngle = 0.0f;
             if (!quiet && time > 12.0f && (random() % 780) == 0) {
@@ -1997,11 +2101,43 @@ void Scene::triggerDailyGreeting() {
 
 void Scene::setLiveWeather(int8_t tempC, WeatherKind kind) {
     realTempC = (tempC >= -60 && tempC <= 65) ? tempC : InvalidTempC;
-    liveWeather = kind;
+    syncedWeather = kind;
+    if (wxOverride == WeatherOverride::Auto) {
+        liveWeather = syncedWeather;
+    }
     // Mirror real outdoor rain gently when daytime & tank is idle!
-    if (kind == WeatherKind::Rain && !quiet && wonder.type == WonderType::None) {
+    if (liveWeather == WeatherKind::Rain && !quiet && wonder.type == WonderType::None) {
         spawnWonder(WonderType::RainRainbow);
     }
+}
+
+void Scene::setWeatherOverride(WeatherOverride mode, bool userTriggered) {
+    const uint8_t raw = static_cast<uint8_t>(mode);
+    wxOverride = raw < WeatherOverrideCount ? mode : WeatherOverride::Auto;
+    switch (wxOverride) {
+        case WeatherOverride::Auto:  liveWeather = syncedWeather; break;
+        case WeatherOverride::Clear: liveWeather = WeatherKind::Clear; break;
+        case WeatherOverride::Rain:  liveWeather = WeatherKind::Rain; break;
+        case WeatherOverride::Snow:  liveWeather = WeatherKind::Snow; break;
+        case WeatherOverride::Windy: liveWeather = WeatherKind::Windy; break;
+    }
+    if (liveWeather == WeatherKind::Rain) {
+        if (userTriggered && !quiet && wonder.type == WonderType::None) {
+            spawnWonder(WonderType::RainRainbow);
+        }
+    } else if (userTriggered && wonder.type == WonderType::RainRainbow) {
+        wonder.type = WonderType::None;
+        wonder.elapsed = 0.0f;
+        wonder.duration = 0.0f;
+    }
+    if (userTriggered) {
+        emitSound(SoundEvent::TapWater);
+    }
+}
+
+void Scene::cycleWeatherOverride() {
+    const uint8_t next = static_cast<uint8_t>((static_cast<uint8_t>(wxOverride) + 1u) % WeatherOverrideCount);
+    setWeatherOverride(static_cast<WeatherOverride>(next), true);
 }
 
 void Scene::showSyncBanner(SyncBanner b) {
@@ -2291,6 +2427,8 @@ void Scene::randomizeTank() {
 }
 
 bool Scene::snowActive() const {
+    if (wxOverride == WeatherOverride::Snow) return true;
+    if (wxOverride != WeatherOverride::Auto) return false;
     return liveWeather == WeatherKind::Snow ||
            (hasRealTemp() && realTempC <= 0) ||
            (calDate.valid() && calDate.month == 12);
@@ -3361,6 +3499,38 @@ bool Scene::interactFish(float x, float y) {
         return true;
     }
 
+    // v43.0 Devoted Nest-Guardian Protective Reaction: tapping a parent fish near its active egg/bubble nest
+    // makes it proudly flare & fan water over the clutch with a warm heart instead of darting away!
+    if (!doubleTap && eggs.active && eggs.parentFishIdx == selected) {
+        float ex = 0.0f, ey = 0.0f;
+        eggClusterPos(ex, ey);
+        const float nd = hypotf(f.x - ex, f.y - ey);
+        if (nd <= 76.0f) {
+            f.giggleUntil = std::max(f.giggleUntil, time + 1.15f);
+            f.glassPeekUntil = std::max(f.glassPeekUntil, time + 1.45f);
+            f.swimEffort = 0.88f;
+            f.reactionUntil = time + 1.55f;
+            f.scareUntil = 0.0f;
+            f.vx = clampf((ex - f.x) * 0.45f, -14.0f, 14.0f);
+            f.vy = clampf(((ey - 10.0f) - f.y) * 0.35f, -10.0f, 10.0f);
+            setFishMood(f, FishMood::Heart, 2.2f);
+            spawnHeart(selRx, std::max(28.0f, selRy - 14.0f));
+            for (int k = 0; k < 3; ++k) {
+                spawnTrailDot(ex + float(k - 1) * 5.0f, std::max(30.0f, ey - 3.0f),
+                              float(k - 1) * 4.0f, -15.0f - float(k) * 2.0f, 1);
+            }
+            eggs.jiggleUntil = std::max(eggs.jiggleUntil, time + 0.95f);
+            if (eggs.careCd <= 0.0f && eggs.progress < 0.94f) {
+                eggs.progress = std::min(0.94f, eggs.progress + 0.04f);
+                eggs.careCd = 3.0f;
+                ecoDirty = true;
+            }
+            addAffection(f.species, 4);
+            emitSoundAt(SoundEvent::GiggleBubbles, selRx);
+            return true;
+        }
+    }
+
     // Body-Zone Tactile Reactions: Head Pet / Belly Tickle / Tail Boop!
     if (zone == TouchZone::Head) {
         f.quirk = FishQuirk::HeadPet;
@@ -4007,6 +4177,14 @@ bool Scene::spawnWonder(WonderType type) {
 
 float Scene::liveRainAmbientLevel() const {
     return (liveWeather == WeatherKind::Rain) ? 0.56f : 0.0f;
+}
+
+float Scene::snowAudioLevel() const {
+    return (liveWeather == WeatherKind::Snow) ? 0.62f : 0.0f;
+}
+
+float Scene::windAudioLevel() const {
+    return (liveWeather == WeatherKind::Windy) ? 0.58f : 0.0f;
 }
 
 float Scene::rainAudioLevel() const {
@@ -5314,23 +5492,20 @@ void Scene::setCrabHat(uint8_t style) {
     }
 }
 
-uint8_t Scene::cycleCrabHat() {
-    if (!hasAny3StarSpecies()) {
-        // Not unlocked yet (needs any 3-star species, same as fish!) -> cute happy claw wave!
-        crabShyUntil = 0.0f;
-        crabWaveUntil = time + 1.6f;
-        crabHop = 0.72f;
-        emitSoundAt(SoundEvent::TapWater, crabX);
-        return crabHatStyle;
-    }
-    crabHatStyle = uint8_t((crabHatStyle + 1u) % HatStyleCount);
-    hatsDirty = true;
+void Scene::cheerCrab() {
+    crabSleeping = false;
+    crabWakeUntil = time + 12.0f;
     crabShyUntil = 0.0f;
     crabWaveUntil = time + 2.0f;
     crabHop = 0.90f;
     spawnPopBurst(crabX, crabY - 20.0f, 0);
     spawnHeart(crabX, crabY - 24.0f);
     emitSoundAt(SoundEvent::MusicNote4, crabX);
+}
+
+uint8_t Scene::cycleCrabHat() {
+    // Crabs & Hermit Crabs no longer wear hats; keep legacy hook as a cute happy claw-wave without mutating NVS.
+    cheerCrab();
     return crabHatStyle;
 }
 
@@ -5754,6 +5929,8 @@ void Scene::stirWater(float x, float y) {
         swipeMaxDevX = 0.0f;
         swipeMaxDevY = 0.0f;
         swipeFired = false;
+        surfaceSprinkleAccum = 0.0f;
+        surfaceSprinkleCount = 0;
         stirVx = stirVy = 0;
         stirAngleAccum = stirPathLen = 0.0f;
         stirHasAngle = false;
@@ -5772,6 +5949,31 @@ void Scene::stirWater(float x, float y) {
         stirEnergy = 1.0f;
         swipeMaxDevX = std::max(swipeMaxDevX, fabsf(x - swipeStartX));
         swipeMaxDevY = std::max(swipeMaxDevY, fabsf(y - swipeStartY));
+        // v43.0 Surface Drag-to-Sprinkle Fish Food ("撒一把鱼粮"): gentle drag along the upper water band
+        // (right beneath the top HUD bar, y=32..64 when flat or adapting below tilted waterline) scatters up to
+        // 4 varied slow-sinking pellets without blasting an ocean current wave!
+        const float surfLineY = waterSurfaceYAt(x);
+        const float sprMinY = std::max(28.0f, surfLineY + 2.0f);
+        const float sprMaxY = std::max(64.0f, surfLineY + 34.0f);
+        if (!quiet && !vortexActive() && surfaceSprinkleCount < 4u &&
+            y >= sprMinY && y <= sprMaxY && swipeStartY >= sprMinY && swipeStartY <= sprMaxY + 4.0f &&
+            fabsf(dx) >= 2.0f && fabsf(dy) <= 18.0f) {
+            surfaceSprinkleAccum += fabsf(dx);
+            if (surfaceSprinkleAccum >= 22.0f) {
+                surfaceSprinkleAccum -= 22.0f;
+                const float dropY = clampf(std::max(surfLineY + 4.0f, y), 30.0f, 68.0f);
+                const float drift = float(int(surfaceSprinkleCount) - 1) * 2.2f;
+                const float sinkSpd = 10.5f + float(surfaceSprinkleCount & 1u) * 2.6f;
+                if (addPellet(x, dropY, drift, sinkSpd)) {
+                    ++surfaceSprinkleCount;
+                    swipeFired = true; // Keep surface food-sprinkle calm (do not also blast an ocean current wave!)
+                    splash(x, dropY);
+                    completeDailyGoal(DailyFeed);
+                    emitSoundAt(SoundEvent::TapWater, x);
+                    spawnTrailDot(x, dropY, dx * 0.25f, -10.0f, 2);
+                }
+            }
+        }
         // v26.0 Wave-at-Glass Gesture: 2 brisk left<->right oscillations in mid-water beckons curious fish to the front glass!
         if (y >= 38.0f && y <= 190.0f && fabsf(dx) >= 3.0f && fabsf(dy) < 22.0f) {
             const float curDir = dx > 0.0f ? 1.0f : -1.0f;
@@ -5932,6 +6134,8 @@ void Scene::endStir() {
     stirHasAngle = false;
     waveFlips = 0;
     waveLastDir = 0.0f;
+    surfaceSprinkleAccum = 0.0f;
+    surfaceSprinkleCount = 0;
     lastTrailX = lastTrailY = -999;
 }
 
@@ -6110,8 +6314,19 @@ void Scene::setQuiet(bool enabled, bool immediate) {
         for (int i = 0; i < activeFishCount; ++i) {
             auto &f = fish[i];
             if (f.activity != FishActivity::Swim) continue;
-            f.nextRest = std::min(f.nextRest, time + .8f + i * .65f);
-            if (!immediate) {
+            if (immediate) {
+                f.nextRest = std::min(f.nextRest, time + .8f + i * .65f);
+            } else {
+                // v43.0 Organic Staggered Bedtime Waves:
+                // Wave 1 (1.0..3.2s): cozy den-lovers (Goldfish, Clownfish, Guppy, Puffers)
+                // Wave 2 (4.2..7.6s): graceful mid-water cruisers (Tang, Betta, Gourami, Neon, Angel, Discus, Lion, Box, Koi)
+                // Wave 3 (8.4..11.8s): serene night owls & drifters (Seahorse, Jelly, Axolotl, Octopus, Turtle, Beluga, Seadragon)
+                const uint8_t sp = f.species;
+                const bool wave1 = (sp == 0 || sp == 3 || sp == 5 || isPuffer(sp));
+                const bool wave3 = (sp == 10 || sp == 14 || sp == 15 || sp == 16 || sp == 17 || sp == 20 || sp == 21);
+                const float baseDelay = wave1 ? 1.0f : (wave3 ? 8.4f : 4.2f);
+                const float stagger = float(i % 4) * 0.72f;
+                f.nextRest = std::min(f.nextRest, time + baseDelay + stagger);
                 setFishMood(f, FishMood::Note, 1.8f + float(i) * 0.25f);
             }
         }
@@ -6775,6 +6990,32 @@ void Scene::plantTipPos(unsigned patch, float &outX, float &outY) const {
 }
 
 void Scene::eggClusterPos(float &outX, float &outY) const {
+    const EggNestKind nest = eggClutchNestKind();
+    if (nest == EggNestKind::BubbleNest) {
+        // Floating shimmering Bubble Nest tucked right beneath the calm water meniscus!
+        const float baseX = (eggs.patch == 0) ? 78.0f : 242.0f;
+        outX = clampf(baseX + clampf(slosh * 0.35f, -14.0f, 14.0f), 34.0f, float(W - 34));
+        outY = clampf(waterSurfaceYAt(outX) + 8.0f, 34.0f, 96.0f);
+        return;
+    }
+    if (nest == EggNestKind::Anemone) {
+        // Warm Clownfish coral-orange egg clutch nestled snugly beside the pink Anemone base!
+        outX = clampf(anemoneX + (eggs.patch == 0 ? 15.0f : -15.0f), 22.0f, float(W - 22));
+        outY = clampf(anemoneY - 8.0f, 146.0f, 214.0f);
+        return;
+    }
+    if (nest == EggNestKind::Cave) {
+        if (eggs.species == 16u) {
+            // Coral Octopus: translucent pearly grape-cluster hanging under the Stone Cave arch!
+            outX = clampf(float(caveX) - 2.0f, 24.0f, float(W - 24));
+            outY = clampf(float(caveY) + 3.0f, 128.0f, 208.0f);
+        } else {
+            // Puffers (or Clownfish cave fallback): cozy luminous clutch tucked beside Stone Cave doorway!
+            outX = clampf(float(caveX) - 20.0f, 24.0f, float(W - 24));
+            outY = clampf(float(caveY) + 12.0f, 136.0f, 212.0f);
+        }
+        return;
+    }
     const unsigned pIdx = eggs.patch < GrassPatchCount ? eggs.patch : 0u;
     const int root = Grass[pIdx].root + int(grassY[pIdx] - Grass[pIdx].restY);
     const float sway = tiltX * (pIdx ? 9.0f : 7.0f) + slosh * 0.14f + grassFishBrush[pIdx];
@@ -6920,31 +7161,127 @@ unsigned Scene::activeHatchlings() const {
     return n;
 }
 
+bool Scene::deliverLiveBirth(int parentIdx) {
+    if (parentIdx < 0 || parentIdx >= activeFishCount || activeHatchlings() >= MaxHatchlings) return false;
+    auto &pf = fish[parentIdx];
+    const BreedingStyle st = speciesBreedingStyle(pf.species);
+    if (st != BreedingStyle::Livebearer && st != BreedingStyle::PouchBirth) return false;
+
+    const float dir = pf.vx >= 0.0f ? 1.0f : -1.0f;
+    const float bx = clampf(pf.x + (st == BreedingStyle::PouchBirth ? dir * 6.0f : -dir * 7.0f), 24.0f, float(W - 24));
+    const float by = clampf(pf.y + (st == BreedingStyle::PouchBirth ? 5.0f : 3.0f), 44.0f, 188.0f);
+
+    // Guppy ("百万鱼") occasionally births cheerful twins when both hatchling slots are free!
+    v15Rng = v15Rng * 1664525u + 1013904223u;
+    const unsigned wantCount = (pf.species == 5u && activeHatchlings() == 0u && ((v15Rng >> 16) & 1u) == 0u) ? 2u : 1u;
+    unsigned spawned = 0u;
+    for (unsigned k = 0; k < wantCount; ++k) {
+        HatchlingFry *slot = nullptr;
+        for (auto &h : fry) {
+            if (!h.active) { slot = &h; break; }
+        }
+        if (!slot) break;
+        v15Rng = v15Rng * 1664525u + 1013904223u;
+        const float fDir = (k == 0u) ? dir : -dir;
+        *slot = {true, false, pf.species, int8_t(parentIdx),
+                 clampf(bx + float(k) * (-dir * 7.0f), 22.0f, float(W - 22)),
+                 clampf(by + float(k) * 5.0f, 44.0f, 188.0f),
+                 fDir * (14.0f + float(k) * 3.0f), -5.0f - float(k) * 2.0f,
+                 clampf(pf.z + 0.06f, 0.48f, 0.86f), fDir, float(k) * 1.6f, 0.0f, time + 1.05f, 0.0f};
+        ++spawned;
+    }
+    if (spawned == 0u) return false;
+
+    // Signature joyous birth animation: Dad Seahorse pouch-wiggle bubble pop / Mom Guppy warm sparkle burst!
+    pf.giggleUntil = std::max(pf.giggleUntil, time + 1.7f);
+    setFishMood(pf, FishMood::Heart, 3.5f);
+    spawnHeart(pf.x, std::max(30.0f, pf.y - 14.0f));
+    spawnBigBubble(bx, by - 4.0f, st == BreedingStyle::PouchBirth ? 5.6f : 4.8f, 1);
+    for (int k = 0; k < 6; ++k) {
+        const float ang = float(k) * 1.0472f;
+        spawnTrailDot(bx + cosf(ang) * 6.0f, by + sinf(ang) * 4.5f,
+                      cosf(ang) * 13.0f, -13.0f - float(k * 2), st == BreedingStyle::PouchBirth ? 1 : 2);
+    }
+    emitSoundAt(SoundEvent::EggHatch, bx);
+    for (int i = 0; i < activeFishCount; ++i) addAffection(fish[i].species, 4);
+    if (hatchedCount < 9999) hatchedCount = uint16_t(std::min<unsigned>(9999u, hatchedCount + spawned));
+    nextEggCheckIn = (pf.species == 5u) ? 260.0f : 360.0f;
+    ecoBannerKind = 10; // Species-accurate "new baby fish arrived!" (livebearer / dad pouch — no egg shell!)
+    ecoBannerUntil = time + 3.6f;
+    ecoDirty = true;
+    return true;
+}
+
 bool Scene::spawnEggClutch(int forcedPatch, int forcedParentIdx) {
     if (eggs.active || activeHatchlings() >= MaxHatchlings) return false;
+    const bool grassHealthy = (plantEco[0].growth >= 0.32f || plantEco[1].growth >= 0.32f);
     int parentIdx = forcedParentIdx;
     if (parentIdx < 0 || parentIdx >= activeFishCount) {
-        int bestScore = -1;
-        for (int i = 0; i < activeFishCount; ++i) {
-            const auto &f = fish[i];
-            if (f.activity != FishActivity::Swim) continue;
-            const uint8_t st = affectionStars(f.species);
-            if (forcedPatch < 0 && (st < 2 || f.hunger > 0.68f)) continue;
-            int sc = int(st) * 30 + int(affection[f.species]);
-            if (f.quirk == FishQuirk::BestieSwim) sc += 40;
-            if (sc > bestScore) { bestScore = sc; parentIdx = i; }
+        if (forcedPatch >= 0) {
+            // Explicit test/forced clutch spawn: prefer egg-laying species (or livebearer fallback), never BreedingStyle::None!
+            int bestScore = -1;
+            for (int i = 0; i < activeFishCount; ++i) {
+                const auto &f = fish[i];
+                if (f.activity != FishActivity::Swim) continue;
+                const BreedingStyle bs = speciesBreedingStyle(f.species);
+                if (bs == BreedingStyle::None) continue;
+                const bool isEggLayer = (bs != BreedingStyle::Livebearer && bs != BreedingStyle::PouchBirth);
+                int sc = int(speciesBreedingWeight(f.species)) + int(affectionStars(f.species)) * 25 + (isEggLayer ? 200 : 0);
+                if (sc > bestScore) { bestScore = sc; parentIdx = i; }
+            }
+        } else {
+            // Natural biological weighted selection: prolific & doting species breed frequently; non-breeders have weight 0!
+            int weights[N]{};
+            int totalW = 0;
+            for (int i = 0; i < activeFishCount && i < N; ++i) {
+                const auto &f = fish[i];
+                if (f.activity != FishActivity::Swim) continue;
+                const BreedingStyle bs = speciesBreedingStyle(f.species);
+                if (bs == BreedingStyle::None) continue;
+                if (bs == BreedingStyle::GrassEggs && !grassHealthy) continue;
+                const uint8_t st = affectionStars(f.species);
+                if (st < 2 || f.hunger > 0.68f) continue;
+                bool alreadyHasFry = false;
+                for (const auto &h : fry) {
+                    if (h.active && h.species == f.species) { alreadyHasFry = true; break; }
+                }
+                int w = int(speciesBreedingWeight(f.species)) + int(st) * 16 + (f.quirk == FishQuirk::BestieSwim ? 28 : 0);
+                if (alreadyHasFry) w = std::max(10, w - 45);
+                weights[i] = w;
+                totalW += w;
+            }
+            if (totalW > 0) {
+                v15Rng = v15Rng * 1664525u + 1013904223u;
+                int pick = int((v15Rng >> 8) % unsigned(totalW));
+                for (int i = 0; i < activeFishCount && i < N; ++i) {
+                    if (weights[i] <= 0) continue;
+                    if (pick < weights[i]) { parentIdx = i; break; }
+                    pick -= weights[i];
+                }
+            }
         }
-        if (parentIdx < 0 && forcedPatch >= 0 && activeFishCount > 0) parentIdx = 0;
     }
     if (parentIdx < 0 || parentIdx >= activeFishCount) return false;
 
+    const BreedingStyle pStyle = speciesBreedingStyle(fish[parentIdx].species);
+    if (pStyle == BreedingStyle::None) return false;
+    // Livebearer (Guppy) & PouchBirth (Seahorse / Ice Leafy Seadragon) skip grass eggs and birth fry directly!
+    if (pStyle == BreedingStyle::Livebearer || pStyle == BreedingStyle::PouchBirth) {
+        return deliverLiveBirth(parentIdx);
+    }
+
     int patch = forcedPatch;
     if (patch < 0 || patch >= GrassPatchCount) {
-        patch = (plantEco[1].growth > plantEco[0].growth) ? 1 : 0;
-        if (plantEco[patch].growth < 0.32f) {
-            const int alt = 1 - patch;
-            if (plantEco[alt].growth >= 0.32f) patch = alt;
-            else return false;
+        if (pStyle == BreedingStyle::GrassEggs) {
+            patch = (plantEco[1].growth > plantEco[0].growth) ? 1 : 0;
+            if (plantEco[patch].growth < 0.32f) {
+                const int alt = 1 - patch;
+                if (plantEco[alt].growth >= 0.32f) patch = alt;
+                else return false;
+            }
+        } else {
+            // BubbleNest (left/right calm corner) & Anemone (left/right side): choose nearest side to parent!
+            patch = (fish[parentIdx].x >= float(W) * 0.5f) ? 1 : 0;
         }
     }
     v15Rng = v15Rng * 1664525u + 1013904223u;
@@ -6963,10 +7300,20 @@ bool Scene::spawnEggClutch(int forcedPatch, int forcedParentIdx) {
     eggClusterPos(ex, ey);
     auto &pf = fish[parentIdx];
     pf.vx = clampf((ex - pf.x) * 0.8f, -26.0f, 26.0f);
+    if (pStyle == BreedingStyle::BubbleNest) {
+        // Betta / Pearl Gourami rises joyfully right beneath its shimmering surface bubble nest!
+        pf.vy = clampf(((ey + 14.0f) - pf.y) * 0.65f, -20.0f, 20.0f);
+        for (int k = 0; k < 4; ++k) {
+            spawnTrailDot(ex + float(k - 1) * 4.0f, ey + 5.0f, float(k - 1) * 3.0f, -12.0f, 1);
+        }
+    }
     setFishMood(pf, FishMood::Heart, 2.8f);
-    spawnHeart(ex, ey - 10.0f);
+    spawnHeart(ex, std::max(30.0f, ey - 10.0f));
     emitSoundAt(SoundEvent::EggLay, ex);
-    ecoBannerKind = 3;
+    const EggNestKind nk = eggClutchNestKind();
+    ecoBannerKind = (nk == EggNestKind::BubbleNest) ? 7u
+                  : (nk == EggNestKind::Anemone)    ? 8u
+                  : (nk == EggNestKind::Cave)       ? 9u : 3u;
     ecoBannerUntil = time + 3.4f;
     ecoDirty = true;
     return true;

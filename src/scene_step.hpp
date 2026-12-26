@@ -71,6 +71,7 @@ void Scene::rebaseTimeClock(float shift) {
         shiftUntil(b.petJoinUntil);
         shiftUntil(b.spinUntil);
         shiftUntil(b.wanderUntil);
+        shiftUntil(b.happyUntil);
         wrapPhase(b.phase);
     }
     shiftUntil(dropIn.moodUntil);
@@ -451,8 +452,7 @@ void Scene::step(float dt) {
                 const float targetX = clampf(iceFloeX, 34.0f, float(W - 34));
                 const float targetY = clampf(iceSurfY + 22.0f, 38.0f, 120.0f);
                 const float dx = targetX - bf.x, dy = targetY - bf.y;
-                const float dist = hypotf(dx, dy);
-                if (dist > 14.0f) {
+                if (dx * dx + dy * dy > 14.0f * 14.0f) {
                     const float pull = std::min(1.0f, dt * 4.5f);
                     bf.vx += (clampf(dx * 1.4f, -48.0f, 48.0f) - bf.vx) * pull;
                     bf.vy += (clampf(dy * 1.4f, -42.0f, 42.0f) - bf.vy) * pull;
@@ -888,13 +888,20 @@ void Scene::step(float dt) {
             if (f.activity != FishActivity::Swim || f.puffHold > 0.0f) continue;
             if (fabsf(f.x - airStoneX) < 15.0f && f.y > 46.0f && f.y < airStoneY - 6.0f) {
                 f.vy = clampf(f.vy - liftA * dt, -32.0f, 22.0f);
-                if (airStoneMode == 2 && !quiet && f.quirk == FishQuirk::None && tankTrickCooldown <= 0.0f &&
+                // Gentle mode (airStoneMode == 1): cheerful buoyant wiggle + sparkle note; Turbo mode (2): acrobatic bubble-surf!
+                if (airStoneMode == 1 && !quiet && f.mood == FishMood::None &&
+                    (nextAirRand() % 1000u) < static_cast<uint32_t>(dt * 22.0f + 0.5f)) {
+                    f.giggleUntil = std::max(f.giggleUntil, time + 0.85f);
+                    setFishMood(f, FishMood::Note, 1.5f);
+                    spawnTrailDot(f.x, f.y - 6.0f, 0.0f, -18.0f, 1);
+                } else if (airStoneMode == 2 && !quiet && f.quirk == FishQuirk::None && tankTrickCooldown <= 0.0f &&
                     (nextAirRand() % 1000u) < static_cast<uint32_t>(dt * 65.0f + 0.5f)) {
                     static constexpr FishQuirk airTricks[3] = {
                         FishQuirk::HorizontalTwirl, FishQuirk::DolphinArc, FishQuirk::LoopRoll
                     };
                     if (triggerFishTrick(airTricks[nextAirRand() % 3u], i)) {
                         tankTrickCooldown = 9.0f + float(nextAirRand() % 7u);
+                        setFishMood(f, FishMood::Note, 1.8f);
                         emitSoundAt(SoundEvent::FlipWhoosh, f.x);
                     }
                 }
@@ -1396,21 +1403,25 @@ void Scene::step(float dt) {
                 }
             }
         }
-        // (5) v29.7 Anemone Snuggle Nest Micro-Theater: fed clownfish or friendly small reef fish cuddles into swaying anemone!
+        // (5) v29.7/v43.0 Anemone Snuggle Nest Micro-Theater: Clownfish (#3) gets cozy priority & bouncy tentacles!
         anemoneSnuggleCooldown = std::max(0.0f, anemoneSnuggleCooldown - dt);
         if (propEnabled(PropAnemone) && !anemoneDragged && !quiet && !stirring && anemoneSnuggleCooldown <= 0.0f) {
             int pick = -1;
             for (int i = 0; i < activeFishCount; ++i) {
                 const auto &f = fish[i];
                 if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None || f.hunger >= 0.72f) continue;
-                if (fabsf(f.x - anemoneX) < 58.0f && f.y > 136.0f) {
-                    if (f.species == 3) { pick = i; break; } // Clownfish gets top symbiosis priority!
+                const float maxYOk = (f.species == 3u) ? 116.0f : 136.0f;
+                const float maxDxOk = (f.species == 3u) ? 68.0f : 58.0f;
+                if (fabsf(f.x - anemoneX) < maxDxOk && f.y > maxYOk) {
+                    if (f.species == 3u) { pick = i; break; } // Clownfish gets top symbiosis priority!
                     if (pick < 0) pick = i;
                 }
             }
             if (pick >= 0 && triggerFishTrick(FishQuirk::AnemoneSnuggle, pick)) {
                 v13Rng = v13Rng * 1664525u + 1013904223u;
-                anemoneSnuggleCooldown = 30.0f + float((v13Rng >> 16) % 12u);
+                anemoneBounce = std::max(anemoneBounce, 0.72f);
+                anemoneFishBrushVel += (fish[pick].vx >= 0.0f ? 14.0f : -14.0f);
+                anemoneSnuggleCooldown = (fish[pick].species == 3u ? 18.0f : 30.0f) + float((v13Rng >> 16) % 10u);
             }
         }
         // (6) v29.7 Spontaneous Giant Pearl Clam Musical Bubble Vignette: clam yawns & floats a shimmering note bubble!
@@ -1853,6 +1864,26 @@ void Scene::step(float dt) {
         } else {
             const float spd = (time < hermit.danceUntil) ? 0.0f : (quiet ? 3.2f : 6.8f);
             hermit.x += hermit.vx * (spd / 7.2f) * dt;
+            // v43.0 Seabed Critter Friendships: Hermit Crab curiously greets Floor Snail or taps Treasure Chest!
+            hermitFriendCd = std::max(0.0f, hermitFriendCd - dt);
+            if (!quiet && hermitFriendCd <= 0.0f && time >= hermit.danceUntil && time >= hermit.hideUntil) {
+                if (propEnabled(PropSnail) && snail.surface == 1 && time >= snail.tuckedUntil &&
+                    fabsf(hermit.x - snail.x) <= 24.0f) {
+                    hermitFriendCd = 28.0f;
+                    hermit.danceUntil = time + 1.5f;
+                    snailFishMeetUntil = std::max(snailFishMeetUntil, time + 2.0f);
+                    const float mx = (hermit.x + snail.x) * 0.5f;
+                    spawnHeart(mx, hermit.y - 16.0f);
+                    emitSoundAt(SoundEvent::MusicNote1, mx);
+                } else if (propEnabled(PropChest) && !chestDragged && fabsf(hermit.x - chestX) <= 30.0f) {
+                    hermitFriendCd = 34.0f;
+                    hermit.inspectUntil = time + 1.4f;
+                    hermit.danceUntil = time + 1.8f;
+                    spawnTrailDot(chestX, chestY - 14.0f, 0.0f, -15.0f, 2);
+                    spawnTrailDot(chestX + 4.0f, chestY - 12.0f, 4.0f, -13.0f, 2);
+                    emitSoundAt(SoundEvent::MusicNote3, chestX);
+                }
+            }
             // v36.0 Gentle anti-overlap spacing vs Sand Crab (keeps <=26px greeting active without body walk-through!)
             if (propEnabled(PropCrab) && !crabDragged && !crabSettling && !crabSleeping) {
                 const float sepDx = hermit.x - crabX;
@@ -2130,7 +2161,7 @@ void Scene::step(float dt) {
         float targetLook = fastSin(ambientTime * 0.42f + ei * 2.15f) >= 0.0f ? 0.85f : -0.85f;
         if (time >= e.hideUntil && e.retract > 0.10f) {
             targetLook = fastSin(time * 5.2f + ei * 1.4f);
-        } else if (stirring && hypotf(stirX - e.x, stirY - e.y) < 135.0f) {
+        } else if (stirring && ((stirX - e.x) * (stirX - e.x) + (stirY - e.y) * (stirY - e.y)) < 135.0f * 135.0f) {
             targetLook = clampf((stirX - e.x) / 34.0f, -1.0f, 1.0f);
         } else {
             float bestD2 = 105.0f * 105.0f;
@@ -2594,7 +2625,10 @@ void Scene::step(float dt) {
                         if (fish[i].mood == FishMood::None) setFishMood(fish[i], FishMood::Heart, 1.4f);
                     }
                 }
-                const float distance = dx * dx + dy * dy - f.hunger * 2200 + politePenalty + sharePenalty;
+                // v43.1 Bottom-forager personality: Sakura Axolotl (#15) & Goldfish (#0) politely vacuum settled bottom crumbs!
+                const float bottomBonus = (pellet.settledAt >= 0.0f)
+                    ? (f.species == 15 ? -6500.0f : (f.species == 0 ? -3600.0f : 0.0f)) : 0.0f;
+                const float distance = dx * dx + dy * dy - f.hunger * 2200 + politePenalty + sharePenalty + bottomBonus;
                 if (distance < best) { best = distance; pellet.owner = i; }
             }
             if (pellet.owner >= 0) targets[pellet.owner] = &pellet;
@@ -2641,6 +2675,13 @@ void Scene::step(float dt) {
     for (int i = 0; i < activeFishCount; ++i) reserved += inCave(fish[i].activity);
     int feedAnticipateCount = 0;
     const bool fullMoonNow = quiet && ((currentHoliday() == HolidayKind::MidAutumn) || isFullMoonPhase(currentLunarPhase()));
+    const bool lowBatDrowsy = isLowBatteryDrowsy();
+    const bool anyGlobalSpecial = breathingActive() || laserActive() || time < photoRallyUntil ||
+                                  time < snowglobeUntil || time < deskKnockUntil ||
+                                  (wonder.type == WonderType::Whale && wonder.x > -135.0f && wonder.x < W + 135.0f) ||
+                                  (wonder.type == WonderType::RainRainbow && wonder.stage == 0) ||
+                                  lantern.active || time < clamOpenUntil || hydratePrompt ||
+                                  (begAttentionIdx >= 0 && time < begAttentionUntil) || glassMistActive();
     for (int i = 0; i < activeFishCount; ++i) {
         auto &f = fish[i];
         // Smooth edge slide-in animation (visibly glides from off-screen while keeping logical x in [18, 302]!).
@@ -2725,12 +2766,14 @@ void Scene::step(float dt) {
         if (((quiet && !prefersVisibleNightNap(f.species)) || wantDayPeek) && f.activity == FishActivity::Swim &&
             time >= f.nextRest && !foodAvailable) {
             int bestPatch = -1, bestSlot = 0;
-            const float caveDistance = hypotf(f.x - caveX, f.y - caveY);
+            const float cdx = f.x - float(caveX), cdy = f.y - float(caveY);
+            const float caveDistance = sqrtf(cdx * cdx + cdy * cdy);
             float closest = (!wantDayPeek && !caveDragged && !caveSettling && reserved < CaveCapacity)
                           ? caveDistance : 1000;
             for (int patch = 0; patch < GrassCount; ++patch) {
                 if (draggedGrass == patch || grassSettling[patch]) continue;
-                const float distance = hypotf(f.x - grassX[patch], f.y - grassY[patch])
+                const float gdx = f.x - float(grassX[patch]), gdy = f.y - grassY[patch];
+                const float distance = sqrtf(gdx * gdx + gdy * gdy)
                     + fabsf(species[f.species].preferredDepth - grassY[patch]) * .30f;
                 for (int slot = 0; slot < Grass[patch].nightSlots; ++slot) {
                     if (grassOccupied[patch][slot] || distance >= closest) continue;
@@ -2810,7 +2853,7 @@ void Scene::step(float dt) {
                 const bool entering = f.activity == FishActivity::EnterCave;
                 const float dx = (entering ? caveX : caveExitX) - f.x;
                 const float dy = (entering ? caveY : caveExitY - (i % 3) * 7) - f.y;
-                const float length = hypotf(dx, dy);
+                const float length = sqrtf(dx * dx + dy * dy);
                 const float distance = (f.hiding ? 67 : 42) * dt;
                 f.phase += 6 * dt;
                 if (length <= distance) {
@@ -2902,6 +2945,16 @@ void Scene::step(float dt) {
                      * (1 - .38f * f.puff);
         if (time < f.fullUntil) cruise *= 0.68f; // Happy stuffed food-coma leisurely glide!
         if (time < f.chewUntil && !target) cruise *= 0.66f; // Briefly slow to savor each yummy bite!
+        if (lowBatDrowsy) {
+            // v43.2 Gentle low-battery escort (<=12% pure battery): slow serene cruise + occasional sleepy yawn!
+            cruise *= 0.80f;
+            if (!quiet && f.quirk == FishQuirk::None && !target && disturbance <= 0.05f && (random() % 520) == 0) {
+                f.quirk = FishQuirk::YawnStretch;
+                f.quirkUntil = time + 1.45f;
+                f.quirkMidFired = false;
+                spawnTrailDot(f.x + (f.facing >= 0.0f ? 9.0f : -9.0f), f.y - 5.0f, 0.0f, -14.0f, 1);
+            }
+        }
         if (snowActive() && (f.species == 20 || f.species == 21)) cruise *= 1.12f; // Winter lovers thrive in snow/frost!
         // 5 Species-Authentic Biological Gaits (Burst-and-Coast, Jet-Pulse, Flipper-Stroke, Hover-Brake, S-Wave)!
         float bioCruise = cruise;
@@ -2934,11 +2987,13 @@ void Scene::step(float dt) {
             targetY += (-20.0f * ok.verticalLift);
             gaitEffortBoost = 0.44f * ok.powerSurge;
         } else if (f.species == 20) {
-            // Smiling Beluga: graceful dolphin sinusoidal arc + tail fluke surge!
-            const float surge = std::max(0.0f, fastSin(f.phase * 0.55f));
-            bioCruise = cruise * (0.76f + 0.42f * surge);
-            targetY += fastSin(f.phase * 0.55f) * 14.0f;
-            gaitEffortBoost = 0.22f * surge;
+            // Smiling Baby Beluga: phase-locked serene cetacean downstroke -> poised lift -> long calm glide!
+            const BelugaSwimKinematics bk = computeBelugaSwimKinematics(
+                f.phase, (time < f.reactionUntil ? 1.0f : 0.0f), f.napPose);
+            bioCruise = cruise * (0.68f + 0.44f * bk.powerSurge);
+            targetY += (-5.5f * bk.verticalLift);
+            gaitEffortBoost = 0.16f * bk.powerSurge;
+            gaitPitchBias = bk.pitchBias;
         } else if (f.species == 21) {
             // Ice Leafy Seadragon: serene kelp-drift hover-glide!
             const float driftWave = 0.5f + 0.5f * fastSin(f.phase * 0.48f);
@@ -3020,13 +3075,28 @@ void Scene::step(float dt) {
             const float mouthOffX = (profile.mouthU - 0.5f) * visW * faceDir;
             const float mouthOffY = (profile.mouthV - 0.5f) * float(spr.displayHeight);
             const float dx = target->x - f.x, dy = target->y - f.y;
-            const float mdx = target->x - (f.x + mouthOffX);
-            const float mdy = target->y - (f.y + mouthOffY);
-            const float mdist = hypotf(mdx, mdy);
+            float mdx = target->x - (f.x + mouthOffX);
+            float mdy = target->y - (f.y + mouthOffY);
+            float mdist2 = mdx * mdx + mdy * mdy;
+            const float mdist = (mdist2 < 38.0f * 38.0f) ? sqrtf(mdist2) : 99.0f;
             // Goldfish is the most enthusiastic foodie in the tank!
             const float foodCap = f.species == 0 ? 50.0f : 42.0f;
             desired = clampf(dx * (f.species == 0 ? 3.5f : 3.0f), -foodCap, foodCap);
             targetY = target->y - mouthOffY * 0.65f;
+            // v43.1 Seahorse (#10) & Ice Leafy Seadragon (#21) signature snout suction micro-vortex slurp!
+            if ((f.species == 10 || f.species == 21) && mdist < 38.0f && mdist > 2.0f && fabsf(f.facing) > 0.30f) {
+                const float invMd = 1.0f / mdist;
+                const float pullRate = 18.0f + (1.0f - mdist * (1.0f / 38.0f)) * 56.0f;
+                target->x = clampf(target->x - mdx * invMd * pullRate * dt, 16.0f, float(W - 16));
+                target->y = clampf(target->y - mdy * invMd * pullRate * dt, 26.0f, 226.0f);
+                mdx = target->x - (f.x + mouthOffX);
+                mdy = target->y - (f.y + mouthOffY);
+                mdist2 = mdx * mdx + mdy * mdy;
+                if (mdist < 26.0f) desired *= 0.45f; // Poised mid-water hover while slurping!
+                if ((random() % 7) == 0) {
+                    spawnTrailDot(target->x, target->y, -mdx * invMd * 22.0f, -mdy * invMd * 22.0f, 1);
+                }
+            }
             // Anticipatory mouth-opening & eager nose tilt as mouth closes within 36px of pellet!
             if (mdist < 36.0f && fabsf(f.facing) > 0.35f) {
                 openMouthAim = true;
@@ -3035,7 +3105,8 @@ void Scene::step(float dt) {
                 eatPitchBias = clampf(mdy / std::max(14.0f, fabsf(mdx)) * 0.24f, -0.24f, 0.24f);
             }
             // Bite when calibrated mouth reaches pellet (or forgiving center fallback).
-            if (mdx * mdx + mdy * mdy < 115.0f || dx * dx + dy * dy < 169.0f) {
+            // Outlined as noinline so 140-line eating/rivalry/fairy code stays out of hot swim I-Cache!
+            if (mdist2 < 115.0f || dx * dx + dy * dy < 169.0f) [&]() __attribute__((noinline)) {
                 const bool isStar = target->starlight;
                 const bool isFairy = target->fairy;
                 const float eatenX = target->x, eatenY = target->y;
@@ -3090,6 +3161,20 @@ void Scene::step(float dt) {
                     spawnTrailDot(biteX, biteY - 3.0f, biteDir * 5.0f, -17.0f, 3);
                     spawnTrailDot(biteX + biteDir * 4.0f, biteY - 8.0f, biteDir * 4.0f, -20.0f, 2);
                     setFishMood(f, FishMood::Note, 1.4f);
+                } else if (f.species == 16) {
+                    // v43.1 Coral Baby Octopus playful tentacle hug-bite + rosy heart & pastel petal burst!
+                    f.giggleUntil = std::max(f.giggleUntil, time + 0.95f);
+                    f.reactionUntil = std::max(f.reactionUntil, time + 1.15f);
+                    spawnHeart(clampf(biteX + biteDir * 5.0f, 14.0f, float(W - 14)), std::max(34.0f, biteY - 12.0f));
+                    for (int k = 0; k < 3; ++k) {
+                        const float ang = float(k) * 2.0944f + f.phase;
+                        spawnPetal(biteX, biteY, fastCos(ang) * 14.0f, fastSin(ang) * 10.0f - 8.0f, 1u);
+                    }
+                } else if (f.species == 10 || f.species == 21) {
+                    // v43.1 Seahorse & Ice Leafy Seadragon crisp snout-slurp micro-vortex bubbles!
+                    spawnTrailDot(biteX + biteDir * 3.0f, biteY - 2.0f, biteDir * 12.0f, -15.0f, 2);
+                    spawnTrailDot(biteX - biteDir * 2.0f, biteY - 5.0f, -biteDir * 7.0f, -18.0f, 1);
+                    setFishMood(f, FishMood::Note, 1.3f);
                 }
                 if (isFairy) {
                     // Rainbow Fairy Treat: instant joyful 360° LoopRoll + 3 rainbow hearts + petals + full energy!
@@ -3118,6 +3203,14 @@ void Scene::step(float dt) {
                 const float fillAmt = profile.pelletFill * (isStar ? 1.55f : 1.0f);
                 f.hunger = clampf(f.hunger - fillAmt, 0, 1);
                 f.starveTimer = 0.0f;
+                if (isPuffer(f.species) && prevHunger <= 0.42f && f.puffHold <= 0.0f) {
+                    // v43.1 Puffers (#6/#12/#13) satisfied mini-puff + round happy burp bubble!
+                    f.puff = std::max(f.puff, 0.44f);
+                    setFishMood(f, FishMood::Note, 1.8f);
+                    spawnTrailDot(biteX, biteY - 4.0f, biteDir * 4.5f, -19.0f, 3);
+                    spawnTrailDot(biteX + biteDir * 3.0f, biteY - 9.0f, biteDir * 3.0f, -22.0f, 2);
+                    emitSoundAt(SoundEvent::CuteBurp, f.x);
+                }
                 if (calDate.valid()) {
                     const uint32_t todayCode = calDate.code();
                     if (lastFedDateCode != todayCode) {
@@ -3150,8 +3243,26 @@ void Scene::step(float dt) {
                     spawnBigBubble(clampf(f.x, 22.0f, float(W - 22)), clampf(f.y - 8.0f, 44.0f, 186.0f), 7.4f, 0);
                     spawnPopBurst(f.x, f.y - 8.0f, 0);
                 }
-                emitSoundAt(SoundEvent::FeedEat, f.x);
-            }
+                // v43.3 Parent-Child Care Feeding Theater: 3-star parent lovingly puffs a glowing golden crumb to its baby!
+                if (!quiet) {
+                    for (auto &b : babies) {
+                        if (!b.active || b.parentIdx != uint8_t(i) || b.treatActive || time < b.happyUntil) continue;
+                        b.treatActive = true;
+                        b.treatX = clampf(biteX, 22.0f, float(W - 22));
+                        b.treatY = clampf(biteY, 38.0f, 188.0f);
+                        const float bdx = b.x - b.treatX, bdy = b.y - b.treatY;
+                        const float dLen = sqrtf(std::max(1.0f, bdx * bdx + bdy * bdy));
+                        b.treatVx = clampf((bdx / dLen) * 18.0f, -22.0f, 22.0f);
+                        b.treatVy = clampf((bdy / dLen) * 12.0f - 4.0f, -14.0f, 12.0f);
+                        b.treatAge = 0.0f;
+                        b.wandering = false;
+                        setFishMood(f, FishMood::Heart, 1.9f);
+                        spawnTrailDot(b.treatX, b.treatY - 2.0f, b.treatVx * 0.25f, -12.0f, 2);
+                        break;
+                    }
+                }
+                emitSoundAt((f.species == 10 || f.species == 21) ? SoundEvent::SeahorseSlurp : SoundEvent::FeedEat, f.x);
+            }();
         } else if (stirring && f.puffHold <= 0.0f &&
                    (starlightWandActive() ||
                     (fabsf(stirX - f.x) < (stars >= 2 ? 150.0f : 115.0f) &&
@@ -3162,8 +3273,7 @@ void Scene::step(float dt) {
             const float wx = starlightWandActive() ? clampf(stirX + fastCos(orbit) * 28.0f, 22.0f, float(W - 22)) : stirX;
             const float wy = starlightWandActive() ? clampf(stirY + fastSin(orbit) * 18.0f, 40.0f, 186.0f) : stirY;
             const float dx = wx - f.x, dy = wy - f.y;
-            const float dist = hypotf(dx, dy);
-            if (dist > 14.0f) {
+            if (dx * dx + dy * dy > 14.0f * 14.0f) {
                 desired = clampf(dx * (starlightWandActive() ? 1.75f : 1.45f), -44.0f, 44.0f);
                 targetY = clampf(wy + (i % 3 - 1) * 7.0f, 38.0f, 190.0f);
             } else {
@@ -4275,121 +4385,146 @@ void Scene::step(float dt) {
         }
         // Gentle wonder, photo-call, glass-peek, & social behavioral nuances:
         if (!target && disturbance <= .05f && !stirring) {
-            if (time < f.glassPeekUntil) {
-                // v37.0 Curious Glass Peeker: glides near front-center glass (z=0.92), faces user +90 deg, hovers & sends a heart/bubble!
-                desired = clampf((f.quirkAnchorX - f.x) * 0.72f, -18.0f, 18.0f);
-                targetY = f.quirkAnchorY + fastSin(time * 2.2f + i) * 3.5f;
-                f.reactionUntil = std::max(f.reactionUntil, time + 0.35f);
-                const float peekRem = f.glassPeekUntil - time;
-                if (peekRem > 1.55f && peekRem <= 1.55f + dt * 1.5f) {
-                    spawnHeart(f.x, f.y - 14.0f);
-                    spawnTrailDot(f.x + (f.facing >= 0 ? 6.0f : -6.0f), f.y - 4.0f, 0.0f, -15.0f, 2);
-                }
-            } else if (breathingActive()) {
-                // Meditative 4-7-8 breath harmony: fish glide serenely and rise/fall softly with your breath!
-                const uint8_t ph = breathingPhase();
-                const float bp = breathingPhaseProgress();
-                const float breathLift = ph == 0 ? (-16.0f * bp) : ph == 1 ? -16.0f : (-16.0f * (1.0f - bp));
-                desired *= 0.42f;
-                targetY = clampf(targetY + breathLift, 46.0f, 184.0f);
-            } else if (laserActive()) {
-                // Cat-like laser-pointer frenzy chase!
-                const float ldx = laserX - f.x;
-                const float ldy = laserY - f.y;
-                if (ldx * ldx + ldy * ldy < 180.0f * 180.0f) {
-                    desired = clampf(ldx * 2.2f, -52.0f, 52.0f);
-                    targetY = clampf(laserY + fastSin(time * 5.0f + i) * 6.0f, 42.0f, 190.0f);
-                }
-            } else if (time < photoRallyUntil) {
-                // Double-tap glass photo pose: all swimming fish gather in a cute curved semicircle facing you!
-                const float angle = (float(i) - float(activeFishCount - 1) * 0.5f) * 0.42f;
-                const float poseX = clampf(photoRallyX + fastSin(angle) * 58.0f, 24.0f, float(W - 24));
-                const float poseY = clampf(photoRallyY + fastCos(angle) * 28.0f - 8.0f, 44.0f, 184.0f);
-                desired = clampf((poseX - f.x) * 1.45f, -38.0f, 38.0f);
-                targetY = poseY;
-            } else if (time < snowglobeUntil) {
-                // Dreamy zero-G snowglobe swirl: fish float in gentle wide arcs across the starry tank!
-                const float ang = time * 1.15f + float(i) * 1.12f;
-                const float goalX = clampf(160.0f + fastCos(ang) * 96.0f, 30.0f, float(W - 30));
-                const float goalY = clampf(118.0f + fastSin(ang * 1.25f) * 48.0f, 46.0f, 180.0f);
-                desired = clampf((goalX - f.x) * 0.95f, -28.0f, 28.0f);
-                targetY = goalY;
-            } else if (time < deskKnockUntil) {
-                // Knock-on-Desk hello: fish gently drift inward toward front-center glass to greet you!
-                const float ang = (float(i) - float(activeFishCount - 1) * 0.5f) * 0.52f;
-                const float goalX = clampf(160.0f + fastSin(ang) * 72.0f, 32.0f, float(W - 32));
-                const float goalY = clampf(118.0f + fastCos(ang) * 24.0f, 48.0f, 178.0f);
-                desired = clampf((goalX - f.x) * 0.92f, -24.0f, 24.0f);
-                targetY = goalY;
-            } else if (time < f.socialUntil && f.buddyIndex >= 0 && f.buddyIndex < activeFishCount &&
-                fish[f.buddyIndex].activity == FishActivity::Swim) {
-                // Buddy side-by-side swim after a friendly nose-boop!
-                const auto &buddy = fish[f.buddyIndex];
-                desired = clampf(buddy.vx * 0.85f + (buddy.x - f.x) * 0.45f, -26.0f, 26.0f);
-                targetY = clampf(buddy.y + (i < f.buddyIndex ? -7.0f : 7.0f), 42.0f, 184.0f);
-            } else if (wonder.type == WonderType::Whale && wonder.x > -135.0f && wonder.x < W + 135.0f) {
-                // Foreground fish pause in gentle awe, clear the middle viewport slightly, and gaze upward at the colossal whale!
-                desired *= 0.56f;
-                if (fabsf(f.x - 160.0f) < 62.0f) desired += (f.x < 160.0f ? -8.5f : 8.5f);
-                targetY = clampf(targetY - 10.0f, 44.0f, 185.0f);
-                if (f.mood == FishMood::None && fabsf(wonder.x - 160.0f) < 120.0f && (random() % 420) == 0) {
-                    setFishMood(f, (i & 1) ? FishMood::Note : FishMood::Question, 2.0f);
-                }
-            } else if (wonder.type == WonderType::RainRainbow && wonder.stage == 0) {
-                // Curious fish drift slightly higher to watch the gentle raindrops on the surface!
-                targetY = clampf(targetY - 18.0f, 42.0f, 175.0f);
-            } else if (lantern.active && fabsf(f.x - lantern.x) < 105.0f && fabsf(f.y - lantern.y) < 78.0f) {
-                // Night fish gather gently around the cute glowing lanternfish bulb!
-                const float lDir = lantern.vx >= 0.0f ? 1.0f : -1.0f;
-                const float bx = lantern.x + lDir * 22.0f;
-                desired = clampf((bx - f.x) * 0.55f, -18.0f, 18.0f);
-                targetY = clampf(lantern.y + (i % 2 ? -10.0f : 10.0f), 48.0f, 178.0f);
-                if (f.mood == FishMood::None && (random() % 320) == 0) setFishMood(f, FishMood::Question, 1.8f);
-            } else if (time < clamOpenUntil && fabsf(f.x - clamX) < 82.0f && fabsf(f.y - (clamY - 40.0f)) < 75.0f) {
-                // Nearby curious fish drifts over to peek at the glowing open pearl clam!
-                desired = clampf((clamX - f.x) * 0.65f, -20.0f, 20.0f);
-                targetY = clampf(clamY - 44.0f, 80.0f, 182.0f);
-            } else if (hydratePrompt && i == hydrateFishIdx) {
-                // Beloved companion swims gently to front-center holding a cute mini water-cup reminder!
-                desired = clampf((160.0f - f.x) * 1.15f, -26.0f, 26.0f);
-                targetY = clampf(114.0f + fastSin(time * 2.2f) * 6.0f, 76.0f, 150.0f);
-            } else if (i == begAttentionIdx && time < begAttentionUntil) {
-                // Neglected beloved buddy gently swims to front-center glass seeking a tap or pet!
-                desired = clampf((160.0f - f.x) * 0.9f, -24.0f, 24.0f);
-                targetY = clampf(104.0f + fastSin(time * 2.4f) * 8.0f, 64.0f, 152.0f);
-                if (fabsf(f.x - 160.0f) < 22.0f && fmodf(time, 2.4f) < dt) {
-                    setFishMood(f, FishMood::Heart, 1.8f);
-                    spawnTrailDot(f.x, f.y - 8.0f, 0.0f, -15.0f, 2);
-                }
-            } else if (glassMistActive() && (i == 0 || i == 1) && fabsf(f.x - mist[i].x) < 92.0f) {
-                // Curious fish peeks gently at unwiped corner mist!
-                desired = clampf((mist[i].x - f.x) * 0.55f, -18.0f, 18.0f);
-                targetY = clampf(mist[i].y + 4.0f, 52.0f, 168.0f);
-                if (fabsf(f.x - mist[i].x) < 26.0f && f.mood == FishMood::None) {
-                    setFishMood(f, FishMood::Question, 1.8f);
-                }
-            } else if (!anticipatingNow && f.hunger > 0.72f) {
-                // Hungry fish gather near the front-center glass peering expectantly at you!
-                const float begX = 126.0f + float(i % 4) * 24.0f;
-                const float begY = 110.0f + float(i % 2) * 22.0f;
-                desired = clampf((begX - f.x) * 0.65f, -18.0f, 18.0f);
-                targetY = begY;
-                if (f.hunger >= 0.76f && f.mood == FishMood::None && fmodf(time + i * 2.1f, 9.5f) < dt) {
-                    setFishMood(f, FishMood::Hungry, 2.3f);
-                }
-            } else if (f.species == 20) {
-                // Playful smiling Beluga actively drifts over to boop rising big bubbles like balloons!
-                for (auto &b : bigBubbles) {
-                    if (!b.active) continue;
-                    const float bdx = b.x - f.x, bdy = b.y - f.y;
-                    if (bdx * bdx + bdy * bdy < 92.0f * 92.0f) {
-                        desired = clampf(bdx * 1.1f, -30.0f, 30.0f);
-                        targetY = clampf(b.y + 6.0f, 44.0f, 182.0f);
-                        if (bdx * bdx + bdy * bdy < 22.0f * 22.0f) {
-                            b.y = std::max(38.0f, b.y - 12.0f);
-                            f.reactionUntil = std::max(f.reactionUntil, time + 1.4f);
+            bool handledSpecial = false;
+            if (anyGlobalSpecial || time < f.glassPeekUntil || time < f.socialUntil) {
+                handledSpecial = [&]() __attribute__((noinline)) -> bool {
+                    if (time < f.glassPeekUntil) {
+                        // v37.0 Curious Glass Peeker: glides near front-center glass (z=0.92), faces user +90 deg, hovers & sends a heart/bubble!
+                        desired = clampf((f.quirkAnchorX - f.x) * 0.72f, -18.0f, 18.0f);
+                        targetY = f.quirkAnchorY + fastSin(time * 2.2f + i) * 3.5f;
+                        f.reactionUntil = std::max(f.reactionUntil, time + 0.35f);
+                        const float peekRem = f.glassPeekUntil - time;
+                        if (peekRem > 1.55f && peekRem <= 1.55f + dt * 1.5f) {
+                            spawnHeart(f.x, f.y - 14.0f);
+                            spawnTrailDot(f.x + (f.facing >= 0 ? 6.0f : -6.0f), f.y - 4.0f, 0.0f, -15.0f, 2);
                         }
-                        break;
+                        return true;
+                    } else if (breathingActive()) {
+                        // Meditative 4-7-8 breath harmony: fish glide serenely and rise/fall softly with your breath!
+                        const uint8_t ph = breathingPhase();
+                        const float bp = breathingPhaseProgress();
+                        const float breathLift = ph == 0 ? (-16.0f * bp) : ph == 1 ? -16.0f : (-16.0f * (1.0f - bp));
+                        desired *= 0.42f;
+                        targetY = clampf(targetY + breathLift, 46.0f, 184.0f);
+                        return true;
+                    } else if (laserActive()) {
+                        // Cat-like laser-pointer frenzy chase!
+                        const float ldx = laserX - f.x;
+                        const float ldy = laserY - f.y;
+                        if (ldx * ldx + ldy * ldy < 180.0f * 180.0f) {
+                            desired = clampf(ldx * 2.2f, -52.0f, 52.0f);
+                            targetY = clampf(laserY + fastSin(time * 5.0f + i) * 6.0f, 42.0f, 190.0f);
+                        }
+                        return true;
+                    } else if (time < photoRallyUntil) {
+                        // Double-tap glass photo pose: all swimming fish gather in a cute curved semicircle facing you!
+                        const float angle = (float(i) - float(activeFishCount - 1) * 0.5f) * 0.42f;
+                        const float poseX = clampf(photoRallyX + fastSin(angle) * 58.0f, 24.0f, float(W - 24));
+                        const float poseY = clampf(photoRallyY + fastCos(angle) * 28.0f - 8.0f, 44.0f, 184.0f);
+                        desired = clampf((poseX - f.x) * 1.45f, -38.0f, 38.0f);
+                        targetY = poseY;
+                        return true;
+                    } else if (time < snowglobeUntil) {
+                        // Dreamy zero-G snowglobe swirl: fish float in gentle wide arcs across the starry tank!
+                        const float ang = time * 1.15f + float(i) * 1.12f;
+                        const float goalX = clampf(160.0f + fastCos(ang) * 96.0f, 30.0f, float(W - 30));
+                        const float goalY = clampf(118.0f + fastSin(ang * 1.25f) * 48.0f, 46.0f, 180.0f);
+                        desired = clampf((goalX - f.x) * 0.95f, -28.0f, 28.0f);
+                        targetY = goalY;
+                        return true;
+                    } else if (time < deskKnockUntil) {
+                        // Knock-on-Desk hello: fish gently drift inward toward front-center glass to greet you!
+                        const float ang = (float(i) - float(activeFishCount - 1) * 0.5f) * 0.52f;
+                        const float goalX = clampf(160.0f + fastSin(ang) * 72.0f, 32.0f, float(W - 32));
+                        const float goalY = clampf(118.0f + fastCos(ang) * 24.0f, 48.0f, 178.0f);
+                        desired = clampf((goalX - f.x) * 0.92f, -24.0f, 24.0f);
+                        targetY = goalY;
+                        return true;
+                    } else if (time < f.socialUntil && f.buddyIndex >= 0 && f.buddyIndex < activeFishCount &&
+                        fish[f.buddyIndex].activity == FishActivity::Swim) {
+                        // Buddy side-by-side swim after a friendly nose-boop!
+                        const auto &buddy = fish[f.buddyIndex];
+                        desired = clampf(buddy.vx * 0.85f + (buddy.x - f.x) * 0.45f, -26.0f, 26.0f);
+                        targetY = clampf(buddy.y + (i < f.buddyIndex ? -7.0f : 7.0f), 42.0f, 184.0f);
+                        return true;
+                    } else if (wonder.type == WonderType::Whale && wonder.x > -135.0f && wonder.x < W + 135.0f) {
+                        // Foreground fish pause in gentle awe, clear the middle viewport slightly, and gaze upward at the colossal whale!
+                        desired *= 0.56f;
+                        if (fabsf(f.x - 160.0f) < 62.0f) desired += (f.x < 160.0f ? -8.5f : 8.5f);
+                        targetY = clampf(targetY - 10.0f, 44.0f, 185.0f);
+                        if (f.mood == FishMood::None && fabsf(wonder.x - 160.0f) < 120.0f && (random() % 420) == 0) {
+                            setFishMood(f, (i & 1) ? FishMood::Note : FishMood::Question, 2.0f);
+                        }
+                        return true;
+                    } else if (wonder.type == WonderType::RainRainbow && wonder.stage == 0) {
+                        // Curious fish drift slightly higher to watch the gentle raindrops on the surface!
+                        targetY = clampf(targetY - 18.0f, 42.0f, 175.0f);
+                        return true;
+                    } else if (lantern.active && fabsf(f.x - lantern.x) < 105.0f && fabsf(f.y - lantern.y) < 78.0f) {
+                        // Night fish gather gently around the cute glowing lanternfish bulb!
+                        const float lDir = lantern.vx >= 0.0f ? 1.0f : -1.0f;
+                        const float bx = lantern.x + lDir * 22.0f;
+                        desired = clampf((bx - f.x) * 0.55f, -18.0f, 18.0f);
+                        targetY = clampf(lantern.y + (i % 2 ? -10.0f : 10.0f), 48.0f, 178.0f);
+                        if (f.mood == FishMood::None && (random() % 320) == 0) setFishMood(f, FishMood::Question, 1.8f);
+                        return true;
+                    } else if (time < clamOpenUntil && fabsf(f.x - clamX) < 82.0f && fabsf(f.y - (clamY - 40.0f)) < 75.0f) {
+                        // Nearby curious fish drifts over to peek at the glowing open pearl clam!
+                        desired = clampf((clamX - f.x) * 0.65f, -20.0f, 20.0f);
+                        targetY = clampf(clamY - 44.0f, 80.0f, 182.0f);
+                        return true;
+                    } else if (hydratePrompt && i == hydrateFishIdx) {
+                        // Beloved companion swims gently to front-center holding a cute mini water-cup reminder!
+                        desired = clampf((160.0f - f.x) * 1.15f, -26.0f, 26.0f);
+                        targetY = clampf(114.0f + fastSin(time * 2.2f) * 6.0f, 76.0f, 150.0f);
+                        return true;
+                    } else if (i == begAttentionIdx && time < begAttentionUntil) {
+                        // Neglected beloved buddy gently swims to front-center glass seeking a tap or pet!
+                        desired = clampf((160.0f - f.x) * 0.9f, -24.0f, 24.0f);
+                        targetY = clampf(104.0f + fastSin(time * 2.4f) * 8.0f, 64.0f, 152.0f);
+                        const float bt = time - float(int(time * (1.0f / 2.4f))) * 2.4f;
+                        if (fabsf(f.x - 160.0f) < 22.0f && bt < dt) {
+                            setFishMood(f, FishMood::Heart, 1.8f);
+                            spawnTrailDot(f.x, f.y - 8.0f, 0.0f, -15.0f, 2);
+                        }
+                        return true;
+                    } else if (glassMistActive() && (i == 0 || i == 1) && fabsf(f.x - mist[i].x) < 92.0f) {
+                        // Curious fish peeks gently at unwiped corner mist!
+                        desired = clampf((mist[i].x - f.x) * 0.55f, -18.0f, 18.0f);
+                        targetY = clampf(mist[i].y + 4.0f, 52.0f, 168.0f);
+                        if (fabsf(f.x - mist[i].x) < 26.0f && f.mood == FishMood::None) {
+                            setFishMood(f, FishMood::Question, 1.8f);
+                        }
+                        return true;
+                    }
+                    return false;
+                }();
+            }
+            if (!handledSpecial) {
+                if (!anticipatingNow && f.hunger > 0.72f) {
+                    // Hungry fish gather near the front-center glass peering expectantly at you!
+                    const float begX = 126.0f + float(i % 4) * 24.0f;
+                    const float begY = 110.0f + float(i % 2) * 22.0f;
+                    desired = clampf((begX - f.x) * 0.65f, -18.0f, 18.0f);
+                    targetY = begY;
+                    const float ht = time + float(i) * 2.1f;
+                    if (f.hunger >= 0.76f && f.mood == FishMood::None && (ht - float(int(ht * (1.0f / 9.5f))) * 9.5f) < dt) {
+                        setFishMood(f, FishMood::Hungry, 2.3f);
+                    }
+                } else if (f.species == 20) {
+                    // Playful smiling Beluga actively drifts over to boop rising big bubbles like balloons!
+                    for (auto &b : bigBubbles) {
+                        if (!b.active) continue;
+                        const float bdx = b.x - f.x, bdy = b.y - f.y;
+                        if (bdx * bdx + bdy * bdy < 92.0f * 92.0f) {
+                            desired = clampf(bdx * 1.1f, -30.0f, 30.0f);
+                            targetY = clampf(b.y + 6.0f, 44.0f, 182.0f);
+                            if (bdx * bdx + bdy * bdy < 22.0f * 22.0f) {
+                                b.y = std::max(38.0f, b.y - 12.0f);
+                                f.reactionUntil = std::max(f.reactionUntil, time + 1.4f);
+                            }
+                            break;
+                        }
                     }
                 }
             }
@@ -4400,9 +4535,9 @@ void Scene::step(float dt) {
             // Finger-Circle Water Vortex: nearby fish joyfully align on a smooth circling carousel dance!
             if (vortexTimer > 0.25f && vortexStrength > 0.18f && f.puffHold <= 0.0f && time >= f.puffJetUntil) {
                 const float vdx = f.x - vortexCx, vdy = f.y - vortexCy;
-                const float vDist = hypotf(vdx, vdy);
-                if (vDist < 145.0f) {
-                    const float curAng = vDist > 2.0f ? atan2f(vdy, vdx) : float(i) * 1.05f;
+                const float vDist2 = vdx * vdx + vdy * vdy;
+                if (vDist2 < 145.0f * 145.0f) {
+                    const float curAng = vDist2 > 4.0f ? atan2f(vdy, vdx) : float(i) * 1.05f;
                     const float leadAng = curAng + vortexDir * 0.58f;
                     const float orbRx = 32.0f + float(i % 3) * 14.0f;
                     const float orbRy = 20.0f + float(i % 3) * 8.0f;
@@ -4658,10 +4793,12 @@ void Scene::step(float dt) {
             } else if (isHover) {
                 goalPitch = fastSin(f.phase * 0.9f) * 0.05f + eatPitchBias * 0.5f;
             } else {
+                // Species 20 (Beluga) uses phase-locked gaitPitchBias from computeBelugaSwimKinematics -> ZERO beat-frequency fighting!
                 const float glidePitchWave = (f.species == 17)
                     ? (computeTurtleFlightKinematics(f.phase, f.quirk == FishQuirk::TurtleTuck, f.napPose).bodyLift * 0.055f)
-                    : (isGlide ? fastSin(f.phase * 0.65f) * 0.055f : 0.0f);
-                goalPitch = clampf(f.vy * (isGlide ? 0.0095f : 0.0076f) + eatPitchBias + gaitPitchBias, -0.25f, 0.25f)
+                    : ((f.species == 21) ? fastSin(f.phase * 0.52f) * 0.048f : 0.0f);
+                const float vyPitchGain = (f.species == 20) ? 0.0080f : (isGlide ? 0.0095f : 0.0076f);
+                goalPitch = clampf(f.vy * vyPitchGain + eatPitchBias + gaitPitchBias, -0.24f, 0.24f)
                           + glidePitchWave;
             }
             // Ice Leafy Seadragon tilts gracefully nose-up like drifting camouflage kelp when resting!
@@ -4755,14 +4892,14 @@ void Scene::step(float dt) {
                 v13Rng = v13Rng * 1664525u + 1013904223u;
                 f.turnSide = (f.z < 0.35f) ? 1 : (f.z > 0.82f ? -1 : ((((v13Rng >> 16) % 5u) < 3u) ? 1 : -1));
             }
-            const float stepFace = dt * 7.2f;
+            const float stepFace = dt * (f.species == 20 ? 3.8f : 7.2f);
             if (f.facing < targetFace) f.facing = std::min(targetFace, f.facing + stepFace);
             else if (f.facing > targetFace) f.facing = std::max(targetFace, f.facing - stepFace);
             // Mid-turn crossover: inject elastic tail-whip follow-through + 3D diagonal depth arc + exit tail-kick bubble!
             if ((prevFacing < 0.0f && f.facing >= 0.0f) || (prevFacing > 0.0f && f.facing <= 0.0f)) {
-                f.turnWhip = targetFace;
-                f.phase += 0.85f;
-                f.swimEffort = std::max(f.swimEffort, 0.72f);
+                f.turnWhip = targetFace * (f.species == 20 ? 0.58f : 1.0f);
+                f.phase += (f.species == 20 ? 0.30f : 0.85f);
+                f.swimEffort = std::max(f.swimEffort, f.species == 20 ? 0.52f : 0.72f);
                 if (f.quirk == FishQuirk::None && !target && time >= f.glassPeekUntil) {
                     // v29.9/v30.0 Graceful 3D diagonal depth sweep matched to turnSide (isolated v13Rng!)
                     v13Rng = v13Rng * 1664525u + 1013904223u;
@@ -4778,7 +4915,8 @@ void Scene::step(float dt) {
             // Finish any half-completed turn or post-+90 deg showcase exit cleanly instead of freezing sideways.
             const float finishDir = (fabsf(f.facing) > 0.02f) ? (f.facing >= 0.0f ? 1.0f : -1.0f)
                                                               : (f.vx >= 0.0f ? 1.0f : -1.0f);
-            f.facing = finishDir > 0.0f ? std::min(1.0f, f.facing + dt * 7.2f) : std::max(-1.0f, f.facing - dt * 7.2f);
+            const float finishRate = dt * (f.species == 20 ? 4.2f : 7.2f);
+            f.facing = finishDir > 0.0f ? std::min(1.0f, f.facing + finishRate) : std::max(-1.0f, f.facing - finishRate);
         }
         // v36.0/v40.0 Continuous 360-deg 3D heading yaw3D + subtle turn-banking roll + species tap showcase turns!
         {
@@ -4829,14 +4967,21 @@ void Scene::step(float dt) {
                     const float arcYaw = acosf(clampf(f.facing, -1.0f, 1.0f)); // 0 (right) -> pi/2 (front) -> pi (left)
                     goalYaw = (f.turnSide >= 0) ? arcYaw : -arcYaw;
                 } else {
-                    const float vxRef = (f.facing >= 0.0f) ? std::max(12.0f, fabsf(f.vx)) : -std::max(12.0f, fabsf(f.vx));
                     const float vz3D = clampf(f.zVel * 26.0f, -20.0f, 20.0f);
-                    goalYaw = atan2f(vz3D, vxRef);
+                    if (fabsf(vz3D) < 0.05f) {
+                        goalYaw = (f.facing >= 0.0f) ? 0.0f : Pi;
+                    } else {
+                        const float vxRef = (f.facing >= 0.0f) ? std::max(12.0f, fabsf(f.vx)) : -std::max(12.0f, fabsf(f.vx));
+                        goalYaw = atan2f(vz3D, vxRef);
+                    }
                 }
                 float dYaw = goalYaw - f.yaw3D;
                 while (dYaw > Pi) dYaw -= 2.0f * Pi;
                 while (dYaw < -Pi) dYaw += 2.0f * Pi;
-                const float yawStep = std::min(1.0f, dt * (showcaseYaw ? 8.5f : (absF < 0.96f ? 9.5f : 5.2f)));
+                const float yawRate = (f.species == 20)
+                    ? (showcaseYaw ? 6.5f : (absF < 0.96f ? 5.0f : 3.8f))
+                    : (showcaseYaw ? 8.5f : (absF < 0.96f ? 9.5f : 5.2f));
+                const float yawStep = std::min(1.0f, dt * yawRate);
                 f.yaw3D += dYaw * yawStep;
                 while (f.yaw3D > Pi) f.yaw3D -= 2.0f * Pi;
                 while (f.yaw3D < -Pi) f.yaw3D += 2.0f * Pi;
@@ -5425,20 +5570,32 @@ void Scene::stepLivingEcosystem(float dt) {
         }
         float ex = 0, ey = 0;
         eggClusterPos(ex, ey);
+        const EggNestKind nestKind = eggClutchNestKind();
+        const bool devotedGuard = (nestKind != EggNestKind::Grass) || eggs.species == 8u || eggs.species == 9u;
         bool guardianNear = false;
         if (eggs.parentFishIdx >= 0 && eggs.parentFishIdx < activeFishCount) {
             auto &pf = fish[eggs.parentFishIdx];
             if (pf.activity == FishActivity::Swim) {
-                const float d = hypotf(pf.x - ex, pf.y - ey);
-                if (d < 56.0f) {
+                const float guardTy = (nestKind == EggNestKind::BubbleNest)
+                    ? clampf(ey + 16.0f, 44.0f, 128.0f)
+                    : clampf(ey - 14.0f, 44.0f, 188.0f);
+                const float gdx = pf.x - ex, gdy = pf.y - guardTy;
+                if (gdx * gdx + gdy * gdy < 52.0f * 52.0f) {
                     guardianNear = true;
-                } else if (!quiet && eggs.progress >= 0.45f && pf.quirk == FishQuirk::None) {
+                    // Dedicated guardian (Clownfish fanning orange eggs / Betta tending bubble nest / Cichlid & Octopus)
+                    // gently fans oxygen-rich water across the clutch!
+                    if (devotedGuard && !quiet) {
+                        pf.phase += dt * 4.2f;
+                        pf.swimEffort = std::max(pf.swimEffort, 0.58f);
+                    }
+                } else if (!quiet && eggs.progress >= (devotedGuard ? 0.12f : 0.45f) && pf.quirk == FishQuirk::None) {
                     bool anyFoodNow = false;
                     for (const auto &pel : food) if (pel.active) { anyFoodNow = true; break; }
                     if (!anyFoodNow) {
-                        // Affectionate parent gently steers back near the grass nest to guard its eggs!
-                        pf.vx += clampf((ex - pf.x) * 0.45f, -14.0f, 14.0f) * dt;
-                        pf.vy += clampf(((ey - 16.0f) - pf.y) * 0.45f, -10.0f, 10.0f) * dt;
+                        // Affectionate parent gently steers back near its nest to guard & fan the eggs!
+                        const float pull = devotedGuard ? 0.62f : 0.45f;
+                        pf.vx += clampf((ex - pf.x) * pull, -16.0f, 16.0f) * dt;
+                        pf.vy += clampf((guardTy - pf.y) * pull, -12.0f, 12.0f) * dt;
                     }
                 }
             }
@@ -5449,12 +5606,12 @@ void Scene::stepLivingEcosystem(float dt) {
         eggs.progress = std::min(1.0f, eggs.progress + rate * dt);
         if (int(eggs.progress * 10.0f) != int(prevProg * 10.0f)) ecoDirty = true;
 
-        // Pre-hatch micro oxygen bubbles once tiny embryo eyes appear!
-        if (eggs.progress >= 0.76f) {
+        // Oxygen micro-bubbles when embryo eyes appear OR when a Betta/Gourami/Clownfish actively tends its nest!
+        if (eggs.progress >= 0.76f || (guardianNear && (nestKind == EggNestKind::BubbleNest || nestKind == EggNestKind::Anemone))) {
             eggs.nextBubbleIn -= dt;
             if (eggs.nextBubbleIn <= 0.0f) {
-                eggs.nextBubbleIn = 1.9f;
-                spawnTrailDot(ex, ey - 4.0f, 0.0f, -14.0f, 1);
+                eggs.nextBubbleIn = (eggs.progress >= 0.76f) ? 1.9f : 3.2f;
+                spawnTrailDot(ex, std::max(30.0f, ey - 3.0f), 0.0f, -14.0f, 1);
             }
         }
         if (eggs.progress >= 1.0f) {
@@ -5505,8 +5662,16 @@ void Scene::stepLivingEcosystem(float dt) {
                 }
             }
             if (bestPollenD2 >= 89.9f * 89.9f && bestFoodIdx < 0) {
-                // v16.0 Ecosystem Detail: Curious Hatchling Fry watches glowing Lanternfish / Blue Whale / Blue Tears with '?'!
-                if (lantern.active && lantern.x > 16.0f && lantern.x < float(W - 16)) {
+                // v43.0 Finger-Play Orbit: Hatchling Fry playfully circles a nearby stirring fingertip!
+                const float fdx = stirX - h.x, fdy = stirY - h.y;
+                if (stirring && (fdx * fdx + fdy * fdy) < 95.0f * 95.0f) {
+                    tx = clampf(stirX + fastCos(time * 4.8f + h.phase * 0.12f) * 16.0f, 22.0f, float(W - 22));
+                    ty = clampf(stirY + fastSin(time * 4.8f + h.phase * 0.12f) * 12.0f, 40.0f, 188.0f);
+                    if (time >= h.curiousUntil) {
+                        h.curiousUntil = time + 1.4f;
+                        spawnTrailDot(h.x, h.y - 4.0f, 0.0f, -13.0f, 1);
+                    }
+                } else if (lantern.active && lantern.x > 16.0f && lantern.x < float(W - 16)) {
                     tx = clampf(lantern.x + (h.x >= lantern.x ? 26.0f : -26.0f), 26.0f, float(W - 26));
                     ty = clampf(lantern.y + 4.0f, 44.0f, 182.0f);
                     if (time >= h.curiousUntil) h.curiousUntil = time + 2.8f;
@@ -5520,11 +5685,36 @@ void Scene::stepLivingEcosystem(float dt) {
                     if (time >= h.curiousUntil) h.curiousUntil = time + 2.4f;
                 } else if (h.growth < 0.40f && h.parentIdx >= 0 && h.parentIdx < activeFishCount &&
                     fish[h.parentIdx].activity == FishActivity::Swim) {
-                    tx = clampf(fish[h.parentIdx].x + (h.x >= fish[h.parentIdx].x ? 22.0f : -22.0f), 26.0f, float(W - 26));
-                    ty = clampf(fish[h.parentIdx].y + 8.0f, 44.0f, 186.0f);
+                    const auto &hp = fish[h.parentIdx];
+                    if (h.species == 9u) {
+                        // Newborn Discus fry hugs parent's flank closely!
+                        const float pDir = hp.vx >= 0.0f ? 1.0f : -1.0f;
+                        tx = clampf(hp.x - pDir * 6.0f, 24.0f, float(W - 24));
+                        ty = clampf(hp.y + 4.0f, 44.0f, 186.0f);
+                    } else if (h.species == 3u && propEnabled(PropAnemone) &&
+                               ((hp.x - anemoneX) * (hp.x - anemoneX) + (hp.y - (anemoneY - 22.0f)) * (hp.y - (anemoneY - 22.0f))) < 75.0f * 75.0f) {
+                        // Newborn Clownfish fry peeks cozily around the pink Anemone!
+                        tx = clampf(anemoneX + fastSin(time * 2.2f + h.phase * 0.05f) * 14.0f, 24.0f, float(W - 24));
+                        ty = clampf(anemoneY - 24.0f, 148.0f, 188.0f);
+                    } else {
+                        tx = clampf(hp.x + (h.x >= hp.x ? 22.0f : -22.0f), 26.0f, float(W - 26));
+                        ty = clampf(hp.y + 8.0f, 44.0f, 186.0f);
+                    }
                 } else {
                     tx = clampf(160.0f + fastSin(time * 0.34f + float(h.species) * 0.9f) * 112.0f, 26.0f, float(W - 26));
                     ty = clampf(114.0f + fastCos(time * 0.52f + float(h.species) * 1.1f) * 52.0f, 46.0f, 184.0f);
+                }
+            }
+            // v43.0 Parent-Snuggle Kiss: newborn fry crossing close to Mom/Dad exchanges a tender floating heart!
+            if (h.parentIdx >= 0 && h.parentIdx < activeFishCount &&
+                fish[h.parentIdx].activity == FishActivity::Swim && time >= h.curiousUntil) {
+                auto &hp = fish[h.parentIdx];
+                const float pdx = hp.x - h.x, pdy = hp.y - h.y;
+                if (pdx * pdx + pdy * pdy < 22.0f * 22.0f) {
+                    h.curiousUntil = time + 6.5f;
+                    spawnHeart((hp.x + h.x) * 0.5f, std::min(hp.y, h.y) - 10.0f);
+                    setFishMood(hp, FishMood::Heart, 1.8f);
+                    ++socialMoments;
                 }
             }
             // Playful tiny sparkle when Hatchling Fry crosses paths with a 3-star companion Baby Fish!

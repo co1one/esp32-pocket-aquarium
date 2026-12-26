@@ -27,6 +27,10 @@ public:
     bool isLateNightSoft() const { return lateNightSoft; }
     void setRainLevel(float level) { rainTarget = std::isfinite(level) ? (level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level)) : 0.0f; }
     float rainLevel() const { return rainTarget; }
+    void setSnowLevel(float level) { snowTarget = std::isfinite(level) ? (level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level)) : 0.0f; }
+    float snowLevel() const { return snowTarget; }
+    void setWindLevel(float level) { windTarget = std::isfinite(level) ? (level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level)) : 0.0f; }
+    float windLevel() const { return windTarget; }
     void setWhalePresence(float level) { whaleTarget = std::isfinite(level) ? (level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level)) : 0.0f; }
     float whalePresence() const { return whaleTarget; }
     void setTheme(TankTheme t) { audioTheme = t; }
@@ -35,7 +39,7 @@ public:
     float airStoneLevel() const { return airStoneTarget; }
     bool shouldStream(bool extClipActive = false) const {
         if (!muted && volumePercent > 0 && (ambientMode != AmbientMode::Off || rainTarget > 0.01f || airStoneTarget > 0.01f || active() || extClipActive)) return true;
-        return (masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || musicBoxGain > 0.002f || bowlGain > 0.002f || jukeGain > 0.002f || airStoneGain > 0.002f || revEnergy > 0.0015f || active() || extClipActive))
+        return (masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || snowGain > 0.002f || windGain > 0.002f || musicBoxGain > 0.002f || bowlGain > 0.002f || jukeGain > 0.002f || airStoneGain > 0.002f || revEnergy > 0.0015f || active() || extClipActive))
             || fabsf(outLpL) > 0.001f || fabsf(outLpR) > 0.001f;
     }
 
@@ -355,6 +359,21 @@ public:
                 addVoice(360.0f * p, 490.0f * p, 0.028f, 0.085f, Wave::Sine, 0.0f, 0.0f);
                 break;
             }
+            case SoundEvent::SeahorseSlurp: {
+                // v43.3 Cute upward liquid straw-slurp "chuu-p!" for Seahorse & Ice Leafy Seadragon suction feeding!
+                const float p = nextOrganicPitch();
+                addVoice(240.0f * p, 720.0f * p, 0.056f, 0.22f, Wave::Sine, 0.0f, 0.000f);
+                addVoice(540.0f * p, 860.0f * p, 0.038f, 0.16f, Wave::Sine, 0.0f, 0.044f);
+                break;
+            }
+            case SoundEvent::BabyGiggle: {
+                // v43.3 Tiny joyful double bubble-giggle "bloop-pipi~" when baby fish catches parent's shared crumb!
+                const float p = nextOrganicPitch();
+                addVoice(500.0f * p, 820.0f * p, 0.044f, 0.17f, Wave::Sine, 0.0f, 0.000f);
+                addVoice(620.0f * p, 960.0f * p, 0.048f, 0.16f, Wave::Sine, 0.0f, 0.056f);
+                addVoice(659.25f, 659.25f, 0.110f, 0.11f, Wave::Bell, 0.0f, 0.098f);
+                break;
+            }
             default:
                 break;
         }
@@ -397,6 +416,8 @@ public:
         const float targetRain = (soundOn && (ambientMode == AmbientMode::RainNight || (ambientMode != AmbientMode::Off && rainTarget > 0.01f)))
             ? (ambientMode == AmbientMode::RainNight ? std::max(0.85f, rainTarget) : rainTarget)
             : 0.0f;
+        const float targetSnow = (soundOn && ambientMode != AmbientMode::Off && snowTarget > 0.01f) ? snowTarget : 0.0f;
+        const float targetWind = (soundOn && ambientMode != AmbientMode::Off && windTarget > 0.01f) ? windTarget : 0.0f;
         const float targetMusicBox = (soundOn && ambientMode == AmbientMode::MusicBox) ? 1.0f : 0.0f;
         const float targetBowl = (soundOn && ambientMode == AmbientMode::CrystalBowl) ? 1.0f : 0.0f;
         const float targetJuke = (soundOn && extJukeMono && extJukeTarget > 0.005f) ? extJukeTarget : 0.0f;
@@ -421,13 +442,17 @@ public:
         const float waterScale = (nightAmbience ? 0.25f : 0.30f) * swell * (1.0f - 0.22f * whaleDuck);
 
         for (size_t i = 0; i < frames; ++i) {
-            // v29.0 Studio-grade asymmetric master fade + lush ~250ms soundscape crossfade envelope:
-            // Fast ~6ms attack keeps tap/bubble SFX instant, ~55ms exponential fade-out makes muting click-free,
-            // and 0.00055f (~250ms) bed crossfade makes switching Ocean/Rain/MusicBox/Bowl/Jukebox seamlessly smooth!
-            const float mCoeff = (targetGain < masterGain) ? 0.0044f : 0.0095f;
+            // v43.1 Studio-grade asymmetric master fade + lush ~250ms soundscape crossfade envelope:
+            // Fast ~10ms attack keeps tap/bubble SFX instant; velvety ~225-260ms lullaby fade-out when
+            // muting/entering quiet mode/sleeping (targetGain == 0); silky ~200ms swell-in when unmuting ambient!
+            const float mCoeff = (targetGain < 0.001f) ? 0.00118f
+                               : (targetGain < masterGain) ? 0.0044f
+                               : ((anyVoice || extSfxOn) ? 0.0095f : 0.00085f);
             masterGain += (targetGain - masterGain) * mCoeff;
             ambientGain += (targetAmbient - ambientGain) * 0.00055f;
             rainGain += (targetRain - rainGain) * 0.00052f;
+            snowGain += (targetSnow - snowGain) * 0.00048f;
+            windGain += (targetWind - windGain) * 0.00052f;
             musicBoxGain += (targetMusicBox - musicBoxGain) * 0.00055f;
             bowlGain += (targetBowl - bowlGain) * 0.00052f;
             jukeGain += (targetJuke - jukeGain) * 0.00060f;
@@ -553,6 +578,59 @@ public:
                     --rainDropLeft;
                 }
                 mix += rSample * rainGain * tidalEnv * bedDuck;
+            }
+
+            // 2B) v43.3 Winter Snow Ambience: hushed cozy hearth warmth + delicate sparse winter crystal chimes!
+            if (snowGain > 0.002f) {
+                ambientNoise = ambientNoise * 1664525u + 1013904223u;
+                const float sWhite = float(int32_t(ambientNoise) >> 16) * (1.0f / 32768.0f);
+                snowHearthLp += (sWhite - snowHearthLp) * 0.032f;
+                const float sSample = snowHearthLp * (0.068f * (0.82f + 0.18f * swell));
+                if (snowChimeLeft == 0) {
+                    if (snowNextChime > 0) --snowNextChime;
+                    else {
+                        static constexpr float snowNotes[5] = {523.25f, 587.33f, 659.25f, 783.99f, 880.00f};
+                        ambientNoise = ambientNoise * 1664525u + 1013904223u;
+                        const uint32_t rr = ambientNoise >> 16;
+                        snowChimeFreq = snowNotes[rr % 5u] * (nightAmbience ? 0.75f : 1.0f);
+                        snowChimeTotal = SampleRate * (780u + (rr % 360u)) / 1000u;
+                        snowChimeLeft = snowChimeTotal;
+                        snowChimePhase = 0.0f;
+                        snowChimePan = (float(int(rr % 11u) - 5) * 0.07f);
+                        snowNextChime = SampleRate * (2100u + (rr % 2100u)) / 1000u;
+                    }
+                }
+                if (snowChimeLeft > 0) {
+                    const float p = float(snowChimeTotal - snowChimeLeft) / float(snowChimeTotal);
+                    snowChimePhase += (6.2831853f * snowChimeFreq) * (1.0f / float(SampleRate));
+                    if (snowChimePhase >= 6.2831853f) snowChimePhase -= 6.2831853f;
+                    const float atk = p < 0.06f ? (p / 0.06f) : 1.0f;
+                    const float rem = 1.0f - p;
+                    const float cOut = fastSin(snowChimePhase) * atk * rem * rem * (nightAmbience ? 0.062f : 0.082f) * snowGain * bedDuck;
+                    mixL += cOut * (1.0f - snowChimePan);
+                    mixR += cOut * (1.0f + snowChimePan);
+                    wetSend += cOut * 0.72f;
+                    --snowChimeLeft;
+                }
+                mix += sSample * snowGain * tidalEnv * bedDuck;
+            }
+
+            // 2C) v43.3 Sea Breeze / Windy Ripple Ambience: silky low-passed breathing breeze over water!
+            if (windGain > 0.002f) {
+                ambientNoise = ambientNoise * 1664525u + 1013904223u;
+                const float wWhite = float(int32_t(ambientNoise) >> 16) * (1.0f / 32768.0f);
+                windLfo += (6.2831853f / (6.8f * float(SampleRate)));
+                if (windLfo >= 6.2831853f) windLfo -= 6.2831853f;
+                const float gust = 0.45f + 0.55f * (0.5f + 0.5f * fastSin(windLfo));
+                const float wCut = 0.042f + 0.056f * gust;
+                windLp1 += (wWhite - windLp1) * wCut;
+                windLp2 += (windLp1 - windLp2) * wCut;
+                windHp += (windLp2 - windHp) * 0.014f;
+                const float wOut = (windLp2 - windHp) * (0.21f * gust) * windGain * tidalEnv * bedDuck;
+                const float wPan = 0.24f * fastSin(windLfo * 0.5f);
+                mixL += wOut * (1.0f - wPan);
+                mixR += wOut * (1.0f + wPan);
+                wetSend += wOut * 0.26f;
             }
 
             // 3) Cozy Studio-Ghibli-inspired 5-song underwater lullaby with gentle rubato breathing
@@ -860,6 +938,13 @@ private:
     float ambientGain = 0.0f;
     float rainTarget = 0.0f;
     float rainGain = 0.0f;
+    float snowTarget = 0.0f;
+    float snowGain = 0.0f;
+    float snowHearthLp = 0.0f, snowChimeFreq = 523.25f, snowChimePhase = 0.0f, snowChimePan = 0.0f;
+    uint32_t snowChimeTotal = 1, snowChimeLeft = 0, snowNextChime = SampleRate / 2;
+    float windTarget = 0.0f;
+    float windGain = 0.0f;
+    float windLp1 = 0.0f, windLp2 = 0.0f, windHp = 0.0f, windLfo = 0.0f;
     float whaleTarget = 0.0f;
     float whaleDuck = 0.0f;
     float airStoneTarget = 0.0f;

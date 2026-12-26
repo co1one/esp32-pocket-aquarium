@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>口袋蜡笔水族馆 · 网页烧录中心</title>
+  <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASElEQVR42mNQ1/f7TwlmABF7Xn0hCw9HA/5PyQZjFP6vD3BxZDmCBsA1IRkAUotsCMkGoLuCtgaQFQYDF43/X80jCw8iAyjBAI2nCql6+9H6AAAAAElFTkSuQmCC">
+  <script>
+    (function () {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var q = params.get("theme");
+        var saved = localStorage.getItem("aquarium_flasher_theme");
+        var theme = (q === "dark" || q === "light")
+          ? q
+          : (saved === "dark" || saved === "light" ? saved : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page-shell">
+    <!-- Top Storybook Header -->
+    <header class="top-bar card">
+      <div class="brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="46" height="46" role="img" aria-label="Pocket Crayon Aquarium">
+            <rect x="4" y="6" width="56" height="52" rx="14" fill="#bceaf4" stroke="#272f4e" stroke-width="3.2"/>
+            <path d="M6 44 Q18 39 32 44 T58 44 L58 52 Q58 56 52 56 L12 56 Q6 56 6 52 Z" fill="#ffea9e"/>
+            <path d="M13 44 Q11 35 15 28" fill="none" stroke="#45b58c" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M19 45 Q22 36 18 30" fill="none" stroke="#319c76" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="48" cy="17" r="2.6" fill="#fffaf0" stroke="#272f4e" stroke-width="1.8"/>
+            <circle cx="52" cy="24" r="1.8" fill="#fffaf0" stroke="#272f4e" stroke-width="1.6"/>
+            <!-- Crayon Clownfish -->
+            <path d="M21 29 L13 23 L14 35 Z" fill="#ff946b" stroke="#272f4e" stroke-width="2.4" stroke-linejoin="round"/>
+            <ellipse cx="34" cy="29" rx="13" ry="8.5" fill="#ff946b" stroke="#272f4e" stroke-width="2.6"/>
+            <path d="M30 21 Q32 29 30 37" fill="none" stroke="#fffaf0" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M30 21 Q32 29 30 37" fill="none" stroke="#272f4e" stroke-width="1.1" stroke-linecap="round" opacity="0.35"/>
+            <circle cx="40.5" cy="27.5" r="2.2" fill="#272f4e"/>
+            <circle cx="41.2" cy="26.8" r="0.7" fill="#fffaf0"/>
+            <path d="M41.5 32 Q43.5 33 45 31.8" fill="none" stroke="#272f4e" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>口袋蜡笔水族馆 · 网页烧录中心</h1>
+          <p class="subtitle">Waveshare ESP32-S3 2.8" V2 · 原生 USB 免驱直刷 · 100% 离线自托管</p>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btnToggleConsole" type="button" class="btn-pill sky" aria-expanded="false" aria-controls="serialDrawer">
+          <span class="status-dot" id="consoleStatusDot" aria-hidden="true"></span>
+          <span>📟 串口诊断与校时</span>
+        </button>
+        <button id="btnOpenSettings" type="button" class="btn-pill cream" aria-haspopup="dialog" aria-controls="settingsModal">
+          高级设置 ⚙
+        </button>
+        <button id="btnThemeToggle" type="button" class="btn-icon" title="切换浅色 / 深色主题" aria-label="切换浅色 / 深色主题">
+          <span id="themeIcon" aria-hidden="true">🌙</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Browser Compatibility Banner (shown automatically if Web Serial unsupported) -->
+    <section id="compatBanner" class="banner banner-warn card hidden" role="alert">
+      <div class="banner-icon" aria-hidden="true">🧭</div>
+      <div class="banner-body">
+        <strong>当前浏览器暂不支持 Web Serial 串口直连</strong>
+        <p id="compatDetail">
+          请使用桌面端 <strong>Chrome / Edge / Arc / Opera (89+)</strong> 通过 HTTPS 或 localhost 打开本页即可一键升级；Safari、Firefox 与手机浏览器暂不支持 USB 串口烧录。你仍可在下方拖入本地 <code>.bin</code> 文件校验固件头与 MD5。
+        </p>
+      </div>
+    </section>
+
+    <!-- Main Flash Card -->
+    <main class="main-grid">
+      <section class="card flash-card" aria-label="固件烧录主面板">
+        <!-- Dual Firmware Source Tabs -->
+        <div class="source-header">
+          <div class="segmented" role="tablist" aria-label="固件来源选择">
+            <button id="tabOnline" type="button" class="seg-btn active" role="tab" aria-selected="true" aria-controls="panelOnline">
+              ☁️ 在线最新固件
+            </button>
+            <button id="tabLocal" type="button" class="seg-btn" role="tab" aria-selected="false" aria-controls="panelLocal">
+              📂 本地 .bin 文件
+            </button>
+          </div>
+          <span class="chip-pill" title="目标主控芯片与分区方案">ESP32-S3 · 16MB · QIO</span>
+        </div>
+
+        <!-- Online Manifest Panel -->
+        <div id="panelOnline" class="source-panel" role="tabpanel" aria-labelledby="tabOnline">
+          <div id="manifestLoading" class="info-box soft-sky">
+            <span>正在读取同源固件清单 <code>firmware/manifest.json</code> ...</span>
+          </div>
+
+          <div id="manifestLoaded" class="manifest-card hidden">
+            <div class="manifest-top">
+              <div class="manifest-title-row">
+                <span id="manifestVersion" class="pill star">V--</span>
+                <span id="manifestChip" class="pill sky">ESP32-S3</span>
+                <span id="manifestBuiltAt" class="meta-text">--</span>
+              </div>
+              <button id="btnRefreshManifest" type="button" class="btn-mini" title="重新拉取 firmware/manifest.json">
+                🔄 刷新
+              </button>
+            </div>
+            <p id="manifestNotes" class="manifest-notes">--</p>
+            <div id="manifestFileBadges" class="pills"></div>
+          </div>
+
+          <div id="manifestError" class="info-box soft-peach hidden">
+            <div>
+              <strong>未检测到在线固件清单（已自动准备本地模式）</strong>
+              <p id="manifestErrorDetail" class="small-muted"></p>
+            </div>
+            <div class="inline-actions">
+              <button id="btnRetryManifest" type="button" class="btn-mini">重试加载</button>
+              <button id="btnSwitchToLocal" type="button" class="btn-mini peach">改用本地 .bin</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Local .bin Drop Panel -->
+        <div id="panelLocal" class="source-panel hidden" role="tabpanel" aria-labelledby="tabLocal">
+          <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="点击或拖拽选择本地 aquarium.ino.bin 固件文件">
+            <input id="localFileInput" type="file" accept=".bin,application/octet-stream" class="sr-only">
+            <div class="drop-icon" aria-hidden="true">🐟</div>
+            <div class="drop-title">拖拽或点击选择 <code>aquarium.ino.bin</code></div>
+            <p class="drop-hint">支持直接拖入微信 / 电脑保存的固件，自动校验 ESP32-S3 芯片头 (0xE9 / ID=9) 与 MD5</p>
+          </div>
+
+          <div id="localFileInfo" class="local-result hidden"></div>
+          <div id="localBootAppBadge" class="boot-pair-note hidden"></div>
+        </div>
+
+        <!-- Active Flash Strategy Summary Bar -->
+        <div id="modeSummaryBar" class="mode-summary">
+          <span id="modeSummaryBadge" class="pill mint">🛡️ 日常无损升级 (0xe000 + 0x10000)</span>
+          <span id="baudSummaryBadge" class="pill">921600 bps</span>
+          <span id="md5SummaryBadge" class="pill sky">MD5 硬件校验 ON</span>
+          <span id="dataSafetyBadge" class="pill star">保留相册与存档 ✓</span>
+        </div>
+
+        <!-- Hero Primary Action Button -->
+        <div class="hero-cta-wrap">
+          <button id="btnFlash" type="button" class="btn-hero mint">
+            <span id="btnFlashLabel">⚡ 一键无损升级（保留全部存档与相册）</span>
+          </button>
+          <p id="flashSubHint" class="hero-hint">
+            仅写入 <code>0xe000 (boot_app0)</code> + <code>0x10000 (app0)</code>，绝不触碰 <code>0x9000</code> Wi-Fi/养殖进度与 <code>0x610000</code> 拍立得相册。
+          </p>
+        </div>
+
+        <!-- Live Progress & Stepper -->
+        <div id="progressPanel" class="progress-panel hidden" aria-live="polite">
+          <div class="step-track" id="stepTrack">
+            <div class="step-item" data-step="connect"><span class="step-num">1</span><span>连接芯片</span></div>
+            <div class="step-item" data-step="verify-chip"><span class="step-num">2</span><span>核验 S3</span></div>
+            <div class="step-item" data-step="write"><span class="step-num">3</span><span>压缩写入</span></div>
+            <div class="step-item" data-step="md5"><span class="step-num">4</span><span>MD5 校验</span></div>
+            <div class="step-item" data-step="reset"><span class="step-num">5</span><span>自动重启</span></div>
+          </div>
+
+          <div class="progress-bar-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBarWrap">
+            <div id="progressBarFill" class="progress-bar-fill" style="width: 0%"></div>
+          </div>
+
+          <div class="progress-meta">
+            <span id="progressStatusText" class="progress-status">准备中...</span>
+            <span id="progressPercentText" class="progress-pct">0%</span>
+          </div>
+
+          <div id="flashResultBanner" class="result-banner hidden"></div>
+
+          <details id="flashLogDetails" class="log-details">
+            <summary>
+              <span>查看详细烧录日志</span>
+              <button id="btnCopyFlashLog" type="button" class="btn-mini">📋 复制日志</button>
+            </summary>
+            <pre id="flashLogOutput" class="mono-log"></pre>
+          </details>
+        </div>
+      </section>
+
+      <!-- Built-in Web Serial Console Drawer -->
+      <section id="serialDrawer" class="card serial-drawer hidden" aria-label="串口诊断与校时终端">
+        <div class="drawer-header">
+          <div>
+            <h2>📟 串口诊断与校时 <span class="badge-baud">115200 bps</span></h2>
+            <p class="small-muted">连接水族馆后可一键同步电脑时间、实时测 FPS 与渲染耗时；开始烧录时会自动断开释放串口。</p>
+          </div>
+          <button id="btnCloseConsole" type="button" class="btn-mini" aria-label="收起串口终端">收起 ✕</button>
+        </div>
+
+        <div class="serial-toolbar">
+          <button id="btnSerialConnect" type="button" class="btn-tool mint">🔌 连接串口 (115200)</button>
+          <button id="btnSyncClock" type="button" class="btn-tool sky" disabled>🕒 用电脑时间一键校时</button>
+          <button id="btnBenchFps" type="button" class="btn-tool gold" disabled>📊 一键测 FPS</button>
+          <button id="btnCopyDiag" type="button" class="btn-tool cream">📋 复制诊断报告</button>
+          <button id="btnClearSerial" type="button" class="btn-tool cream">🧹 清空</button>
+        </div>
+
+        <div id="serialToast" class="serial-toast hidden" role="status" aria-live="polite"></div>
+
+        <!-- Parsed Live Telemetry Pills -->
+        <div id="telemetryStrip" class="telemetry-strip hidden">
+          <div class="metric-chip"><span class="metric-k">FPS</span><strong id="mFps">--</strong></div>
+          <div class="metric-chip"><span class="metric-k">单帧耗时</span><strong id="mRender">--</strong></div>
+          <div class="metric-chip"><span class="metric-k">空闲 Heap</span><strong id="mHeap">--</strong></div>
+          <div class="metric-chip"><span class="metric-k">CPU</span><strong id="mCpu">--</strong></div>
+          <div class="metric-chip"><span class="metric-k">电量 / 电压</span><strong id="mBat">--</strong></div>
+        </div>
+
+        <div id="serialLogBox" class="serial-log-box" role="log" aria-live="off">
+          <div class="log-placeholder">点击「🔌 连接串口 (115200)」后选择 USB JTAG/serial debug unit，即可查看实时遥测与一键校时。</div>
+        </div>
+      </section>
+
+      <!-- Bottom Friend-Friendly Guide -->
+      <section class="guide-section" aria-label="新手升级指南与故障排查">
+        <div class="card guide-steps-card">
+          <h2>✨ 3 步轻松升级指南（免装驱动）</h2>
+          <div class="steps-grid">
+            <article class="guide-step">
+              <div class="step-badge mint">1</div>
+              <h3>插上 USB-C 数据线</h3>
+              <p>使用<strong>支持数据传输</strong>的 Type-C 线连接电脑与水族馆。Win10/11 与 macOS 原生免驱识别 ESP32-S3（PID <code>0x1001</code>）。</p>
+            </article>
+            <article class="guide-step">
+              <div class="step-badge sky">2</div>
+              <h3>点击一键无损升级</h3>
+              <p>在浏览器弹出的端口列表中选中 <strong>USB JTAG/serial debug unit</strong>（或 <code>COMx</code> / <code>usbmodem</code>），约 20~35 秒即可写完并完成 MD5 核验。</p>
+            </article>
+            <article class="guide-step">
+              <div class="step-badge gold">3</div>
+              <h3>自动重启保留全部回忆</h3>
+              <p>写完后水族馆自动硬件复位进入新版。小鱼图鉴、陪伴天数、Wi-Fi 密码与 12 张拍立得相册全部原封不动保留！</p>
+            </article>
+          </div>
+        </div>
+
+        <div class="trouble-grid">
+          <article class="card tip-card">
+            <h3>🔌 看不到设备？先查 USB-C 数据线</h3>
+            <ul>
+              <li>许多手机/小家电附赠线是<strong>纯充电线</strong>（缺少 D+/D- 数据芯），插上只亮屏但电脑无串口，请换一根能传文件的 Type-C 数据线。</li>
+              <li>建议直接插到电脑主板 USB 口，避开老旧无源扩展坞。</li>
+              <li>如果此前打开过 Arduino IDE / 串口调试助手，请先关闭占用串口的程序。</li>
+            </ul>
+          </article>
+
+          <article class="card tip-card recovery-card">
+            <h3>🛟 BOOT + RST 物理强制救砖</h3>
+            <p class="small-muted">万一设备曾刷错固件、黑屏或无法自动进入下载模式，按以下 3 步即可 100% 强制唤醒原生 ROM：</p>
+            <ol>
+              <li>用指尖<strong>按住板载 BOOT 键</strong>不松手；</li>
+              <li>另一只手<strong>短按一下 RST 键</strong>（或重新插拔 USB 线）；</li>
+              <li>保持 1 秒后<strong>松开 BOOT 键</strong>，此时屏幕黑屏即已进入 ROM 下载模式，回到本页点「⚡ 一键无损升级」即可恢复！</li>
+            </ol>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="page-footer">
+      <span>Pocket Crayon Aquarium Web Flasher · 零外部 CDN · 本地自托管 esptool-js / pako / spark-md5</span>
+    </footer>
+  </div>
+
+  <!-- Advanced Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card card">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle">⚙ 高级烧录设置</h2>
+        <button id="btnCloseSettings" type="button" class="btn-mini" aria-label="关闭高级设置">关闭 ✕</button>
+      </div>
+
+      <div class="modal-body">
+        <fieldset class="setting-group">
+          <legend>1. 烧录模式</legend>
+
+          <label class="radio-card">
+            <input type="radio" name="flashMode" value="upgrade" checked>
+            <div class="radio-content">
+              <div class="radio-title">
+                <strong>日常无损升级（推荐默认）</strong>
+                <span class="pill mint">保留相册与存档</span>
+              </div>
+              <p>写入 <code>0xe000</code> (boot_app0.bin) + <code>0x10000</code> (aquarium.ino.bin)，<code>eraseAll: false</code>。即使之前通过 Wi-Fi OTA 运行在 <code>app1</code> 槽位也会安全切回 <code>app0</code>，绝不触碰 NVS 与 FFat 相册分区。</p>
+            </div>
+          </label>
+
+          <label class="radio-card">
+            <input type="radio" name="flashMode" value="init4">
+            <div class="radio-content">
+              <div class="radio-title">
+                <strong>全新板首次 4 分区初始化</strong>
+                <span class="pill sky">仍保留 NVS / FFat</span>
+              </div>
+              <p>写入 <code>0x0</code> (bootloader) + <code>0x8000</code> (partitions) + <code>0xe000</code> (boot_app0) + <code>0x10000</code> (app0)，<code>eraseAll: false</code>。适合全新空板首次装机或分区表更新。</p>
+            </div>
+          </label>
+
+          <label class="radio-card danger-card">
+            <input type="radio" name="flashMode" value="wipe">
+            <div class="radio-content">
+              <div class="radio-title">
+                <strong>彻底擦除并重刷（危险）</strong>
+                <span class="pill coral">清空全部数据</span>
+              </div>
+              <p>先执行全片 <code>eraseFlash()</code>，再烧录全部 4 个分区。<strong>⚠️ 将永久清除全部拍立得照片、养鱼陪伴天数、成就进度与 Wi-Fi 密码！</strong>执行前需二次手动输入确认。</p>
+            </div>
+          </label>
+        </fieldset>
+
+        <div class="setting-row-2">
+          <div class="setting-group">
+            <label for="baudSelect" class="setting-label">2. 烧录波特率</label>
+            <select id="baudSelect" class="select-input">
+              <option value="921600" selected>921600 bps（推荐默认 · 稳定高效）</option>
+              <option value="2000000">2000000 bps（极速模式 · 需短数据线）</option>
+              <option value="460800">460800 bps（稳妥兼容）</option>
+              <option value="115200">115200 bps（兜底慢速 · 线材较差时）</option>
+            </select>
+          </div>
+
+          <div class="setting-group">
+            <span class="setting-label">3. 硬件写入校验</span>
+            <label class="toggle-row">
+              <input id="chkMd5Verify" type="checkbox" checked>
+              <span>
+                <strong>开启硬件 Flash MD5 校验</strong>
+                <small>通过 <code>ESP_SPI_FLASH_MD5</code> + <code>SparkMD5</code> 逐字节核对烧录结果（默认开启）</small>
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btnResetSettings" type="button" class="btn-pill cream">恢复安全默认</button>
+        <button id="btnSaveSettings" type="button" class="btn-pill mint">完成并应用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Secondary Danger Confirm Modal for Full Flash Wipe -->
+  <div id="wipeConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wipeModalTitle">
+    <div class="modal-card card danger-modal">
+      <div class="modal-header">
+        <h2 id="wipeModalTitle">⚠️ 危险操作：确认彻底擦除全片 Flash？</h2>
+        <button id="btnCancelWipeTop" type="button" class="btn-mini" aria-label="取消擦除">取消 ✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="danger-notice">
+          <p><strong>此操作会调用 <code>eraseFlash()</code> 清空整颗 16MB 闪存，以下个人数据将永久消失且无法恢复：</strong></p>
+          <ul>
+            <li>📸 FFat (<code>0x610000</code>) 中的全部拍立得相册照片与自定义音效包</li>
+            <li>🐠 NVS (<code>0x9000</code>) 中的养鱼陪伴天数、解锁图鉴、成就徽章与专注统计</li>
+            <li>📶 已保存的 Wi-Fi 名称与密码</li>
+          </ul>
+          <p>如果只是日常升级固件，请取消并在「高级设置」中切换回<strong>日常无损升级</strong>！</p>
+        </div>
+
+        <label for="wipeConfirmInput" class="setting-label">
+          如确认要彻底清空并重刷，请在下方输入 <code>清空重刷</code>（或 <code>ERASE</code>）：
+        </label>
+        <input id="wipeConfirmInput" type="text" class="text-input" placeholder="输入 清空重刷 以解锁危险操作" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="modal-footer">
+        <button id="btnCancelWipe" type="button" class="btn-pill cream">我点错了，取消</button>
+        <button id="btnProceedWipe" type="button" class="btn-pill coral" disabled>🔥 确认清空并重刷</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

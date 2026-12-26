@@ -521,7 +521,7 @@ static void drawBubbleClock(uint16_t *p, const Scene &scene, bool popupActive, b
         pw = std::max(94, std::min(118, cw + 16));
     } else {
         centerX = 144;
-        pw = 66;
+        pw = (mins < 0) ? std::max(74, timeW + 24) : 66;
     }
 
     const int px = centerX - pw / 2;
@@ -623,7 +623,13 @@ static void drawBubbleClock(uint16_t *p, const Scene &scene, bool popupActive, b
         if (mins >= 0) {
             drawAsciiText(p, sx, textY, timeBuf, textCol, 1);
         } else {
-            drawLabel(p, sx, py + (ph - int(guide_text::lblUncalibrated.h)) / 2, guide_text::lblUncalibrated, subCol);
+            // Uncalibrated RTC gentle breathing amber beacon dot beside "点此校时"!
+            const float pulse = 0.5f + 0.5f * fastSin(scene.time * 3.0f);
+            const int dotX = std::max(px + 8, sx - 5);
+            const int dotY = py + ph / 2;
+            blendEllipse(p, dotX, dotY, 3, 3, rgb(246, 178, 72), static_cast<unsigned>(4.0f + pulse * 6.0f));
+            ellipse(p, dotX, dotY, 1, 1, rgb(236, 146, 44));
+            drawLabel(p, sx + 3, py + (ph - int(guide_text::lblUncalibrated.h)) / 2, guide_text::lblUncalibrated, subCol);
         }
         sx += timeW;
         if (showTemp) {
@@ -1023,7 +1029,11 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         const uint16_t dotCoral = rgb(242, 122, 108);
         const uint16_t dotSky   = rgb(96, 186, 228);
 
-        if (power && !power->usbPowered && power->batteryPresent && power->percent >= 0 && power->percent <= 12 &&
+        if (power && !power->usbPowered && power->batteryPresent && power->percent >= 0 &&
+            (power->criticalBattery || power->percent <= 6)) {
+            // v43.2 Warm storybook bedtime farewell right before critical-battery auto-shutdown!
+            drawToast(guide_text::critBatSleep, rgb(232, 84, 78), nullptr, true);
+        } else if (power && !power->usbPowered && power->batteryPresent && power->percent >= 0 && power->percent <= 12 &&
             fmodf(scene.time, 18.0f) < 6.0f) {
             drawToast(guide_text::critBatWarn, rgb(232, 68, 68), nullptr, true);
         } else if (power && power->lowBattery && fmodf(scene.time, 36.0f) < 4.5f) {
@@ -1077,11 +1087,18 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
                              : ak == 2 ? guide_text::bannerAwayGrowth : guide_text::bannerAwayClean;
             drawToast(aLbl, dotGold);
         } else if (scene.ecoBannerActive() &&
-                   (scene.ecoBannerType() == 3 || scene.ecoBannerType() == 4 || scene.ecoBannerType() == 5)) {
+                   (scene.ecoBannerType() == 3 || scene.ecoBannerType() == 4 || scene.ecoBannerType() == 5 ||
+                    scene.ecoBannerType() == 7 || scene.ecoBannerType() == 8 || scene.ecoBannerType() == 9 ||
+                    scene.ecoBannerType() == 10)) {
             const uint8_t ek = scene.ecoBannerType();
-            const auto &eLbl = ek == 3 ? guide_text::bannerEcoEggLay
-                             : ek == 4 ? guide_text::bannerEcoEggHatch : guide_text::bannerEcoFryGrad;
-            drawToast(eLbl, ek == 4 ? dotGold : dotCoral);
+            const auto &eLbl = ek == 7  ? guide_text::bannerEcoBubbleNest
+                             : ek == 8  ? guide_text::bannerEcoAnemoneEgg
+                             : ek == 9  ? guide_text::bannerEcoCaveEgg
+                             : ek == 10 ? guide_text::bannerEcoLiveBirth
+                             : ek == 3  ? guide_text::bannerEcoEggLay
+                             : ek == 4  ? guide_text::bannerEcoEggHatch : guide_text::bannerEcoFryGrad;
+            const uint16_t eDot = (ek == 4 || ek == 10) ? dotGold : (ek == 7 ? dotSky : dotCoral);
+            drawToast(eLbl, eDot);
         } else if (scene.snapSavedBannerActive()) {
             drawToast(guide_text::bannerSnapSaved, dotGold);
         } else if (scene.breakDoneBannerActive()) {
@@ -1401,8 +1418,25 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         roundedCard(p, 208, 173, 88, 19, 7, ink);
         roundedCard(p, 210, 175, 84, 15, 5, pvCol);
         drawLabel(p, 210 + (84 - int(pvLbl.w)) / 2, 175 + (15 - int(pvLbl.h)) / 2, pvLbl, ink);
-        drawRow(194, guide_text::lblQuiet, scene.isQuiet() ? guide_text::optOn : guide_text::optOff,
-                scene.isQuiet() ? mint : rgb(228, 236, 236));
+        drawLabel(p, 22, 195, guide_text::lblQuietShort, ink);
+        const auto &qLbl = scene.isQuiet() ? guide_text::optOn : guide_text::optOff;
+        const uint16_t qCol = scene.isQuiet() ? mint : rgb(228, 236, 236);
+        roundedCard(p, 54, 194, 96, 19, 7, ink);
+        roundedCard(p, 56, 196, 92, 15, 5, qCol);
+        drawLabel(p, 56 + (92 - int(qLbl.w)) / 2, 196 + (15 - int(qLbl.h)) / 2, qLbl, ink);
+        const auto wxm = scene.weatherOverride();
+        const auto &wxLbl = wxm == WeatherOverride::Clear ? guide_text::wClear
+                          : wxm == WeatherOverride::Rain  ? guide_text::wRain
+                          : wxm == WeatherOverride::Snow  ? guide_text::wSnow
+                          : wxm == WeatherOverride::Windy ? guide_text::wWindy : guide_text::optAuto;
+        const uint16_t wxCol = wxm == WeatherOverride::Clear ? rgb(255, 236, 168)
+                             : wxm == WeatherOverride::Rain  ? rgb(184, 212, 248)
+                             : wxm == WeatherOverride::Snow  ? rgb(206, 242, 255)
+                             : wxm == WeatherOverride::Windy ? rgb(188, 242, 224) : rgb(218, 240, 246);
+        drawLabel(p, 162, 195, guide_text::lblWeatherShort, ink);
+        roundedCard(p, 194, 194, 102, 19, 7, ink);
+        roundedCard(p, 196, 196, 98, 15, 5, wxCol);
+        drawLabel(p, 196 + (98 - int(wxLbl.w)) / 2, 196 + (15 - int(wxLbl.h)) / 2, wxLbl, ink);
     } else if (tab == 1) {
         // Tab 1 (时间电源): Clock Calibration Card + Time/Sleep/Mist Settings!
         roundedCard(p, 10, 41, 300, 82, 12, ink);
@@ -1600,7 +1634,40 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
     drawLabel(p, (W - guide_text::settingsHint.w) / 2, 222, guide_text::settingsHint, tealSub);
 }
 
-void drawShutdownAnimation(uint16_t *p, float progress, float time, const Scene *scene) {
+void drawPowerHoldOverlay(uint16_t *pixels, float shutdownHold) {
+    if (!pixels || shutdownHold <= 0.01f) return;
+    const int bw = 132, bh = 30;
+    const int bx = (W - bw) / 2, by = 6;
+    roundedCard(pixels, bx - 2, by - 2, bw + 4, bh + 4, 10, rgb(39, 47, 78));
+    roundedCard(pixels, bx, by, bw, bh, 8, rgb(255, 248, 224));
+    drawLabel(pixels, bx + (bw - int(guide_text::holdShutdown.w)) / 2, by + 2,
+              guide_text::holdShutdown, rgb(39, 47, 78));
+    roundedCard(pixels, bx + 10, by + 20, bw - 20, 6, 3, rgb(218, 232, 232));
+    const int fill = std::max(4, int((bw - 20) * clampf(shutdownHold, 0.0f, 1.0f)));
+    roundedCard(pixels, bx + 10, by + 20, fill, 6, 3, rgb(242, 132, 118));
+}
+
+uint8_t pickShutdownSpecies(const Scene *scene, uint32_t seed) {
+    if (!scene || scene->fishCount() == 0u) return 13u; // Fallback: Coral Puffer
+    uint8_t pool[N * 4]{};
+    unsigned count = 0u;
+    const unsigned n = std::min<unsigned>(scene->fishCount(), unsigned(N));
+    for (unsigned i = 0; i < n; ++i) {
+        const uint8_t sp = scene->fish[i].species;
+        if (sp >= TotalSpeciesCount) continue;
+        unsigned weight = 1u;
+        if (scene->isPinned(sp)) weight += 1u;
+        if (scene->affectionStars(sp) >= 3u) weight += 1u;
+        for (unsigned w = 0; w < weight && count < sizeof(pool); ++w) {
+            pool[count++] = sp;
+        }
+    }
+    if (count == 0u) return 13u;
+    const uint32_t mix = seed * 2654435761u ^ (seed >> 16);
+    return pool[mix % count];
+}
+
+void drawShutdownAnimation(uint16_t *p, float progress, float time, const Scene *scene, int8_t overrideSpecies) {
     if (!p) return;
     progress = clampf(progress, 0.0f, 1.0f);
     // Gentle fade-to-sleep darkness over the final 35% of the animation.
@@ -1632,15 +1699,27 @@ void drawShutdownAnimation(uint16_t *p, float progress, float time, const Scene 
     roundedCard(p, 38, 34, 244, 172, 18, ink);
     roundedCard(p, 41, 37, 238, 166, 16, cardBg);
     // Warm golden crescent moon in upper-left of the sleep card.
-    ellipse(p, 74, 70, 14, 14, moonCol);
-    ellipse(p, 81, 65, 11, 11, cardBg);
+    ellipse(p, 72, 68, 13, 13, moonCol);
+    ellipse(p, 79, 63, 10, 10, cardBg);
 
-    // Adorable smiling sleeping 3D Coral Puffer (species 13) gently bobbing inside!
+    // Dynamic sleepy hero from the user's actual tank (wears its real 3-star hat & snoozes in HD 3D!)
+    const uint8_t sp = (overrideSpecies >= 0 && overrideSpecies < int(TotalSpeciesCount))
+        ? uint8_t(overrideSpecies)
+        : pickShutdownSpecies(scene, scene ? (scene->meals * 31u + scene->companionDays * 7u + scene->fishCount()) : 0u);
+    const float sleepScale = (sp == 20) ? 1.16f
+                           : (sp == 17) ? 1.28f
+                           : (sp == 2 || sp == 19) ? 1.30f
+                           : (sp == 8 || sp == 14 || sp == 15 || sp == 16 || sp == 21) ? 1.32f
+                           : (sp == 10 || sp == 11) ? 1.34f
+                           : 1.48f;
+    const int sleepBaseY = (sp == 14 || sp == 16) ? 88 : (sp == 20 ? 91 : 90);
+
     uint8_t rMap[32], gMap[64], bMap[32];
     for (int i = 0; i < 32; ++i) { rMap[i] = uint8_t(i * fade + .5f); bMap[i] = uint8_t(i * fade + .5f); }
     for (int i = 0; i < 64; ++i) gMap[i] = uint8_t(i * fade + .5f);
     FishLighting sleepLit{};
     sleepLit.enabled = true;
+    sleepLit.hdShowcase = true;
     sleepLit.depthZ = 0.90f;
     sleepLit.rayLit = 0.25f * fade;
     sleepLit.nightAmt = 0.55f;
@@ -1654,21 +1733,82 @@ void drawShutdownAnimation(uint16_t *p, float progress, float time, const Scene 
     sleepLit.sssCol = tint(255, 212, 198);
     sleepLit.inkRimCol = tint(94, 120, 168);
     sleepLit.fadeGain = fade;
-    const int bob = int(sinf(time * 2.5f) * 3.0f);
+    const int bob = int(sinf(time * 2.5f) * 2.5f);
     const float sleepYaw = fastSin(time * 0.85f) * 0.22f;
-    drawFish(p, 13, W / 2, 92 + bob, 1, 1.48f, time * 1.4f, false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+    const float sleepCos = fastCos(sleepYaw);
+    int hatX = W / 2, hatY = sleepBaseY - 14;
+    bool hatBehind = false;
+    drawFish(p, sp, W / 2, sleepBaseY + bob, 1, sleepScale, time * 1.15f, false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
              rMap, gMap, bMap, nullptr, 0, 0, FishQuirk::None, false,
-             fastCos(sleepYaw), EyeExpr::Sleepy, 0, 0, 0.0f, false, 0.20f,
-             0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, time * 1.1f, 1.0f, 0.0f,
-             false, 0.0f, 0.0f, 0.0f, true, 0.0f, &sleepLit, 0.0f, 1, sleepYaw);
+             sleepCos, EyeExpr::Sleepy, 0, 0, 0.0f, false, 0.14f,
+             0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, time * 1.0f, 1.0f, 0.0f,
+             false, 0.0f, 0.0f, 0.0f, true, 0.0f, &sleepLit, 0.0f, 1, sleepYaw,
+             &hatX, &hatY, &hatBehind);
+    if (scene && scene->affectionStars(sp) >= 3u && !hatBehind) {
+        const uint8_t hStyle = scene->speciesHat(sp);
+        if (hStyle != 4u) {
+            const bool isXmas = scene->currentHoliday() == HolidayKind::Christmas;
+            const unsigned hAlpha = static_cast<unsigned>(clampf(16.0f * fade + 0.5f, 0.0f, 16.0f));
+            const float hSc = clampf(sleepScale * (sp == 20 ? 1.04f : 0.86f), 0.90f, 1.24f);
+            drawFishHat(p, hatX, std::max(44, hatY), hStyle, isXmas, false, hAlpha,
+                        rMap, gMap, bMap, cardBg, 0u, 0.0f, sleepCos, hSc, 0.35f);
+        }
+    }
 
-    // Floating dreamy z Z above the sleeping puffer.
+    // Floating dreamy z Z above the sleeping companion.
     for (int z = 0; z < 2; ++z) {
         const float cyc = fmodf(progress * 1.4f + z * 0.45f, 1.0f);
-        const int zx = W / 2 + 24 + z * 14 + int(sinf(cyc * 6.28f) * 3.0f);
-        const int zy = 76 - int(cyc * 26.0f);
+        const int zx = W / 2 + 26 + z * 14 + int(sinf(cyc * 6.28f) * 3.0f);
+        const int zy = 76 - int(cyc * 24.0f);
         const unsigned a = static_cast<unsigned>(clampf((1.0f - cyc) * 16.0f * fade, 0.0f, 16.0f));
         drawSleepZ(p, zx, zy, z == 1, a, 0.3f);
+    }
+
+    // Tiny cozy companion nickname pill (or golden affection stars) tucked cleanly in upper-right of sleep card!
+    if (scene && sp < TotalSpeciesCount) {
+        const auto *nick = scene->fishNicknameForSpecies(sp);
+        const uint16_t tagBg = tint(34, 56, 94);
+        const uint16_t tagFg = tint(255, 240, 186);
+        if (nick && nick->active && (nick->width > 0 || nick->asciiFallback[0])) {
+            const int tw = nick->width > 0 ? int(nick->width) : asciiTextWidth(nick->asciiFallback, 1);
+            const int pw = std::min(92, tw + 10);
+            const int px = 272 - pw;
+            roundedCard(p, px, 44, pw, 15, 6, tagBg);
+            if (nick->width > 0) {
+                const int bw = int(nick->width), bh = int(nick->height);
+                const int ox = px + (pw - bw) / 2, oy = 44 + (15 - bh) / 2;
+                for (int r = 0; r < bh; ++r) {
+                    const int sy = oy + r;
+                    if (sy < 0 || sy >= H) continue;
+                    for (int c = 0; c < bw; ++c) {
+                        const int bit = r * bw + c;
+                        if (nick->bits[bit >> 3] & (0x80u >> (bit & 7))) {
+                            const int sx = ox + c;
+                            if (sx >= 0 && sx < W) p[sy * W + sx] = tagFg;
+                        }
+                    }
+                }
+            } else {
+                drawAsciiText(p, px + (pw - tw) / 2, 48, nick->asciiFallback, tagFg, 1);
+            }
+        } else {
+            const uint8_t stars = scene->affectionStars(sp);
+            if (stars > 0u) {
+                const int pw = int(stars) * 11 + 10;
+                const int px = 272 - pw;
+                roundedCard(p, px, 45, pw, 15, 6, tagBg);
+                for (unsigned si = 0; si < stars; ++si) {
+                    const int sx = px + 10 + int(si) * 11;
+                    const int sy = 52;
+                    rect(p, sx - 2, sy, 5, 1, moonCol);
+                    rect(p, sx, sy - 2, 1, 5, moonCol);
+                    p[(sy - 1) * W + (sx - 1)] = tagFg;
+                    p[(sy - 1) * W + (sx + 1)] = tagFg;
+                    p[(sy + 1) * W + (sx - 1)] = tagFg;
+                    p[(sy + 1) * W + (sx + 1)] = tagFg;
+                }
+            }
+        }
     }
 
     drawLabel(p, (W - guide_text::goodnightTitle.w) / 2, scene ? 124 : 132, guide_text::goodnightTitle, cream);
@@ -2455,6 +2595,39 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
     roundedCard(p, x + 12, 142, 296, 58, 9, paper);
     drawLabel(p, x + 24, 142, card[2], ink);
     drawLabel(p, x + 24, 161, card[3], ink);
+    // v43.0 Compact Species Breeding & Parenting Habit Badge (bottom-left of description card, zero overlap with right mood pill!)
+    {
+        const BreedingStyle bSt = Scene::speciesBreedingStyle(uint8_t(page));
+        const BabyFollowStyle bFl = Scene::speciesBabyFollowStyle(uint8_t(page));
+        if (bSt != BreedingStyle::None) {
+            const guide_text::Label &bLbl =
+                (bSt == BreedingStyle::BubbleNest) ? guide_text::breedTagBubble
+              : (bSt == BreedingStyle::AnemoneOrCave) ? guide_text::breedTagAnemone
+              : (bSt == BreedingStyle::CaveEggs) ? guide_text::breedTagCave
+              : (bSt == BreedingStyle::PouchBirth) ? guide_text::breedTagPouch
+              : (bSt == BreedingStyle::Livebearer) ? guide_text::breedTagLive
+              : (bFl == BabyFollowStyle::SideHug) ? guide_text::breedTagSideHug
+              : guide_text::breedTagGrass;
+            const uint16_t bBg =
+                (bSt == BreedingStyle::BubbleNest) ? rgb(214, 244, 255)
+              : (bSt == BreedingStyle::AnemoneOrCave) ? rgb(255, 228, 214)
+              : (bSt == BreedingStyle::PouchBirth) ? rgb(212, 246, 232)
+              : (bSt == BreedingStyle::Livebearer) ? rgb(255, 242, 198)
+              : (bFl == BabyFollowStyle::SideHug) ? rgb(255, 226, 238)
+              : rgb(228, 244, 226);
+            const uint16_t bDot =
+                (bSt == BreedingStyle::BubbleNest) ? rgb(66, 174, 216)
+              : (bSt == BreedingStyle::AnemoneOrCave) ? rgb(238, 122, 74)
+              : (bSt == BreedingStyle::PouchBirth) ? rgb(56, 172, 146)
+              : (bSt == BreedingStyle::Livebearer) ? rgb(224, 162, 42)
+              : rgb(222, 114, 148);
+            const int bw = int(bLbl.w) + 18;
+            const int bx = x + 22;
+            roundedCard(p, bx, 184, bw, 14, 5, bBg);
+            ellipse(p, bx + 6, 191, 2, 2, bDot);
+            drawLabel(p, bx + 11, 184 + (14 - int(bLbl.h)) / 2, bLbl, tealSub);
+        }
+    }
     if (inTank && scene) {
         const uint8_t mc = scene->speciesMoodCode(page);
         const auto &mLbl = mc == 7 ? guide_text::moodParade
@@ -3707,91 +3880,188 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     }
     drawAsciiText(p, 20, 181, buf, teal, 1);
 
-    // Tile 4 (Bottom-Right): MCU & Wireless
+    // Tile 4 (Bottom-Right): MCU, Firmware, Live Perf Breakdown & Wireless
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
-    snprintf(buf, sizeof(buf), "ESP32-S3 %uM", unsigned(diag.cpuMhz ? diag.cpuMhz : 240u));
-    drawAsciiText(p, 174, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "FW:V40.0 C:%u", unsigned(diag.customAudioCount));
-    drawAsciiText(p, 174, 166, buf, teal, 1);
+    snprintf(buf, sizeof(buf), "S3 %uM %s", unsigned(diag.cpuMhz ? diag.cpuMhz : 240u), FirmwareVersion);
+    drawAsciiText(p, 172, 151, buf, ink, 1);
+    if (diag.fishTenthsMs > 0u) {
+        snprintf(buf, sizeof(buf), "ST:%u.%u SB:%u.%u F:%u",
+                 unsigned(diag.stepTenthsMs / 10u), unsigned(diag.stepTenthsMs % 10u),
+                 unsigned(diag.seabedTenthsMs / 10u), unsigned(diag.seabedTenthsMs % 10u),
+                 unsigned((diag.fishTenthsMs + 5u) / 10u));
+    } else {
+        snprintf(buf, sizeof(buf), "FW:%s C:%u", FirmwareVersion, unsigned(diag.customAudioCount));
+    }
+    drawAsciiText(p, 172, 166, buf, teal, 1);
     char shortWifi[18]{};
     if (diag.wifiSsid[0]) formatCompactSsid(diag.wifiSsid, 15, shortWifi, sizeof(shortWifi));
     snprintf(buf, sizeof(buf), "WIFI:%s", shortWifi[0] ? shortWifi : "OFFLINE");
-    drawAsciiText(p, 174, 181, buf, ink, 1);
+    drawAsciiText(p, 172, 181, buf, ink, 1);
 
     drawLabel(p, (W - int(guide_text::diagHint.w)) / 2, 212, guide_text::diagHint, teal);
 }
 
-// v19.0 Silky Crayon Cold-Boot Progress Card (shown immediately after LCD_Init so cold power-on feels alive!)
-void drawBootProgressScreen(uint16_t *p, float progress, uint8_t stage) {
+// v19.0/v42.8 Theme- & Night-Adaptive Silky Crayon Cold-Boot Progress Card (soft eye-care palette at night + favorite tank fish!)
+void drawBootProgressScreen(uint16_t *p, float progress, uint8_t stage, const Scene *scene) {
     if (!p) return;
     const float prog = clampf(progress, 0.04f, 1.0f);
-    const uint16_t ink = rgb(39, 47, 78);
-    const uint16_t cream = rgb(255, 251, 240);
-    const uint16_t teal = rgb(44, 112, 128);
-    const uint16_t coral = rgb(248, 126, 94);
-    const uint16_t coralHi = rgb(255, 188, 152);
-    const uint16_t mintFill = rgb(86, 206, 174);
-    const uint16_t mintHi = rgb(164, 242, 218);
+    const bool nightBoot = scene && (scene->isNightlightMode() || scene->isQuiet());
+    const TankTheme th = scene ? scene->theme() : TankTheme::Sunlit;
 
-    // Gentle pastel ocean-to-mint backdrop
+    int bgR0 = 186, bgG0 = 238, bgB0 = 244, bgR1 = 152, bgG1 = 222, bgB1 = 232;
+    uint16_t ink = rgb(39, 47, 78);
+    uint16_t cardShadow = rgb(146, 204, 214);
+    uint16_t cardBg = rgb(255, 251, 240);
+    uint16_t titleCol = ink;
+    uint16_t subCol = rgb(44, 112, 128);
+    uint16_t barTrack = rgb(224, 244, 242);
+    uint16_t barFill = rgb(86, 206, 174);
+    uint16_t barHi = rgb(164, 242, 218);
+    uint16_t pearlDot = rgb(248, 126, 94);
+
+    if (nightBoot) {
+        bgR0 = 22; bgG0 = 36; bgB0 = 72; bgR1 = 14; bgG1 = 24; bgB1 = 50;
+        cardShadow = rgb(14, 22, 46);
+        cardBg = rgb(36, 56, 94);
+        titleCol = rgb(255, 246, 218);
+        subCol = rgb(168, 224, 214);
+        barTrack = rgb(26, 42, 74);
+        barFill = rgb(110, 198, 192);
+        barHi = rgb(186, 240, 232);
+        pearlDot = rgb(255, 218, 134);
+    } else if (th == TankTheme::Sakura) {
+        bgR0 = 252; bgG0 = 222; bgB0 = 232; bgR1 = 234; bgG1 = 194; bgB1 = 216;
+        cardShadow = rgb(212, 168, 188);
+        subCol = rgb(148, 72, 102);
+        barTrack = rgb(250, 234, 240);
+        barFill = rgb(244, 138, 166);
+        barHi = rgb(255, 198, 214);
+        pearlDot = rgb(255, 222, 120);
+    } else if (th == TankTheme::Aurora) {
+        bgR0 = 42; bgG0 = 78; bgB0 = 114; bgR1 = 30; bgG1 = 58; bgB1 = 96;
+        cardShadow = rgb(24, 46, 78);
+        cardBg = rgb(240, 250, 255);
+        subCol = rgb(44, 118, 136);
+        barTrack = rgb(216, 240, 246);
+        barFill = rgb(88, 214, 192);
+        barHi = rgb(174, 248, 236);
+        pearlDot = rgb(134, 210, 252);
+    } else if (th == TankTheme::Amber) {
+        bgR0 = 248; bgG0 = 224; bgB0 = 186; bgR1 = 228; bgG1 = 192; bgB1 = 148;
+        cardShadow = rgb(198, 162, 122);
+        subCol = rgb(146, 92, 48);
+        barTrack = rgb(246, 234, 214);
+        barFill = rgb(240, 158, 86);
+        barHi = rgb(255, 212, 152);
+        pearlDot = rgb(232, 108, 78);
+    }
+
     for (int y = 0; y < H; ++y) {
         const float f = float(y) / float(H - 1);
-        const uint8_t r = uint8_t(186.0f + (152.0f - 186.0f) * f);
-        const uint8_t g = uint8_t(238.0f + (222.0f - 238.0f) * f);
-        const uint8_t b = uint8_t(244.0f + (232.0f - 244.0f) * f);
+        const uint8_t r = uint8_t(float(bgR0) + float(bgR1 - bgR0) * f);
+        const uint8_t g = uint8_t(float(bgG0) + float(bgG1 - bgG0) * f);
+        const uint8_t b = uint8_t(float(bgB0) + float(bgB1 - bgB0) * f);
         const uint16_t col = rgb(r, g, b);
         std::fill(p + y * W, p + (y + 1) * W, col);
     }
-    // Floating translucent pastel bubbles in corners
+    // Floating translucent pastel bubbles (or gentle starlight dots at night!) in corners
     const int bPos[6][3] = {{26, 36, 7}, {292, 42, 9}, {22, 196, 8}, {294, 198, 6}, {54, 218, 5}, {268, 22, 5}};
     for (int i = 0; i < 6; ++i) {
-        blendEllipse(p, bPos[i][0], bPos[i][1], bPos[i][2], bPos[i][2], rgb(255, 255, 255), 5u);
-        ellipse(p, bPos[i][0] - bPos[i][2] / 3, bPos[i][1] - bPos[i][2] / 3, 1, 1, rgb(255, 255, 255));
+        if (nightBoot) {
+            const uint16_t st = rgb(236, 228, 174);
+            rect(p, bPos[i][0] - 1, bPos[i][1], 3, 1, st);
+            rect(p, bPos[i][0], bPos[i][1] - 1, 1, 3, st);
+        } else {
+            blendEllipse(p, bPos[i][0], bPos[i][1], bPos[i][2], bPos[i][2], rgb(255, 255, 255), 5u);
+            ellipse(p, bPos[i][0] - bPos[i][2] / 3, bPos[i][1] - bPos[i][2] / 3, 1, 1, rgb(255, 255, 255));
+        }
     }
 
     // Storybook rounded crayon center card
-    roundedCard(p, 38, 42, 248, 158, 16, rgb(146, 204, 214));
+    roundedCard(p, 38, 42, 248, 158, 16, cardShadow);
     roundedCard(p, 34, 38, 252, 158, 16, ink);
-    roundedCard(p, 36, 40, 248, 154, 14, cream);
+    roundedCard(p, 36, 40, 248, 154, 14, cardBg);
 
-    // Adorable mini crayon goldfish swimming playfully across the header!
-    const int fx = 148 + int((prog - 0.5f) * 28.0f);
-    const int fy = 78;
-    // Fluttering tail fin
-    triangle(p, {fx - 13, fy}, {fx - 25, fy - 9}, {fx - 25, fy + 9}, ink);
-    triangle(p, {fx - 14, fy}, {fx - 23, fy - 7}, {fx - 23, fy + 7}, coral);
-    // Dorsal crest
-    ellipse(p, fx - 2, fy - 11, 7, 4, ink);
-    ellipse(p, fx - 2, fy - 10, 5, 3, coralHi);
-    // Plump oval goldfish body
-    ellipse(p, fx, fy, 15, 11, ink);
-    ellipse(p, fx, fy, 13, 9, coral);
-    ellipse(p, fx - 1, fy - 3, 9, 4, coralHi);
-    // Cute sparkly eye & rosy cheek
-    ellipse(p, fx + 7, fy - 2, 3, 3, ink);
-    p[(fy - 3) * W + (fx + 8)] = rgb(255, 255, 255);
-    ellipse(p, fx + 5, fy + 3, 3, 2, rgb(255, 168, 178));
-    // Two rising bubbles ahead of the little goldfish
-    ellipse(p, fx + 21, fy - 6, 3, 3, ink);
-    ellipse(p, fx + 21, fy - 6, 2, 2, rgb(198, 244, 252));
-    ellipse(p, fx + 27, fy - 13, 2, 2, rgb(156, 224, 240));
+    // Header swimmer: showcases the user's favorite/pinned 3D companion when available, else cute mini goldfish!
+    const int fx = 152 + int((prog - 0.5f) * 30.0f);
+    const int fy = 74;
+    if (scene && scene->fishCount() > 0u) {
+        // Pick pinned or highest-affection active companion so cold boot immediately greets you with YOUR fish!
+        uint8_t heroSp = scene->fish[0].species;
+        int bestScore = -1;
+        for (unsigned i = 0; i < scene->fishCount(); ++i) {
+            const uint8_t sp = scene->fish[i].species;
+            if (sp >= TotalSpeciesCount) continue;
+            const int sc = int(scene->affectionStars(sp)) * 4 + (scene->isPinned(sp) ? 10 : 0);
+            if (sc > bestScore) { bestScore = sc; heroSp = sp; }
+        }
+        const float heroScale = (heroSp == 20) ? 0.88f
+                              : (heroSp == 17 || heroSp == 2 || heroSp == 19) ? 0.96f
+                              : 1.08f;
+        FishLighting bLit{};
+        bLit.enabled = true;
+        bLit.depthZ = 0.92f;
+        bLit.rayLit = nightBoot ? 0.25f : 0.55f;
+        bLit.nightAmt = nightBoot ? 0.40f : 0.0f;
+        bLit.lightDirX = -0.35f;
+        bLit.rimCol = nightBoot ? rgb(214, 232, 252) : rgb(255, 255, 248);
+        bLit.shadeCol = nightBoot ? rgb(38, 56, 94) : rgb(86, 134, 162);
+        bLit.fogCol = cardBg;
+        bLit.sandBounce = 0.20f;
+        bLit.sandBounceCol = cardBg;
+        bLit.sssCol = rgb(255, 224, 198);
+        bLit.inkRimCol = ink;
+        int hatX = fx, hatY = fy - 12;
+        bool hatBehind = false;
+        drawFish(p, heroSp, fx, fy, 1, heroScale, prog * 5.0f, false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                 nullptr, nullptr, nullptr, nullptr, 0, 0, FishQuirk::None, false,
+                 0.98f, EyeExpr::Happy, 0, 0, 0.0f, false, 0.35f,
+                 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, prog * 3.0f, 0.0f, 0.0f,
+                 false, 0.0f, 0.0f, 0.0f, true, 0.0f, &bLit, 0.0f, 1, 0.16f,
+                 &hatX, &hatY, &hatBehind);
+        if (scene->affectionStars(heroSp) >= 3u && !hatBehind && scene->speciesHat(heroSp) != 4u) {
+            drawFishHat(p, hatX, std::max(44, hatY), scene->speciesHat(heroSp),
+                        scene->currentHoliday() == HolidayKind::Christmas, false,
+                        16u, nullptr, nullptr, nullptr, cardBg, 0u, 0.0f, 0.98f,
+                        clampf(heroScale * 0.88f, 0.78f, 1.05f), nightBoot ? 0.30f : 0.0f);
+        }
+        ellipse(p, fx + 24, fy - 6, 3, 3, ink);
+        ellipse(p, fx + 24, fy - 6, 2, 2, rgb(198, 244, 252));
+        ellipse(p, fx + 30, fy - 12, 2, 2, rgb(156, 224, 240));
+    } else {
+        const uint16_t coral = rgb(248, 126, 94);
+        const uint16_t coralHi = rgb(255, 188, 152);
+        triangle(p, {fx - 13, fy}, {fx - 25, fy - 9}, {fx - 25, fy + 9}, ink);
+        triangle(p, {fx - 14, fy}, {fx - 23, fy - 7}, {fx - 23, fy + 7}, coral);
+        ellipse(p, fx - 2, fy - 11, 7, 4, ink);
+        ellipse(p, fx - 2, fy - 10, 5, 3, coralHi);
+        ellipse(p, fx, fy, 15, 11, ink);
+        ellipse(p, fx, fy, 13, 9, coral);
+        ellipse(p, fx - 1, fy - 3, 9, 4, coralHi);
+        ellipse(p, fx + 7, fy - 2, 3, 3, ink);
+        p[(fy - 3) * W + (fx + 8)] = rgb(255, 255, 255);
+        ellipse(p, fx + 5, fy + 3, 3, 2, rgb(255, 168, 178));
+        ellipse(p, fx + 21, fy - 6, 3, 3, ink);
+        ellipse(p, fx + 21, fy - 6, 2, 2, rgb(198, 244, 252));
+        ellipse(p, fx + 27, fy - 13, 2, 2, rgb(156, 224, 240));
+    }
 
     // Title label ("唤醒小鱼缸中...")
-    drawLabel(p, (W - int(guide_text::bootWaking.w)) / 2, 102, guide_text::bootWaking, ink);
+    drawLabel(p, (W - int(guide_text::bootWaking.w)) / 2, 102, guide_text::bootWaking, titleCol);
 
     // Plump rounded crayon progress bar
     const int bx = 58, by = 126, bw = 204, bh = 20;
     roundedCard(p, bx, by, bw, bh, 10, ink);
-    roundedCard(p, bx + 2, by + 2, bw - 4, bh - 4, 8, rgb(224, 244, 242));
+    roundedCard(p, bx + 2, by + 2, bw - 4, bh - 4, 8, barTrack);
     const int fillW = std::max(14, int(float(bw - 4) * prog + 0.5f));
-    roundedCard(p, bx + 2, by + 2, fillW, bh - 4, 8, mintFill);
+    roundedCard(p, bx + 2, by + 2, fillW, bh - 4, 8, barFill);
     if (fillW > 18) {
-        roundedCard(p, bx + 6, by + 4, fillW - 8, 5, 2, mintHi);
+        roundedCard(p, bx + 6, by + 4, fillW - 8, 5, 2, barHi);
     }
     // Little warm pearl bead riding the progress tip
     const int tipX = std::min(bx + bw - 10, bx + 2 + fillW - 7);
-    ellipse(p, tipX, by + bh / 2, 4, 4, cream);
-    ellipse(p, tipX, by + bh / 2, 2, 2, coral);
+    ellipse(p, tipX, by + bh / 2, 4, 4, cardBg);
+    ellipse(p, tipX, by + bh / 2, 2, 2, pearlDot);
 
     // Stage subtitle + crisp percentage readout
     const auto &sLbl = stage == 0 ? guide_text::bootStep0
@@ -3801,7 +4071,180 @@ void drawBootProgressScreen(uint16_t *p, float progress, uint8_t stage) {
     const int pctW = asciiTextWidth(pctBuf, 1);
     const int totalW = int(sLbl.w) + 8 + pctW;
     const int sx = (W - totalW) / 2;
-    drawLabel(p, sx, 158, sLbl, teal);
-    drawAsciiText(p, sx + int(sLbl.w) + 8, 161, pctBuf, ink, 1);
+    drawLabel(p, sx, 158, sLbl, subCol);
+    drawAsciiText(p, sx + int(sLbl.w) + 8, 161, pctBuf, titleCol, 1);
+}
+
+// v43.4 Storybook LCD Wireless A/B OTA Progress Overlay (zero heap allocs, 320x240 RGB565!)
+// stage: 0 = receiving/writing firmware, 1 = verifying & finalizing, 2 = success & rebooting, 3 = error/aborted.
+void drawOtaProgressOverlay(uint16_t *p, float progress01, uint8_t stage, const char *detail) {
+    if (!p) return;
+    const float rawProg = std::isfinite(progress01) ? clampf(progress01, 0.0f, 1.0f) : 0.0f;
+    const float dispProg = (stage == 2u) ? 1.0f : rawProg;
+    const unsigned pct = static_cast<unsigned>(dispProg * 100.0f + 0.5f);
+
+    int bgR0 = 186, bgG0 = 238, bgB0 = 244, bgR1 = 152, bgG1 = 222, bgB1 = 232;
+    const uint16_t ink = rgb(39, 47, 78);
+    const uint16_t cream = rgb(255, 251, 240);
+    uint16_t cardShadow = rgb(146, 204, 214);
+    uint16_t headerBg = rgb(206, 242, 246);
+    uint16_t badgeBg = rgb(164, 234, 236);
+    uint16_t barTrack = rgb(224, 244, 242);
+    uint16_t barFill = rgb(78, 204, 168);
+    uint16_t barHi = rgb(164, 242, 218);
+    uint16_t pearlDot = rgb(248, 126, 94);
+    uint16_t detailCol = rgb(44, 112, 128);
+    uint16_t footBg = rgb(255, 240, 186);
+
+    if (stage == 1u) {
+        bgR0 = 188; bgG0 = 232; bgB0 = 248; bgR1 = 160; bgG1 = 212; bgB1 = 238;
+        cardShadow = rgb(148, 196, 218);
+        headerBg = rgb(255, 242, 198);
+        badgeBg = rgb(255, 214, 112);
+        barTrack = rgb(246, 238, 214);
+        barFill = rgb(244, 184, 74);
+        barHi = rgb(255, 226, 144);
+        pearlDot = rgb(64, 164, 186);
+        footBg = rgb(255, 240, 186);
+    } else if (stage == 2u) {
+        bgR0 = 186; bgG0 = 244; bgB0 = 224; bgR1 = 150; bgG1 = 228; bgB1 = 204;
+        cardShadow = rgb(142, 206, 188);
+        headerBg = rgb(204, 246, 224);
+        badgeBg = rgb(104, 216, 154);
+        barTrack = rgb(218, 246, 232);
+        barFill = rgb(66, 198, 134);
+        barHi = rgb(156, 244, 196);
+        pearlDot = rgb(255, 216, 96);
+        detailCol = rgb(36, 126, 92);
+        footBg = rgb(206, 246, 228);
+    } else if (stage >= 3u) {
+        bgR0 = 248; bgG0 = 220; bgB0 = 214; bgR1 = 234; bgG1 = 194; bgB1 = 188;
+        cardShadow = rgb(212, 168, 162);
+        headerBg = rgb(255, 224, 216);
+        badgeBg = rgb(238, 108, 98);
+        barTrack = rgb(248, 230, 226);
+        barFill = rgb(232, 98, 92);
+        barHi = rgb(252, 168, 160);
+        pearlDot = rgb(255, 246, 224);
+        detailCol = rgb(168, 52, 48);
+        footBg = rgb(255, 226, 218);
+    }
+
+    for (int y = 0; y < H; ++y) {
+        const float f = float(y) / float(H - 1);
+        const uint8_t r = uint8_t(float(bgR0) + float(bgR1 - bgR0) * f);
+        const uint8_t g = uint8_t(float(bgG0) + float(bgG1 - bgG0) * f);
+        const uint8_t b = uint8_t(float(bgB0) + float(bgB1 - bgB0) * f);
+        const uint16_t col = rgb(r, g, b);
+        std::fill(p + y * W, p + (y + 1) * W, col);
+    }
+    const int bPos[6][3] = {{20, 32, 7}, {298, 38, 8}, {18, 202, 7}, {300, 206, 6}, {50, 224, 4}, {272, 18, 4}};
+    for (int i = 0; i < 6; ++i) {
+        blendEllipse(p, bPos[i][0], bPos[i][1], bPos[i][2], bPos[i][2], rgb(255, 255, 255), 5u);
+        ellipse(p, bPos[i][0] - bPos[i][2] / 3, bPos[i][1] - bPos[i][2] / 3, 1, 1, rgb(255, 255, 255));
+    }
+
+    // Centered crayon storybook card
+    roundedCard(p, 26, 28, 272, 188, 16, cardShadow);
+    roundedCard(p, 22, 24, 276, 188, 16, ink);
+    roundedCard(p, 24, 26, 272, 184, 14, cream);
+
+    // Top stage header ribbon
+    roundedCard(p, 34, 34, 252, 22, 8, headerBg);
+    const char *hdrText = (stage == 0u) ? "WIRELESS A/B OTA UPDATE"
+                        : (stage == 1u) ? "VERIFYING NEW FIRMWARE"
+                        : (stage == 2u) ? "OTA UPDATE COMPLETE"
+                                        : "OTA UPDATE FAILED";
+    drawAsciiText(p, (W - asciiTextWidth(hdrText, 1)) / 2, 42, hdrText, ink, 1);
+
+    // Center crayon emblem badge (cx=160, cy=80, r=17)
+    const int cx = W / 2, cy = 80;
+    ellipse(p, cx, cy, 17, 17, ink);
+    ellipse(p, cx, cy, 15, 15, badgeBg);
+    blendEllipse(p, cx, cy - 8, 9, 3, rgb(255, 255, 252), 6u);
+    if (stage == 0u) {
+        // Crisp download arrow + wireless wave arcs
+        rect(p, cx - 2, cy - 8, 5, 10, ink);
+        triangle(p, {cx - 8, cy + 1}, {cx + 8, cy + 1}, {cx, cy + 9}, ink);
+        rect(p, cx - 8, cy + 10, 17, 2, ink);
+        // Tiny side signal dots
+        ellipse(p, cx - 26, cy, 3, 3, ink);
+        ellipse(p, cx - 26, cy, 2, 2, barFill);
+        ellipse(p, cx + 26, cy, 3, 3, ink);
+        ellipse(p, cx + 26, cy, 2, 2, barFill);
+    } else if (stage == 1u) {
+        // Magnifying shield / verification pulse
+        ellipse(p, cx - 1, cy - 1, 8, 8, ink);
+        ellipse(p, cx - 1, cy - 1, 5, 5, cream);
+        line(p, cx + 4, cy + 4, cx + 9, cy + 9, ink);
+        line(p, cx + 5, cy + 4, cx + 10, cy + 9, ink);
+        line(p, cx - 4, cy - 1, cx - 1, cy + 2, rgb(44, 152, 118));
+        line(p, cx - 1, cy + 2, cx + 3, cy - 4, rgb(44, 152, 118));
+    } else if (stage == 2u) {
+        // Bold checkmark + celebratory sparkles
+        for (int t = -1; t <= 1; ++t) {
+            line(p, cx - 8, cy + t, cx - 2, cy + 6 + t, cream);
+            line(p, cx - 2, cy + 6 + t, cx + 9, cy - 6 + t, cream);
+        }
+        const uint16_t star = rgb(255, 206, 72);
+        rect(p, cx - 30, cy - 4, 7, 1, star); rect(p, cx - 27, cy - 7, 1, 7, star);
+        rect(p, cx + 24, cy - 2, 7, 1, star); rect(p, cx + 27, cy - 5, 1, 7, star);
+    } else {
+        // Bold cream '!' alert symbol
+        rect(p, cx - 2, cy - 9, 5, 11, cream);
+        rect(p, cx - 2, cy + 5, 5, 4, cream);
+    }
+
+    // Main bold ASCII status / percentage line (scale 2, height 14px)
+    char mainBuf[24];
+    if (stage == 0u) {
+        snprintf(mainBuf, sizeof(mainBuf), "OTA UPDATE %u%%", pct);
+    } else if (stage == 1u) {
+        snprintf(mainBuf, sizeof(mainBuf), "VERIFYING...");
+    } else if (stage == 2u) {
+        snprintf(mainBuf, sizeof(mainBuf), "DONE! 100%%");
+    } else {
+        snprintf(mainBuf, sizeof(mainBuf), "OTA FAILED");
+    }
+    const int mainScale = asciiTextWidth(mainBuf, 2) <= 252 ? 2 : 1;
+    const int mainW = asciiTextWidth(mainBuf, mainScale);
+    drawAsciiText(p, (W - mainW) / 2, mainScale == 2 ? 105 : 109, mainBuf, ink, mainScale);
+
+    // Smooth rounded crayon progress bar (x=46..274, y=130..152)
+    const int bx = 46, by = 130, bw = 228, bh = 22;
+    roundedCard(p, bx, by, bw, bh, 11, ink);
+    roundedCard(p, bx + 2, by + 2, bw - 4, bh - 4, 9, barTrack);
+    const int innerMax = bw - 4;
+    if (dispProg > 0.001f) {
+        const int fillW = std::min(innerMax, std::max(14, int(float(innerMax) * dispProg + 0.5f)));
+        roundedCard(p, bx + 2, by + 2, fillW, bh - 4, 9, barFill);
+        if (fillW > 18) {
+            roundedCard(p, bx + 6, by + 4, fillW - 8, 5, 2, barHi);
+        }
+        if (stage <= 1u) {
+            const int tipX = std::min(bx + bw - 10, bx + 2 + fillW - 7);
+            ellipse(p, tipX, by + bh / 2, 4, 4, cream);
+            ellipse(p, tipX, by + bh / 2, 2, 2, pearlDot);
+        }
+    }
+
+    // Detail line (KB written, MD5 status, or error code)
+    const char *fallbackDetail = (stage == 0u) ? "WRITING FLASH PARTITION..."
+                               : (stage == 1u) ? "CHECKING MD5 & IMAGE..."
+                               : (stage == 2u) ? "SWITCHING TO NEW SLOT..."
+                                               : "OLD FIRMWARE SAFE";
+    char detBuf[40];
+    std::snprintf(detBuf, sizeof(detBuf), "%.38s", (detail && detail[0]) ? detail : fallbackDetail);
+    drawAsciiText(p, (W - asciiTextWidth(detBuf, 1)) / 2, 161, detBuf, detailCol, 1);
+
+    // Bottom safety footer pill
+    const char *footText = (stage <= 1u) ? "DO NOT POWER OFF"
+                         : (stage == 2u) ? "REBOOTING..."
+                                         : "TAP SCREEN OR RETRY";
+    const int footW = std::max(156, asciiTextWidth(footText, 1) + 24);
+    const int footX = (W - footW) / 2;
+    roundedCard(p, footX, 177, footW, 21, 9, ink);
+    roundedCard(p, footX + 2, 179, footW - 4, 17, 7, footBg);
+    drawAsciiText(p, (W - asciiTextWidth(footText, 1)) / 2, 184, footText, ink, 1);
 }
 

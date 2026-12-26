@@ -16,9 +16,16 @@ public:
     // battery boot never cuts power before initialization completes.
     void latchEarly() {
         pinMode(power_hw::PinKeyBat, INPUT);
-        pinMode(power_hw::PinBatControl, OUTPUT);
-        bootedWithKey = (digitalRead(power_hw::PinKeyBat) == LOW);
         digitalWrite(power_hw::PinBatControl, HIGH);
+        pinMode(power_hw::PinBatControl, OUTPUT);
+        digitalWrite(power_hw::PinBatControl, HIGH);
+        // Sample Key_BAT briefly (3 reads over 2ms) so a 1us contact bounce never misses bootedWithKey.
+        int lowCount = 0;
+        for (int i = 0; i < 3; ++i) {
+            if (digitalRead(power_hw::PinKeyBat) == LOW) ++lowCount;
+            if (i < 2) delay(1);
+        }
+        bootedWithKey = (lowCount >= 1);
         latched = true;
     }
 

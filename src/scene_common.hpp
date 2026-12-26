@@ -1,4 +1,33 @@
 // Pocket Crayon Aquarium — Common math, constants, species metadata & shared scratch buffers
+AQ_IRAM void fastCopyFrame(void *dst, const void *src, size_t nBytes) {
+    if (!dst || !src || nBytes == 0u) return;
+#if defined(ARDUINO) && defined(CONFIG_IDF_TARGET_ESP32S3)
+    uint8_t *d = static_cast<uint8_t *>(dst);
+    const uint8_t *s = static_cast<const uint8_t *>(src);
+    if ((((uintptr_t(d) | uintptr_t(s)) & 15u) == 0u) && nBytes >= 64u) {
+        size_t blocks = nBytes >> 6;
+        while (blocks--) {
+            __asm__ __volatile__(
+                "ee.vld.128.ip q0, %[s], 16\n"
+                "ee.vld.128.ip q1, %[s], 16\n"
+                "ee.vld.128.ip q2, %[s], 16\n"
+                "ee.vld.128.ip q3, %[s], 16\n"
+                "ee.vst.128.ip q0, %[d], 16\n"
+                "ee.vst.128.ip q1, %[d], 16\n"
+                "ee.vst.128.ip q2, %[d], 16\n"
+                "ee.vst.128.ip q3, %[d], 16\n"
+                : [s] "+r"(s), [d] "+r"(d)
+                :
+                : "memory"
+            );
+        }
+        const size_t rem = nBytes & 63u;
+        if (rem) std::memcpy(d, s, rem);
+        return;
+    }
+#endif
+    std::memcpy(dst, src, nBytes);
+}
 static constexpr uint16_t rgb(int r,int g,int b){return static_cast<uint16_t>(((r>>3)<<11)|((g>>2)<<5)|(b>>3));}
 static AQ_INLINE float clampf(float v,float a,float b){return v<a?a:v>b?b:v;}
 // Unified mutually-exclusive render scratch buffer (replaces 5 separate static BSS arrays -> saves +1.2 KB DRAM!).
@@ -29,6 +58,45 @@ constexpr float CrabShyDuration = 3.2f;
 constexpr float PopBurstLifetime = 0.45f;
 constexpr float TrailLifetime = 0.65f;
 bool isPuffer(uint8_t id) { return id == 6 || id == 12 || id == 13; }
+
+struct SpeciesBreedMeta {
+    aquarium::BreedingStyle style;
+    aquarium::BabyFollowStyle follow;
+    uint8_t weight; // 0 = non-breeding / non-parenting; higher = breeds & parents more frequently!
+};
+
+// Biological species-authentic breeding & parenting matrix across all 22 species:
+// - Livebearer: Guppy (#5, highest fertility "百万鱼", can birth cheerful twins!)
+// - PouchBirth: Seahorse (#10) & Ice Leafy Seadragon (#21) Dad brooding-pouch direct birth!
+// - BubbleNest: Betta (#2) & Pearl Gourami (#4) shimmering floating water-surface bubble nest!
+// - AnemoneOrCave: Clownfish (#3) warm orange anemone-base (or cave-lip) clutch + active fanning guard!
+// - CaveEggs: Coral Octopus (#16 hanging pearl grapes) & Puffers (#6/#12/#13 low-freq cave doorway)!
+// - GrassEggs: Goldfish (#0), Koi (#19), Angelfish (#8), Discus (#9 SideHug!), Axolotl (#15), Neon Tetra (#7 SchoolMate!)
+// - None: Blue Tang (#1), Lionfish (#11), Starlight Jelly (#14), Baby Sea Turtle (#17), Yellow Boxfish (#18), Baby Beluga (#20)
+constexpr SpeciesBreedMeta kSpeciesBreedMeta[aquarium::TotalSpeciesCount] = {
+    {aquarium::BreedingStyle::GrassEggs,     aquarium::BabyFollowStyle::Trail,       80}, // 0: Goldfish
+    {aquarium::BreedingStyle::None,          aquarium::BabyFollowStyle::None,         0}, // 1: Blue Tang
+    {aquarium::BreedingStyle::BubbleNest,    aquarium::BabyFollowStyle::Trail,       90}, // 2: Betta
+    {aquarium::BreedingStyle::AnemoneOrCave, aquarium::BabyFollowStyle::AnemoneStay, 95}, // 3: Clownfish
+    {aquarium::BreedingStyle::BubbleNest,    aquarium::BabyFollowStyle::Trail,       82}, // 4: Pearl Gourami
+    {aquarium::BreedingStyle::Livebearer,    aquarium::BabyFollowStyle::Trail,      100}, // 5: Guppy ("百万鱼")
+    {aquarium::BreedingStyle::CaveEggs,      aquarium::BabyFollowStyle::Trail,       40}, // 6: Congo Puffer
+    {aquarium::BreedingStyle::GrassEggs,     aquarium::BabyFollowStyle::SchoolMate,  36}, // 7: Neon Tetra
+    {aquarium::BreedingStyle::GrassEggs,     aquarium::BabyFollowStyle::Trail,       90}, // 8: Angelfish
+    {aquarium::BreedingStyle::GrassEggs,     aquarium::BabyFollowStyle::SideHug,     92}, // 9: Discus (flank-hugging!)
+    {aquarium::BreedingStyle::PouchBirth,    aquarium::BabyFollowStyle::Trail,       95}, // 10: Seahorse (Dad pouch!)
+    {aquarium::BreedingStyle::None,          aquarium::BabyFollowStyle::None,         0}, // 11: Lionfish
+    {aquarium::BreedingStyle::CaveEggs,      aquarium::BabyFollowStyle::Trail,       35}, // 12: Golden Puffer
+    {aquarium::BreedingStyle::CaveEggs,      aquarium::BabyFollowStyle::Trail,       38}, // 13: Coral Puffer
+    {aquarium::BreedingStyle::None,          aquarium::BabyFollowStyle::None,         0}, // 14: Starlight Jellyfish
+    {aquarium::BreedingStyle::GrassEggs,     aquarium::BabyFollowStyle::Trail,       52}, // 15: Sakura Axolotl
+    {aquarium::BreedingStyle::CaveEggs,      aquarium::BabyFollowStyle::Trail,       48}, // 16: Coral Octopus
+    {aquarium::BreedingStyle::None,          aquarium::BabyFollowStyle::None,         0}, // 17: Baby Sea Turtle
+    {aquarium::BreedingStyle::None,          aquarium::BabyFollowStyle::None,         0}, // 18: Yellow Boxfish
+    {aquarium::BreedingStyle::GrassEggs,     aquarium::BabyFollowStyle::Trail,       78}, // 19: Tancho Koi
+    {aquarium::BreedingStyle::None,          aquarium::BabyFollowStyle::None,         0}, // 20: Smiling Baby Beluga
+    {aquarium::BreedingStyle::PouchBirth,    aquarium::BabyFollowStyle::Trail,       60}, // 21: Ice Leafy Seadragon
+};
 struct GrassPatch { int restY, exitDirection, nightSlots, root; };
 struct WaterPlant { int rootY, stalks; };
 // Fixed background weeds are separate from movable shelter clumps: their
@@ -333,6 +401,67 @@ static inline OctoSwimKinematics computeOctoSwimKinematics(float phase, float re
     return k;
 }
 
+// Phase-locked Baby Beluga (#20) serene cetacean dorsoventral fluke stroke & long aquarium glide!
+// Shared by scene_step.hpp (trajectory & pitch) and fish_3d.hpp (spine, fluke & paddle flippers)
+// so propulsion, gentle buoyant lift, pitch, and tail/flipper posture stay 100% locked with ZERO fish side-wiggle!
+struct BelugaSwimKinematics {
+    float flukeBeat;    // Horizontal fluke dorsoventral offset [-0.82 downstroke .. +0.85 upstroke]
+    float spineY;       // Subtle vertical cetacean spine arch [-0.45 .. +0.42]
+    float pecWave;      // Calm stabilizing chest-flipper steering sweep [-0.30 .. +0.55]
+    float powerSurge;   // Smooth forward propulsion pulse [0.08 glide .. 0.96 downstroke surge]
+    float verticalLift; // Gentle buoyant undulation [-0.18 .. +0.42] (positive = gentle lift)
+    float pitchBias;    // Phase-locked subtle whale head-leveling pitch [-0.042 .. +0.022 rad]
+};
+
+static inline BelugaSwimKinematics computeBelugaSwimKinematics(float phase, float reaction, float napPose) {
+    BelugaSwimKinematics k{};
+    constexpr float TwoPi = 6.2831853f;
+    constexpr float SwimFreq = 0.62f; // ~3.4s unhurried, serene baby-beluga stroke -> long glide cadence
+    const float rawC = phase * (SwimFreq / TwoPi);
+    int rawQ = static_cast<int>(rawC);
+    if (rawC < static_cast<float>(rawQ)) --rawQ;
+    const float c = rawC - static_cast<float>(rawQ);
+
+    if (c < 0.34f) {
+        // Stage 1: Gentle Tail Upstroke Recovery (loading horizontal fluke cleanly while coasting)
+        const float t = smootherStep01(c * (1.0f / 0.34f));
+        k.flukeBeat    = -0.52f + ( 0.85f - (-0.52f)) * t;
+        k.spineY       = -0.28f + ( 0.42f - (-0.28f)) * t;
+        k.pecWave      =  0.42f + (-0.30f -  0.42f) * t;
+        k.powerSurge   =  0.24f + ( 0.08f -  0.24f) * t;
+        k.verticalLift =  0.04f + (-0.18f -  0.04f) * t;
+        k.pitchBias    =  0.012f + (0.022f - 0.012f) * t;
+    } else if (c < 0.64f) {
+        // Stage 2: Smooth Cetacean Power Downstroke (graceful forward propulsion + poised slight nose-up lift!)
+        const float u = (c - 0.34f) * (1.0f / 0.30f);
+        const float t = smootherStep01(u);
+        const float bell = fastSin(t * 3.1415926f);
+        k.flukeBeat    =  0.85f + (-0.82f -  0.85f) * t;
+        k.spineY       =  0.42f + (-0.45f -  0.42f) * t;
+        k.pecWave      = -0.30f + ( 0.55f - (-0.30f)) * t;
+        k.powerSurge   = clampf(0.20f * t + 0.82f * bell, 0.0f, 1.0f);
+        k.verticalLift = -0.18f + ( 0.36f - (-0.18f)) * t + 0.14f * bell;
+        k.pitchBias    =  0.022f + (-0.042f - 0.022f) * t;
+    } else {
+        // Stage 3: Long Serene Aquarium Glide (fluke & spine settle smoothly while coasting gracefully!)
+        const float t = smootherStep01((c - 0.64f) * (1.0f / 0.36f));
+        k.flukeBeat    = -0.82f + (-0.52f - (-0.82f)) * t;
+        k.spineY       = -0.45f + (-0.28f - (-0.45f)) * t;
+        k.pecWave      =  0.55f + ( 0.42f -  0.55f) * t;
+        k.powerSurge   =  0.20f + 0.52f * (1.0f - t) * (1.0f - t) + 0.04f * t;
+        k.verticalLift =  0.36f + ( 0.04f -  0.36f) * t;
+        k.pitchBias    = -0.042f + ( 0.012f - (-0.042f)) * t;
+    }
+    const float amp = (reaction > 0.15f ? 1.18f : 1.0f) * (1.0f - clampf(napPose, 0.0f, 1.0f) * 0.72f);
+    k.flukeBeat    *= amp;
+    k.spineY       *= amp;
+    k.pecWave      *= amp;
+    k.powerSurge   *= amp;
+    k.verticalLift *= amp;
+    k.pitchBias    *= amp;
+    return k;
+}
+
 bool inCave(FishActivity activity) {
     return activity == FishActivity::EnterCave || activity == FishActivity::Hidden
         || activity == FishActivity::LeaveCave;
@@ -392,7 +521,7 @@ constexpr Species species[TotalSpeciesCount] = {
     {rgb(154,210,150), rgb(106,168,120), rgb(236,246,196), 18,12, .62f, 106, 0.20f, 0.35f, 0.36f, 0.84f, 0.28f, 0.00f, 0.00f, 0.93f, 0.39f, rgb(186,226,154), 0.16f, 1.20f}, // 17 Sea Turtle (foodie!)
     {rgb(254,220,96),  rgb(118,86,62),   rgb(255,244,186), 14,11, .76f, 130, 0.28f, 0.15f, 0.68f, 0.76f, 0.45f, 0.00f, 0.00f, 0.93f, 0.56f, rgb(254,216,66),  0.22f, 0.96f}, // 18 Yellow Boxfish
     {rgb(252,246,236), rgb(238,88,68),   rgb(255,204,174), 17,12, .88f, 94,  0.14f, 0.35f, 0.42f, 0.79f, 0.50f, 0.00f, 0.00f, 0.92f, 0.57f, rgb(252,244,228), 0.16f, 1.25f}, // 19 Tancho Koi (foodie!)
-    {rgb(246,250,255), rgb(186,216,238), rgb(255,212,216), 24,15, .78f, 88,  0.08f, 0.30f, 0.30f, 0.66f, 0.49f, 0.00f, 0.00f, 0.85f, 0.56f, rgb(248,250,246), 0.15f, 1.25f}, // 20 Baby Beluga (+22% plump hero whale calf!)
+    {rgb(246,250,255), rgb(186,216,238), rgb(255,212,216), 24,15, .68f, 88,  0.08f, 0.30f, 0.30f, 0.66f, 0.49f, 0.00f, 0.00f, 0.85f, 0.56f, rgb(248,250,246), 0.15f, 1.25f}, // 20 Baby Beluga (+22% plump serene hero whale calf!)
     {rgb(186,226,252), rgb(248,148,144), rgb(232,218,255), 14,15, .64f, 78,  0.18f, 0.15f, 0.40f, 0.85f, 0.32f, 0.00f, 0.00f, 0.96f, 0.44f, rgb(164,218,242), 0.28f, 0.82f}, // 21 Ice Leafy Seadragon (tiny)
 };
 // v26.1 Calibrated forehead-crown anchors (hatU, hatV in right-facing sprite coords) so Santa hats,

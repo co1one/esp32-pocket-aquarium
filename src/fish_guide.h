@@ -26,7 +26,8 @@ public:
         OpenAlbum, AlbumPrev, AlbumNext, AlbumDelete, AlbumClose,
         InstantSnap, AlbumToggleSlideshow, OpenDiagnostics, NextJukeTrack,
         SleepScreen, TouchShutdown,
-        ToggleSceneryProp, RandomizeScenery, ToggleDailyScenery, ToggleAllScenery
+        ToggleSceneryProp, RandomizeScenery, ToggleDailyScenery, ToggleAllScenery,
+        CycleWeatherMode
     };
 
     bool opened() const { return open; }
@@ -190,11 +191,13 @@ public:
     Action sample(const TouchPoint *point, uint32_t nowMs, bool hudHidden = false,
                   bool clockVisible = true, bool bigClockActive = false, bool jukeboxMode = false,
                   bool analogDialActive = false, bool nightlightActive = false,
-                  bool pageUnlocked = true, bool canCycleHat = true) {
+                  bool pageUnlocked = true, bool canCycleHat = true,
+                  bool clockUncalibrated = false) {
         lastSampleMs = nowMs;
         jukeActive = jukeboxMode;
         curPageUnlocked = pageUnlocked;
         curCanCycleHat = canCycleHat;
+        curClockUncalibrated = clockUncalibrated;
         if (!point) {
             if (!held || ++emptySamples != 3) return Action::None;
             held = false;
@@ -275,6 +278,15 @@ public:
                     return dx < 0 ? Action::CycleClockStyle : Action::CycleClockStylePrev;
                 }
                 if (!moved) {
+                    if (curClockUncalibrated && !wasBigClock) {
+                        // v43.2 One-tap direct jump from uncalibrated "点此校时" pill straight to Settings Tab 1 (Clock Calibration)!
+                        popup = Popup::None;
+                        popupTimer = 0.0f;
+                        settingsOpen = true;
+                        tab = 1;
+                        resetClearCacheConfirm();
+                        return Action::None;
+                    }
                     const Popup nextP = (popup == Popup::Pomodoro) ? Popup::None : Popup::Pomodoro;
                     if (nextP != Popup::None && nextP != popup) popupAnim = 0.0f;
                     popup = nextP;
@@ -662,7 +674,7 @@ private:
     bool dragging = false, moved = false;
     bool open = false, guideGrid = false, settingsOpen = false, albumOpen = false, albumSlide = false, albumConfirmDel = false, diagOpen = false;
     bool held = false, startedInGuide = false, startedInSettings = false, startedInAlbum = false, startedInDiag = false;
-    bool curPageUnlocked = true, curCanCycleHat = true;
+    bool curPageUnlocked = true, curCanCycleHat = true, curClockUncalibrated = false;
 
     Action finishAlbum() {
         if (!albumOpen) return Action::None;
@@ -873,7 +885,7 @@ private:
                 resetClearCacheConfirm();
                 return Action::SleepScreen;
             }
-            // Tab 0 (鱼缸声画): Row 0 = 背景 + 套装, Row 1 = 声景, Row 2 = 表盘 + 纯净观赏, Row 3 = 安静模式
+            // Tab 0 (鱼缸声画): Row 0 = 背景 + 套装, Row 1 = 声景, Row 2 = 表盘 + 纯净观赏, Row 3 = 安静 + 天气
             if (start.y >= 128 && start.y < 151) {
                 if (start.x >= 20 && start.x <= 158) return Action::CycleTheme;
                 if (start.x >= 160 && start.x <= 306) return Action::CycleEcoPreset;
@@ -882,12 +894,15 @@ private:
                 if (start.x >= 20 && start.x <= 142) return Action::CycleClockStyle;
                 if (start.x >= 146 && start.x <= 306) return Action::CyclePureView;
             }
+            if (start.y >= 195 && start.y < 219) {
+                if (start.x >= 20 && start.x <= 158) return Action::ToggleQuiet;
+                if (start.x >= 160 && start.x <= 306) return Action::CycleWeatherMode;
+            }
             if (start.x >= 20 && start.x <= 306) {
                 if (start.y >= 151 && start.y < 173) {
                     if (jukeActive && start.x >= 253) return Action::NextJukeTrack;
                     return Action::ToggleAmbient;
                 }
-                if (start.y >= 195 && start.y < 219) return Action::ToggleQuiet;
             }
         } else if (tab == 1) {
             // Tab 1 (时间电源): Clock calibration card (y=41..123) + Time/Power/Mist toggles (y=128..219)
@@ -974,12 +989,15 @@ void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position =
                    float previewYaw = 0.0f, float previewPitch = 0.0f, bool previewSpinning = false);
 void drawPolaroidAlbum(uint16_t *pixels, const PolaroidAlbumView &view, float time);
 void drawDiagnosticsCard(uint16_t *pixels, const HardwareDiagView &diag, float time);
-void drawBootProgressScreen(uint16_t *pixels, float progress, uint8_t stage);
+void drawBootProgressScreen(uint16_t *pixels, float progress, uint8_t stage, const Scene *scene = nullptr);
 void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &power,
                       uint8_t tab = 0, int editClockMin = -1,
                       uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f,
                       float shutdownHold = 0.0f);
-void drawShutdownAnimation(uint16_t *pixels, float progress, float time, const Scene *scene = nullptr);
+uint8_t pickShutdownSpecies(const Scene *scene, uint32_t seed = 0u);
+void drawShutdownAnimation(uint16_t *pixels, float progress, float time, const Scene *scene = nullptr,
+                           int8_t overrideSpecies = -1);
+void drawPowerHoldOverlay(uint16_t *pixels, float shutdownHold);
 void drawSyncingOverlay(uint16_t *pixels, float time);
 void drawWifiPortalOverlay(uint16_t *pixels, float time);
 void drawPhoneStudioOverlay(uint16_t *pixels, float time, const char *urlText, const char *apHint);

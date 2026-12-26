@@ -9,6 +9,7 @@ static constexpr int LcdBatchRows = 16;
 static_assert(aquarium::W % LcdBatchRows == 0);
 static constexpr size_t LcdStripeBytes = LcdBatchRows * aquarium::H * 2;
 static spi_device_handle_t s_lcdSpi = nullptr;
+static spi_device_handle_t s_lcdCmdSpi = nullptr;
 static uint8_t *s_dmaStripe[2] = {nullptr, nullptr};
 
 void SPI_Init()
@@ -24,12 +25,21 @@ void SPI_Init()
   ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO));
 
   spi_device_interface_config_t devcfg{};
-  devcfg.clock_speed_hz = SPIFreq; // 80 MHz GDMA hardware SPI!
+  devcfg.clock_speed_hz = SPIFreq; // 80 MHz GDMA hardware SPI for pixel stripes!
   devcfg.mode = 0;
   devcfg.spics_io_num = -1;        // Manual CS holds low across all 20 ping-pong stripes!
   devcfg.queue_size = 2;
   devcfg.flags = SPI_DEVICE_NO_DUMMY;
   ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &devcfg, &s_lcdSpi));
+
+  // Dedicated 20 MHz command handle (>3x inside ST7789T3 62.5 MHz write spec) so cold-battery
+  // power-on init, SLPOUT, DISPON, and CASET/RASET commands never glitch on marginal 3V3 ramp-up!
+  spi_device_interface_config_t cmdcfg{};
+  cmdcfg.clock_speed_hz = 20000000;
+  cmdcfg.mode = 0;
+  cmdcfg.spics_io_num = -1;
+  cmdcfg.queue_size = 1;
+  ESP_ERROR_CHECK(spi_bus_add_device(SPI2_HOST, &cmdcfg, &s_lcdCmdSpi));
 
   for (int i = 0; i < 2; ++i) {
     s_dmaStripe[i] = static_cast<uint8_t *>(
@@ -39,33 +49,36 @@ void SPI_Init()
 
 void LCD_WriteCommand(uint8_t Cmd)
 {
-  if (!s_lcdSpi) return;
+  spi_device_handle_t dev = s_lcdCmdSpi ? s_lcdCmdSpi : s_lcdSpi;
+  if (!dev) return;
   spi_transaction_t t{};
   t.flags = SPI_TRANS_USE_TXDATA;
   t.length = 8;
   t.tx_data[0] = Cmd;
   digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, LOW);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
-  spi_device_polling_transmit(s_lcdSpi, &t);
+  spi_device_polling_transmit(dev, &t);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
 }
 
 void LCD_WriteData(uint8_t Data)
 {
-  if (!s_lcdSpi) return;
+  spi_device_handle_t dev = s_lcdCmdSpi ? s_lcdCmdSpi : s_lcdSpi;
+  if (!dev) return;
   spi_transaction_t t{};
   t.flags = SPI_TRANS_USE_TXDATA;
   t.length = 8;
   t.tx_data[0] = Data;
   digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
-  spi_device_polling_transmit(s_lcdSpi, &t);
+  spi_device_polling_transmit(dev, &t);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
 }
 
 void LCD_WriteData_Word(uint16_t Data)
 {
-  if (!s_lcdSpi) return;
+  spi_device_handle_t dev = s_lcdCmdSpi ? s_lcdCmdSpi : s_lcdSpi;
+  if (!dev) return;
   spi_transaction_t t{};
   t.flags = SPI_TRANS_USE_TXDATA;
   t.length = 16;
@@ -73,7 +86,7 @@ void LCD_WriteData_Word(uint16_t Data)
   t.tx_data[1] = uint8_t(Data & 0xFFu);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
-  spi_device_polling_transmit(s_lcdSpi, &t);
+  spi_device_polling_transmit(dev, &t);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
 }
 
@@ -100,27 +113,38 @@ void LCD_WriteData_nbyte(uint8_t* SetData, uint8_t* ReadData, uint32_t Size)
 
 void LCD_Reset(void)
 {
-  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, LOW);
-  delay(50);
+  // Keep CS HIGH throughout hardware reset so SCLK/SPI_Init edges never desync ST7789's bit framing!
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_RST, HIGH);
+  delay(20);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_RST, LOW);
   delay(50);
   digitalWrite(EXAMPLE_PIN_NUM_LCD_RST, HIGH);
-  delay(50);
+  delay(120);
 }
 
 void LCD_Init(void)
 {
+  // Preload idle HIGH before switching CS/DC/RST to OUTPUT so ST7789 never sees a spurious CS=LOW before SPI_Init().
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_RST, HIGH);
   pinMode(EXAMPLE_PIN_NUM_LCD_CS, OUTPUT);
   pinMode(EXAMPLE_PIN_NUM_LCD_DC, OUTPUT);
   pinMode(EXAMPLE_PIN_NUM_LCD_RST, OUTPUT);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_CS, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_DC, HIGH);
+  digitalWrite(EXAMPLE_PIN_NUM_LCD_RST, HIGH);
   SPI_Init();
 
   LCD_Reset();
   //************* Start Initial Sequence **********//
 
+  LCD_WriteCommand(0x01);    // SWRESET: guarantees clean SPI framing + register state on cold battery boot
   delay(120);
-  LCD_WriteCommand(0x11);    // SLPOUT (must precede DISPON 0x29 at end of init!)
-  delay(120);                //ms
+  LCD_WriteCommand(0x11);    // SLPOUT (with fresh CS HIGH->LOW edge at 20 MHz!)
+  delay(120);                // ms
   LCD_WriteCommand(0x36);
   LCD_WriteData(0x00);
 
@@ -199,11 +223,12 @@ void LCD_Init(void)
   LCD_WriteData(0x2C);
   LCD_WriteData(0x2E);
 
-  LCD_WriteCommand(0x21);
-
-  LCD_WriteCommand(0x29);
-
-  LCD_WriteCommand(0x2C);
+  LCD_WriteCommand(0x21);    // INVON
+  LCD_WriteCommand(0x13);    // NORON
+  delay(10);
+  LCD_WriteCommand(0x29);    // DISPON
+  delay(20);
+  LCD_WriteCommand(0x2C);    // RAMWR
 }
 
 void LCD_SetCursor(uint16_t Xstart, uint16_t Ystart, uint16_t Xend, uint16_t Yend)
@@ -247,10 +272,20 @@ void LCD_addWindow(uint16_t Xstart, uint16_t Ystart, uint16_t Xend, uint16_t Yen
 
 // backlight
 uint8_t LCD_Backlight = 50;
-void Backlight_Init()
+bool Backlight_Init()
 {
-  ledcAttach(LCD_Backlight_PIN, Frequency, Resolution);
-  Set_Backlight(LCD_Backlight);      //0~100
+  bool ok = ledcAttach(LCD_Backlight_PIN, Frequency, Resolution);
+  if (!ok) {
+    ledcDetach(LCD_Backlight_PIN);
+    ok = ledcAttach(LCD_Backlight_PIN, Frequency, Resolution);
+  }
+  if (ok) {
+    Set_Backlight(LCD_Backlight);      // 0~100
+  } else {
+    pinMode(LCD_Backlight_PIN, OUTPUT);
+    digitalWrite(LCD_Backlight_PIN, LCD_Backlight > 0 ? HIGH : LOW);
+  }
+  return ok;
 }
 
 void Set_Backlight_Fine(float LightPercent)

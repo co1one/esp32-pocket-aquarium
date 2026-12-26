@@ -654,6 +654,23 @@ static void testPowerManagerLogicAndSettings() {
     assert(key.update(false, 515, PowerMode::Active) == PowerEvent::None);
     assert(key.update(false, 560, PowerMode::Active) == PowerEvent::None);
 
+    // Post-boot key release bounce guard (within 350ms of boot key release) must NOT toggle screen!
+    {
+        PowerKeyController bootKey;
+        bootKey.begin(true);
+        assert(bootKey.update(true, 100, PowerMode::Active) == PowerEvent::None);
+        assert(bootKey.update(false, 200, PowerMode::Active) == PowerEvent::None);
+        assert(bootKey.update(false, 240, PowerMode::Active) == PowerEvent::None); // boot key released -> guard active until 590ms
+        assert(bootKey.update(true, 260, PowerMode::Active) == PowerEvent::None);
+        assert(bootKey.update(true, 300, PowerMode::Active) == PowerEvent::None);
+        assert(bootKey.update(false, 380, PowerMode::Active) == PowerEvent::None);
+        assert(bootKey.update(false, 420, PowerMode::Active) == PowerEvent::None); // bounce inside 350ms guard ignored!
+        assert(bootKey.update(true, 700, PowerMode::Active) == PowerEvent::None);
+        assert(bootKey.update(true, 740, PowerMode::Active) == PowerEvent::None);
+        assert(bootKey.update(false, 840, PowerMode::Active) == PowerEvent::None);
+        assert(bootKey.update(false, 880, PowerMode::Active) == PowerEvent::ToggleScreen); // normal click after guard works!
+    }
+
     // Clean 150ms short press triggers ToggleScreen on release.
     assert(key.update(true, 1000, PowerMode::Active) == PowerEvent::None);
     assert(key.update(true, 1040, PowerMode::Active) == PowerEvent::None);
@@ -678,7 +695,7 @@ static void testPowerManagerLogicAndSettings() {
     uint32_t now = 0;
     const auto sample = [&](const TouchPoint *pt) { return guide.sample(pt, now += 30); };
     const auto release = [&] { sample(nullptr); sample(nullptr); return sample(nullptr); };
-    const TouchPoint batBtn{49, 21}, themeBtn{100, 140}, presetBtn{240, 140}, ambientRow{240, 160}, pureRow{240, 182}, quietRow{240, 204}, backBtn{25, 18};
+    const TouchPoint batBtn{49, 21}, themeBtn{100, 140}, presetBtn{240, 140}, ambientRow{240, 160}, pureRow{240, 182}, quietRow{88, 204}, weatherRow{240, 204}, backBtn{25, 18};
     sample(&batBtn); release();
     assert(guide.settingsOpened() && !guide.opened());
     sample(&themeBtn);
@@ -691,6 +708,8 @@ static void testPowerManagerLogicAndSettings() {
     assert(release() == FishGuide::Action::CyclePureView);
     sample(&quietRow);
     assert(release() == FishGuide::Action::ToggleQuiet);
+    sample(&weatherRow);
+    assert(release() == FishGuide::Action::CycleWeatherMode);
     sample(&backBtn); release();
     assert(!guide.settingsOpened());
 
@@ -833,8 +852,8 @@ static void testBrightnessFishCountAndAmbient() {
     }
     assert(peak > 15 && peak < 6000); // gentle, audible, never harsh or clipping
     synth.setMuted(true);
-    // Smooth anti-click fade-out completes within a few chunks, then stops streaming with exact silence.
-    for (int c = 0; c < 6 && synth.shouldStream(); ++c) synth.renderStereo(pcm, 256);
+    // Smooth ~230ms lullaby mute fade-out completes cleanly, then stops streaming with exact silence.
+    for (int c = 0; c < 24 && synth.shouldStream(); ++c) synth.renderStereo(pcm, 256);
     assert(!synth.shouldStream());
     synth.renderStereo(pcm, 256);
     for (int16_t sampleVal : pcm) assert(sampleVal == 0);
@@ -1210,8 +1229,9 @@ static void testUpgradesCacheClockAndScrapbook() {
     }
     assert(heardGlass);
 
-    // 11. 3-star bonded fish spawns a mini baby companion that follows smoothly!
+    // 11. 3-star bonded parenting fish spawns a mini baby companion that follows smoothly!
     Scene babyTank(43);
+    babyTank.fish[0].species = 0; // Goldfish (parenting species; #17 Baby Sea Turtle intentionally stays baby-free!)
     assert(babyTank.activeBabies() == 0);
     babyTank.addAffection(babyTank.fish[0].species, 80);
     for (int i = 0; i < 15; ++i) babyTank.step(0.1f);
@@ -4954,6 +4974,7 @@ static void testV150LivingCycleAndFfatAudio() {
     // 3. Complete Egg Clutch -> Offline RTC Cap (<=94%) -> Tap Care -> Hatch -> Fry Growth -> Graduation Loop!
     {
         Scene s(1502u);
+        s.fish[0].species = 0; // Goldfish (classic GrassEggs layer; #1 Blue Tang is biologically non-breeding!)
         s.setQuiet(false, true);
         s.applyClockMinutes(600, true);
         s.addAffection(s.fish[0].species, 80); // 3-star parent!
@@ -5263,6 +5284,7 @@ void testV170CraftHarmonyAndBehaviors() {
     // 5. 3★ Parent Food-Sharing with Hatchling Fry + Whole-Tank Blossom Curiosity!
     {
         Scene s(1705u);
+        s.fish[0].species = 0; // Goldfish classic seagrass egg-layer for deterministic grass hatchling test!
         s.addAffection(s.fish[0].species, 90);
         assert(s.spawnEggClutch(0, 0));
         s.restoreEggClutch(true, 0, s.fish[0].species, 1, 0.99f);
@@ -5524,6 +5546,7 @@ static void testV190GrandPolishFinale() {
         s.applyOfflineEcoElapsed(180);
         assert(s.awayDiaryBannerActive() && (s.awayDiaryType() == 2 || s.awayDiaryType() == 3));
         drawAquarium(px.data(), s, nullptr);
+        s.fish[0].species = 0; // Goldfish egg-layer (not livebearer) so an incubating egg clutch forms!
         s.addAffection(s.fish[0].species, 90);
         assert(s.spawnEggClutch(0, 0));
         s.applyOfflineEcoElapsed(180);
@@ -5864,7 +5887,7 @@ static void testV220TactileEnduranceCraft() {
         assert(recommendedActiveCpuMhz(true, false, false, false, false, false, false) == 240u);
         assert(recommendedActiveCpuMhz(false, false, false, false, true, false, false) == 240u);
         assert(recommendedActiveCpuMhz(false, false, false, false, false, false, true) == 240u);
-        assert(recommendedActiveCpuMhz(false, false, false, false, false, false, false) == 160u);
+        assert(recommendedActiveCpuMhz(false, false, false, false, false, false, false) == 240u);
         assert(recommendedActiveCpuMhz(false, false, true, false, false, false, false) == 80u);
         assert(recommendedActiveCpuMhz(false, false, false, true, false, false, false) == 80u);
         assert(recommendedActiveCpuMhz(true, true, false, false, false, false, false) == 80u);
@@ -8622,7 +8645,7 @@ static void testV320Turntable3DGuideGuppyCrabAndAllFrontFaces() {
         assert(guideDiff >= 250);
     }
 
-    // 2. Little Crab 3D shading + Unified 3-Star Hat Wardrobe (NO hat before 3-star, auto-Santa during Christmas once 3-star!)
+    // 2. Little Crab 3D shading + Hat-Free Consistency (Little Crab stays hat-free even at 3-star Christmas!)
     {
         Scene sNoStar(3202u), sXmas(3202u), sNormal(3202u);
         sNoStar.setQuiet(false, true); sXmas.setQuiet(false, true); sNormal.setQuiet(false, true);
@@ -8631,25 +8654,21 @@ static void testV320Turntable3DGuideGuppyCrabAndAllFrontFaces() {
         sNoStar.applyCalendarDate({2026, 12, 24});
         sXmas.applyCalendarDate({2026, 12, 24});
         sNormal.applyCalendarDate({2026, 6, 15});
-        sXmas.affection[0] = 100;   // 3-star unlocked -> Christmas auto-Santa!
-        sNormal.affection[0] = 100; // 3-star unlocked -> Non-Christmas Golden Crown!
+        sXmas.affection[0] = 100;
+        sNormal.affection[0] = 100;
         const int cx = int(sXmas.crabPositionX() + 0.5f);
         const int cy = int(sXmas.crabPositionY() + 0.5f);
         std::vector<uint16_t> fbNoStar(W * H, 0), fbXmas(W * H, 0), fbNorm(W * H, 0);
         sNoStar.draw(fbNoStar.data());
         sXmas.draw(fbXmas.data());
         sNormal.draw(fbNorm.data());
-        int hatRedDiff = 0;
+        int hatDiff = 0;
         for (int y = std::max(28, cy - 36); y <= std::min(H - 1, cy - 8); ++y) {
             for (int x = std::max(0, cx - 14); x <= std::min(W - 1, cx + 14); ++x) {
-                if (fbXmas[y * W + x] != fbNoStar[y * W + x]) {
-                    const uint16_t c = fbXmas[y * W + x];
-                    if (((c >> 11) & 31) > 20) ++hatRedDiff;
-                }
+                if (fbXmas[y * W + x] != fbNoStar[y * W + x]) ++hatDiff;
             }
         }
-        assert(hatRedDiff >= 12);
-        // Verify non-3-star Christmas Crab has ZERO red Santa hat pixels above crown!
+        assert(hatDiff == 0); // Little Crab NEVER wears a hat, even at 3-star Christmas!
         int noStarDiff = 0;
         Scene sNoStarSummer(3202u);
         sNoStarSummer.setQuiet(false, true);
@@ -8663,7 +8682,7 @@ static void testV320Turntable3DGuideGuppyCrabAndAllFrontFaces() {
                 if (fbNoStar[y * W + x] != fbNoStarSum[y * W + x]) ++noStarDiff;
             }
         }
-        assert(noStarDiff == 0); // Strictly unified: NO hat on Crab until 3-star unlocked!
+        assert(noStarDiff == 0);
     }
 
     // 3. Fancy Guppy (id=5) lush billowing tail + ALL 22 species render cleanly at Side, 3/4, Front, and Rear!
@@ -8797,17 +8816,14 @@ static void testV331TurtleRigidJointsAndUnifiedCrabHat() {
         assert(flipDiff >= 45);
     }
 
-    // 2. Little Crab long-press (460ms) cycles all 6 unified hats when 3-star unlocked & respects style=4 (None)!
+    // 2. Little Crab long-press (460ms) triggers happy cheer without mutating hats, AND Little Crab NEVER renders a hat (even at 3-star Christmas)!
     {
         Scene s(3311u);
         s.activeFishCount = 0;
         s.applyCalendarDate({2026, 6, 15});
         assert(!s.hasAny3StarSpecies());
         assert(s.crabHat() == 0);
-        // Before 3-star, cycleCrabHat does not advance hat style
-        assert(s.cycleCrabHat() == 0 && !s.hatsDirty);
-
-        // Unlock 3-star -> long-press Crab via AquariumDragGesture cycles 0 -> 1 -> 2 -> 3 -> 4 -> 5 -> 0!
+        // Long-pressing Crab triggers happy cheer without modifying crabHatStyle or dirtying NVS
         s.affection[0] = 100;
         assert(s.hasAny3StarSpecies());
         AquariumDragGesture dg;
@@ -8815,31 +8831,30 @@ static void testV331TurtleRigidJointsAndUnifiedCrabHat() {
         assert(dg.sample(s, &pt, true, 1000) && !dg.consumeCrabLongPress());
         assert(dg.sample(s, &pt, true, 1300) && !dg.consumeCrabLongPress());
         assert(dg.sample(s, &pt, true, 1500) && dg.consumeCrabLongPress());
-        assert(s.cycleCrabHat() == 1 && s.hatsDirty);
+        s.cheerCrab();
+        assert(!s.hatsDirty && s.crabHat() == 0);
+        assert(s.cycleCrabHat() == 0 && !s.hatsDirty);
         dg.cancel(s);
-        assert(s.cycleCrabHat() == 2);
-        assert(s.cycleCrabHat() == 3);
-        assert(s.cycleCrabHat() == 4); // None!
-        assert(s.cycleCrabHat() == 5); // Year-round Santa!
-        assert(s.cycleCrabHat() == 0); // Back to Crown/auto-Xmas!
 
-        // Verify style=4 (None) hides hat completely even during Christmas with 3-star unlocked!
+        // Verify Little Crab NEVER renders any hat pixels even during Christmas with 3-star unlocked & any crabHatStyle!
         s.applyCalendarDate({2026, 12, 24});
-        s.affection[0] = 100; // Re-affirm 3-star after 192-day calendar jump!
+        s.affection[0] = 100;
         s.setPropMask(Scene::AllSeabedPropsMask, false);
         s.setPureView(PureViewMode::FullClean);
         s.setQuiet(false, true);
-        std::vector<uint16_t> fbOff(W * H, 0), fbOn(W * H, 0);
+        std::vector<uint16_t> fbOff(W * H, 0), fbOn(W * H, 0), fbSanta(W * H, 0);
         s.setCrabHat(4);
         s.draw(fbOff.data());
         s.setCrabHat(0);
         s.draw(fbOn.data());
+        s.setCrabHat(5);
+        s.draw(fbSanta.data());
         const int cx = int(s.crabPositionX() + 0.5f), cy = int(s.crabPositionY() + 0.5f);
         int hatDiff = 0;
         for (int y = std::max(28, cy - 36); y <= std::min(H - 1, cy - 10); ++y)
             for (int x = std::max(0, cx - 12); x <= std::min(W - 1, cx + 12); ++x)
-                if (fbOff[y * W + x] != fbOn[y * W + x]) ++hatDiff;
-        assert(hatDiff >= 15);
+                if (fbOff[y * W + x] != fbOn[y * W + x] || fbOff[y * W + x] != fbSanta[y * W + x]) ++hatDiff;
+        assert(hatDiff == 0);
     }
 }
 
@@ -10269,40 +10284,56 @@ static void testV38SystemReliabilityAndFixes() {
         assert(fbA[114 * W + 160] != fbBg[114 * W + 160] && fbB[114 * W + 160] != fbBg[114 * W + 160]);
     }
 
-    // 4. Dusk Smooth Ramp, Nocturnal Hats, Hermit Santa Hat, Tilted Waterline, Cave-Over-Eel & Special 3D Sleep (#56)
+    // 4. Dusk Smooth Ramp, Nocturnal Fish Hats, Hat-Free Hermit Crab, Tilted Waterline, Cave-Over-Eel & Special 3D Sleep (#56)
     {
-        // Nocturnal hat darkening on fish + Hermit Crab Santa hat visible & hidden when hiding!
+        // Nocturnal Santa hat darkening on a 3-star swimming fish, while Hermit Crab stays completely hat-free!
         Scene sDay(3803u), sNight(3803u);
         for (Scene *sp : {&sDay, &sNight}) {
             sp->setPureView(PureViewMode::FullClean);
             sp->applyCalendarDate({2026, 12, 24});
             sp->setQuiet(false, true);
             sp->affection[0] = 100;
-            sp->activeFishCount = 0;
+            sp->setSpeciesHat(0, 0); // Auto-Santa during Christmas!
+            sp->activeFishCount = 1;
+            sp->fish[0] = Fish{};
+            sp->fish[0].species = 0;
+            sp->fish[0].activity = FishActivity::Swim;
+            sp->fish[0].x = 160.0f;
+            sp->fish[0].y = 118.0f;
+            sp->fish[0].z = 1.0f;
+            sp->fish[0].vx = 18.0f;
+            sp->fish[0].facing = 1.0f;
+            sp->fish[0].yaw3D = 0.0f;
         }
         sDay.applyClockMinutes(12 * 60, true);
         sNight.applyClockMinutes(23 * 60, true);
-        std::vector<uint16_t> fbDay(W * H, 0), fbNight(W * H, 0), fbHide(W * H, 0);
+        std::vector<uint16_t> fbDay(W * H, 0), fbNight(W * H, 0), fbHermitOff(W * H, 0), fbHermitOn(W * H, 0);
         sDay.draw(fbDay.data());
         sNight.draw(fbNight.data());
-        const int hx = int(sDay.hermitPositionX() + 0.5f), hy = int(sDay.hermitPositionY() + 0.5f);
         int dayMaxR = 0, nightMaxR = 0;
-        for (int y = std::max(28, hy - 26); y <= std::min(H - 1, hy - 6); ++y) {
-            for (int x = std::max(0, hx - 12); x <= std::min(W - 1, hx + 12); ++x) {
+        for (int y = 84; y <= 112; ++y) {
+            for (int x = 148; x <= 178; ++x) {
                 dayMaxR = std::max(dayMaxR, int((fbDay[y * W + x] >> 11) & 31u));
                 nightMaxR = std::max(nightMaxR, int((fbNight[y * W + x] >> 11) & 31u));
             }
         }
         assert(dayMaxR >= 22);
-        assert(nightMaxR < dayMaxR - 3); // Hermit Santa hat visibly darkened at night!
+        assert(nightMaxR < dayMaxR - 3); // 3-star Fish Santa hat visibly darkened at night!
+
+        // Hermit Crab stays completely hat-free (identical pixels regardless of crabHatStyle) and still hides on tap!
+        sDay.activeFishCount = 0;
+        sDay.setCrabHat(4);
+        sDay.draw(fbHermitOff.data());
+        sDay.setCrabHat(5);
+        sDay.draw(fbHermitOn.data());
+        const int hx = int(sDay.hermitPositionX() + 0.5f), hy = int(sDay.hermitPositionY() + 0.5f);
+        int hermitHatDiff = 0;
+        for (int y = std::max(28, hy - 26); y <= std::min(H - 1, hy - 6); ++y)
+            for (int x = std::max(0, hx - 12); x <= std::min(W - 1, hx + 12); ++x)
+                if (fbHermitOff[y * W + x] != fbHermitOn[y * W + x]) ++hermitHatDiff;
+        assert(hermitHatDiff == 0);
         assert(sDay.tapHermit(float(hx), float(hy)));
         assert(sDay.hermitHiding());
-        sDay.draw(fbHide.data());
-        int hideDiff = 0;
-        for (int y = std::max(28, hy - 26); y <= std::min(H - 1, hy - 8); ++y)
-            for (int x = std::max(0, hx - 10); x <= std::min(W - 1, hx + 10); ++x)
-                if (fbDay[y * W + x] != fbHide[y * W + x]) ++hideDiff;
-        assert(hideDiff >= 8); // Hiding Hermit Crab hides its Santa hat!
 
         // Smooth dusk transition (18:50 vs 18:56 straddling old night=0.45 binary cliff: no abrupt RGB jump!)
         Scene d1(3804u), d2(3804u);
@@ -11676,4 +11707,962 @@ static void testV42BettaOutlineBelugaScaleAndPerf() {
     }
 }
 
-int main(){testV42BettaOutlineBelugaScaleAndPerf();testV41FiveSpeciesSculptSwimAndBoxfishEyes();testV40DepthInteractionsAndHiddenUnlocks();testV381DeepDetailPolish();testV38SystemReliabilityAndFixes();testV37Full22Species3D();testV36FullOverhaul();testV350Unified360Continuity();testV342Sculpted3DTailsAndBiomechanicalTurtle();testV340FullDiorama3DLightingAndAtmosphere();testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV428BelugaSwimGoodnightAndBootPolish() {
+    using namespace aquarium;
+    // 1. Live tank Baby Beluga serene cetacean cruise & smooth pitch (no +-14px rollercoaster bobbing or pitch jitter!)
+    {
+        Scene sc(4281u);
+        sc.setQuiet(false, true);
+        sc.unlockHidden(2);
+        sc.activeFishCount = 1;
+        sc.fish[0] = Fish{};
+        sc.fish[0].species = 20;
+        sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = 120.0f; sc.fish[0].y = 92.0f; sc.fish[0].z = 0.72f;
+        sc.fish[0].vx = 18.0f; sc.fish[0].vy = 0.0f; sc.fish[0].facing = 1.0f;
+        sc.fish[0].nextRest = 99.0f;
+        sc.fish[0].quirkTimer = 99.0f;
+        float minY = 999.0f, maxY = -999.0f, maxAbsPitch = 0.0f;
+        for (int s = 0; s < 160; ++s) { // 8 seconds of steady swimming
+            sc.step(0.05f);
+            if (s >= 20) {
+                minY = std::min(minY, sc.fish[0].y);
+                maxY = std::max(maxY, sc.fish[0].y);
+                maxAbsPitch = std::max(maxAbsPitch, std::fabs(sc.fish[0].smoothPitch));
+            }
+        }
+        assert((maxY - minY) <= 20.0f);
+        assert(maxAbsPitch <= 0.25f);
+    }
+
+    // 2. Dynamic Goodnight Shutdown companion selection + 3-star hat rendering + smooth fade!
+    {
+        assert(pickShutdownSpecies(nullptr, 123u) == 13u);
+        Scene sc(4282u);
+        sc.unlockHidden(2);
+        sc.activeFishCount = 3;
+        sc.fish[0].species = 20; // Beluga
+        sc.fish[1].species = 17; // Sea Turtle
+        sc.fish[2].species = 2;  // Betta
+        for (int i = 0; i < 3; ++i) sc.fish[i].activity = FishActivity::Swim;
+        sc.addAffection(20, 100);
+        sc.setSpeciesHat(20, 5); // Santa hat
+        bool sawBeluga = false, sawOther = false;
+        for (uint32_t seed = 0; seed < 40u; ++seed) {
+            const uint8_t chosen = pickShutdownSpecies(&sc, seed);
+            assert(chosen == 20u || chosen == 17u || chosen == 2u);
+            if (chosen == 20u) sawBeluga = true;
+            else sawOther = true;
+        }
+        assert(sawBeluga && sawOther);
+
+        std::vector<uint16_t> sdBeluga(W * H, 0), sdTurtle(W * H, 0), sdNoHat(W * H, 0);
+        drawShutdownAnimation(sdBeluga.data(), 0.25f, 1.2f, &sc, 20);
+        drawShutdownAnimation(sdTurtle.data(), 0.25f, 1.2f, &sc, 17);
+        assert(sdBeluga != sdTurtle);
+        sc.setSpeciesHat(20, 4); // None
+        drawShutdownAnimation(sdNoHat.data(), 0.25f, 1.2f, &sc, 20);
+        assert(sdBeluga != sdNoHat); // 3-star hat genuinely renders on Goodnight card!
+    }
+
+    // 3. Theme- & Night-adaptive Boot Progress Card + Global Power-Hold Overlay
+    {
+        Scene sc(4283u);
+        sc.setTheme(TankTheme::Sunlit);
+        sc.setQuiet(false, true);
+        std::vector<uint16_t> bDay(W * H, 0), bNight(W * H, 0), bSakura(W * H, 0), bHold(W * H, 0);
+        drawBootProgressScreen(bDay.data(), 0.50f, 1, &sc);
+        sc.setQuiet(true, true);
+        drawBootProgressScreen(bNight.data(), 0.50f, 1, &sc);
+        sc.setQuiet(false, true);
+        sc.setTheme(TankTheme::Sakura);
+        drawBootProgressScreen(bSakura.data(), 0.50f, 1, &sc);
+        assert(bDay != bNight && bDay != bSakura && bNight != bSakura);
+        // Night boot card background must stay dark & eye-friendly (corner pixel brightness < day corner!)
+        const auto lum = [](uint16_t c) { return int((c >> 11) & 31) * 2 + int((c >> 5) & 63) + int(c & 31) * 2; };
+        assert(lum(bNight[4 * W + 4]) < lum(bDay[4 * W + 4]) / 2);
+
+        bHold = bDay;
+        drawPowerHoldOverlay(bHold.data(), 0.65f);
+        assert(bHold != bDay);
+    }
+}
+
+static void testV429SpeciesBreedingAndParenting() {
+    using namespace aquarium;
+
+    // 1. Biological Classification: 6 non-breeding/already-baby species NEVER lay eggs & NEVER spawn 3★ companion babies!
+    {
+        const uint8_t nonBreeders[6] = {1, 11, 14, 17, 18, 20}; // Blue Tang, Lionfish, Jellyfish, Baby Turtle, Boxfish, Baby Beluga
+        Scene sc(4291u);
+        sc.setQuiet(false, true);
+        sc.setPureView(PureViewMode::FullClean);
+        sc.unlockHidden(0); sc.unlockHidden(1); sc.unlockHidden(2); sc.unlockHidden(3);
+        sc.activeFishCount = 6;
+        for (int i = 0; i < 6; ++i) {
+            const uint8_t sp = nonBreeders[i];
+            assert(Scene::speciesBreedingStyle(sp) == BreedingStyle::None);
+            assert(Scene::speciesBabyFollowStyle(sp) == BabyFollowStyle::None);
+            assert(Scene::speciesBreedingWeight(sp) == 0u);
+            sc.fish[i].species = sp;
+            sc.fish[i].activity = FishActivity::Swim;
+            sc.fish[i].hunger = 0.2f;
+            sc.affection[sp] = 100;
+        }
+        for (int k = 0; k < 10; ++k) sc.step(0.1f);
+        assert(sc.activeBabies() == 0);
+        for (int i = 0; i < 6; ++i) {
+            assert(!sc.spawnEggClutch(0, i));
+            assert(!sc.deliverLiveBirth(i));
+        }
+        assert(!sc.spawnEggClutch(-1, -1));
+        assert(!sc.eggClutchActive() && sc.activeHatchlings() == 0);
+    }
+
+    // 2. Direct Live-Birth (Guppy #5) & Dad Pouch-Birth (Seahorse #10, Ice Leafy Seadragon #21) skip eggs completely!
+    {
+        for (uint8_t sp : {uint8_t(5), uint8_t(10), uint8_t(21)}) {
+            Scene sc(4292u + sp);
+            sc.setQuiet(false, true);
+            sc.setPureView(PureViewMode::FullClean);
+            sc.unlockHidden(3);
+            sc.activeFishCount = 1;
+            sc.fish[0].species = sp;
+            sc.fish[0].activity = FishActivity::Swim;
+            sc.fish[0].x = 156.0f; sc.fish[0].y = 114.0f; sc.fish[0].vx = 14.0f;
+            sc.fish[0].hunger = 0.2f;
+            sc.affection[sp] = 100;
+            // Even with trimmed grass (<0.32), Livebearer/PouchBirth breeds cleanly without needing tall grass!
+            sc.setPlantEco(0, 0.20f, 0);
+            sc.setPlantEco(1, 0.20f, 0);
+            assert(sc.spawnEggClutch(-1, -1));
+            assert(!sc.eggClutchActive());
+            assert(sc.activeHatchlings() >= 1 && sc.hatchlingSpecies(0) == sp);
+            assert(sc.hatchedFryCount() >= 1);
+            assert(sc.ecoBannerActive() && sc.ecoBannerType() == 10);
+            assert(sc.fish[0].giggleUntil > sc.time);
+        }
+    }
+
+    // 3. Betta (#2) & Pearl Gourami (#4) Floating Surface Bubble Nest: position, rendering, tap-to-hatch!
+    {
+        for (uint8_t sp : {uint8_t(2), uint8_t(4)}) {
+            Scene sc(4295u + sp), bg(4295u + sp);
+            for (Scene *s : {&sc, &bg}) {
+                s->setPureView(PureViewMode::FullClean);
+                s->applyClockMinutes(12 * 60, true);
+                s->setQuiet(false, true);
+                s->activeFishCount = 1;
+                s->fish[0].species = sp;
+                s->fish[0].activity = FishActivity::Swim;
+                s->fish[0].x = 80.0f; s->fish[0].y = 145.0f;
+                s->fish[0].hunger = 0.2f;
+                s->affection[sp] = 100;
+            }
+            assert(sc.spawnEggClutch(0, 0));
+            assert(sc.eggClutchActive() && sc.eggClutchNestKind() == EggNestKind::BubbleNest);
+            float ex = 0, ey = 0;
+            sc.eggClusterPosition(ex, ey);
+            assert(ey >= 34.0f && ey <= 56.0f); // Clings right beneath the water surface!
+            std::vector<uint16_t> fbNest(W * H, 0), fbBg(W * H, 0);
+            bg.draw(fbBg.data());
+            sc.draw(fbNest.data());
+            int nestDiff = 0;
+            for (int y = std::max(26, int(ey) - 12); y <= std::min(90, int(ey) + 12); ++y)
+                for (int x = std::max(0, int(ex) - 18); x <= std::min(W - 1, int(ex) + 18); ++x)
+                    if (fbNest[y * W + x] != fbBg[y * W + x]) ++nestDiff;
+            assert(nestDiff >= 35);
+            // Tapping the floating bubble nest accelerates & hatches cleanly!
+            assert(sc.bloomOrEggAtTouch(ex, ey));
+            sc.restoreEggClutch(true, 0, sp, 4, 0.90f);
+            assert(sc.tapEggs(ex, ey));
+            assert(!sc.eggClutchActive() && sc.activeHatchlings() == 1 && sc.hatchlingSpecies(0) == sp);
+        }
+    }
+
+    // 4. Clownfish (#3) Anemone Clutch -> Cave Fallback + Coral Octopus (#16) Hanging Cave Pearl Grapes!
+    {
+        Scene sc(4298u), bg(4298u);
+        for (Scene *s : {&sc, &bg}) {
+            s->setPureView(PureViewMode::FullClean);
+            s->applyClockMinutes(12 * 60, true);
+            s->setQuiet(false, true);
+            s->setPropMask(Scene::AllSeabedPropsMask, false);
+            s->activeFishCount = 1;
+            s->fish[0].species = 3;
+            s->fish[0].activity = FishActivity::Swim;
+            s->fish[0].x = 180.0f; s->fish[0].y = 110.0f;
+            s->affection[3] = 100;
+        }
+        assert(sc.spawnEggClutch(0, 0));
+        assert(sc.eggClutchActive() && sc.eggClutchNestKind() == EggNestKind::Anemone);
+        float ax = 0, ay = 0;
+        sc.eggClusterPosition(ax, ay);
+        assert(std::fabs(ax - sc.anemonePositionX()) <= 20.0f);
+        std::vector<uint16_t> fbAn(W * H, 0), fbBg(W * H, 0);
+        bg.draw(fbBg.data());
+        sc.draw(fbAn.data());
+        int anDiff = 0;
+        for (int y = std::max(120, int(ay) - 14); y <= std::min(H - 1, int(ay) + 14); ++y)
+            for (int x = std::max(0, int(ax) - 14); x <= std::min(W - 1, int(ax) + 14); ++x)
+                if (fbAn[y * W + x] != fbBg[y * W + x]) ++anDiff;
+        assert(anDiff >= 25);
+
+        // Disabling Anemone seamlessly moves Clownfish clutch to Stone Cave without crashing or orphaning!
+        sc.setPropMask(uint8_t(Scene::AllSeabedPropsMask & ~Scene::PropAnemone), false);
+        assert(sc.eggClutchNestKind() == EggNestKind::Cave);
+        float cx = 0, cy = 0;
+        sc.eggClusterPosition(cx, cy);
+        assert(std::fabs(cx - float(sc.cavePositionX())) <= 26.0f);
+
+        // Coral Octopus (#16) hangs translucent pearl-grape clutch right under Stone Cave arch!
+        Scene oct(4299u), octBg(4299u);
+        for (Scene *s : {&oct, &octBg}) {
+            s->setPureView(PureViewMode::FullClean);
+            s->applyClockMinutes(12 * 60, true);
+            s->setQuiet(false, true);
+            s->activeFishCount = 1;
+            s->fish[0].species = 16;
+            s->fish[0].activity = FishActivity::Swim;
+            s->fish[0].x = 100.0f; s->fish[0].y = 100.0f;
+            s->affection[16] = 100;
+        }
+        assert(oct.spawnEggClutch(0, 0));
+        assert(oct.eggClutchNestKind() == EggNestKind::Cave);
+        oct.eggClusterPosition(cx, cy);
+        octBg.draw(fbBg.data());
+        oct.draw(fbAn.data());
+        int octDiff = 0;
+        for (int y = std::max(120, int(cy) - 14); y <= std::min(H - 1, int(cy) + 14); ++y)
+            for (int x = std::max(0, int(cx) - 14); x <= std::min(W - 1, int(cx) + 14); ++x)
+                if (fbAn[y * W + x] != fbBg[y * W + x]) ++octDiff;
+        assert(octDiff >= 25);
+    }
+
+    // 5. Discus (#9) Iconic SideHug 3★ Companion Baby + Priority Allocation over Low-Freq Breeders!
+    {
+        Scene sc(4300u);
+        sc.setQuiet(false, true);
+        sc.activeFishCount = 4;
+        // Mix: #20 Beluga (None), #7 Neon (weight 36), #9 Discus (weight 92, SideHug!), #5 Guppy (weight 100)
+        const uint8_t roster[4] = {20, 7, 9, 5};
+        for (int i = 0; i < 4; ++i) {
+            sc.fish[i] = Fish{};
+            sc.fish[i].species = roster[i];
+            sc.fish[i].activity = FishActivity::Swim;
+            sc.fish[i].x = 110.0f + float(i * 35);
+            sc.fish[i].y = 110.0f;
+            sc.fish[i].vx = 14.0f;
+            sc.fish[i].nextRest = 999.0f;
+            sc.affection[roster[i]] = 100;
+        }
+        for (int k = 0; k < 25; ++k) sc.step(0.1f);
+        assert(sc.activeBabies() == MaxBabyFish);
+        // High-priority parenting duo (Guppy #5 & Discus #9) claim the 2 baby slots ahead of Beluga (#20) & Neon (#7)!
+        assert(Scene::speciesBabyFollowStyle(9) == BabyFollowStyle::SideHug);
+        assert(Scene::speciesBabyFollowStyle(7) == BabyFollowStyle::SchoolMate);
+        assert(Scene::speciesBabyFollowStyle(3) == BabyFollowStyle::AnemoneStay);
+    }
+}
+
+static void testV430FullPolishSuite() {
+    using namespace aquarium;
+
+    // 1. Species-Accurate Breeding Banners (7=BubbleNest, 8=AnemoneEgg, 9=CaveEgg, 10=LiveBirth, 3=GrassEgg)
+    //    + Devoted Guardian Protective Reaction when tapped near nest + Fish Guide Breeding Badges!
+    {
+        std::vector<uint16_t> fb(W * H, 0), fb2(W * H, 0);
+        // Betta BubbleNest banner (7) + Protective Tap Reaction (boosts incubation & stays affectionate!)
+        Scene sb(4301u);
+        sb.setPureView(PureViewMode::FullClean);
+        sb.setQuiet(false, true);
+        sb.activeFishCount = 1;
+        sb.fish[0] = Fish{}; sb.fish[0].species = 2; sb.fish[0].activity = FishActivity::Swim;
+        sb.fish[0].x = 78.0f; sb.fish[0].y = 58.0f; sb.fish[0].z = 0.86f; sb.fish[0].nextRest = 999.0f;
+        sb.affection[2] = 100;
+        assert(sb.spawnEggClutch(0, 0));
+        assert(sb.ecoBannerActive() && sb.ecoBannerType() == 7);
+        const float p0 = sb.eggIncubationProgress();
+        assert(sb.interactFish(sb.fish[0].x, sb.fish[0].y));
+        assert(sb.fish[0].mood == FishMood::Heart && sb.eggIncubationProgress() > p0 + 0.02f);
+        drawAquarium(fb.data(), sb, nullptr);
+
+        // Clownfish Anemone banner (8) + Octopus Cave banner (9) + Guide breeding badges render cleanly!
+        Scene sc(4302u);
+        sc.setPureView(PureViewMode::FullClean);
+        sc.setQuiet(false, true);
+        sc.setPropMask(Scene::AllSeabedPropsMask, false);
+        sc.activeFishCount = 1;
+        sc.fish[0] = Fish{}; sc.fish[0].species = 3; sc.fish[0].activity = FishActivity::Swim;
+        sc.fish[0].x = sc.anemonePositionX() + 18.0f; sc.fish[0].y = 188.0f; sc.fish[0].nextRest = 999.0f;
+        sc.affection[3] = 100;
+        assert(sc.spawnEggClutch(0, 0));
+        assert(sc.ecoBannerActive() && sc.ecoBannerType() == 8);
+        drawAquarium(fb.data(), sc, nullptr);
+
+        Scene so(4303u);
+        so.setQuiet(false, true);
+        so.activeFishCount = 1;
+        so.fish[0] = Fish{}; so.fish[0].species = 16; so.fish[0].activity = FishActivity::Swim;
+        so.fish[0].x = float(so.cavePositionX()) - 20.0f; so.fish[0].y = 170.0f; so.fish[0].nextRest = 999.0f;
+        so.affection[16] = 100;
+        assert(so.spawnEggClutch(0, 0));
+        assert(so.ecoBannerActive() && so.ecoBannerType() == 9);
+
+        // Guide cards show breeding badges for breeding species (e.g. Betta #2, Discus #9, Seahorse #10) cleanly
+        // and omit them for non-breeding species (#20 Beluga)!
+        sc.unlockHidden(2);
+        drawFishGuide(fb.data(), 2, 1.0f, 2.0f, &sc);
+        drawFishGuide(fb2.data(), 20, 1.0f, 20.0f, &sc);
+        assert(fb != fb2);
+    }
+
+    // 2. Surface Drag-to-Sprinkle Fish Food ("撒一把鱼粮") drops multiple slow-sinking pellets smoothly!
+    {
+        Scene s(4304u);
+        s.setQuiet(false, true);
+        s.activeFishCount = 0;
+        const float ySurf = 46.0f; // Natural upper-water swipe right below top HUD bar!
+        s.stirWater(70.0f, ySurf);
+        for (float sx = 78.0f; sx <= 190.0f; sx += 8.0f) s.stirWater(sx, ySurf);
+        s.endStir();
+        int activeFood = 0;
+        for (const auto &pel : s.food) activeFood += pel.active ? 1 : 0;
+        assert(activeFood >= 3 && activeFood <= 4);
+    }
+
+    // 3. Organic Staggered Bedtime Sleep (Wave 1 den-lovers tuck before Wave 3 night drifters!)
+    {
+        Scene s(4305u);
+        s.setQuiet(false, true);
+        s.activeFishCount = 3;
+        s.fish[0] = Fish{}; s.fish[0].species = 0;  s.fish[0].activity = FishActivity::Swim; s.fish[0].nextRest = 99.0f; // Wave 1 Goldfish
+        s.fish[1] = Fish{}; s.fish[1].species = 8;  s.fish[1].activity = FishActivity::Swim; s.fish[1].nextRest = 99.0f; // Wave 2 Angelfish
+        s.fish[2] = Fish{}; s.fish[2].species = 20; s.fish[2].activity = FishActivity::Swim; s.fish[2].nextRest = 99.0f; // Wave 3 Beluga
+        s.affection[0] = 60; s.affection[8] = 60; s.affection[20] = 60; // Keep beloved residents from nocturnal shift swap!
+        s.setQuiet(true, false);
+        assert(s.fish[0].nextRest < s.fish[1].nextRest);
+        assert(s.fish[1].nextRest < s.fish[2].nextRest);
+    }
+
+    // 4. Holiday Water-Surface Easter Eggs (Spring Festival River Lantern & Mid-Autumn Golden Osmanthus Petals)
+    //    + Uncalibrated RTC friendly Bubble Clock rendering!
+    {
+        Scene sBase(4306u), sCny(4306u), sMid(4306u);
+        for (Scene *sp : {&sBase, &sCny, &sMid}) {
+            sp->setPureView(PureViewMode::FullClean);
+            sp->applyClockMinutes(22 * 60, true);
+            sp->setQuiet(true, true);
+            sp->activeFishCount = 0;
+        }
+        sBase.applyCalendarDate({2026, 6, 15});
+        sCny.applyCalendarDate({2026, 2, 17}); // Spring Festival!
+        sMid.applyCalendarDate({2026, 9, 25}); // Mid-Autumn Festival!
+        std::vector<uint16_t> fbBase(W * H, 0), fbCny(W * H, 0), fbMid(W * H, 0);
+        sBase.draw(fbBase.data());
+        sCny.draw(fbCny.data());
+        sMid.draw(fbMid.data());
+        int cnySurfDiff = 0, midSurfDiff = 0;
+        for (int y = 22; y <= 76; ++y) {
+            for (int x = 16; x < W - 16; ++x) {
+                if (fbCny[y * W + x] != fbBase[y * W + x]) ++cnySurfDiff;
+                if (fbMid[y * W + x] != fbBase[y * W + x]) ++midSurfDiff;
+            }
+        }
+        assert(cnySurfDiff >= 40);
+        assert(midSurfDiff >= 20);
+
+        // Uncalibrated RTC Bubble Clock pill renders cleanly with breathing amber dot!
+        Scene sNoRtc(4307u);
+        sNoRtc.setQuiet(false, true);
+        assert(sNoRtc.currentClockMinutes() < 0);
+        drawAquarium(fbBase.data(), sNoRtc, nullptr);
+        assert(fbBase[0] != fbBase[W * H / 2]);
+    }
+}
+
+static void testV431WeatherFeedingAudioAndPerf() {
+    using namespace aquarium;
+
+    // 1. Manual Weather Ambience Switcher (Auto / Clear / Rain / Snow / Windy) + Stone Cave Hearth in Snow mode!
+    {
+        Scene s(4310u);
+        s.setQuiet(false, true);
+        s.setLiveWeather(22, WeatherKind::Clear);
+        assert(s.weatherOverride() == WeatherOverride::Auto);
+        assert(s.liveWeatherKind() == WeatherKind::Clear);
+        assert(!s.snowActive() && !s.isColdWeatherActive());
+
+        // Cycle through Clear -> Rain -> Snow -> Windy -> Auto!
+        s.cycleWeatherOverride();
+        assert(s.weatherOverride() == WeatherOverride::Clear && s.liveWeatherKind() == WeatherKind::Clear);
+        s.cycleWeatherOverride();
+        assert(s.weatherOverride() == WeatherOverride::Rain && s.liveWeatherKind() == WeatherKind::Rain);
+        assert(s.activeWonder() == WonderType::RainRainbow);
+        s.cycleWeatherOverride();
+        assert(s.weatherOverride() == WeatherOverride::Snow && s.liveWeatherKind() == WeatherKind::Snow);
+        assert(s.snowActive() && s.isColdWeatherActive()); // Snow automatically lights Stone Cave warm hearth!
+        assert(s.activeWonder() == WonderType::None);      // Leaving Rain cleanly stops active rain shower!
+        s.cycleWeatherOverride();
+        assert(s.weatherOverride() == WeatherOverride::Windy && s.liveWeatherKind() == WeatherKind::Windy);
+        assert(!s.snowActive());
+        s.cycleWeatherOverride();
+        assert(s.weatherOverride() == WeatherOverride::Auto && s.liveWeatherKind() == WeatherKind::Clear);
+
+        // Outdoor cold weather stays decoupled when user explicitly chooses Clear, and restores cleanly in Auto!
+        s.setLiveWeather(-4, WeatherKind::Snow);
+        assert(s.snowActive() && s.isColdWeatherActive());
+        s.setWeatherOverride(WeatherOverride::Clear, true);
+        assert(s.liveWeatherKind() == WeatherKind::Clear && !s.snowActive() && !s.isColdWeatherActive());
+        s.setWeatherOverride(WeatherOverride::Auto, true);
+        assert(s.liveWeatherKind() == WeatherKind::Snow && s.snowActive() && s.isColdWeatherActive());
+
+        // Settings Tab 0 draws Left [安静] + Right [天气] cleanly across weather modes!
+        std::vector<uint16_t> fbA(W * H, 0), fbB(W * H, 0);
+        PowerStatus ps{4.02f, 84, true, false, false, false, 0.5f};
+        s.setWeatherOverride(WeatherOverride::Auto, false);
+        drawSettingsMenu(fbA.data(), s, ps, 0);
+        s.setWeatherOverride(WeatherOverride::Snow, false);
+        drawSettingsMenu(fbB.data(), s, ps, 0);
+        int wxPillDiff = 0;
+        for (int y = 194; y <= 213; ++y) {
+            for (int x = 194; x <= 296; ++x) {
+                if (fbA[y * W + x] != fbB[y * W + x]) ++wxPillDiff;
+            }
+        }
+        assert(wxPillDiff >= 250);
+    }
+
+    // 2. Species-Authentic Feeding Personalities:
+    //    (a) Seahorse (#10) snout suction micro-vortex pulls nearby pellet toward mouth!
+    //    (b) Puffers (#6/#12/#13) satisfied mini-puff + round burp bubble + CuteBurp cue!
+    //    (c) Sakura Axolotl (#15) bottom-foraging priority on settled pellets!
+    //    (d) Coral Octopus (#16) playful tentacle hug-bite giggle & reaction!
+    {
+        // (a) Seahorse snout suction pull
+        Scene sh(4311u);
+        sh.setQuiet(false, true);
+        sh.activeFishCount = 1;
+        sh.fish[0] = Fish{};
+        sh.fish[0].species = 10; // Seahorse
+        sh.fish[0].activity = FishActivity::Swim;
+        sh.fish[0].x = 140.0f;
+        sh.fish[0].y = 115.0f;
+        sh.fish[0].vx = 6.0f;
+        sh.fish[0].facing = 1.0f;
+        sh.fish[0].hunger = 0.8f;
+        assert(sh.feed(172.0f, 115.0f));
+        sh.food[0].readyAt = -1.0f;
+        sh.food[0].inAir = false;
+        const float pelStartX = sh.food[0].x;
+        for (int k = 0; k < 6; ++k) sh.step(0.04f);
+        // Either pulled measurably closer to seahorse snout or already slurped!
+        assert(!sh.food[0].active || sh.food[0].x < pelStartX - 1.5f);
+
+        // (b) Puffer satisfied mini-puff + burp bubble on filling bite
+        Scene pf(4312u);
+        pf.setQuiet(false, true);
+        pf.activeFishCount = 1;
+        pf.fish[0] = Fish{};
+        pf.fish[0].species = 13; // Coral Puffer
+        pf.fish[0].activity = FishActivity::Swim;
+        pf.fish[0].x = 160.0f;
+        pf.fish[0].y = 110.0f;
+        pf.fish[0].facing = 1.0f;
+        pf.fish[0].hunger = 0.30f; // Nearly full -> triggers satisfied mini-puff burp!
+        while (pf.popSoundEvent() != SoundEvent::None) {}
+        assert(pf.feed(162.0f, 110.0f));
+        pf.food[0].readyAt = -1.0f;
+        pf.food[0].inAir = false;
+        pf.step(0.02f);
+        assert(!pf.food[0].active);
+        assert(pf.fish[0].puff >= 0.40f && pf.fish[0].puff <= 0.55f);
+        assert(pf.fish[0].mood == FishMood::Note);
+        bool sawBurp = false;
+        for (int k = 0; k < 8; ++k) {
+            const auto ev = pf.popSoundEvent();
+            if (ev == SoundEvent::CuteBurp) sawBurp = true;
+            if (ev == SoundEvent::None) break;
+        }
+        assert(sawBurp);
+
+        // (c) Axolotl (#15) bottom-foraging priority on settled bottom pellet over equidistant Blue Tang (#1)
+        Scene ax(4313u);
+        ax.setQuiet(false, true);
+        ax.setPropMask(0u, false); // Isolate fish-vs-fish foraging from Little Crab / Hermit Crab!
+        ax.activeFishCount = 2;
+        ax.fish[0] = Fish{};
+        ax.fish[0].species = 1; // Blue Tang
+        ax.fish[0].activity = FishActivity::Swim;
+        ax.fish[0].x = 120.0f; ax.fish[0].y = 172.0f; ax.fish[0].hunger = 0.60f;
+        ax.fish[1] = Fish{};
+        ax.fish[1].species = 15; // Sakura Axolotl
+        ax.fish[1].activity = FishActivity::Swim;
+        ax.fish[1].x = 200.0f; ax.fish[1].y = 172.0f; ax.fish[1].hunger = 0.60f;
+        assert(ax.feed(160.0f, 172.0f));
+        ax.food[0].inAir = false;
+        ax.food[0].readyAt = -1.0f;
+        ax.food[0].settledAt = 0.0f; // Settled bottom crumb!
+        ax.step(0.02f);
+        assert(ax.food[0].active && ax.food[0].owner == 1); // Sakura Axolotl claims settled bottom crumb first!
+
+        // (d) Coral Octopus (#16) tentacle hug-bite giggle & rosy burst
+        Scene oc(4314u);
+        oc.setQuiet(false, true);
+        oc.activeFishCount = 1;
+        oc.fish[0] = Fish{};
+        oc.fish[0].species = 16; // Coral Octopus
+        oc.fish[0].activity = FishActivity::Swim;
+        oc.fish[0].x = 160.0f; oc.fish[0].y = 112.0f; oc.fish[0].facing = 1.0f; oc.fish[0].hunger = 0.65f;
+        assert(oc.feed(162.0f, 112.0f));
+        oc.food[0].readyAt = -1.0f;
+        oc.food[0].inAir = false;
+        oc.step(0.02f);
+        assert(!oc.food[0].active);
+        assert(oc.fish[0].giggleUntil > oc.time + 0.5f);
+        assert(oc.fish[0].reactionUntil > oc.time + 0.7f);
+    }
+
+    // 3. Velvety ~230ms AudioSynth mute fade-out (non-abrupt decay after 50ms, complete silence by 260ms)
+    //    + Pre-Lit 3D Crab Cache idle & walking visual integrity!
+    {
+        AudioSynth synth;
+        synth.setVolume(75);
+        synth.setMuted(false);
+        synth.setAmbientMode(AmbientMode::OceanFlow);
+        int16_t buf[256];
+        for (int k = 0; k < 40; ++k) synth.renderStereo(buf, 128);
+        synth.setMuted(true);
+        // After ~52ms (9 chunks = 1152 samples), audio must still be smoothly tapering down (not abruptly cut!)
+        int64_t midEnergy = 0;
+        for (int k = 0; k < 9; ++k) synth.renderStereo(buf, 128);
+        for (int i = 0; i < 256; ++i) midEnergy += std::abs(int(buf[i]));
+        assert(synth.shouldStream());
+        assert(midEnergy > 0);
+        // By ~260ms (36 more chunks), smooth fade-out finishes cleanly to silence!
+        for (int k = 0; k < 36; ++k) synth.renderStereo(buf, 128);
+        assert(!synth.shouldStream());
+
+        // Pre-lit Crab & optimized Garden Eels render cleanly both resting & walking!
+        Scene s(4315u);
+        s.setQuiet(false, true);
+        s.setPropMask(Scene::AllSeabedPropsMask, false);
+        std::vector<uint16_t> fb(W * H, 0);
+        for (int k = 0; k < 20; ++k) {
+            s.step(0.05f);
+            s.draw(fb.data());
+        }
+        assert(fb[0] != fb[W * (H - 12) + 160]);
+    }
+}
+
+static void testV432PerfBigClockAndLowBatEscort() {
+    using namespace aquarium;
+
+    // 1. BigClock Offline Weather Micro-Badge (manual WeatherOverride without Wi-Fi temp)
+    //    + Top-of-Hour Golden Shimmer Ritual across Classic & AnalogDial faces!
+    {
+        Scene sBase(4320u), sSnow(4320u), sHour(4320u);
+        for (Scene *sp : {&sBase, &sSnow, &sHour}) {
+            sp->setPureView(PureViewMode::BigClock);
+            sp->setQuiet(false, true);
+            sp->activeFishCount = 0;
+        }
+        sBase.applyClockMinutes(11 * 60 + 25, true);
+        sSnow.applyClockMinutes(11 * 60 + 25, true);
+        sSnow.setWeatherOverride(WeatherOverride::Snow, false);
+        assert(!sSnow.hasRealTemp() && sSnow.liveWeatherKind() == WeatherKind::Snow);
+
+        sHour.applyClockMinutes(12 * 60, true); // Exact HH:00 top-of-hour!
+        sHour.triggerHourlyParade(12);
+
+        std::vector<uint16_t> fbBase(W * H, 0), fbSnow(W * H, 0), fbHour(W * H, 0);
+        sBase.draw(fbBase.data());
+        sSnow.draw(fbSnow.data());
+        sHour.draw(fbHour.data());
+
+        // Offline manual Snow weather renders crisp frosted pill + weather icon + SNOW tag below BigClock!
+        int subPillDiff = 0;
+        for (int y = 92; y <= 109; ++y) {
+            for (int x = 110; x <= 210; ++x) {
+                if (fbSnow[y * W + x] != fbBase[y * W + x]) ++subPillDiff;
+            }
+        }
+        assert(subPillDiff >= 120);
+
+        // Top-of-hour golden double ripple + starlight flecks visibly illuminate around BigClock!
+        int hourHaloDiff = 0;
+        for (int y = 40; y <= 112; ++y) {
+            for (int x = 68; x <= 252; ++x) {
+                if (fbHour[y * W + x] != fbBase[y * W + x]) ++hourHaloDiff;
+            }
+        }
+        assert(hourHaloDiff >= 200);
+
+        // AnalogDial offline weather pill + hourly shimmer also render cleanly!
+        sSnow.setBigClockStyle(BigClockStyle::AnalogDial);
+        sSnow.applyClockMinutes(12 * 60, true);
+        sSnow.draw(fbSnow.data());
+        assert(fbSnow[0] != fbSnow[104 * W + 160]);
+    }
+
+    // 2. Uncalibrated Clock Pill ("点此校时") One-Tap Direct Jump -> Settings Tab 1 (Clock Calibration)!
+    {
+        FishGuide g;
+        uint32_t now = 0;
+        const TouchPoint clk{160, 21};
+        // Calibrated clock -> opens Pomodoro popup as before
+        g.sample(&clk, now += 30, false, true, false, false, false, false, true, true, false);
+        g.sample(nullptr, now += 30, false, true, false, false, false, false, true, true, false);
+        g.sample(nullptr, now += 30, false, true, false, false, false, false, true, true, false);
+        g.sample(nullptr, now += 30, false, true, false, false, false, false, true, true, false);
+        assert(!g.settingsOpened() && g.activePopup() == FishGuide::Popup::Pomodoro);
+        g.closePopup();
+
+        // Uncalibrated clock -> jumps directly to Settings Tab 1 (时间电源)!
+        g.sample(&clk, now += 30, false, true, false, false, false, false, true, true, true);
+        g.sample(nullptr, now += 30, false, true, false, false, false, false, true, true, true);
+        g.sample(nullptr, now += 30, false, true, false, false, false, false, true, true, true);
+        g.sample(nullptr, now += 30, false, true, false, false, false, false, true, true, true);
+        assert(g.settingsOpened() && g.settingsTab() == 1 && g.activePopup() == FishGuide::Popup::None);
+    }
+
+    // 3. FirmwareVersion + On-Screen Hardware Diagnostics Live Perf Strip + Low-Battery Escort!
+    {
+        assert(std::strcmp(FirmwareVersion, "V43.4") == 0);
+        HardwareDiagView dv{};
+        dv.fps = 21.4f;
+        dv.renderMs = 42;
+        dv.spiMs = 19;
+        dv.freeHeapKb = 64;
+        dv.freePsramKb = 4096;
+        dv.cpuMhz = 240;
+        dv.stepTenthsMs = 34;
+        dv.seabedTenthsMs = 46;
+        dv.fishTenthsMs = 212;
+        std::vector<uint16_t> fbD1(W * H, 0), fbD2(W * H, 0);
+        drawDiagnosticsCard(fbD1.data(), dv, 1.5f);
+        dv.fishTenthsMs = 0;
+        drawDiagnosticsCard(fbD2.data(), dv, 1.5f);
+        int tile4Diff = 0;
+        for (int y = 160; y <= 178; ++y) {
+            for (int x = 168; x <= 304; ++x) {
+                if (fbD1[y * W + x] != fbD2[y * W + x]) ++tile4Diff;
+            }
+        }
+        assert(tile4Diff >= 40);
+
+        // Low-Battery Gentle Drowsy Swim (<=12%) + Warm Storybook Bedtime Farewell Toast (<=6%)!
+        Scene sNorm(4325u), sLow(4325u);
+        sNorm.setQuiet(false, true); sLow.setQuiet(false, true);
+        sNorm.setPowerHint(80, false, false);
+        sLow.setPowerHint(10, false, true);
+        assert(!sNorm.isLowBatteryDrowsy() && sLow.isLowBatteryDrowsy() && !sLow.isCriticalBatterySleep());
+        sLow.setPowerHint(5, false, true);
+        assert(sLow.isCriticalBatterySleep());
+
+        PowerStatus psCrit{3.42f, 5, true, false, true, true, 0.0f, true};
+        PowerStatus psWarn10{3.55f, 10, true, false, true, false, 0.0f, true};
+        PowerStatus psOk{4.05f, 88, true, true, false, false, 0.0f, false};
+        drawAquarium(fbD1.data(), sLow, &psCrit);
+        drawAquarium(fbD2.data(), sNorm, &psOk);
+        int toastDiff = 0;
+        for (int y = 39; y <= 65; ++y) {
+            for (int x = 60; x <= 260; ++x) {
+                if (fbD1[y * W + x] != fbD2[y * W + x]) ++toastDiff;
+            }
+        }
+        assert(toastDiff >= 300);
+        // Also verify <=6% bedtime farewell (critBatSleep) differs from 10% warning (critBatWarn)!
+        drawAquarium(fbD2.data(), sLow, &psWarn10);
+        int sleepVsWarnDiff = 0;
+        for (int y = 39; y <= 65; ++y) {
+            for (int x = 60; x <= 260; ++x) {
+                if (fbD1[y * W + x] != fbD2[y * W + x]) ++sleepVsWarnDiff;
+            }
+        }
+        assert(sleepVsWarnDiff >= 120);
+
+        // Baby Fish Fast 3D Path renders cleanly with plump body + glossy eyes!
+        Scene sb(4326u);
+        sb.setQuiet(false, true);
+        sb.affection[0] = 100;
+        sb.fish[0].species = 0;
+        sb.step(0.05f);
+        assert(sb.activeBabies() >= 1);
+        sb.draw(fbD1.data());
+        assert(fbD1[0] != fbD1[W * H / 2]);
+    }
+}
+
+static void testV433PieCopyWeatherAudioParentFeedAndFocusRing() {
+    using namespace aquarium;
+
+    // 1. fastCopyFrame exactness across full framebuffer + odd-byte tail!
+    {
+        std::vector<uint8_t> src(W * H * 2 + 19), dst(W * H * 2 + 19, 0);
+        for (size_t i = 0; i < src.size(); ++i) src[i] = uint8_t((i * 73u + 19u) & 0xFFu);
+        fastCopyFrame(dst.data(), src.data(), src.size());
+        assert(std::memcmp(dst.data(), src.data(), src.size()) == 0);
+    }
+
+    // 2. Winter Snow & Sea-Breeze Windy Soundscapes + SeahorseSlurp & BabyGiggle Micro-SFX!
+    {
+        Scene sw(4330u);
+        sw.setWeatherOverride(WeatherOverride::Clear, false);
+        assert(sw.snowAudioLevel() == 0.0f && sw.windAudioLevel() == 0.0f);
+        sw.setWeatherOverride(WeatherOverride::Snow, false);
+        assert(sw.snowAudioLevel() > 0.50f && sw.windAudioLevel() == 0.0f);
+        sw.setWeatherOverride(WeatherOverride::Windy, false);
+        assert(sw.windAudioLevel() > 0.50f && sw.snowAudioLevel() == 0.0f);
+
+        auto renderPeak = [](AudioSynth &synth, int chunks) {
+            int16_t buf[256];
+            int peak = 0;
+            for (int c = 0; c < chunks; ++c) {
+                synth.renderStereo(buf, 128);
+                for (int i = 0; i < 256; ++i) peak = std::max(peak, std::abs(int(buf[i])));
+            }
+            return peak;
+        };
+
+        AudioSynth sSnow, sWind, sSlurp, sGiggle;
+        sSnow.setMuted(false); sSnow.setVolume(80); sSnow.setAmbientMode(AmbientMode::OceanFlow); sSnow.setSnowLevel(0.62f);
+        assert(renderPeak(sSnow, 40) > 120);
+
+        sWind.setMuted(false); sWind.setVolume(80); sWind.setAmbientMode(AmbientMode::OceanFlow); sWind.setWindLevel(0.58f);
+        assert(renderPeak(sWind, 40) > 120);
+
+        sSlurp.setMuted(false); sSlurp.setVolume(80); sSlurp.setAmbientMode(AmbientMode::Off);
+        sSlurp.trigger(SoundEvent::SeahorseSlurp);
+        assert(renderPeak(sSlurp, 12) > 400);
+
+        sGiggle.setMuted(false); sGiggle.setVolume(80); sGiggle.setAmbientMode(AmbientMode::Off);
+        sGiggle.trigger(SoundEvent::BabyGiggle);
+        assert(renderPeak(sGiggle, 16) > 300);
+
+        // Seahorse (#10) eating a pellet emits dedicated SoundEvent::SeahorseSlurp!
+        Scene sh(4331u);
+        sh.setQuiet(false, true);
+        sh.setPropMask(0u, false);
+        sh.activeFishCount = 1;
+        sh.fish[0].species = 10;
+        sh.fish[0].activity = FishActivity::Swim;
+        sh.fish[0].x = 160.0f; sh.fish[0].y = 112.0f; sh.fish[0].hunger = 0.65f;
+        while (sh.popSoundEvent() != SoundEvent::None) {}
+        assert(sh.feed(160.0f, 112.0f));
+        sh.food[0].inAir = false; sh.food[0].x = 160.0f; sh.food[0].y = 112.0f;
+        sh.step(0.05f);
+        bool gotSlurp = false;
+        for (int k = 0; k < 8; ++k) {
+            const auto ev = sh.popSoundEvent();
+            if (ev == SoundEvent::None) break;
+            if (ev == SoundEvent::SeahorseSlurp) gotSlurp = true;
+        }
+        assert(gotSlurp);
+    }
+
+    // 3. Parent-Child Care Feeding Theater: 3-star parent shares golden crumb -> baby catches -> happy spin & BabyGiggle!
+    {
+        Scene pf(4332u);
+        pf.setQuiet(false, true);
+        pf.setPropMask(0u, false);
+        pf.activeFishCount = 1;
+        pf.fish[0].species = 0; // Goldfish
+        pf.fish[0].activity = FishActivity::Swim;
+        pf.fish[0].x = 150.0f; pf.fish[0].y = 112.0f; pf.fish[0].hunger = 0.55f;
+        pf.affection[0] = 100;
+        pf.step(0.05f); // Syncs 3-star baby fish right beside its parent!
+        assert(pf.activeBabies() >= 1);
+        while (pf.popSoundEvent() != SoundEvent::None) {}
+        assert(pf.feed(150.0f, 112.0f));
+        pf.food[0].inAir = false; pf.food[0].x = 150.0f; pf.food[0].y = 112.0f;
+        pf.step(0.05f);
+        assert(pf.babyTreatActive());
+        assert(pf.fish[0].mood == FishMood::Heart);
+        std::vector<uint16_t> fb(W * H, 0);
+        pf.draw(fb.data()); // Exercise glowing baby-crumb rendering!
+        bool gotBabyGiggle = false;
+        for (int k = 0; k < 60 && !gotBabyGiggle; ++k) {
+            pf.step(0.05f);
+            for (int e = 0; e < 8; ++e) {
+                const auto ev = pf.popSoundEvent();
+                if (ev == SoundEvent::None) break;
+                if (ev == SoundEvent::BabyGiggle) gotBabyGiggle = true;
+            }
+        }
+        assert(gotBabyGiggle);
+        assert(!pf.babyTreatActive());
+        assert(pf.babyHappyActive());
+        assert(pf.babySpinningActive());
+        pf.draw(fb.data()); // Exercise happy baby eyes & heart mood!
+    }
+
+    // 4. BigClock Luminous Breathing Focus / Short Timer Progress Ring across AnalogDial & Classic!
+    {
+        Scene sNo(4333u), sRing(4333u), sTimer(4333u);
+        for (Scene *sp : {&sNo, &sRing, &sTimer}) {
+            sp->setPureView(PureViewMode::BigClock);
+            sp->setBigClockStyle(BigClockStyle::AnalogDial);
+            sp->setQuiet(false, true);
+            sp->applyClockMinutes(14 * 60 + 20, true);
+            sp->activeFishCount = 0;
+        }
+        sRing.startPomodoro(25);
+        sRing.step(120.0f); // 2 min elapsed -> clear sweeping progress arc!
+        std::vector<uint16_t> fbNo(W * H, 0), fbRing(W * H, 0);
+        sNo.draw(fbNo.data());
+        sRing.draw(fbRing.data());
+        int arcDiff = 0;
+        for (int y = 46; y <= 162; ++y) {
+            for (int x = 102; x <= 218; ++x) {
+                if (fbRing[y * W + x] != fbNo[y * W + x]) ++arcDiff;
+            }
+        }
+        assert(arcDiff >= 180);
+
+        // Classic watch face + 3-min Short Timer renders outer halo + TIMER badge!
+        sNo.setBigClockStyle(BigClockStyle::Classic);
+        sTimer.setBigClockStyle(BigClockStyle::Classic);
+        sTimer.startShortTimer(3);
+        sTimer.step(30.0f);
+        sNo.draw(fbNo.data());
+        sTimer.draw(fbRing.data());
+        int haloDiff = 0;
+        for (int y = 38; y <= 125; ++y) {
+            for (int x = 80; x <= 240; ++x) {
+                if (fbRing[y * W + x] != fbNo[y * W + x]) ++haloDiff;
+            }
+        }
+        assert(haloDiff >= 250);
+    }
+
+    // 5. Depth-Adaptive 3D Species (#17 Turtle, #16 Octopus, #12 Puffed Puffer, #8 Angelfish) & PreLitHermitCache!
+    {
+        Scene s3d(4334u);
+        s3d.setQuiet(false, true);
+        s3d.setPropMask(Scene::AllSeabedPropsMask, false);
+        s3d.activeFishCount = 4;
+        const uint8_t sps[4] = {17, 16, 12, 8};
+        const float zs[4] = {0.35f, 0.42f, 0.85f, 0.48f};
+        for (int i = 0; i < 4; ++i) {
+            s3d.fish[i].species = sps[i];
+            s3d.fish[i].activity = FishActivity::Swim;
+            s3d.fish[i].x = 65.0f + float(i) * 62.0f;
+            s3d.fish[i].y = 112.0f;
+            s3d.fish[i].z = s3d.fish[i].zTarget = zs[i];
+        }
+        s3d.fish[2].puff = 1.0f; s3d.fish[2].puffHold = 3.0f; // Inflated Golden Puffer with 3D spines!
+        std::vector<uint16_t> fb(W * H, 0);
+        for (int k = 0; k < 12; ++k) {
+            s3d.step(0.05f);
+            s3d.draw(fb.data());
+        }
+        assert(fb[0] != fb[W * 112 + 160]);
+    }
+}
+
+static void testV434OtaHeaderValidationAndOverlay() {
+    using namespace aquarium;
+
+    // 1. FirmwareVersion V43.4 check
+    assert(std::strcmp(FirmwareVersion, "V43.4") == 0);
+
+    // 2. ESP32-S3 App Image Header validator (esp_image_header_t: 24 B, magic=0xE9, chip_id@12=9)
+    {
+        uint8_t hdr[24]{};
+        hdr[0] = 0xE9u; // ESP_IMAGE_HEADER_MAGIC
+        hdr[1] = 6u;    // segment_count
+        hdr[12] = 9u;   // ESP_CHIP_ID_ESP32S3 low byte
+        hdr[13] = 0u;   // ESP_CHIP_ID_ESP32S3 high byte
+
+        // Valid header & valid sizes
+        assert(validateEsp32S3AppHeader(hdr, sizeof(hdr)));
+        assert(validateEsp32S3AppHeader(hdr, sizeof(hdr), 0u));
+        assert(validateEsp32S3AppHeader(hdr, sizeof(hdr), 65536u));
+        assert(validateEsp32S3AppHeader(hdr, sizeof(hdr), 2756016u));
+        assert(validateEsp32S3AppHeader(hdr, sizeof(hdr), 3145728u));
+
+        // Null or too-short (<24 B) rejected
+        assert(!validateEsp32S3AppHeader(nullptr, sizeof(hdr)));
+        assert(!validateEsp32S3AppHeader(hdr, 0u));
+        assert(!validateEsp32S3AppHeader(hdr, 23u));
+
+        // Wrong magic rejected
+        uint8_t badMagic[24];
+        std::memcpy(badMagic, hdr, sizeof(hdr));
+        badMagic[0] = 0x00u;
+        assert(!validateEsp32S3AppHeader(badMagic, sizeof(badMagic)));
+        badMagic[0] = 0xFFu;
+        assert(!validateEsp32S3AppHeader(badMagic, sizeof(badMagic), 1048576u));
+
+        // Wrong chip ID rejected (0 = ESP32, 2 = ESP32-S2, 5 = ESP32-C3, 0x0109 = bogus high byte)
+        uint8_t badChip[24];
+        std::memcpy(badChip, hdr, sizeof(hdr));
+        badChip[12] = 0u; badChip[13] = 0u;
+        assert(!validateEsp32S3AppHeader(badChip, sizeof(badChip)));
+        badChip[12] = 2u; badChip[13] = 0u;
+        assert(!validateEsp32S3AppHeader(badChip, sizeof(badChip)));
+        badChip[12] = 5u; badChip[13] = 0u;
+        assert(!validateEsp32S3AppHeader(badChip, sizeof(badChip)));
+        badChip[12] = 9u; badChip[13] = 1u;
+        assert(!validateEsp32S3AppHeader(badChip, sizeof(badChip)));
+
+        // Out-of-range sizes rejected (<64 KB or >3 MB)
+        assert(!validateEsp32S3AppHeader(hdr, sizeof(hdr), 1024u));
+        assert(!validateEsp32S3AppHeader(hdr, sizeof(hdr), 65535u));
+        assert(!validateEsp32S3AppHeader(hdr, sizeof(hdr), 3145729u));
+        assert(!validateEsp32S3AppHeader(hdr, sizeof(hdr), 8388608u));
+
+        // MD5 hex format helper checks
+        assert(isValidMd5Hex("2c01872e95b4c0953f3d22dd015fad6a"));
+        assert(isValidMd5Hex("0123456789ABCDEF0123456789abcdef"));
+        assert(!isValidMd5Hex(nullptr));
+        assert(!isValidMd5Hex(""));
+        assert(!isValidMd5Hex("2c01872e95b4c0953f3d22dd015fad6"));   // 31 chars
+        assert(!isValidMd5Hex("2c01872e95b4c0953f3d22dd015fad6aa")); // 33 chars
+        assert(!isValidMd5Hex("2c01872e95b4c0953f3d22dd015fad6g"));  // non-hex
+    }
+
+    // 3. Storybook LCD OTA Progress Overlay across all 4 stages + boundary inputs (ASan/UBSan clean!)
+    {
+        drawOtaProgressOverlay(nullptr, 0.5f, 0); // Safe null no-op
+
+        std::vector<uint16_t> s0Low(W * H, 0), s0Hi(W * H, 0);
+        std::vector<uint16_t> s1(W * H, 0), s2(W * H, 0), s3(W * H, 0);
+        drawOtaProgressOverlay(s0Low.data(), 0.16f, 0, "430 / 2690 KB");
+        drawOtaProgressOverlay(s0Hi.data(), 0.64f, 0, "1720 / 2690 KB");
+        drawOtaProgressOverlay(s1.data(), 1.0f, 1, "VERIFYING MD5 & FLASH");
+        drawOtaProgressOverlay(s2.data(), 1.0f, 2, "DONE - REBOOTING...");
+        drawOtaProgressOverlay(s3.data(), 0.42f, 3, "MD5_FAIL");
+
+        auto diffCount = [](const std::vector<uint16_t> &a, const std::vector<uint16_t> &b) {
+            int d = 0;
+            for (size_t i = 0; i < a.size(); ++i) if (a[i] != b[i]) ++d;
+            return d;
+        };
+
+        // Every stage renders non-trivial rich UI (not blank/flat)
+        for (const auto *fb : {&s0Low, &s0Hi, &s1, &s2, &s3}) {
+            assert((*fb)[0] != (*fb)[(H / 2) * W + (W / 2)]);
+        }
+        // Progress advances visibly inside stage 0
+        assert(diffCount(s0Low, s0Hi) >= 400);
+        // All 4 stages are visibly distinct from one another
+        assert(diffCount(s0Hi, s1) >= 1000);
+        assert(diffCount(s0Hi, s2) >= 1000);
+        assert(diffCount(s0Hi, s3) >= 1000);
+        assert(diffCount(s1, s2) >= 1000);
+        assert(diffCount(s1, s3) >= 1000);
+        assert(diffCount(s2, s3) >= 1000);
+
+        // Edge-case inputs: negative, >1, NaN, null detail, overly long detail string
+        std::vector<uint16_t> edge(W * H, 0);
+        drawOtaProgressOverlay(edge.data(), -0.5f, 0, nullptr);
+        drawOtaProgressOverlay(edge.data(), 1.75f, 2, "THIS IS A VERY LONG DETAIL STRING THAT MUST BE TRUNCATED SAFELY WITHOUT OVERFLOW");
+        drawOtaProgressOverlay(edge.data(), NAN, 3, nullptr);
+        assert(edge[0] != edge[(H / 2) * W + (W / 2)]);
+    }
+}
+
+int main(){testV434OtaHeaderValidationAndOverlay();testV433PieCopyWeatherAudioParentFeedAndFocusRing();testV432PerfBigClockAndLowBatEscort();testV431WeatherFeedingAudioAndPerf();testV430FullPolishSuite();testV429SpeciesBreedingAndParenting();testV428BelugaSwimGoodnightAndBootPolish();testV42BettaOutlineBelugaScaleAndPerf();testV41FiveSpeciesSculptSwimAndBoxfishEyes();testV40DepthInteractionsAndHiddenUnlocks();testV381DeepDetailPolish();testV38SystemReliabilityAndFixes();testV37Full22Species3D();testV36FullOverhaul();testV350Unified360Continuity();testV342Sculpted3DTailsAndBiomechanicalTurtle();testV340FullDiorama3DLightingAndAtmosphere();testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

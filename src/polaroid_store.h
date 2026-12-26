@@ -9,6 +9,9 @@
 
 namespace aquarium {
 
+// Single source of truth for firmware version across Diagnostics, Phone Studio & Serial telemetry.
+constexpr const char FirmwareVersion[] = "V43.4";
+
 constexpr int PolaroidGalleryCap = 12;
 
 struct PolaroidMeta {
@@ -57,6 +60,10 @@ struct HardwareDiagView {
     bool audioPackReady = false;
     uint8_t customAudioCount = 0;
     uint16_t cpuMhz = 240;
+    // v43.2 On-screen live micro-profiler breakdown (in 0.1ms tenths, zero steady-state overhead!)
+    uint16_t stepTenthsMs = 0;
+    uint16_t seabedTenthsMs = 0;
+    uint16_t fishTenthsMs = 0;
 };
 
 #ifdef ARDUINO
@@ -94,6 +101,65 @@ public:
     }
 
     bool isReady() const { return ready; }
+
+    // v43.3 Fast boot metadata-only index load (<5ms vs ~1.2s reading 12 full 153KB frames!):
+    // Populates chronological `metas[0..outCount-1]` and maps each slot to its disk file `diskSlotMap[k]`.
+    bool loadMetaIndex(PolaroidMeta metas[PolaroidGalleryCap], uint8_t diskSlotMap[PolaroidGalleryCap],
+                       uint8_t &outCount, uint8_t &outHead, uint16_t &outTotalShots) {
+        outCount = 0;
+        outHead = 0;
+        outTotalShots = 0;
+        for (int i = 0; i < PolaroidGalleryCap; ++i) { metas[i] = {}; diskSlotMap[i] = uint8_t(i); }
+        if (!ready) return false;
+        File mf = FFat.open("/polaroids/meta.bin", FILE_READ);
+        if (!mf) return false;
+        MetaHeader hdr{};
+        const size_t n = mf.read(reinterpret_cast<uint8_t *>(&hdr), sizeof(hdr));
+        mf.close();
+        int cap = PolaroidGalleryCap;
+        if (n == sizeof(LegacyHeader6) && hdr.magic == LegacyMagic6 && hdr.count <= 6 && hdr.head < 6) {
+            cap = 6;
+        } else if (n != sizeof(hdr) || hdr.magic != Magic || hdr.count > PolaroidGalleryCap ||
+                   hdr.head >= PolaroidGalleryCap) {
+            return false;
+        }
+        uint8_t loaded = 0;
+        for (int k = 0; k < hdr.count; ++k) {
+            const int oldest = (int(hdr.head) + cap - int(hdr.count) + k) % cap;
+            if (!hdr.slots[oldest].valid) continue;
+            char path[32];
+            std::snprintf(path, sizeof(path), "/polaroids/s%d.raw", oldest);
+            if (!FFat.exists(path)) continue;
+            metas[loaded] = hdr.slots[oldest];
+            diskSlotMap[loaded] = uint8_t(oldest);
+            ++loaded;
+        }
+        outCount = loaded;
+        outHead = uint8_t(loaded % PolaroidGalleryCap);
+        outTotalShots = hdr.totalShots;
+        return loaded > 0;
+    }
+
+    // Loads a single 153KB Polaroid frame in yield-friendly 16KB chunks so Core 0 audio & LCD never stutter!
+    bool loadSingleSlot(uint8_t diskIdx, uint16_t *dst) {
+        if (!ready || !dst || diskIdx >= PolaroidGalleryCap) return false;
+        char path[32];
+        std::snprintf(path, sizeof(path), "/polaroids/s%u.raw", unsigned(diskIdx));
+        File pf = FFat.open(path, FILE_READ);
+        if (!pf) return false;
+        uint8_t *out = reinterpret_cast<uint8_t *>(dst);
+        size_t got = 0;
+        constexpr size_t Chunk = 16384u;
+        while (got < FrameBytes) {
+            const size_t want = (FrameBytes - got > Chunk) ? Chunk : (FrameBytes - got);
+            const size_t r = pf.read(out + got, want);
+            if (r == 0u) break;
+            got += r;
+            delay(1);
+        }
+        pf.close();
+        return got == FrameBytes;
+    }
 
     bool loadAll(uint16_t *buffers[PolaroidGalleryCap], PolaroidMeta metas[PolaroidGalleryCap],
                  uint8_t &outCount, uint8_t &outHead, uint16_t &outTotalShots) {

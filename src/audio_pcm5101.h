@@ -53,6 +53,8 @@ public:
     void setNightAmbience(bool night) { desiredNight = night; }
     void setLateNightSoft(bool soft) { desiredLateNightSoft = soft; }
     void setRainLevel(float level) { desiredRain = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
+    void setSnowLevel(float level) { desiredSnow = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
+    void setWindLevel(float level) { desiredWind = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
     void setWhalePresence(float level) { desiredWhale = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level); }
     void setAirStoneLevel(uint8_t level) { desiredAirStone = level > 2 ? 2 : level; }
     void setTheme(TankTheme t) { desiredTheme = t; }
@@ -152,6 +154,8 @@ private:
     volatile bool desiredNight = false;
     volatile bool desiredLateNightSoft = false;
     volatile float desiredRain = 0.0f;
+    volatile float desiredSnow = 0.0f;
+    volatile float desiredWind = 0.0f;
     volatile float desiredWhale = 0.0f;
     volatile uint8_t desiredAirStone = 0;
     volatile bool jukeForced = false;
@@ -187,6 +191,8 @@ private:
             synth.setNightAmbience(desiredNight);
             synth.setLateNightSoft(desiredLateNightSoft);
             synth.setRainLevel(desiredRain);
+            synth.setSnowLevel(desiredSnow);
+            synth.setWindLevel(desiredWind);
             synth.setWhalePresence(desiredWhale);
             synth.setAirStoneLevel(desiredAirStone);
             while (tail != head) {

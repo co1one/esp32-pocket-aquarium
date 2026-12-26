@@ -53,7 +53,7 @@ enum class SoundEvent : uint8_t {
     SunriseAlarm, ChimeConcert, DistantThunder,
     BloomChime, LeafTrim, EggLay, EggHatch, WaterLap,
     MusicNote0, MusicNote1, MusicNote2, MusicNote3, MusicNote4, MusicNote5, MusicNote6, MusicNote7,
-    TurntableTick
+    TurntableTick, SeahorseSlurp, BabyGiggle
 };
 
 enum class FishMood : uint8_t {
@@ -192,6 +192,31 @@ enum class WonderType : uint8_t {
     RainRainbow, // Gentle surface rain ripples + raindrops + post-rain sunbeam & underwater rainbow
     BlueTears,   // Night-only bioluminescent ice-cyan ocean wave + fish/finger starlight trails!
     Lanternfish, // Night-only glowing baby lanternfish visitor (dynamic 3-color underwater light!)
+};
+
+enum class BreedingStyle : uint8_t {
+    None = 0,          // Broadcast spawner / already-baby mammal or sea turtle / polyp jellyfish
+    GrassEggs = 1,     // Classic seagrass translucent dewdrop clutch (Goldfish, Koi, Angelfish, Discus, Axolotl, Neon Tetra)
+    BubbleNest = 2,    // Floating iridescent surface bubble nest (Betta, Pearl Gourami)
+    AnemoneOrCave = 3, // Warm coral-orange clutch nestled by Anemone base or Cave lip + active fanning guard (Clownfish)
+    CaveEggs = 4,      // Hanging pearl cluster / cave doorway stone clutch (Octopus, Puffers)
+    Livebearer = 5,    // Direct live-birth fry ("百万鱼" Guppy — skips eggs, can birth cheerful twins!)
+    PouchBirth = 6,    // Dad brooding-pouch / tail-brood direct birth! (Seahorse, Ice Leafy Seadragon)
+};
+
+enum class BabyFollowStyle : uint8_t {
+    None = 0,          // Does not spawn a 3-star companion baby
+    Trail = 1,         // Classic cheerful mini follower behind parent
+    SideHug = 2,       // Discus (#9) iconic snug flank-hugging baby swim
+    SchoolMate = 3,    // Neon Tetra (#7) tight parallel schooling offset alongside parent
+    AnemoneStay = 4,   // Clownfish (#3) playful baby that orbits parent & peeks around Anemone
+};
+
+enum class EggNestKind : uint8_t {
+    Grass = 0,         // Seagrass patch 0 or 1
+    BubbleNest = 1,    // Floating surface bubble nest right beneath water meniscus
+    Anemone = 2,       // Nestled beside swaying pink Anemone
+    Cave = 3,          // Hanging under Stone Cave arch (Octopus) or beside Stone Cave doorway (Puffers / Clownfish fallback)
 };
 
 struct Fish {
@@ -506,6 +531,8 @@ public:
     }
     int8_t batteryPercentHint() const { return batPctHint; }
     bool isUsbPoweredHint() const { return batUsbHint; }
+    bool isLowBatteryDrowsy() const { return !batUsbHint && batPctHint >= 0 && batPctHint <= 12; }
+    bool isCriticalBatterySleep() const { return !batUsbHint && batPctHint >= 0 && batPctHint <= 6; }
     uint16_t offlineGapDays() const { return offlineDaysGap; }
     void setAutoSleepMinutes(uint8_t mins);
     uint8_t autoSleepMinutes() const { return autoSleepMin; }
@@ -559,6 +586,18 @@ public:
     bool dropFairyTreat(float x, float y);
     uint8_t activeCharmAnimKind() const;
     unsigned activeBabies() const;
+    bool babyTreatActive() const {
+        for (const auto &b : babies) if (b.active && b.treatActive) return true;
+        return false;
+    }
+    bool babyHappyActive() const {
+        for (const auto &b : babies) if (b.active && time < b.happyUntil) return true;
+        return false;
+    }
+    bool babySpinningActive() const {
+        for (const auto &b : babies) if (b.active && time < b.spinUntil) return true;
+        return false;
+    }
     // v15.0 Self-balancing closed-loop plant growth/bloom ecosystem & Egg->Hatchling Fry lifecycle
     static constexpr int MaxHatchlings = 2;
     static constexpr int PollenPoolCap = 8;
@@ -569,6 +608,12 @@ public:
     bool tapPlantBloom(float x, float y);
     bool trimLushPlantAt(float x, float y, float vx);
     unsigned activePollenCount() const;
+    static BreedingStyle speciesBreedingStyle(uint8_t sp);
+    static BabyFollowStyle speciesBabyFollowStyle(uint8_t sp);
+    static uint8_t speciesBreedingWeight(uint8_t sp);
+    EggNestKind eggClutchNestKind() const;
+    void eggClusterPosition(float &outX, float &outY) const { eggClusterPos(outX, outY); }
+    bool deliverLiveBirth(int parentIdx);
     bool eggClutchActive() const { return eggs.active; }
     uint8_t eggClutchPatch() const { return eggs.patch; }
     uint8_t eggClutchSpecies() const { return eggs.species; }
@@ -580,6 +625,7 @@ public:
     bool bloomOrEggAtTouch(float x, float y) const;
     unsigned activeHatchlings() const;
     float hatchlingGrowth(unsigned idx) const { return (idx < MaxHatchlings && fry[idx].active) ? fry[idx].growth : 0.0f; }
+    uint8_t hatchlingSpecies(unsigned idx) const { return (idx < MaxHatchlings && fry[idx].active) ? fry[idx].species : 255u; }
     bool tapHatchling(float x, float y);
     void applyOfflineEcoElapsed(int elapsedMinutes);
     uint16_t hatchedFryCount() const { return hatchedCount; }
@@ -820,7 +866,10 @@ public:
     bool tapHideSeekSpot(float x, float y);
     bool hideSeekBannerActive() const { return time < hideSeek.bannerUntil; }
     uint8_t hideSeekBannerKind() const { return hideSeek.bannerKind; } // 0=start, 1=found, 2=win, 3=over
-    bool isColdWeatherActive() const { return hasRealTemp() && realTempC <= 5; }
+    bool isColdWeatherActive() const {
+        return (hasRealTemp() && realTempC <= 5 && wxOverride != WeatherOverride::Clear) ||
+               wxOverride == WeatherOverride::Snow;
+    }
     bool isHotWeatherActive() const { return hasRealTemp() && realTempC >= 28; }
     // v9.0 Cross-Species Living Theater, Horizontal Ocean Current Wave, Hourly Fish Parade & Daily Fortune Slip!
     void triggerCurrentWave(int8_t dir, float y = 112.0f);
@@ -898,6 +947,7 @@ public:
     uint8_t crabHat() const { return crabHatStyle; }
     void setCrabHat(uint8_t style);
     uint8_t cycleCrabHat();
+    void cheerCrab();
     void restoreCrabHat(uint8_t style);
     const uint8_t *allSpeciesHats() const { return speciesHats; }
     void restoreSpeciesHats(const uint8_t *hats, unsigned count);
@@ -975,6 +1025,9 @@ public:
     bool hasRealTemp() const { return realTempC != InvalidTempC; }
     int8_t realTemperatureC() const { return realTempC; }
     WeatherKind liveWeatherKind() const { return liveWeather; }
+    WeatherOverride weatherOverride() const { return wxOverride; }
+    void setWeatherOverride(WeatherOverride mode, bool userTriggered = false);
+    void cycleWeatherOverride();
     void showSyncBanner(SyncBanner b);
     SyncBanner activeSyncBanner() const { return time < syncBannerUntil ? syncBanner : SyncBanner::None; }
     void applyEcoPreset(EcoPreset preset);
@@ -1050,6 +1103,8 @@ public:
     bool spawnWonder(WonderType type);
     WonderType activeWonder() const { return wonder.type; }
     float rainAudioLevel() const;
+    float snowAudioLevel() const;
+    float windAudioLevel() const;
     float whaleAudioPresence() const;
     bool rainbowActive() const;
     uint8_t wonderVariant() const { return wonder.variant; }
@@ -1148,6 +1203,10 @@ private:
         bool wandering = false;
         float wanderUntil = 0.0f;
         float wanderX = 0.0f, wanderY = 0.0f;
+        // v43.3 Parent-child care feeding theater: glowing golden baby-crumb shared by mom/dad!
+        bool treatActive = false;
+        float treatX = 0.0f, treatY = 0.0f, treatVx = 0.0f, treatVy = 0.0f, treatAge = 0.0f;
+        float happyUntil = 0.0f;
     };
     MealHeart hearts[MealHeartCapacity]{};
     BigBubble bigBubbles[BigBubbleCapacity]{};
@@ -1506,6 +1565,8 @@ private:
     CalendarDate calDate{};
     int8_t realTempC = InvalidTempC;
     WeatherKind liveWeather = WeatherKind::Unknown;
+    WeatherKind syncedWeather = WeatherKind::Unknown;
+    WeatherOverride wxOverride = WeatherOverride::Auto;
     float greetingUntil = 0.0f;
     uint8_t greetingSlot = 0;
     SyncBanner syncBanner = SyncBanner::None;
@@ -1603,7 +1664,10 @@ private:
     float swipeMaxDevY = 0.0f;
     uint8_t nextShowOffTrick = 0;
     bool swipeFired = false;
+    float surfaceSprinkleAccum = 0.0f;
+    uint8_t surfaceSprinkleCount = 0;
     float crabHermitCooldown = 14.0f, crabHermitMeetUntil = -1.0f;
+    float hermitFriendCd = 16.0f;
     float boatBoopCooldown = 4.0f;
     uint32_t boatBoops = 0;
     float elevatorCooldown = 13.0f;
@@ -1810,4 +1874,10 @@ private:
     float brightnessOsdUntil = -1.0f;
     float quietBlend = 0, ambientTime = 0;
 };
+
+// v43.3 ESP32-S3 128-bit PIE SIMD burst copy (64 B/iter = 2 OPI PSRAM cache lines) with clean std::memcpy fallback!
+void fastCopyFrame(void *dst, const void *src, size_t nBytes);
+
+// v43.4 Storybook LCD wireless OTA progress overlay (stage: 0=writing, 1=verifying, 2=success/reboot, 3=error/aborted).
+void drawOtaProgressOverlay(uint16_t *pixels, float progress01, uint8_t stage, const char *detail = nullptr);
 }

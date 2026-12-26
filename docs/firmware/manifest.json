@@ -1,0 +1,86 @@
+{
+  "name": "Pocket Crayon Aquarium",
+  "version": "V43.4",
+  "builtAt": "2026-12-26T06:20:54Z",
+  "notes": "v43.4 专属网页烧录中心 + 手机小屋 A/B 无线 OTA",
+  "chipFamily": "ESP32-S3",
+  "board": "Waveshare ESP32-S3-Touch-LCD-2.8 V2",
+  "partitionScheme": "app3M_fat9M_16MB",
+  "maxAppBytes": 3145728,
+  "upgradeParts": [
+    {
+      "id": "otadata",
+      "label": "OTA 引导槽位重置 (boot_app0)",
+      "file": "boot_app0.bin",
+      "path": "firmware/boot_app0.bin",
+      "offset": 57344,
+      "offsetHex": "0xe000",
+      "size": 8192,
+      "md5": "e6327541e2dc394ca2c3b3280ac0f39f",
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+      "cacheHash": "f94c5d786a7a"
+    },
+    {
+      "id": "app0",
+      "label": "主程序固件 (app0)",
+      "file": "aquarium.ino.bin",
+      "path": "firmware/aquarium.ino.bin",
+      "offset": 65536,
+      "offsetHex": "0x10000",
+      "size": 2772848,
+      "md5": "261945647f8123890d47e9c72b126af4",
+      "sha256": "517320b58f4c3e5b8677aab7b3c05d482dc6ee01f017e1a8e169de479c2613ce",
+      "cacheHash": "517320b58f4c"
+    }
+  ],
+  "parts": [
+    {
+      "id": "bootloader",
+      "label": "二级引导程序 (bootloader)",
+      "file": "aquarium.ino.bootloader.bin",
+      "path": "firmware/aquarium.ino.bootloader.bin",
+      "offset": 0,
+      "offsetHex": "0x0",
+      "size": 19504,
+      "md5": "85a64536f6344862fb7a5457d85f1793",
+      "sha256": "041d05958230c6dc526da17663235c7084858e3efae018306214c98340719f70",
+      "cacheHash": "041d05958230"
+    },
+    {
+      "id": "partitions",
+      "label": "16MB 分区表 (partitions)",
+      "file": "aquarium.ino.partitions.bin",
+      "path": "firmware/aquarium.ino.partitions.bin",
+      "offset": 32768,
+      "offsetHex": "0x8000",
+      "size": 3072,
+      "md5": "ba686c6c6fdf2b963448683d5bbd8380",
+      "sha256": "ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9",
+      "cacheHash": "ace02503447d"
+    },
+    {
+      "id": "otadata",
+      "label": "OTA 引导槽位重置 (boot_app0)",
+      "file": "boot_app0.bin",
+      "path": "firmware/boot_app0.bin",
+      "offset": 57344,
+      "offsetHex": "0xe000",
+      "size": 8192,
+      "md5": "e6327541e2dc394ca2c3b3280ac0f39f",
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+      "cacheHash": "f94c5d786a7a"
+    },
+    {
+      "id": "app0",
+      "label": "主程序固件 (app0)",
+      "file": "aquarium.ino.bin",
+      "path": "firmware/aquarium.ino.bin",
+      "offset": 65536,
+      "offsetHex": "0x10000",
+      "size": 2772848,
+      "md5": "261945647f8123890d47e9c72b126af4",
+      "sha256": "517320b58f4c3e5b8677aab7b3c05d482dc6ee01f017e1a8e169de479c2613ce",
+      "cacheHash": "517320b58f4c"
+    }
+  ]
+}

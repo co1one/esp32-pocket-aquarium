@@ -180,6 +180,15 @@ enum class WeatherKind : uint8_t {
     Windy = 5,
 };
 
+enum class WeatherOverride : uint8_t {
+    Auto = 0,
+    Clear = 1,
+    Rain = 2,
+    Snow = 3,
+    Windy = 4,
+};
+constexpr uint8_t WeatherOverrideCount = 5;
+
 // Map Open-Meteo WMO weather interpretation codes (+ optional wind_speed_10m km/h) to clean aquarium weather categories.
 inline WeatherKind weatherKindFromWmo(int wmo, float windKmh = 0.0f) {
     if (wmo < 0) return WeatherKind::Unknown;
