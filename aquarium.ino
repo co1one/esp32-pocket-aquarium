@@ -409,12 +409,17 @@ static void savePolaroidSnapshot(const uint16_t *src, bool persistFlash = true) 
   const uint8_t physIdx = polaroidGalleryHead;
   uint16_t *dst = polaroidGallery[physIdx];
   if (!dst) return;
-  // If any not-yet-loaded slot still references disk file `physIdx`, hydrate before overwriting it!
+  // Detect any remapped disk slot (e.g. legacy 6-slot migration or missing-file recovery) and hydrate before persisting!
+  bool needFullRewrite = false;
   if (persistFlash) {
     for (int k = 0; k < PolaroidGalleryCap; ++k) {
-      if (k != int(physIdx) && polaroidMetas[k].valid && !polaroidSlotLoaded[k] && polaroidDiskIdx[k] == physIdx) {
-        ensurePolaroidSlotLoaded(k);
+      if (k != int(physIdx) && polaroidMetas[k].valid && polaroidDiskIdx[k] != uint8_t(k)) {
+        needFullRewrite = true;
+        break;
       }
+    }
+    if (needFullRewrite) {
+      ensureAllPolaroidsLoaded();
     }
   }
   if (polaroidMutex) xSemaphoreTake(polaroidMutex, pdMS_TO_TICKS(1500));
@@ -431,9 +436,16 @@ static void savePolaroidSnapshot(const uint16_t *src, bool persistFlash = true) 
   if (persistFlash && polaroidStore.isReady()) {
     while (audioBakerRunning) delay(10);
     waitLcdIdle();
-    const bool ok = polaroidStore.saveSlot(physIdx, dst, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
-    Serial.printf("aquarium polaroid saved slot=%u count=%u shot=#%u ffat=%d\n",
-                  unsigned(physIdx), unsigned(polaroidGalleryCount), unsigned(polaroidTotalShots), ok ? 1 : 0);
+    bool ok = false;
+    if (needFullRewrite) {
+      for (int k = 0; k < PolaroidGalleryCap; ++k) polaroidDiskIdx[k] = uint8_t(k);
+      ok = polaroidStore.rewriteAll(polaroidGallery, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
+    } else {
+      ok = polaroidStore.saveSlot(physIdx, dst, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
+    }
+    Serial.printf("aquarium polaroid saved slot=%u count=%u shot=#%u ffat=%d%s\n",
+                  unsigned(physIdx), unsigned(polaroidGalleryCount), unsigned(polaroidTotalShots),
+                  ok ? 1 : 0, needFullRewrite ? " (repacked)" : "");
   }
   if (polaroidMutex) xSemaphoreGive(polaroidMutex);
 }
@@ -627,6 +639,9 @@ static void reportRuntime(uint32_t nowMs) {
   memset(workHistogram, 0, sizeof(workHistogram));
 }
 
+static bool suppressTouchUntilRelease = false;
+static uint8_t suppressReleaseSamples = 0;
+static uint32_t suppressTouchDeadlineMs = 0;
 static void performSoftCacheReset();
 
 __attribute__((noinline))
@@ -642,8 +657,29 @@ static void pollTouch() {
   if (pressed) lastActivityMs = millis();
   if (pressed && scene.isAlarmRinging()) {
     scene.dismissAlarm();
+    guide.cancel();
+    dragGesture.cancel(scene);
+    suppressTouchUntilRelease = true;
+    suppressReleaseSamples = 0;
+    suppressTouchDeadlineMs = millis() + 1500UL;
     Serial.println("aquarium sunrise alarm dismissed by touch");
     return;
+  }
+  if (suppressTouchUntilRelease) {
+    const uint32_t tNow = millis();
+    if (int32_t(tNow - suppressTouchDeadlineMs) >= 0) {
+      suppressTouchUntilRelease = false;
+      suppressReleaseSamples = 0;
+    } else if (pressed) {
+      suppressReleaseSamples = 0;
+      return;
+    } else {
+      if (++suppressReleaseSamples >= 3 || digitalRead(CST3530_INT_PIN) == HIGH) {
+        suppressTouchUntilRelease = false;
+        suppressReleaseSamples = 0;
+      }
+      return;
+    }
   }
   const bool wasOpen = guide.opened();
   const bool wasSettings = guide.settingsOpened();
@@ -948,6 +984,7 @@ static void pollTouch() {
     Serial.printf("aquarium auto_sleep=%u min\n", scene.autoSleepMinutes());
   } else if (action == Action::CycleTheme) {
     scene.cycleTheme();
+    audio.setTheme(scene.theme());
     markSettingsNvsDirty(SetBitTheme | SetBitAmbPreset, nowMs);
     Serial.printf("aquarium theme=%u preset=%u\n", static_cast<unsigned>(scene.theme()),
                   static_cast<unsigned>(scene.currentEcoPreset()));
@@ -2252,6 +2289,7 @@ static void performPhoneStudio() {
       }
     });
   server.on("/audio_clear", HTTP_POST, [&]() {
+    bumpStudioDeadline();
     const String slot = server.arg("slot");
     const char *p = slot == "alarm" ? aquarium::AudioFlashStore::CustomAlarmPath
                   : slot == "greet" ? aquarium::AudioFlashStore::CustomGreetPath
@@ -2494,6 +2532,7 @@ static void performPhoneStudio() {
       }
     });
   server.on("/ota_rollback", HTTP_POST, [&]() {
+    bumpStudioDeadline();
     if (Update.canRollBack()) {
       flushAllStateNow();
       if (progressReady) {
@@ -2710,11 +2749,13 @@ static void performPhoneStudio() {
     }
   });
   server.on("/clear_nicks", HTTP_POST, [&]() {
+    bumpStudioDeadline();
     scene.clearFishNicknames();
     saveFishNicknamesNow();
     server.send(200, "text/plain", "CLEARED");
   });
   server.on("/backup.json", HTTP_GET, [&]() {
+    bumpStudioDeadline();
     const size_t n = aquarium::encodeBackupJson(scene, scratch->backupBuf, sizeof(scratch->backupBuf));
     if (n == 0) { server.send(500, "text/plain", "encode err"); return; }
     server.send(200, "application/json", scratch->backupBuf);
@@ -2900,6 +2941,7 @@ static void performPhoneStudio() {
     }
   });
   server.on("/clear_notes", HTTP_POST, [&]() {
+    bumpStudioDeadline();
     scene.clearCustomBottleNotes();
     saveBottleNotesNow();
     server.send(200, "text/plain", "CLEARED");
@@ -3003,6 +3045,7 @@ static void performSoftCacheReset() {
     progressStore.remove("eco_v1");
     progressStore.remove("focus_7d");
     progressStore.remove("scenery");
+    progressStore.remove("eco_preset");
   }
   // Construct directly in global BSS storage via placement-new to avoid pinning a ~5.5 KB temporary Scene on stack!
   new (&scene) aquarium::Scene(esp_random());
@@ -3010,6 +3053,9 @@ static void performSoftCacheReset() {
   if (propSpriteBuf) scene.setPropSpriteCache(propSpriteBuf, aquarium::Scene::propSpriteCachePixels());
   if (hotPropSramBuf) scene.setHotPropSramCache(hotPropSramBuf, aquarium::Scene::hotPropSramPixels());
   loadProgress();
+  if (scene.theme() != aquarium::TankTheme::Sunlit) {
+    scene.setEcoPresetState(aquarium::EcoPreset::Custom);
+  }
   updateDaylight(true);
   guide.close();
   guide.setPage(0);
@@ -3815,6 +3861,8 @@ static void enterScreenOffCleanly(const char *reason, bool byFlip, uint32_t nowM
   motion.consumeGentleKnock();
   guide.cancel();
   dragGesture.cancel(scene);
+  suppressTouchUntilRelease = false;
+  suppressReleaseSamples = 0;
   // Immediately flush any pending NVS progress & settings before sleeping so battery removal never loses changes!
   if (curBootTrace.magic == BootTraceMagic && curBootTrace.offMs == 0u) {
     curBootTrace.offMs = nowMs ? nowMs : 1u;
@@ -3848,6 +3896,8 @@ static void wakeScreenCleanly(const char *reason, bool fromUsbStandby, uint32_t 
   motion.consumeGentleKnock();
   guide.cancel();
   dragGesture.cancel(scene);
+  suppressTouchUntilRelease = false;
+  suppressReleaseSamples = 0;
   restoreActiveCpuClock();
   lastActivityMs = nowMs;
   waitLcdIdle();

@@ -123,6 +123,32 @@ public:
                    hdr.head >= PolaroidGalleryCap) {
             return false;
         }
+        // Fast-path for modern 12-slot ring buffer: preserve exact physical slot indices (slot == disk s{slot}.raw)
+        // whenever all ring entries exist on disk so future wrap-around saves NEVER overwrite a newer photo or shift metadata!
+        if (cap == PolaroidGalleryCap && hdr.magic == Magic && hdr.count > 0) {
+            bool allRingOk = true;
+            for (int k = 0; k < hdr.count; ++k) {
+                const int slot = (int(hdr.head) + cap - int(hdr.count) + k) % cap;
+                char path[32];
+                std::snprintf(path, sizeof(path), "/polaroids/s%d.raw", slot);
+                if (!hdr.slots[slot].valid || !FFat.exists(path)) {
+                    allRingOk = false;
+                    break;
+                }
+            }
+            if (allRingOk) {
+                for (int k = 0; k < hdr.count; ++k) {
+                    const int slot = (int(hdr.head) + cap - int(hdr.count) + k) % cap;
+                    metas[slot] = hdr.slots[slot];
+                    diskSlotMap[slot] = uint8_t(slot);
+                }
+                outCount = hdr.count;
+                outHead = hdr.head;
+                outTotalShots = hdr.totalShots;
+                return true;
+            }
+        }
+        // Fallback compaction for LegacyHeader6 migration or missing-file recovery (savePolaroidSnapshot normalizes via rewriteAll).
         uint8_t loaded = 0;
         for (int k = 0; k < hdr.count; ++k) {
             const int oldest = (int(hdr.head) + cap - int(hdr.count) + k) % cap;

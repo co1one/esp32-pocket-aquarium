@@ -1,7 +1,7 @@
 {
   "name": "Pocket Crayon Aquarium",
   "version": "V43.6",
-  "builtAt": "2026-12-27T08:21:19Z",
+  "builtAt": "2026-12-27T12:13:30Z",
   "notes": "v43.6 网页烧录零拔插软进下载 + 真机提速 + 剩余物种3D与底栖精修 + 手机小屋6.9遥控",
   "chipFamily": "ESP32-S3",
   "board": "Waveshare ESP32-S3-Touch-LCD-2.8 V2",
@@ -27,10 +27,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2567456,
-      "md5": "5efb11bd7e9431276831428a8a9837f0",
-      "sha256": "3d5812e40d4ca40edfee2bdc67046daf7c30b5793d82a08220b8ba0a4d09d0ba",
-      "cacheHash": "3d5812e40d4c"
+      "size": 2567920,
+      "md5": "b3517deddf820b22b75c7bd98240297e",
+      "sha256": "deaa50e3a40db77bb1678c3927993c464d8326691eb1f0593db735bd986edfd4",
+      "cacheHash": "deaa50e3a40d"
     }
   ],
   "parts": [
@@ -77,10 +77,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2567456,
-      "md5": "5efb11bd7e9431276831428a8a9837f0",
-      "sha256": "3d5812e40d4ca40edfee2bdc67046daf7c30b5793d82a08220b8ba0a4d09d0ba",
-      "cacheHash": "3d5812e40d4c"
+      "size": 2567920,
+      "md5": "b3517deddf820b22b75c7bd98240297e",
+      "sha256": "deaa50e3a40db77bb1678c3927993c464d8326691eb1f0593db735bd986edfd4",
+      "cacheHash": "deaa50e3a40d"
     }
   ]
 }
