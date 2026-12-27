@@ -436,10 +436,11 @@ void Scene::step(float dt) {
     // v29.3 Interactive Aurora Flat-Topped Arctic Ice Floe drift, tilt glide, wobble & fish keel-boop!
     if (tankTheme == TankTheme::Aurora) {
         if (iceFloeWobble > 0.0f) iceFloeWobble = std::max(0.0f, iceFloeWobble - dt * 1.35f);
-        const float restX = 142.0f + fastSin(ambientTime * 0.22f) * 24.0f + slosh * 0.72f;
+        // Float in the clear top-bar window between Battery (x=58) and Clock (x=114) so it stays visible & easy to tap!
+        const float restX = 84.0f + fastSin(ambientTime * 0.22f) * 14.0f + slosh * 0.65f;
         iceFloeVx = clampf(iceFloeVx + ((restX - iceFloeX) * 0.65f + tiltX * 16.0f) * dt, -26.0f, 26.0f);
         iceFloeVx *= (1.0f - std::min(0.45f, dt * 1.15f));
-        iceFloeX = clampf(iceFloeX + iceFloeVx * dt, 70.0f, 246.0f);
+        iceFloeX = clampf(iceFloeX + iceFloeVx * dt, 46.0f, 226.0f);
         // v29.5 Aurora Ice Floe x Beluga / Ice Sea Angel SpyHop Keel-Boop Easter Egg!
         if (iceBoopFishIdx >= 0) {
             if (iceBoopFishIdx >= activeFishCount || time >= iceBoopApproachUntil ||
@@ -1141,7 +1142,8 @@ void Scene::step(float dt) {
                 boat.nextBoatIn = 380.0f + float(nextV7() % 220u);
             }
         }
-        // 2.9. Living Fish Rhythms: Midday Sunbathe & High-Affection Tank Best Friends!
+        // 2.9-2.11. Living Fish Rhythms & Micro-Theaters (outlined noinline so 360 lines stay out of hot swim I-Cache!)
+        [&]() __attribute__((noinline)) {
         sunbatheCooldown = std::max(0.0f, sunbatheCooldown - dt);
         if (sunbatheCooldown <= 0.0f && isMiddaySunbatheHour()) {
             sunbatheCooldown = 26.0f + float(nextV7() % 18u);
@@ -1347,7 +1349,7 @@ void Scene::step(float dt) {
         // (2) Upper-water fish playfully nudging the blooming floating lotus pad from underneath!
         lotusBoopCooldown = std::max(0.0f, lotusBoopCooldown - dt);
         if (!quiet && lotusBlooming && lotusBoopCooldown <= 0.0f) {
-            const float lx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
+            const float lx = clampf(lotusBaseX() + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
             const float ly = waterSurfaceYAt(lx) + 2.0f;
             for (int i = 0; i < activeFishCount; ++i) {
                 auto &f = fish[i];
@@ -1506,8 +1508,9 @@ void Scene::step(float dt) {
                 }
             }
         }
+        }();
         // 2.12. v10.0 / v29.6 2D Gravity-Rolling Pearl Marble (tiltX left/right + tiltY front/back seabed depth!) + Night Bio-Sand!
-        if (pearl.active) {
+        if (pearl.active) [&]() __attribute__((noinline)) {
             pearl.age += dt;
             pearl.boopCd = std::max(0.0f, pearl.boopCd - dt);
             pearl.vx = clampf(pearl.vx + tiltX * 145.0f * dt, -110.0f, 110.0f);
@@ -1616,7 +1619,7 @@ void Scene::step(float dt) {
                 }
                 emitSoundAt(SoundEvent::BubblePop, pearl.x);
             }
-        }
+        }();
         // Night-only bioluminescent sand footprints & gentle ripples!
         for (auto &bs : bioSand) {
             if (!bs.active) continue;
@@ -1788,7 +1791,9 @@ void Scene::step(float dt) {
             if (sp.age >= 1.35f) sp.active = false;
         }
     }();
-    // 3. Shy Shell-Swapping Mini Hermit Crab patrolling left-center sand (with cozy Nighttime Nap!)
+    // 3. Shy Shell-Swapping Mini Hermit Crab + Garden Eels (outlined noinline to keep Scene::step hot I-Cache lean!)
+    const bool tankAllFull = allSwimmingFishFull();
+    [&]() __attribute__((noinline)) {
     hermitSleeping = false;
     if (propEnabled(PropHermit)) {
     if (!hermit.spareActive && !quiet && time >= hermit.hideUntil) {
@@ -1989,7 +1994,6 @@ void Scene::step(float dt) {
         }
     }
     if (crabEatenStreak > 0 && time >= crabStreakResetAt) crabEatenStreak = 0;
-    const bool tankAllFull = allSwimmingFishFull();
     // Cute shy baby sand crab scuttling along the foreground sand bed (+ steep-tilt Water Slide + Night Nap + pellet scavenging!).
     crabTargetFood = -1;
     crabSleeping = false;
@@ -2236,9 +2240,10 @@ void Scene::step(float dt) {
             spawnGlassMist();
         }
     }
+    }();
     if (tankTheme == TankTheme::Aurora && !isUnlocked(21)) auroraVisitTimer += dt;
     // Hidden Mystery Visitor triggers & graceful 3D cameo drift (4 hidden friends; reboot-proof v40 milestones for #15 & #21!).
-    if (!visitor.active && time >= visitorCooldown) {
+    if (!visitor.active && time >= visitorCooldown) [&]() __attribute__((noinline)) {
         const float nightNow = quiet ? 1.0f : clampf(1.0f - daylight, 0.0f, 1.0f);
         const bool anyNightWonderSeen = (wonderCounts[3] > 0 || wonderCounts[4] > 0 || wonderCounts[7] > 0 || wonderCounts[8] > 0);
         const bool jellyReady = !(unlockedHidden & 1) && (clamOpens >= 2 || bubblesPopped >= 4 || (quiet && ambientTime >= 15.0f));
@@ -2258,7 +2263,7 @@ void Scene::step(float dt) {
         else if (axoReady) spawnVisitor(1);
         else if (belugaReady) spawnVisitor(2);
         else if (dragonReady) spawnVisitor(3);
-    }
+    }();
     if (visitor.active) [&]() __attribute__((noinline)) {
         const int hSlot = hiddenSlotForSpecies(visitor.species);
         const bool highFloat = hSlot == 0 || hSlot == 3;
@@ -2484,8 +2489,22 @@ void Scene::step(float dt) {
             }
         }
     }
-    stepWonder(dt);
-    stepSocialTheater(dt);
+    // v43.6 I-Cache fast-path guards: skip cold stepWonder (2.7 KiB) & stepSocialTheater (2.2 KiB) when only timers tick!
+    if (wonder.type == WonderType::None && !stirring && nightStirAccum <= 0.0f &&
+        nextWonderIn > dt && nextRainIn > dt * 4.0f) {
+        const float rainPace = liveWeather == WeatherKind::Rain ? 4.0f : 1.0f;
+        if (nextRainIn > 0.0f) nextRainIn = std::max(0.0f, nextRainIn - dt * rainPace);
+        nextWonderIn -= dt;
+    } else {
+        stepWonder(dt);
+    }
+    if (socialCooldown > dt && dramaCooldown > dt && pufferBumpCooldown > dt) {
+        socialCooldown -= dt;
+        dramaCooldown -= dt;
+        pufferBumpCooldown -= dt;
+    } else {
+        stepSocialTheater(dt);
+    }
     stepBabies(dt);
     stepLivingEcosystem(dt);
     for (auto &heart : hearts) {
@@ -2493,6 +2512,11 @@ void Scene::step(float dt) {
         heart.age += dt;
         if (heart.age >= HeartLifetime) heart.active = false;
     }
+    bool anyFoodActive = false;
+    for (const auto &pellet : food) { if (pellet.active) { anyFoodActive = true; break; } }
+    Food *targets[N]{};
+    bool foodAvailable = false;
+    if (anyFoodActive) [&]() __attribute__((noinline)) {
     const float bottomHold = tankAllFull ? 10.0f : 6.0f;
     const float maxFoodLife = tankAllFull ? 22.0f : 14.0f;
     for (auto &pellet : food) {
@@ -2564,8 +2588,6 @@ void Scene::step(float dt) {
     }
     // Each pellet invites one fish. Keep its assignment until eaten or the
     // owner leaves, so nearby fish don't all target the very same pixel.
-    Food *targets[N]{};
-    bool foodAvailable = false;
     for (auto &pellet : food) {
         if (!pellet.active || pellet.inAir) continue;
         foodAvailable = true;
@@ -2634,6 +2656,7 @@ void Scene::step(float dt) {
             if (pellet.owner >= 0) targets[pellet.owner] = &pellet;
         }
     }
+    }();
 
     float avoidX[N]{}, avoidY[N]{};
     for (int i = 0; i < activeFishCount; ++i) {
@@ -3049,6 +3072,14 @@ void Scene::step(float dt) {
                 bioCruise = cruise * 0.22f;
                 gaitEffortBoost = -0.18f;
             }
+        } else if (f.species == 15 && !target && !stirring && f.quirk == FishQuirk::None && f.y >= 174.0f) {
+            // #15 Sakura Axolotl near-seabed 4-leg slow sand-stroll with tiny golden sand puffs!
+            bioCruise = cruise * 0.56f;
+            targetY = clampf(183.0f + fastSin(f.gaitPhase * 0.55f) * 3.0f, 175.0f, 189.0f);
+            gaitEffortBoost = -0.08f;
+            if ((random() % 75) == 0 && fabsf(f.vx) > 6.0f) {
+                spawnSandPuff(f.x - (f.vx >= 0 ? 5.0f : -5.0f), std::min(224.0f, f.y + 10.0f), 2.2f);
+            }
         } else if (f.species == 19 && !target && !stirring && f.quirk == FishQuirk::None) {
             // Tancho Koi: graceful sweeping pond S-curve ribbon glide!
             const float koiWave = 0.5f + 0.5f * fastSin(f.gaitPhase * 1.15f);
@@ -3067,7 +3098,7 @@ void Scene::step(float dt) {
         } else if (time < rallyUntil && profile.schooling >= .45f) {
             desired = clampf((rallyX - f.x) * 1.1f, -35, 35);
             targetY = rallyY;
-        } else if (target) {
+        } else if (target) [&]() __attribute__((noinline)) {
             // Stage 1 Eating: aim the fish's REAL calibrated mouth straight at the pellet!
             const auto &spr = fish_sprites::sprites[f.species];
             const float visW = float(spr.width) * float(spr.displayHeight) / float(spr.height);
@@ -3263,7 +3294,7 @@ void Scene::step(float dt) {
                 }
                 emitSoundAt((f.species == 10 || f.species == 21) ? SoundEvent::SeahorseSlurp : SoundEvent::FeedEat, f.x);
             }();
-        } else if (stirring && f.puffHold <= 0.0f &&
+        }(); else if (stirring && f.puffHold <= 0.0f &&
                    (starlightWandActive() ||
                     (fabsf(stirX - f.x) < (stars >= 2 ? 150.0f : 115.0f) &&
                      fabsf(stirY - f.y) < (stars >= 2 ? 110.0f : 90.0f)))) {
@@ -3451,15 +3482,25 @@ void Scene::step(float dt) {
                         anemoneBounce = std::max(anemoneBounce, 0.65f);
                         spawnHeart(f.x, f.y - 10.0f);
                     } else if (f.species == 4) {
-                        // Pearl Gourami explores the clam/anemone OR rises for a dainty surface kiss!
-                        if ((random() % 3) == 0) {
+                        // Pearl Gourami probes seagrass/clam/anemone with delicate feelers OR rises for a dainty surface kiss!
+                        const uint32_t roll = random() % 3u;
+                        if (roll == 0u) {
                             f.quirk = FishQuirk::SurfaceKiss;
                             f.quirkUntil = time + 2.6f;
+                        } else if (roll == 1u) {
+                            f.quirk = FishQuirk::GouramiExplore;
+                            f.quirkUntil = time + 3.0f;
+                            const int wp = random() & 1;
+                            f.quirkAnchorX = float(waterPlantX[wp]) + (wp ? -14.0f : 14.0f);
+                            f.quirkAnchorY = clampf(waterPlantY[wp] - 46.0f, 94.0f, 166.0f);
+                            f.reactionUntil = std::max(f.reactionUntil, time + 2.4f);
+                            setFishMood(f, FishMood::Question, 1.8f);
                         } else {
                             f.quirk = FishQuirk::GouramiExplore;
                             f.quirkUntil = time + 3.0f;
                             f.quirkAnchorX = (random() & 1) ? clamX : anemoneX;
                             f.quirkAnchorY = 178.0f;
+                            f.reactionUntil = std::max(f.reactionUntil, time + 2.4f);
                             setFishMood(f, FishMood::Question, 1.8f);
                         }
                     } else if (f.species == 5 && f.y < 105.0f) {
@@ -3753,6 +3794,9 @@ void Scene::step(float dt) {
                 desired = clampf((f.quirkAnchorX - f.x) * 0.9f, -20.0f, 20.0f);
                 targetY = f.quirkAnchorY;
                 f.zTarget = std::max(f.zTarget, 0.82f);
+                if (f.species == 4) {
+                    f.reactionUntil = std::max(f.reactionUntil, time + 0.45f);
+                }
             } else if (f.quirk == FishQuirk::AxolotlStroll) {
                 targetY = clampf(sandBackHorizonY(f.x) - 18.0f, 166.0f, 186.0f);
                 desired *= 0.56f;
@@ -4361,7 +4405,7 @@ void Scene::step(float dt) {
                     }
                 }
             }
-            // Playful Bubble Ring swim-through: any nearby fish darts joyfully through Beluga's ring!
+            // Playful Bubble Ring swim-through: any nearby fish darts joyfully through Beluga's ring with ♪ + heart!
             for (const auto &ring : bubbleRings) {
                 if (!ring.active) continue;
                 const float rdx = ring.x - f.x, rdy = ring.y - f.y;
@@ -4374,12 +4418,28 @@ void Scene::step(float dt) {
                         f.reactionUntil = std::max(f.reactionUntil, time + 1.5f);
                         f.vx += (f.vx >= 0 ? 22.0f : -22.0f);
                         addAffection(f.species, 2);
+                        spawnHeart(ring.x, std::max(28.0f, ring.y - 8.0f));
                         spawnPopBurst(ring.x, ring.y, 1);
+                        emitSoundAt(SoundEvent::MusicNote3, ring.x);
                         if (f.quirk == FishQuirk::None && !isPuffer(f.species) && f.puffHold <= 0.0f) {
                             triggerFishTrick(FishQuirk::LoopRoll, i);
                         }
                     }
                     break;
+                }
+            }
+            // v43.6 Octopus (#16) Camouflage Bystander Reaction: nearby idle fish pause & look around with '?'!
+            if (f.species != 16 && f.quirk == FishQuirk::None && time >= f.scareUntil && f.mood == FishMood::None) {
+                for (int oi = 0; oi < activeFishCount; ++oi) {
+                    const auto &oct = fish[oi];
+                    if (oct.species != 16 || oct.activity != FishActivity::Swim || time >= oct.camoUntil) continue;
+                    const float odx = oct.x - f.x, ody = oct.y - f.y;
+                    if (odx * odx + ody * ody < 68.0f * 68.0f) {
+                        desired *= 0.28f;
+                        setFishMood(f, FishMood::Question, 1.6f);
+                        f.reactionUntil = std::max(f.reactionUntil, time + 0.9f);
+                        break;
+                    }
                 }
             }
         }
@@ -4532,8 +4592,8 @@ void Scene::step(float dt) {
                 // Calm companion pace during Pomodoro focus sessions.
                 desired *= 0.82f;
             }
-            // Finger-Circle Water Vortex: nearby fish joyfully align on a smooth circling carousel dance!
-            if (vortexTimer > 0.25f && vortexStrength > 0.18f && f.puffHold <= 0.0f && time >= f.puffJetUntil) {
+            // Finger-Circle Water Vortex (outlined noinline so atan2f/orbit code stays out of hot swim I-Cache!)
+            if (vortexTimer > 0.25f && vortexStrength > 0.18f && f.puffHold <= 0.0f && time >= f.puffJetUntil) [&]() __attribute__((noinline)) {
                 const float vdx = f.x - vortexCx, vdy = f.y - vortexCy;
                 const float vDist2 = vdx * vdx + vdy * vdy;
                 if (vDist2 < 145.0f * 145.0f) {
@@ -4553,7 +4613,7 @@ void Scene::step(float dt) {
                         addAffection(f.species, 2);
                     }
                 }
-            }
+            }();
             if (vortexTimer > 0.25f && i == activeFishCount - 1) vortexRewarded = true;
             // Species-Specific Cozy Nap Poses & True Nighttime Sleeping Ecosystem!
             const bool nightSleep = (quiet || isLateNightAwake()) && !vortexActive() && !stirring;
@@ -4562,7 +4622,7 @@ void Scene::step(float dt) {
                                    (f.mood == FishMood::Sleep && time < f.moodUntil)));
             const float napGoal = wantNap ? 1.0f : 0.0f;
             f.napPose += (napGoal - f.napPose) * clampf(dt * 1.4f, 0.0f, 1.0f);
-            if (f.napPose > 0.25f && f.quirk == FishQuirk::None) {
+            if (f.napPose > 0.25f && f.quirk == FishQuirk::None) [&]() __attribute__((noinline)) {
                 if (f.species == 10 && nightSleep) {
                     // Seahorse curls its prehensile tail right onto the nearest seagrass blade stem and drifts asleep!
                     const int gp = fabsf(f.x - grassX[0]) < fabsf(f.x - grassX[1]) ? 0 : 1;
@@ -4612,7 +4672,7 @@ void Scene::step(float dt) {
                     // Goldfish / Betta / Koi hovers calmly near plants gently fluttering its pectoral fins!
                     desired *= (1.0f - 0.55f * f.napPose);
                 }
-            }
+            }();
         } else {
             f.napPose = std::max(0.0f, f.napPose - dt * 3.5f);
         }
@@ -5296,10 +5356,10 @@ void Scene::stepSocialTheater(float dt) {
     if (socialCooldown <= 0.0f) {
         for (int i = 0; i < activeFishCount && socialCooldown <= 0.0f; ++i) {
             auto &a = fish[i];
-            if (a.activity != FishActivity::Swim || isPuffer(a.species) || time < a.socialUntil) continue;
+            if (a.activity != FishActivity::Swim || isPuffer(a.species) || time < a.socialUntil || time < a.camoUntil) continue;
             for (int j = i + 1; j < activeFishCount; ++j) {
                 auto &b = fish[j];
-                if (b.activity != FishActivity::Swim || isPuffer(b.species) || time < b.socialUntil) continue;
+                if (b.activity != FishActivity::Swim || isPuffer(b.species) || time < b.socialUntil || time < b.camoUntil) continue;
                 const bool bonded = affectionStars(a.species) >= 1 || affectionStars(b.species) >= 1 || time > 25.0f;
                 if (!bonded) continue;
                 const float dx = b.x - a.x, dy = b.y - a.y;

@@ -326,33 +326,33 @@ struct AxoGillCtx {
 static bool axoGillShader(const void *vctx, float u, float v, bool backFace, TriPixelOut &out) {
     const auto &ctx = *static_cast<const AxoGillCtx *>(vctx);
     const float av = fabsf(v);
-    // Plump smooth rounded cherry-petal / rabbit-ear gill stalk silhouette (ZERO prickly sawteeth!)
-    const float bulb = 0.76f + 0.24f * (4.0f * u * (1.0f - u));
-    const float sc = u * 2.0f;
+    // Plump smooth feathery cherry-blossom gill plumes with soft pastel rim & luminous cream tips!
+    const float bulb = 0.78f + 0.24f * (4.0f * u * (1.0f - u));
+    const float sc = u * 2.5f;
     const float sf = sc - float(int(sc));
     const float sd = sf - 0.5f;
     const float softLobe = 1.0f - 4.0f * sd * sd;
-    const float lim = clampf(bulb + 0.05f * softLobe, 0.55f, 1.00f);
-    const float tipT = std::max(0.0f, (u - 0.66f) * 2.94f);
+    const float lim = clampf(bulb + 0.07f * softLobe, 0.56f, 1.04f);
+    const float tipT = std::max(0.0f, (u - 0.64f) * 2.78f);
     const float edgeR = (av * av) / (lim * lim) + tipT * tipT;
-    if (edgeR > 1.02f) return false;
+    if (edgeR > 1.04f) return false;
 
     out.specMul = 0.54f;
-    out.sssAmt = backFace ? 0.52f : 0.40f;
+    out.sssAmt = backFace ? 0.54f : 0.44f;
     out.pleatN = v * 0.35f;
     out.alpha16 = (u < 0.08f) ? 13u : 16u;
 
-    if (u >= 0.08f && (edgeR > 0.66f || av > lim * 0.78f)) {
-        out.outlineA = (edgeR > 0.88f) ? 9u : 14u;
+    if (u >= 0.08f && (edgeR > 0.72f || av > lim * 0.82f)) {
+        out.outlineA = (edgeR > 0.90f) ? 6u : 10u;
         out.alpha16 = out.outlineA;
         out.col = ctx.colRose;
         return true;
     }
     out.outlineA = 0u;
-    if (av < 0.30f && u < 0.76f) {
+    if (av < 0.28f && u < 0.76f) {
         out.col = ctx.colCore;
     } else {
-        out.col = lerp565Fast(ctx.colRose, ctx.colTip, static_cast<unsigned>(clampf(u * 13.0f, 0.0f, 16.0f)));
+        out.col = lerp565Fast(ctx.colRose, ctx.colTip, static_cast<unsigned>(clampf(u * 14.5f, 0.0f, 16.0f)));
     }
     return true;
 }
@@ -510,6 +510,7 @@ static bool drawStarlightJellyfish3D(uint16_t *p, int cx, int cy, float scale,
 
     // Hydrodynamic trailing drag in screen-X opposite the bell's swimming tilt (streams tentacles cleanly behind motion!)
     const float swimTrailX = -sroll * (7.2f + 5.8f * jk.trailSweep) * scEff;
+    const bool hdSpec = (lit != nullptr && lit->hdShowcase);
 
     // Helper: draw one 3D frilly central oral curtain OR silky marginal umbrella tentacle (ZERO thin pixel confetti!)
     const auto drawOneTentacle = [&](float ang, float radFrac, float lenBase, float wBase,
@@ -588,9 +589,21 @@ static bool drawStarlightJellyfish3D(uint16_t *p, int cx, int cy, float scale,
         }
 
         TriShaderParams tSh{};
-        tSh.kind = TriShaderKind::Custom;
-        tSh.customFn = jellyTentacleShader;
-        tSh.customCtx = &tCtx;
+        if (hdSpec) {
+            tSh.kind = TriShaderKind::Custom;
+            tSh.customFn = jellyTentacleShader;
+            tSh.customCtx = &tCtx;
+        } else {
+            tSh.kind = TriShaderKind::JellyTent;
+            tSh.colA = tCtx.colTop;
+            tSh.colB = tCtx.colMid;
+            tSh.colC = tCtx.colTip;
+            tSh.colD = tCtx.colEdge;
+            tSh.maxOutlineA = tCtx.baseAlpha;
+            tSh.specMul = tCtx.frillyOral ? 0.74f : 0.82f;
+            tSh.sssBase = 0.62f;
+            tSh.flags = (tCtx.frillyOral ? 1u : 0u) | 64u;
+        }
         MicroZBuf *const useZ = writeZ ? &zBuf : nullptr;
         for (int i = 0; i < Ns - 1; ++i) {
             rasterTri3D(p, rowL[i], rowL[i + 1], rowR[i + 1], sc, tSh, useZ, true, 16);
@@ -619,9 +632,9 @@ static bool drawStarlightJellyfish3D(uint16_t *p, int cx, int cy, float scale,
     };
 
     // Pass 1A: Back-hemisphere marginal tentacles (behind the translucent umbrella!)
-    const bool hdSpec = (lit != nullptr && lit->hdShowcase);
-    const int outerSegs = hdSpec ? 4 : 3;
-    const int oralSegs  = hdSpec ? 5 : 4;
+    const bool farJelly = (!hdSpec && lit != nullptr && lit->depthZ < 0.66f);
+    const int outerSegs = hdSpec ? 4 : (farJelly ? 2 : 3);
+    const int oralSegs  = hdSpec ? 5 : 3;
     for (int k = 0; k < 6; ++k) {
         const float len = ((k & 1) ? 23.2f : 20.4f) * scEff;
         drawOneTentacle(kOuterAng[k], 0.78f, len, 1.54f * scEff, outerSegs, float(k) * 1.08f, outerPal[k % 3], true, false, true);
@@ -669,32 +682,52 @@ static bool drawStarlightJellyfish3D(uint16_t *p, int cx, int cy, float scale,
         const float nightGlow = (nightAmt > 0.35f ? 0.62f : 0.26f) + jk.glowPulse * 0.30f + (reaction > 0.15f ? 0.24f : 0.0f);
         const uint16_t specMilk = applyTint(f3Rgb(255, 252, 255), rMap, gMap, bMap);
         const uint16_t rimAqua  = applyTint(f3Rgb(176, 255, 252), rMap, gMap, bMap);
+        const bool flatRoll = (fabsf(sroll) < 0.018f);
 
         for (int dy = -iBy; dy <= iBy; ++dy) {
             const int sy = bCyI + dy;
             if (sy < 26 || sy >= H) continue;
-            uint16_t *dstRow = p + sy * W;
             const float fDy = float(dy);
-            for (int dx = -iBx; dx <= iBx; ++dx) {
+            float rowNy0 = 0.0f, rowEffNy = 0.0f, rowEffNy2 = 0.0f, rowInvMargin = 1.0f;
+            int dxLim = iBx;
+            if (flatRoll) {
+                rowNy0 = fDy * invBellH;
+                if (rowNy0 > 0.58f) continue;
+                const float mT = clampf((rowNy0 + 0.18f) * (1.0f / 0.72f), 0.0f, 1.0f);
+                const float mScale = std::max(0.68f, 1.0f + 0.09f * mT - jk.rimTuck * 0.30f * mT * mT);
+                rowInvMargin = fastRecip(mScale);
+                rowEffNy = (rowNy0 > 0.0f) ? (rowNy0 * 0.94f) : rowNy0;
+                rowEffNy2 = rowEffNy * rowEffNy;
+                if (rowEffNy2 >= 0.996f) continue;
+                const int lutR = std::min(256, std::max(0, int(rowEffNy2 * 256.0f)));
+                dxLim = std::min(iBx, fastCeilI(gNzLut[lutR] * bellR * mScale) + 2);
+            }
+            const int dx0 = std::max(-dxLim, -cx);
+            const int dx1 = std::min( dxLim, W - 1 - cx);
+            if (dx0 > dx1) continue;
+            uint16_t *dstRow = p + sy * W;
+            for (int dx = dx0; dx <= dx1; ++dx) {
                 const int sx = cx + dx;
-                if (unsigned(sx) >= unsigned(W)) continue;
                 const float fDx = float(dx);
-                // Inverse roll into pitch-tilted dome coordinates
-                const float rxS =  fDx * croll + fDy * sroll;
-                const float ryS = -fDx * sroll + fDy * croll;
-
-                const float nx0 = rxS * invBellR;
-                const float ny0 = ryS * invBellH;
-                if (ny0 > 0.58f) continue;
-
-                // Peristaltic parasol-to-tulip margin profile: flares wide like flower petals on blossom recovery,
-                // tucks dramatically INWARD during power contraction squeezing out a jet ring!
-                const float mT = clampf((ny0 + 0.18f) * (1.0f / 0.72f), 0.0f, 1.0f);
-                const float mT2 = mT * mT;
-                const float marginScale = 1.0f + 0.09f * mT - jk.rimTuck * 0.30f * mT2;
-                const float effNx = nx0 / std::max(0.68f, marginScale);
-                const float effNy = (ny0 > 0.0f) ? (ny0 * 0.94f) : ny0;
-                const float r2 = effNx * effNx + effNy * effNy;
+                float nx0, ny0, effNx, effNy, r2;
+                if (flatRoll) {
+                    nx0 = fDx * invBellR;
+                    ny0 = rowNy0;
+                    effNx = nx0 * rowInvMargin;
+                    effNy = rowEffNy;
+                    r2 = effNx * effNx + rowEffNy2;
+                } else {
+                    const float rxS =  fDx * croll + fDy * sroll;
+                    const float ryS = -fDx * sroll + fDy * croll;
+                    nx0 = rxS * invBellR;
+                    ny0 = ryS * invBellH;
+                    if (ny0 > 0.58f) continue;
+                    const float mT = clampf((ny0 + 0.18f) * (1.0f / 0.72f), 0.0f, 1.0f);
+                    const float mScale = std::max(0.68f, 1.0f + 0.09f * mT - jk.rimTuck * 0.30f * mT * mT);
+                    effNx = nx0 * fastRecip(mScale);
+                    effNy = (ny0 > 0.0f) ? (ny0 * 0.94f) : ny0;
+                    r2 = effNx * effNx + effNy * effNy;
+                }
                 if (r2 >= 0.996f) continue;
 
                 const int lutI = std::min(256, std::max(0, int(r2 * 256.0f)));
@@ -706,11 +739,11 @@ static bool drawStarlightJellyfish3D(uint16_t *p, int cx, int cy, float scale,
                 const float lxU =  nx0 * cyaw + pzL * syaw;
                 const float lzU = -nx0 * syaw + pzL * cyaw;
 
-                // 6-lobe radial jellyfish canals & lush undulating scalloped velum petals via Chebyshev T_6(cTheta) (ZERO atan2/cos!)
+                // 6-lobe radial jellyfish canals & lush undulating scalloped velum petals via Chebyshev T_6(cTheta) (ZERO atan2/cos/fdiv!)
                 const float xz2 = lxU * lxU + lzU * lzU;
                 float flute = 0.0f;
                 if (xz2 > 0.01f) {
-                    const float c2 = clampf((lxU * lxU) / xz2, 0.0f, 1.0f);
+                    const float c2 = clampf((lxU * lxU) * fastRecip(xz2), 0.0f, 1.0f);
                     const float c4 = c2 * c2;
                     flute = 32.0f * c4 * c2 - 48.0f * c4 + 18.0f * c2 - 1.0f;
                 }
@@ -776,9 +809,11 @@ static bool drawStarlightJellyfish3D(uint16_t *p, int cx, int cy, float scale,
 
                 // Soft twilight contour ONLY on curved upper/side dome; scalloped lower velum glows luminous aqua-pearl (ZERO dark bowl cut!)
                 const float rimDist = skirtCut - ny0;
-                const float silT = (rimDist < 0.14f) ? 0.24f : 0.40f;
+                const bool nearVelum = (rimDist < 0.14f);
+                const float silT = nearVelum ? 0.24f : 0.40f;
+                const float invSilT = nearVelum ? (1.0f / 0.24f) : (1.0f / 0.40f);
                 uint16_t shaded = shadeDomePixel4A(baseCol, wnx, wny, nZ, sc, sx, sy, 0.95f, 0.68f,
-                                                   0.0f, silT, 1.0f / silT, coreGlowPack, emitA);
+                                                   0.0f, silT, invSilT, coreGlowPack, emitA);
                 if (rimDist < 0.15f) {
                     const unsigned velA = (rimDist < 0.055f) ? 10u : 7u;
                     blendPixel(shaded, (rimDist < 0.055f) ? colPearl : rimAqua, velA);
@@ -936,7 +971,7 @@ static bool drawCoralOctopus3D(uint16_t *p, int cx, int cy, float scale,
                                const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
                                const FishLighting *lit,
                                int *outHatX, int *outHatY, bool *outHatBehind, bool isBaby,
-                               float napPose = 0.0f) {
+                               float napPose = 0.0f, float camoAmt = 0.0f) {
     ensureNzLut();
     BodySkinCache *cache = getSkinCache();
     if (!cache) return false;
@@ -987,15 +1022,32 @@ static bool drawCoralOctopus3D(uint16_t *p, int cx, int cy, float scale,
         }
     }
 
-    const uint16_t colPeach   = applyTint(f3Rgb(252, 156, 110), rMap, gMap, bMap);
-    const uint16_t colApricot = applyTint(f3Rgb(255, 208, 154), rMap, gMap, bMap);
-    const uint16_t colCoralLo = applyTint(f3Rgb(236, 98, 84),   rMap, gMap, bMap);
-    const uint16_t colFreckle = applyTint(f3Rgb(255, 244, 204), rMap, gMap, bMap);
-    const uint16_t colRearDot = applyTint(f3Rgb(218, 82, 74),   rMap, gMap, bMap);
-    const uint16_t colCream   = applyTint(f3Rgb(255, 244, 204), rMap, gMap, bMap);
-    const uint16_t colSuckRim = applyTint(f3Rgb(212, 96, 80),   rMap, gMap, bMap);
+    const float camoClamped = clampf(camoAmt, 0.0f, 1.0f);
+    const unsigned camoKeep16 = (camoClamped > 0.02f) ? static_cast<unsigned>(clampf(16.0f - camoClamped * 9.5f, 5.0f, 16.0f)) : 16u;
+    const unsigned camoTint16 = (camoClamped > 0.02f) ? static_cast<unsigned>(clampf(camoClamped * 10.5f, 0.0f, 11.0f)) : 0u;
+    const uint16_t camoFogCol = sc.litOn ? lit->fogCol : applyTint(f3Rgb(92, 168, 192), rMap, gMap, bMap);
+    uint16_t colPeach   = applyTint(f3Rgb(252, 156, 110), rMap, gMap, bMap);
+    uint16_t colApricot = applyTint(f3Rgb(255, 208, 154), rMap, gMap, bMap);
+    uint16_t colCoralLo = applyTint(f3Rgb(236, 98, 84),   rMap, gMap, bMap);
+    uint16_t colFreckle = applyTint(f3Rgb(255, 244, 204), rMap, gMap, bMap);
+    uint16_t colRearDot = applyTint(f3Rgb(218, 82, 74),   rMap, gMap, bMap);
+    uint16_t colCream   = applyTint(f3Rgb(255, 244, 204), rMap, gMap, bMap);
+    uint16_t colSuckRim = applyTint(f3Rgb(212, 96, 80),   rMap, gMap, bMap);
+    if (camoTint16 > 0u) {
+        colPeach   = lerp565Fast(colPeach,   camoFogCol, camoTint16);
+        colApricot = lerp565Fast(colApricot, camoFogCol, camoTint16);
+        colCoralLo = lerp565Fast(colCoralLo, camoFogCol, camoTint16);
+        colFreckle = lerp565Fast(colFreckle, camoFogCol, std::min(12u, camoTint16 + 1u));
+        colRearDot = lerp565Fast(colRearDot, camoFogCol, camoTint16);
+        colCream   = lerp565Fast(colCream,   camoFogCol, camoTint16);
+        colSuckRim = lerp565Fast(colSuckRim, camoFogCol, camoTint16);
+        sc.inkBotPack = packRgb565(lerp565Fast(f3Rgb(38, 40, 74), camoFogCol, camoTint16));
+        sc.inkTopPack = sc.inkBotPack;
+        sc.fogCol  = camoFogCol;
+        sc.fogA16  = std::min<unsigned>(14u, sc.fogA16 + (camoTint16 * 3u) / 4u);
+    }
     const uint32_t mochiGlowPack = packRgb565(colApricot);
-    const unsigned warmGlowA = (nightAmt > 0.35f) ? 3u : 2u;
+    const unsigned warmGlowA = (camoTint16 > 0u) ? 1u : ((nightAmt > 0.35f) ? 3u : 2u);
 
     // Pass 1: Analytic Implicit 3D Organic Pear-Teardrop Coral Mantle Dome + Smooth Interbrachial Neck Skirt!
     {
@@ -1138,8 +1190,9 @@ static bool drawCoralOctopus3D(uint16_t *p, int cx, int cy, float scale,
 
                 const float wnx = flatRoll ? nx0 : (nx0 * croll - ny0 * sroll);
                 const float wny = flatRoll ? ny0 : (nx0 * sroll + ny0 * croll);
-                dstRow[sx] = shadeDomePixel4A(baseCol, wnx, wny, nz0, sc, sx, sy, 0.86f, 0.24f,
-                                              0.0f, silT, invSilT, mochiGlowPack, warmGlowA);
+                const uint16_t shaded = shadeDomePixel4A(baseCol, wnx, wny, nz0, sc, sx, sy, 0.86f, 0.24f,
+                                                         0.0f, silT, invSilT, mochiGlowPack, warmGlowA);
+                dstRow[sx] = (camoKeep16 < 16u) ? lerp565Fast(dstRow[sx], shaded, camoKeep16) : shaded;
             }
         }
     }
@@ -1515,12 +1568,23 @@ static bool drawSakuraAxolotl3D(uint16_t *p, int cx, int cy, float scale,
     drawPartEllipsoid(headOffX, headOffY, axH, byH, czH, false, true);
 
     // Pass 3: 6 Individual 3D Feathery Sakura-Rose Gill Plumes (3 left + 3 right, 24 tris, Z-buffered!)
+    const bool hdAxo = (lit != nullptr && lit->hdShowcase);
     {
         const AxoGillCtx gillCtx{colGillRos, colGillTip, colGillCor};
         TriShaderParams gSh{};
-        gSh.kind = TriShaderKind::Custom;
-        gSh.customFn = axoGillShader;
-        gSh.customCtx = &gillCtx;
+        if (hdAxo) {
+            gSh.kind = TriShaderKind::Custom;
+            gSh.customFn = axoGillShader;
+            gSh.customCtx = &gillCtx;
+        } else {
+            gSh.kind = TriShaderKind::AxoGill;
+            gSh.colA = colGillRos;
+            gSh.colB = colGillTip;
+            gSh.colC = colGillCor;
+            gSh.specMul = 0.54f;
+            gSh.sssBase = 0.44f;
+            gSh.flags = 64u;
+        }
 
         TriVert3D *const rowA = cache->meshScratch.cols[0];
         TriVert3D *const rowB = cache->meshScratch.cols[1];
@@ -1583,24 +1647,37 @@ static bool drawSakuraAxolotl3D(uint16_t *p, int cx, int cy, float scale,
     {
         const AxoLegCtx legCtx{colPink, colPinkSh};
         TriShaderParams lSh{};
-        lSh.kind = TriShaderKind::Custom;
-        lSh.customFn = axoLegShader;
-        lSh.customCtx = &legCtx;
+        if (hdAxo) {
+            lSh.kind = TriShaderKind::Custom;
+            lSh.customFn = axoLegShader;
+            lSh.customCtx = &legCtx;
+        } else {
+            lSh.kind = TriShaderKind::AxoLeg;
+            lSh.colA = colPink;
+            lSh.colB = colPinkSh;
+            lSh.specMul = 0.45f;
+            lSh.sssBase = 0.20f;
+            lSh.flags = 64u;
+        }
 
         TriVert3D *const rowA = cache->meshScratch.cols[0];
         TriVert3D *const rowB = cache->meshScratch.cols[1];
 
+        // Near-seabed 4-leg slow sand-walk mode: deeper crisp alternating paw steps when strolling right over the sand!
+        const bool sandWalk = (!hdAxo && cy >= 172 && nap < 0.45f);
+        const float walkGain = sandWalk ? 1.48f : 1.0f;
+        const float walkReach = sandWalk ? 1.18f : 1.0f;
         for (int isFront = 0; isFront < 2; ++isFront) {
             for (int side = -1; side <= 1; side += 2) {
                 const float sgn = float(side);
-                const float gaitPh = phase * 2.4f + ((isFront ^ (side > 0)) ? 0.0f : 3.1415926f);
-                const float strideX = fastSin(gaitPh) * (2.1f * awake) * scEff;
-                const float liftY   = (std::max(0.0f, fastCos(gaitPh)) * (1.1f * awake) + nap * 0.9f) * scEff;
+                const float gaitPh = phase * (sandWalk ? 3.0f : 2.4f) + ((isFront ^ (side > 0)) ? 0.0f : 3.1415926f);
+                const float strideX = fastSin(gaitPh) * (2.1f * walkGain * awake) * scEff;
+                const float liftY   = (std::max(0.0f, fastCos(gaitPh)) * (1.25f * walkGain * awake) + nap * 0.9f) * scEff;
 
                 const float hipX = (isFront ? 1.4f : -7.2f) * scEff;
                 const float hipY = 4.6f * scEff;
                 const float hipZ = sgn * (isFront ? 4.4f : 4.0f) * scEff;
-                const float legLen = (isFront ? 5.2f : 4.8f) * scEff;
+                const float legLen = (isFront ? 5.2f : 4.8f) * walkReach * scEff;
 
                 float cSx[3], cSy[3], cWz[3];
                 for (int i = 0; i < 3; ++i) {
@@ -1644,9 +1721,19 @@ static bool drawSakuraAxolotl3D(uint16_t *p, int cx, int cy, float scale,
     {
         const AxoTailCtx tailCtx{colPink, colTailWeb, colTailHi};
         TriShaderParams tSh{};
-        tSh.kind = TriShaderKind::Custom;
-        tSh.customFn = axoTailShader;
-        tSh.customCtx = &tailCtx;
+        if (hdAxo) {
+            tSh.kind = TriShaderKind::Custom;
+            tSh.customFn = axoTailShader;
+            tSh.customCtx = &tailCtx;
+        } else {
+            tSh.kind = TriShaderKind::AxoTail;
+            tSh.colA = colPink;
+            tSh.colB = colTailWeb;
+            tSh.colC = colTailHi;
+            tSh.specMul = 0.64f;
+            tSh.sssBase = 0.48f;
+            tSh.flags = 64u;
+        }
 
         TriVert3D *const rowTop = cache->meshScratch.cols[0];
         TriVert3D *const rowBot = cache->meshScratch.cols[1];
@@ -1965,9 +2052,9 @@ static bool seadragonFrondShader(const void *vctx, float u, float v, bool backFa
     out.sssAmt = backFace ? 0.56f : 0.44f;
     out.pleatN = (wave - 0.5f) * 0.44f;
 
-    // Crisp clean storybook outline so sculptural translucent kelp-wings frame the dragon cleanly (ZERO noisy confetti!)
-    if (u >= 0.08f && (av > maxV - 0.16f || u > 0.93f)) {
-        out.outlineA = (av > maxV - 0.07f) ? 9u : 14u;
+    // Soft storybook contour so translucent kelp-wings frame the dragon cleanly without harsh dark borders!
+    if (u >= 0.08f && (av > maxV - 0.15f || u > 0.93f)) {
+        out.outlineA = (av > maxV - 0.07f) ? 6u : 9u;
         out.alpha16 = out.outlineA;
         out.col = ctx.colVein;
         return true;
@@ -2192,12 +2279,23 @@ static bool drawSeahorse3D(uint16_t *p, int cx, int cy, float scale,
     }
 
     // Pass 3: Bold Open Cinnamon-Roll 3D Spiral Prehensile Tail (noinline helper keeps drawSeahorse3D stack <= 660 B!)
+    const bool hdHorse = (lit != nullptr && lit->hdShowcase);
     [&]() __attribute__((noinline)) {
         const SeahorseTailCtx tailCtx{colMint, colBelly, colCoral};
         TriShaderParams tSh{};
-        tSh.kind = TriShaderKind::Custom;
-        tSh.customFn = seahorseTailShader;
-        tSh.customCtx = &tailCtx;
+        if (hdHorse) {
+            tSh.kind = TriShaderKind::Custom;
+            tSh.customFn = seahorseTailShader;
+            tSh.customCtx = &tailCtx;
+        } else {
+            tSh.kind = TriShaderKind::SeahorsePart;
+            tSh.colA = colMint;
+            tSh.colB = colBelly;
+            tSh.colC = colCoral;
+            tSh.specMul = 0.56f;
+            tSh.sssBase = 0.20f;
+            tSh.flags = 64u;
+        }
 
         const float curlDyn = fastSin(phase * 1.35f) * (0.22f * awake) + nap * 0.52f + (reaction > 0.12f ? 0.26f : 0.0f);
         const float zSway = fastSin(phase * 1.15f) * (1.35f * awake) * scEff;
@@ -2284,9 +2382,19 @@ static bool drawSeahorse3D(uint16_t *p, int cx, int cy, float scale,
         };
         const SeahorseCrestCtx crCtx{colCoral, colRay, 5.5f, false};
         TriShaderParams crSh{};
-        crSh.kind = TriShaderKind::Custom;
-        crSh.customFn = seahorseCrestShader;
-        crSh.customCtx = &crCtx;
+        if (hdHorse) {
+            crSh.kind = TriShaderKind::Custom;
+            crSh.customFn = seahorseCrestShader;
+            crSh.customCtx = &crCtx;
+        } else {
+            crSh.kind = TriShaderKind::SeahorsePart;
+            crSh.colA = colCoral;
+            crSh.colB = colRay;
+            crSh.pleatGain = 5.5f;
+            crSh.specMul = 0.48f;
+            crSh.sssBase = 0.46f;
+            crSh.flags = 1u | 64u;
+        }
 
         TriVert3D *const rIn  = cache->meshScratch.cols[0];
         TriVert3D *const rOut = cache->meshScratch.cols[1];
@@ -2311,9 +2419,19 @@ static bool drawSeahorse3D(uint16_t *p, int cx, int cy, float scale,
         // Iconic rapidly-fluttering translucent rounded-scallop emerald-mint dorsal propeller fan fin (6 tris)!
         const SeahorseCrestCtx fanCtx{colFanMint, colRay, 3.5f, true};
         TriShaderParams fSh{};
-        fSh.kind = TriShaderKind::Custom;
-        fSh.customFn = seahorseCrestShader;
-        fSh.customCtx = &fanCtx;
+        if (hdHorse) {
+            fSh.kind = TriShaderKind::Custom;
+            fSh.customFn = seahorseCrestShader;
+            fSh.customCtx = &fanCtx;
+        } else {
+            fSh.kind = TriShaderKind::SeahorsePart;
+            fSh.colA = colFanMint;
+            fSh.colB = colRay;
+            fSh.pleatGain = 3.5f;
+            fSh.specMul = 0.48f;
+            fSh.sssBase = 0.50f;
+            fSh.flags = 1u | 2u | 64u;
+        }
         const float flutterFreq = reaction > 0.1f ? 10.5f : 7.2f;
         for (int i = 0; i < 4; ++i) {
             const float u = float(i) * (1.0f / 3.0f);
@@ -2623,12 +2741,24 @@ static bool drawIceSeadragon3D(uint16_t *p, int cx, int cy, float scale,
     }
 
     // Pass 3: Bold Clean Sweeping & Open-Spiral 3D Dragon Tail (noinline keeps drawIceSeadragon3D stack <= 640 B!)
+    const bool hdDragon = (lit != nullptr && lit->hdShowcase);
     [&]() __attribute__((noinline)) {
         const SeadragonTailCtx tailCtx{colIce, colLav, colCream, colPinkTip};
         TriShaderParams tSh{};
-        tSh.kind = TriShaderKind::Custom;
-        tSh.customFn = seadragonTailShader;
-        tSh.customCtx = &tailCtx;
+        if (hdDragon) {
+            tSh.kind = TriShaderKind::Custom;
+            tSh.customFn = seadragonTailShader;
+            tSh.customCtx = &tailCtx;
+        } else {
+            tSh.kind = TriShaderKind::SeadragonPart;
+            tSh.colA = colIce;
+            tSh.colB = colLav;
+            tSh.colC = colCream;
+            tSh.colD = colPinkTip;
+            tSh.specMul = 0.72f;
+            tSh.sssBase = 0.24f;
+            tSh.flags = 64u;
+        }
 
         const float waveAmp = (3.2f * awake + (reaction > 0.15f ? 1.5f : 0.0f)) * scEff;
         const float restCurl = 2.6f * scEff * (1.0f - 0.50f * fabsf(cyaw));
@@ -2710,9 +2840,9 @@ static bool drawIceSeadragon3D(uint16_t *p, int cx, int cy, float scale,
             uint8_t lobeFreq2;   // lobeFreq * 2 (clean 2.0..2.5 gentle scallops!)
         };
         static constexpr FrondSpec kFronds[8] = {
-            // 2 Dainty Swept-Back Crown Antler-Fronds rising cleanly above nape (signature sea-angel.png royal dragon crest!)
-            { 9.0f, -9.8f,  0.8f, -3.6f, -5.2f,  1.2f, 1.45f, 0.3f, 2, 4},
-            { 8.0f, -9.4f, -0.8f, -4.6f, -5.0f, -1.2f, 1.40f, 1.4f, 2, 4},
+            // 2 Dainty Swept-Back Crown Antler-Fronds trailing gracefully from nape (ZERO mouse-ear sticks at 90°/-90°!)
+            { 8.2f, -9.0f,  0.6f, -5.8f, -3.2f,  0.9f, 1.15f, 0.3f, 2, 4},
+            { 7.4f, -8.6f, -0.6f, -6.2f, -3.0f, -0.9f, 1.10f, 1.4f, 2, 4},
             // 2 Majestic Sweeping Angelic Dorsal Leaf-Wings (graceful V-angel wings at 90°/-90°, ZERO purple pinecone!)
             { 0.4f, -3.8f,  1.6f, -12.2f, -9.2f,  4.8f, 3.25f, 0.8f, 3, 5},
             { 0.4f, -3.8f, -1.6f, -11.8f, -9.0f, -4.8f, 3.15f, 2.1f, 3, 5},
@@ -2724,11 +2854,24 @@ static bool drawIceSeadragon3D(uint16_t *p, int cx, int cy, float scale,
             {-15.0f, 2.2f, -0.9f, -6.8f,  1.4f, -2.2f, 2.15f, 4.1f, 2, 4},
         };
         const auto drawOneFrond = [&](const FrondSpec &fs) __attribute__((noinline)) {
-            const SeadragonFrondCtx fCtx{colMint, colLav, colPinkTip, colVein, 14u, float(fs.lobeFreq2) * 0.5f};
+            const SeadragonFrondCtx fCtx{colMint, colLav, colPinkTip, colVein, 13u, float(fs.lobeFreq2) * 0.5f};
             TriShaderParams fSh{};
-            fSh.kind = TriShaderKind::Custom;
-            fSh.customFn = seadragonFrondShader;
-            fSh.customCtx = &fCtx;
+            if (hdDragon) {
+                fSh.kind = TriShaderKind::Custom;
+                fSh.customFn = seadragonFrondShader;
+                fSh.customCtx = &fCtx;
+            } else {
+                fSh.kind = TriShaderKind::SeadragonPart;
+                fSh.colA = colMint;
+                fSh.colB = colLav;
+                fSh.colC = colPinkTip;
+                fSh.colD = colVein;
+                fSh.maxOutlineA = 13u;
+                fSh.pleatGain = float(fs.lobeFreq2) * 0.5f;
+                fSh.specMul = 0.74f;
+                fSh.sssBase = 0.48f;
+                fSh.flags = 1u | 64u;
+            }
 
             const int Ns = int(fs.nSegs) + 1;
             const float invS = 1.0f / float(fs.nSegs);
@@ -2867,7 +3010,7 @@ inline bool drawSpecial3D(uint16_t *p, unsigned id, int cx, int cy, float scale,
                           const FishLighting *lit,
                           int *outHatX = nullptr, int *outHatY = nullptr,
                           bool *outHatBehind = nullptr, bool isBaby = false,
-                          float napPose = 0.0f) {
+                          float napPose = 0.0f, float camoAmt = 0.0f) {
     if (!p) return false;
     if (napPose > 0.65f && eyeExpr == EyeExpr::Normal) eyeExpr = EyeExpr::Sleepy;
     if (id == 10u) {
@@ -2892,7 +3035,7 @@ inline bool drawSpecial3D(uint16_t *p, unsigned id, int cx, int cy, float scale,
         return special3d_detail::drawCoralOctopus3D(
             p, cx, cy, scale, yawRad, pitchRad, rollRad, phase, breathePhase, hop, reaction,
             eyeExpr, gazeX, gazeY, rosyBlush, eatOpen, chewRem, glassPeek,
-            rMap, gMap, bMap, lit, outHatX, outHatY, outHatBehind, isBaby, napPose);
+            rMap, gMap, bMap, lit, outHatX, outHatY, outHatBehind, isBaby, napPose, camoAmt);
     }
     if (id == 21u) {
         return special3d_detail::drawIceSeadragon3D(

@@ -523,18 +523,38 @@ static AQ_IRAM void drawTrimmedPropSprite(uint16_t *p, int w, int h,
                 }
             }
         } else if (!redMap) {
-            for (int dx = dx0; dx <= dx1; ++dx, srcIdx += step) {
-                const uint32_t packed = rowPixels[srcIdx];
-                if (packed < 0x10000u) continue;
-                if (__builtin_expect((packed & 0xF0000u) == 0xF0000u, 1)) {
-                    dstRow[dx] = uint16_t(packed);
-                } else {
-                    const unsigned alpha = (packed >> 16) & 15u;
-                    const unsigned a16 = alpha + (alpha >> 3);
-                    const uint32_t s = packRgb565(uint16_t(packed));
-                    const uint32_t d = packRgb565(dstRow[dx]);
-                    const uint32_t res = ((s * a16 + d * (16u - a16) + 0x01004008u) >> 4) & 0x07E0F81Fu;
-                    dstRow[dx] = uint16_t(res | (res >> 16));
+            if (__builtin_expect(!flipX, 1)) {
+                const uint32_t *srcPtr = rowPixels + srcIdx;
+                uint16_t *dstPtr = dstRow + dx0;
+                const int count = dx1 - dx0 + 1;
+                for (int k = 0; k < count; ++k) {
+                    const uint32_t packed = srcPtr[k];
+                    if (packed < 0x10000u) continue;
+                    if (__builtin_expect((packed & 0xF0000u) == 0xF0000u, 1)) {
+                        dstPtr[k] = uint16_t(packed);
+                    } else {
+                        const unsigned alpha = (packed >> 16) & 15u;
+                        const unsigned a16 = alpha + (alpha >> 3);
+                        const uint32_t s = packRgb565(uint16_t(packed));
+                        const uint32_t d = packRgb565(dstPtr[k]);
+                        const uint32_t res = ((s * a16 + d * (16u - a16) + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                        dstPtr[k] = uint16_t(res | (res >> 16));
+                    }
+                }
+            } else {
+                for (int dx = dx0; dx <= dx1; ++dx, --srcIdx) {
+                    const uint32_t packed = rowPixels[srcIdx];
+                    if (packed < 0x10000u) continue;
+                    if (__builtin_expect((packed & 0xF0000u) == 0xF0000u, 1)) {
+                        dstRow[dx] = uint16_t(packed);
+                    } else {
+                        const unsigned alpha = (packed >> 16) & 15u;
+                        const unsigned a16 = alpha + (alpha >> 3);
+                        const uint32_t s = packRgb565(uint16_t(packed));
+                        const uint32_t d = packRgb565(dstRow[dx]);
+                        const uint32_t res = ((s * a16 + d * (16u - a16) + 0x01004008u) >> 4) & 0x07E0F81Fu;
+                        dstRow[dx] = uint16_t(res | (res >> 16));
+                    }
                 }
             }
         } else {
@@ -1652,21 +1672,40 @@ static void drawAnimatedCrab(uint16_t *p, const prop_sprites::PropSprite &sp, in
             const float lClawX = waving ? (fastCos(time * 15.0f) * 1.1f) : 0.0f;
             const float rClawX = waving ? (-fastCos(time * 15.0f + 1.5f) * 1.1f) : 0.0f;
             const float fW = float(w), fH = float(h);
-            const float startSu = (-pad + 0.5f) * invW;
             const uint32_t *litPix = cc->fullPixels;
-            for (int dy = -pad; dy < h + pad; ++dy) {
+            const int dy0 = std::max(-pad, 26 - top);
+            const int dy1 = std::min(h + pad - 1, H - 1 - top);
+            const int dx0 = std::max(-pad, -left);
+            const int dx1 = std::min(w + pad - 1, W - 1 - left);
+            const float startSu = (float(dx0) + 0.5f) * invW;
+            const int legEndL = int(0.34f * fW), legStartR = int(0.66f * fW);
+            const int clawEndL = int(0.28f * fW), clawStartR = int(0.72f * fW);
+            for (int dy = dy0; dy <= dy1; ++dy) {
                 const int sy = top + dy;
-                if (sy < 26 || sy >= H) continue;
                 const float sv = (dy + 0.5f) * invH;
                 const float baseSy = sv * fH;
                 const bool inLegBand = (sv >= 0.58f);
                 const float legV = inLegBand ? clampf((sv - 0.58f) * (1.0f / 0.36f), 0.0f, 1.0f) : 0.0f;
                 const float clawV = (!inLegBand) ? clampf((0.58f - sv) * (1.0f / 0.16f), 0.0f, 1.0f) : 0.0f;
                 uint16_t *dstRow = p + sy * W;
+                const int midL = inLegBand ? legEndL : clawEndL;
+                const int midR = inLegBand ? legStartR : clawStartR;
+                const uint32_t *centerRow = (dy >= 0 && dy < h) ? (litPix + dy * w) : nullptr;
                 float su = startSu;
-                for (int dx = -pad; dx < w + pad; ++dx, su += invW) {
+                for (int dx = dx0; dx <= dx1; ++dx, su += invW) {
                     const int sx = left + dx;
-                    if (sx < 0 || sx >= W) continue;
+                    if (dx >= midL && dx <= midR) {
+                        if (!centerRow) continue;
+                        const uint32_t packed = centerRow[dx];
+                        if (packed < 0x10000u) continue;
+                        if (__builtin_expect((packed & 0xF0000u) == 0xF0000u, 1)) {
+                            dstRow[sx] = uint16_t(packed);
+                        } else {
+                            const unsigned alpha = (packed >> 16) & 15u;
+                            blendPixel(dstRow[sx], uint16_t(packed), alpha + (alpha >> 3));
+                        }
+                        continue;
+                    }
                     int srcX = dx, srcY = dy;
                     if (!inLegBand && su < 0.28f) {
                         const float cW = clampf((0.28f - su) * 4.166667f, 0.0f, 1.0f) * clawV;
@@ -1918,10 +1957,10 @@ void Scene::drawBackgroundWonder(uint16_t *p, float night, const uint8_t *rMap,
         const int mx = int(wonder.x), my = int(wonder.y);
         // Farther upper-trailing baby manta
         drawAnimatedManta(p, mx - dirSign * 78, my - 34 + int(sinf(wonder.elapsed * 1.1f + 1.4f) * 5.0f), flipX,
-                          7, mistCol, 11, wonder.elapsed * 2.4f + 1.4f, rMap, gMap, bMap, 0.52f, night);
+                          9, mistCol, 8, wonder.elapsed * 2.4f + 1.4f, rMap, gMap, bMap, 0.52f, night);
         // Closer lower-trailing baby manta
         drawAnimatedManta(p, mx - dirSign * 58, my + 32 + int(sinf(wonder.elapsed * 1.0f + 2.6f) * 5.0f), flipX,
-                          8, mistCol, 10, wonder.elapsed * 2.2f + 2.6f, rMap, gMap, bMap, 0.64f, night);
+                          10, mistCol, 7, wonder.elapsed * 2.2f + 2.6f, rMap, gMap, bMap, 0.64f, night);
         // Luminous deep-sea glide shimmer trailing softly behind the lead giant manta's wingtips!
         const uint16_t wakeCol = rgb(int(184 - 44 * night), int(244 - 42 * night), int(250 - 20 * night));
         for (int k = 0; k < 7; ++k) {
@@ -1935,9 +1974,9 @@ void Scene::drawBackgroundWonder(uint16_t *p, float night, const uint8_t *rMap,
                 if (wy2 >= 27 && wy2 < 204) blendEllipse(p, wx, wy2, 3, 1, wakeCol, wa);
             }
         }
-        // Lead Giant Manta (~151x84 px)!
+        // Lead Giant Manta (~151x84 px) with crisper deep-indigo silhouette!
         drawAnimatedManta(p, mx, my, flipX,
-                          night > 0.4f ? 10 : 12, mistCol, 8, wonder.elapsed * 2.1f, rMap, gMap, bMap, 1.50f, night);
+                          night > 0.4f ? 12 : 13, mistCol, 5, wonder.elapsed * 2.1f, rMap, gMap, bMap, 1.50f, night);
     } else if (wonder.type == WonderType::Submarine) {
         const bool flipX = wonder.dir < 0;
         const int sx = int(wonder.x), sy = int(wonder.y);
@@ -1993,6 +2032,22 @@ void Scene::drawBackgroundWonder(uint16_t *p, float night, const uint8_t *rMap,
             if (((x / 2 + int(wonder.elapsed * 14.0f)) % 19) == 0 && wy >= 25 && wy < 46) {
                 blendPixel(p[wy * W + x], rgb(240, 255, 255), std::min(15u, ca + 2u));
             }
+        }
+        // Drifting mid-water bioluminescent plankton motes + gentle luminous seabed ripple!
+        for (int m = 0; m < 14; ++m) {
+            const float mf = 0.45f + 0.55f * fastSin(wonder.elapsed * (1.7f + float(m % 4) * 0.35f) + float(m) * 1.9f);
+            const int mx = (18 + m * 23 + int(fastSin(wonder.elapsed * 0.65f + float(m) * 1.3f) * 16.0f) + W) % (W - 12) + 6;
+            const int my = 64 + ((m * 31 + int(wonder.elapsed * (4.0f + float(m % 3) * 1.8f))) % 138);
+            const unsigned ma = static_cast<unsigned>(clampf(clampedEnv * mf * 12.0f, 1.0f, 12.0f));
+            blendEllipse(p, mx, my, (m & 1) ? 2 : 1, (m & 1) ? 2 : 1, tearHalo, std::max(1u, ma >> 1));
+            blendPixel(p[my * W + mx], tearCore, ma);
+        }
+        for (int r = 0; r < 3; ++r) {
+            const int rx = 56 + r * 102 + int(fastSin(wonder.elapsed * 0.9f + float(r) * 2.1f) * 18.0f);
+            const int ry = 205 + (r & 1) * 5;
+            const unsigned ra = static_cast<unsigned>(clampf(clampedEnv * (0.55f + 0.45f * fastSin(wonder.elapsed * 2.2f + float(r) * 1.8f)) * 6.0f, 1.0f, 6.0f));
+            blendEllipse(p, rx, ry, 28, 3, tearHalo, ra);
+            blendEllipse(p, rx, ry, 14, 1, tearCore, std::min(10u, ra + 2u));
         }
     } else if (wonder.type == WonderType::MoonJellies) {
         // Smooth fade in/out over the 26s moonlight wonder.
@@ -2054,26 +2109,33 @@ void Scene::drawBackgroundWonder(uint16_t *p, float night, const uint8_t *rMap,
                 }
             }
         }
-        // Dreamy 5-band pastel underwater rainbow arc cleanly below HUD and above sand!
-        const unsigned rbA = static_cast<unsigned>(clampf(e * 5.0f, 0.0f, 5.0f));
+        // Dreamy 5-band pastel underwater rainbow arc cleanly below HUD and above sand (luminous halo + vivid watercolor bands)!
+        const unsigned rbA = static_cast<unsigned>(clampf(e * 8.0f, 0.0f, 8.0f));
         if (rbA) {
             const uint16_t bands[5] = {
-                rgb(255, 166, 174), // pastel coral-rose
-                rgb(255, 206, 152), // warm peach
-                rgb(255, 242, 162), // butter yellow
-                rgb(162, 236, 208), // soft mint-aqua
-                rgb(184, 196, 252), // dreamy periwinkle
+                rgb(255, 148, 162), // vivid pastel coral-rose
+                rgb(255, 198, 134), // warm honey-peach
+                rgb(255, 242, 144), // sunlit butter yellow
+                rgb(134, 238, 204), // luminous mint-aqua
+                rgb(172, 188, 255), // dreamy periwinkle
             };
-            constexpr int rcx = 166, rcy = 202;
-            constexpr int r2[6] = {114 * 114, 119 * 119, 124 * 124, 129 * 129, 134 * 134, 139 * 139};
-            for (int py = 36; py <= 174; ++py) {
+            const uint16_t haloCol = rgb(255, 252, 238);
+            constexpr int rcx = 166, rcy = 204;
+            constexpr int r2[6] = {108 * 108, 114 * 114, 120 * 120, 126 * 126, 132 * 132, 138 * 138};
+            constexpr int rHaloIn = 104 * 104, rHaloOut = 142 * 142;
+            for (int py = 36; py <= 176; ++py) {
                 const int dy = py - rcy;
                 const int dy2 = dy * dy;
-                const unsigned a = (py > 148) ? std::max(1u, rbA * (175 - py) / 27) : rbA;
-                for (int px = 34; px < W - 26; ++px) {
+                const unsigned a = (py > 148) ? std::max(1u, rbA * (177 - py) / 29) : rbA;
+                const unsigned hA = std::max(1u, a / 3u);
+                for (int px = 26; px < W - 20; ++px) {
                     const int dx = px - rcx;
                     const int d2 = dx * dx + dy2;
-                    if (d2 < r2[0] || d2 >= r2[5]) continue;
+                    if (d2 < rHaloIn || d2 >= rHaloOut) continue;
+                    if (d2 < r2[0] || d2 >= r2[5]) {
+                        blendPixel(p[py * W + px], haloCol, hA);
+                        continue;
+                    }
                     const int band = d2 >= r2[4] ? 0 : d2 >= r2[3] ? 1 : d2 >= r2[2] ? 2 : d2 >= r2[1] ? 3 : 4;
                     blendPixel(p[py * W + px], bands[band], a);
                 }
@@ -2233,19 +2295,6 @@ struct FishLighting {
 
 #include "fish_3d.hpp"
 
-// Stack-isolated lean 2D sprite fallback (used ONLY for camouflaged fish camoAmt >= 0.02f or unlit UI thumbnails;
-// all 22 active tank/guide species render through fish_3d.hpp / fish_3d_special.hpp whenever lit->enabled && camoAmt < 0.02f!)
-__attribute__((noinline))
-static void drawFishSprite2D(uint16_t *p, unsigned id, int x, int y, int direction,
-                             float size, float phase, bool blink, float puffAmt,
-                             float reaction, float scared, float vy, float hop,
-                             const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
-                             const uint32_t *cachedPixels, int cachedW, int cachedH,
-                             float facing, EyeExpr eyeExpr, float smoothPitch,
-                             float rollAngle, float giggleRem, float camoAmt,
-                             bool rosyBlush, const FishLighting *lit,
-                             int *outHatX, int *outHatY);
-
 static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                      float size, float phase, bool blink, float puff = 0,
                      float reaction = 0, float scared = 0, float vy = 0,
@@ -2268,12 +2317,31 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                      float perspTilt = 0.0f, int8_t turnSide = 1,
                      float yaw3D = 99.0f, int *outHatX = nullptr, int *outHatY = nullptr,
                      bool *outHatBehind = nullptr, bool sulky = false, bool isBaby = false) {
+    (void)cachedPixels;
+    (void)cachedW;
+    (void)cachedH;
     (void)hasMood;
     (void)perspTilt;
     if (!p || id >= TotalSpeciesCount) return;
     if (outHatBehind) *outHatBehind = false;
     const float puffAmt = isPuffer(id) ? clampf(puff, 0, 1.55f) : 0.0f;
-    // v37.0 Unified 0..360-deg HD-UV Tri-Axial 3D Routing for ALL 22 species (16 bilateral + Sea Turtle + 5 Special 3D)!
+    // Fallback studio FishLighting so ALL 22 species ALWAYS render through unified 3D (0 legacy 2D sprites!).
+    FishLighting fallbackLit{};
+    const FishLighting *effLit = lit;
+    if (!effLit || !effLit->enabled) {
+        fallbackLit.enabled = true;
+        fallbackLit.depthZ = 0.78f;
+        fallbackLit.nightAmt = 0.0f;
+        fallbackLit.rimCol = rgb(255, 250, 224);
+        fallbackLit.shadeCol = rgb(68, 128, 158);
+        fallbackLit.fogCol = rgb(168, 224, 236);
+        fallbackLit.rayLit = 0.32f;
+        fallbackLit.lightDirX = -0.35f;
+        fallbackLit.sssCol = rgb(255, 238, 198);
+        fallbackLit.inkRimCol = rgb(146, 198, 218);
+        effLit = &fallbackLit;
+    }
+    // v37.0/v43.5 Unified 0..360-deg HD-UV Tri-Axial 3D Routing for ALL 22 species (16 bilateral + Sea Turtle + 5 Special 3D)!
     const bool hasExplicitFacing = (fabsf(facing) > 0.001f);
     const float effFaceIn = hasExplicitFacing ? clampf(facing, -1.0f, 1.0f) : (direction >= 0 ? 1.0f : -1.0f);
     float resolvedYaw = yaw3D;
@@ -2284,8 +2352,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         resolvedYaw = (turnSide >= 0 ? baseY : -baseY);
         if (glassPeek) resolvedYaw = (effFaceIn >= 0.0f) ? 1.18f : 1.96f;
     }
-    const bool useCuteFront3D = lit != nullptr && lit->enabled && fish3d::FrontSpecs[id].enabled && camoAmt < 0.02f;
-    if (useCuteFront3D) {
+    if (fish3d::FrontSpecs[id].enabled) {
         const float giggleAmp3 = clampf(giggleRem, 0.0f, 1.0f);
         const float giggleWave3 = giggleAmp3 > 0.01f ? fastSin(phase * 15.5f) * giggleAmp3 : 0.0f;
         const float rawPitch3 = (smoothPitch < 50.0f) ? smoothPitch : clampf(vy * 0.0065f, -0.18f, 0.18f);
@@ -2308,11 +2375,11 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         fish3d::drawCute3DBody(p, id, x + jx3, y + jy3, size, resolvedYaw, pitch3D, roll3D,
                                phase, puffAmt, breathePhase, chompPulse, cStart, hop, stuffed, reaction,
                                resolvedEye, gazeX, gazeY, rosyBlush, eatOpen, chewRem, glassPeek,
-                               rMap, gMap, bMap, lit, outHatX, outHatY, &kin3D, outHatBehind);
+                               rMap, gMap, bMap, effLit, outHatX, outHatY, &kin3D, outHatBehind);
         return;
     }
     // v36.0 Unified 0..360-deg True Tri-Axial 3D Baby Sea Turtle Engine (with full eating mouth & baby chibi mode!)
-    if (id == 17 && lit != nullptr && lit->enabled && camoAmt < 0.02f) {
+    if (id == 17) {
         const float giggleAmpT = clampf(giggleRem, 0.0f, 1.0f);
         const float giggleWaveT = giggleAmpT > 0.01f ? fastSin(phase * 15.5f) * giggleAmpT : 0.0f;
         const float rawPitchT = (smoothPitch < 50.0f) ? smoothPitch : clampf(vy * 0.0085f, -0.18f, 0.18f);
@@ -2330,12 +2397,12 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         fish3d::drawSeaTurtle3D(p, x + jxT, y + jyT, size, resolvedYaw, pitchT, rollT,
                                 phase, breathePhase, hop, quirk == FishQuirk::TurtleTuck, reaction,
                                 resolvedEyeT, gazeX, gazeY, rosyBlush, glassPeek,
-                                rMap, gMap, bMap, lit, outHatX, outHatY, napPose,
+                                rMap, gMap, bMap, effLit, outHatX, outHatY, napPose,
                                 eatOpen, chewRem, outHatBehind, isBaby);
         return;
     }
-    // v37.0 Complete Special 3D Cast (#10 Seahorse, #14 Jellyfish, #15 Axolotl, #16 Octopus, #21 Ice Seadragon)
-    if ((id == 10 || id == 14 || id == 15 || id == 16 || id == 21) && lit != nullptr && lit->enabled && camoAmt < 0.02f) {
+    // v37.0/v43.5 Complete Special 3D Cast (#10 Seahorse, #14 Jellyfish, #15 Axolotl, #16 Octopus w/ native 3D camo, #21 Ice Seadragon)
+    if (id == 10 || id == 14 || id == 15 || id == 16 || id == 21) {
         const float giggleAmpS = clampf(giggleRem, 0.0f, 1.0f);
         const float giggleWaveS = giggleAmpS > 0.01f ? fastSin(phase * 15.5f) * giggleAmpS : 0.0f;
         const float rawPitchS = (smoothPitch < 50.0f) ? smoothPitch : clampf(vy * 0.0060f, -0.18f, 0.18f);
@@ -2349,212 +2416,11 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
         }
         const int jxS = giggleAmpS > 0.01f ? int(giggleWaveS * 2.0f) : 0;
         const int jyS = giggleAmpS > 0.01f ? int(fabsf(giggleWaveS) * -1.4f) : 0;
-        if (fish3d::drawSpecial3D(p, id, x + jxS, y + jyS, size, resolvedYaw, pitchS, rollS,
-                                  phase, breathePhase, hop, reaction,
-                                  resolvedEyeS, gazeX, gazeY, rosyBlush,
-                                  eatOpen, chewRem, glassPeek,
-                                  rMap, gMap, bMap, lit, outHatX, outHatY, outHatBehind, isBaby, napPose)) {
-            return;
-        }
-    }
-    drawFishSprite2D(p, id, x, y, direction, size, phase, blink, puffAmt,
-                     reaction, scared, vy, hop, rMap, gMap, bMap,
-                     cachedPixels, cachedW, cachedH, facing, eyeExpr,
-                     smoothPitch, rollAngle, giggleRem, camoAmt, rosyBlush,
-                     lit, outHatX, outHatY);
-}
-
-// v37.0 Lean 2D Sprite Fallback: serves Fish Guide grid thumbnails (lit == nullptr) and camouflaging fish (camoAmt >= 0.02f).
-// Safe when activeFishSramBuf == nullptr / cachedPixels == nullptr; supports tint, rotation, camo fade, soft lighting & basic eyes.
-__attribute__((noinline))
-static void drawFishSprite2D(uint16_t *p, unsigned id, int x, int y, int direction,
-                             float size, float phase, bool blink, float puffAmt,
-                             float reaction, float scared, float vy, float hop,
-                             const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
-                             const uint32_t *cachedPixels, int cachedW, int cachedH,
-                             float facing, EyeExpr eyeExpr, float smoothPitch,
-                             float rollAngle, float giggleRem, float camoAmt,
-                             bool rosyBlush, const FishLighting *lit,
-                             int *outHatX, int *outHatY) {
-    const auto &sprite = fish_sprites::sprites[id];
-    float turnScaleX = 1.0f;
-    if (fabsf(facing) > 0.001f) {
-        direction = facing >= 0.0f ? 1 : -1;
-        const float af = fastSin(clampf(fabsf(facing), 0.0f, 1.0f) * 1.5707963f);
-        const float thickR = fish3d::thickRatio(id, puffAmt);
-        turnScaleX = (id == 14) ? (0.94f + 0.06f * af)
-                                : sqrtf(af * af + thickR * thickR * (1.0f - af * af));
-    }
-    const float hopStretch = hop > 0.01f ? fastSin(hop * 3.14159f) * 0.07f : 0.0f;
-    const float growthY = (1.0f + 0.94f * puffAmt) * (1.0f + hopStretch);
-    const float growthX = (1.0f + 0.94f * puffAmt) * (1.0f - hopStretch * 0.45f) * turnScaleX;
-    const int height = std::max(1, int(float(sprite.displayHeight) * size * growthY + 0.5f));
-    const int width  = std::max(1, int(float(sprite.width) * float(sprite.displayHeight) * size * growthX / float(sprite.height) + 0.5f));
-    const float giggleAmp = clampf(giggleRem, 0.0f, 1.0f);
-    const float giggleWave = giggleAmp > 0.01f ? fastSin(phase * 15.5f) * giggleAmp : 0.0f;
-    const float rawPitch = (smoothPitch < 50.0f) ? smoothPitch : clampf(vy * 0.0065f, -0.18f, 0.18f);
-    const float effRoll = rollAngle + giggleWave * 0.14f +
-                          ((id != 10 && id != 14 && id != 16) ? (rawPitch * (direction >= 0 ? 1.0f : -1.0f)) : 0.0f);
-    const int swimBob = int(fastSin(phase * 1.25f) * (size >= 0.65f ? 1.4f : 0.6f));
-    const int drawX = x + (giggleAmp > 0.01f ? int(giggleWave * 2.0f) : 0);
-    const int drawY = y - int(hopStretch * 24.0f) + swimBob;
-    const int left = drawX - width / 2;
-    const int top  = drawY - height / 2;
-
-    const bool litOn = (lit != nullptr && lit->enabled);
-    const int yClipMin = litOn ? 26 : 0;
-    const bool useCache = (cachedPixels != nullptr && cachedW > 0 && cachedH > 0 && size <= 1.15f && puffAmt < 0.05f);
-    const uint32_t *const srcPix = useCache ? cachedPixels : sprite.pixels;
-    const int srcW = useCache ? cachedW : int(sprite.width);
-    const int srcH = useCache ? cachedH : int(sprite.height);
-    if (!srcPix || srcW <= 0 || srcH <= 0) return;
-
-    const float camoClamped = clampf(camoAmt, 0.0f, 1.0f);
-    const bool hasCamo = (camoClamped >= 0.02f);
-    const unsigned op16 = hasCamo ? static_cast<unsigned>(clampf(16.0f - camoClamped * 7.5f, 7.0f, 16.0f)) : 16u;
-    const unsigned camoA16 = hasCamo ? static_cast<unsigned>(camoClamped * 6.5f) : 0u;
-    const uint16_t camoTint = rgb(252, 206, 224);
-    const uint16_t rimCol = litOn ? (lit->nightAmt > 0.45f ? rgb(184, 236, 255) : lit->rimCol) : 0u;
-    const uint16_t shadeCol = litOn ? lit->shadeCol : 0u;
-
-    const bool rotated = (fabsf(effRoll) > 0.025f);
-    const float cosRoll = rotated ? fastCos(effRoll) : 1.0f;
-    const float sinRoll = rotated ? fastSin(effRoll) : 0.0f;
-
-    if (rotated) {
-        const float halfW = float(width) * 0.5f;
-        const float halfH = float(height) * 0.5f;
-        const int boundX = std::min(88, int(halfW * fabsf(cosRoll) + halfH * fabsf(sinRoll) + 4.0f));
-        const int boundY = std::min(88, int(halfW * fabsf(sinRoll) + halfH * fabsf(cosRoll) + 4.0f));
-        const float invWF = 1.0f / std::max(1.0f, float(width));
-        const float invHF = 1.0f / std::max(1.0f, float(height));
-        const float uSign = (direction >= 0) ? 1.0f : -1.0f;
-        const int32_t dSxDxQ16 = int32_t(uSign * cosRoll * invWF * float(srcW) * 65536.0f);
-        const int32_t dSyDxQ16 = int32_t(-sinRoll * invHF * float(srcH) * 65536.0f);
-        const int32_t dSxDyQ16 = int32_t(uSign * sinRoll * invWF * float(srcW) * 65536.0f);
-        const int32_t dSyDyQ16 = int32_t(cosRoll * invHF * float(srcH) * 65536.0f);
-        const int dx0 = std::max(-boundX, -drawX);
-        const int dx1 = std::min(boundX, W - 1 - drawX);
-        if (dx0 <= dx1) {
-            const float fDy0 = float(-boundY);
-            int32_t sxRowQ16 = int32_t((0.5f + uSign * (float(dx0) * cosRoll + fDy0 * sinRoll) * invWF) * float(srcW) * 65536.0f);
-            int32_t syRowQ16 = int32_t((0.5f + (-float(dx0) * sinRoll + fDy0 * cosRoll) * invHF) * float(srcH) * 65536.0f);
-            for (int dy = -boundY; dy <= boundY; ++dy, sxRowQ16 += dSxDyQ16, syRowQ16 += dSyDyQ16) {
-                const int screenY = drawY + dy;
-                if (screenY < yClipMin || screenY >= H) continue;
-                uint16_t *dstRow = p + screenY * W + drawX;
-                int32_t sxQ = sxRowQ16;
-                int32_t syQ = syRowQ16;
-                for (int dx = dx0; dx <= dx1; ++dx, sxQ += dSxDxQ16, syQ += dSyDxQ16) {
-                    const int sx = sxQ >> 16;
-                    const int sy = syQ >> 16;
-                    if (unsigned(sx) >= unsigned(srcW) || unsigned(sy) >= unsigned(srcH)) continue;
-                    const uint32_t packed = srcPix[sy * srcW + sx];
-                    if (packed < 0x10000u) continue;
-                    if (hasCamo) {
-                        blendSrcPixelMod(dstRow[dx], packed, rMap, gMap, bMap, op16, camoTint, camoA16);
-                    } else if (litOn && sy < (srcH >> 2)) {
-                        blendSrcPixelMod(dstRow[dx], packed, rMap, gMap, bMap, 16u, rimCol, 3u);
-                    } else if (litOn && sy > (srcH * 3 >> 2)) {
-                        blendSrcPixelMod(dstRow[dx], packed, rMap, gMap, bMap, 16u, shadeCol, 3u);
-                    } else {
-                        blendSrcPixel(dstRow[dx], packed, rMap, gMap, bMap);
-                    }
-                }
-            }
-        }
-    } else {
-        const int dx0 = std::max(0, -left);
-        const int dx1 = std::min(width - 1, W - 1 - left);
-        if (dx0 <= dx1) {
-            const int32_t stepXQ16 = int32_t((float(srcW) / float(width)) * 65536.0f);
-            const int32_t stepYQ16 = int32_t((float(srcH) / float(height)) * 65536.0f);
-            const int32_t sxStartQ16 = (direction >= 0)
-                ? (dx0 * stepXQ16 + (stepXQ16 >> 1))
-                : (((srcW << 16) - 1) - (dx0 * stepXQ16 + (stepXQ16 >> 1)));
-            const int32_t sxIncQ16 = (direction >= 0) ? stepXQ16 : -stepXQ16;
-            for (int dy = 0; dy < height; ++dy) {
-                const int screenY = top + dy;
-                if (screenY < yClipMin || screenY >= H) continue;
-                const int sy = (dy * stepYQ16 + (stepYQ16 >> 1)) >> 16;
-                if (unsigned(sy) >= unsigned(srcH)) continue;
-                const uint32_t *srcRow = srcPix + sy * srcW;
-                uint16_t *dstRow = p + screenY * W + left;
-                const bool topBand = litOn && !hasCamo && (sy < (srcH >> 2));
-                const bool botBand = litOn && !hasCamo && (sy > (srcH * 3 >> 2));
-                int32_t sxQ = sxStartQ16;
-                for (int dx = dx0; dx <= dx1; ++dx, sxQ += sxIncQ16) {
-                    const int sx = sxQ >> 16;
-                    if (unsigned(sx) >= unsigned(srcW)) continue;
-                    const uint32_t packed = srcRow[sx];
-                    if (packed < 0x10000u) continue;
-                    if (hasCamo) {
-                        blendSrcPixelMod(dstRow[dx], packed, rMap, gMap, bMap, op16, camoTint, camoA16);
-                    } else if (topBand) {
-                        blendSrcPixelMod(dstRow[dx], packed, rMap, gMap, bMap, 16u, rimCol, 3u);
-                    } else if (botBand) {
-                        blendSrcPixelMod(dstRow[dx], packed, rMap, gMap, bMap, 16u, shadeCol, 3u);
-                    } else {
-                        blendSrcPixel(dstRow[dx], packed, rMap, gMap, bMap);
-                    }
-                }
-            }
-        }
-    }
-
-    // Compact expressive eyes for semi-camouflaged or unlit non-thumbnail fish
-    if (species[id].eyeU > 0.0f && width >= 14 && fabsf(turnScaleX) > 0.50f && camoClamped < 0.45f) {
-        const auto &sp = species[id];
-        EyeExpr expr = eyeExpr;
-        if (expr == EyeExpr::Normal) {
-            if (scared > 0.0f || puffAmt > 0.18f) expr = EyeExpr::Surprised;
-            else if (reaction > 0.35f) expr = EyeExpr::Happy;
-            else if (blink) expr = EyeExpr::Blink;
-        }
-        if (expr != EyeExpr::Normal || rosyBlush) {
-            const uint16_t eyeInk = applyTint(rgb(39, 47, 78), rMap, gMap, bMap);
-            const uint16_t skinCol = applyTint(sp.faceCol, rMap, gMap, bMap);
-            const uint16_t whiteCol = applyTint(rgb(255, 254, 248), rMap, gMap, bMap);
-            const uint16_t blushCol = applyTint(rgb(255, 134, 158), rMap, gMap, bMap);
-            const float u = direction >= 0 ? sp.eyeU : (1.0f - sp.eyeU);
-            const float lx0 = (u - 0.5f) * float(width);
-            const float ly0 = (sp.eyeV - 0.5f) * float(height);
-            const int ex = drawX + int(rotated ? (lx0 * cosRoll - ly0 * sinRoll) : lx0);
-            const int ey = drawY + int(rotated ? (lx0 * sinRoll + ly0 * cosRoll) : ly0);
-            if (ex >= 3 && ex < W - 3 && ey >= yClipMin + 2 && ey < H - 3) {
-                if (rosyBlush) {
-                    blendEllipse(p, ex - direction * 2, ey + 3, 2, 1, blushCol, 9u);
-                }
-                if (expr == EyeExpr::Surprised) {
-                    blendEllipse(p, ex, ey, 2, 2, whiteCol, 15u);
-                    p[ey * W + ex] = eyeInk;
-                } else if (expr == EyeExpr::Starry) {
-                    blendEllipse(p, ex, ey, 2, 2, eyeInk, 13u);
-                    p[ey * W + ex] = whiteCol;
-                    p[ey * W + (ex - 1)] = p[ey * W + (ex + 1)] = applyTint(rgb(255, 236, 118), rMap, gMap, bMap);
-                } else if (expr != EyeExpr::Normal && id != 13) {
-                    blendEllipse(p, ex, ey, 2, 2, skinCol, 14u);
-                    for (int ox = -1; ox <= 1; ++ox) {
-                        const int cy = ey + (expr == EyeExpr::Happy ? (ox == 0 ? -1 : 0) : (ox == 0 ? 1 : 0));
-                        if (cy >= yClipMin && cy < H) blendPixel(p[cy * W + ex + ox], eyeInk, 15u);
-                    }
-                }
-            }
-        }
-    }
-
-    // Output forehead hat anchor tracking facing & rotation
-    if (outHatX && outHatY && id < TotalSpeciesCount) {
-        const auto &anc = speciesHatAnchors[id];
-        const float lxH = (anc.hatU - 0.5f) * float(width) * float(direction);
-        const float lyH = (anc.hatV - 0.5f) * float(height);
-        if (rotated) {
-            *outHatX = drawX + int(roundf(lxH * cosRoll - lyH * sinRoll));
-            *outHatY = std::max(9, drawY + int(roundf(lxH * sinRoll + lyH * cosRoll)) - 1);
-        } else {
-            *outHatX = drawX + int(roundf(lxH));
-            *outHatY = std::max(9, drawY + int(roundf(lyH)) - 1);
-        }
+        fish3d::drawSpecial3D(p, id, x + jxS, y + jyS, size, resolvedYaw, pitchS, rollS,
+                              phase, breathePhase, hop, reaction,
+                              resolvedEyeS, gazeX, gazeY, rosyBlush,
+                              eatOpen, chewRem, glassPeek,
+                              rMap, gMap, bMap, effLit, outHatX, outHatY, outHatBehind, isBaby, napPose, camoAmt);
     }
 }
 
@@ -2988,20 +2854,23 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
     const int d2 = mins >= 0 ? (mins % 60) / 10 : 10;
     const int d3 = mins >= 0 ? (mins % 60) % 10 : 10;
     const BigClockStyle sty = scene.bigClockStyle();
-    // Eye-friendly low-blue-light Warm Amber bedside clock digits at night; crisp cream in daytime!
-    const bool warmAmberNight = (night > 0.35f) || (sty == BigClockStyle::MinimalAmber);
+    // Eye-friendly low-blue-light Warm Amber bedside clock at night; crisp luminous honey/cream in daytime!
+    const bool isNight = (night > 0.35f);
+    const bool warmAmberNight = isNight || (sty == BigClockStyle::MinimalAmber);
     if (sty == BigClockStyle::MinimalAmber) {
-        // Ultra-serene bedside minimal night glaze: eliminates glare in pitch-black bedrooms!
-        const unsigned veilA = night > 0.35f ? 7u : 4u;
-        const uint32_t vPack = packRgb565(rgb(14, 18, 28)) * veilA + 0x01004008u;
+        // Serene bedside glaze at night; gentle warm tint in daytime so digits pop crisply!
+        const unsigned veilA = isNight ? 7u : 3u;
+        const uint32_t vPack = packRgb565(isNight ? rgb(14, 18, 28) : rgb(24, 40, 56)) * veilA + 0x01004008u;
         const unsigned vInv = 16u - veilA;
         for (int y = 0; y < H; ++y) blendSpanFast(p + y * W, 0, W - 1, vPack, vInv);
     }
-    const uint16_t fg = sty == BigClockStyle::MinimalAmber ? rgb(238, 174, 92)
-                      : warmAmberNight ? rgb(255, 206, 134) : rgb(255, 253, 242);
-    const uint16_t sh = warmAmberNight ? rgb(34, 20, 14) : rgb(42, 92, 114);
-    const unsigned fgA = sty == BigClockStyle::MinimalAmber ? 9u : (warmAmberNight ? 9u : 11u);
-    const unsigned shA = sty == BigClockStyle::MinimalAmber ? 4u : (warmAmberNight ? 5u : 4u);
+    const uint16_t fg = sty == BigClockStyle::MinimalAmber
+                      ? (isNight ? rgb(238, 174, 92) : rgb(255, 244, 204))
+                      : (isNight ? rgb(255, 206, 134) : rgb(255, 253, 242));
+    const uint16_t sh = isNight ? rgb(28, 18, 16)
+                      : (sty == BigClockStyle::MinimalAmber ? rgb(34, 48, 64) : rgb(34, 80, 104));
+    const unsigned fgA = sty == BigClockStyle::MinimalAmber ? (isNight ? 10u : 12u) : (isNight ? 10u : 13u);
+    const unsigned shA = sty == BigClockStyle::MinimalAmber ? (isNight ? 5u : 6u) : (isNight ? 5u : 6u);
     const int baseY = sty == BigClockStyle::FlipClock ? 49 : 48;
     // v18.0 Subtle anti-burn-in micro-drift (±2px per minute) for 24/7 desk/bedside clocks!
     const int driftX = mins >= 0 ? ((mins % 5) - 2) : 0;
@@ -3060,13 +2929,13 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
     }
 
     if (sty == BigClockStyle::AnalogDial) {
-        // v12.0/v17.0 Translucent Submerged Scandinavian Analog Dial (crisp contrast rim over bright themes!)
+        // v12.0/v43.5 Translucent Submerged Scandinavian Analog Dial (deeper cool-teal frosted face so 12 pearl ticks pop over bright themes!)
         const int cx = W / 2 + driftX, cy = 104 + driftY, rad = 50;
-        const uint16_t dialTint = warmAmberNight ? rgb(24, 34, 58) : rgb(214, 244, 248);
-        const uint16_t rimCol = warmAmberNight ? rgb(255, 212, 142) : rgb(255, 254, 244);
+        const uint16_t dialTint = isNight ? rgb(20, 30, 52) : rgb(32, 76, 102);
+        const uint16_t rimCol = isNight ? rgb(255, 212, 142) : rgb(255, 254, 244);
         const uint16_t secCol = rgb(252, 132, 116);
-        blendEllipse(p, cx, cy, rad + 2, rad + 2, sh, warmAmberNight ? 5u : 4u);
-        blendEllipse(p, cx, cy, rad, rad, dialTint, warmAmberNight ? 5u : 4u);
+        blendEllipse(p, cx, cy, rad + 2, rad + 2, sh, isNight ? 6u : 5u);
+        blendEllipse(p, cx, cy, rad, rad, dialTint, isNight ? 6u : 6u);
         // Continuous silky-smooth luminous circular glass ring with subtle dark contrast halo
         for (int a = 0; a < 180; ++a) {
             const float ang = float(a) * (6.2831853f / 180.0f);
@@ -3116,13 +2985,13 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         ellipse(p, cx, cy, 2, 2, secCol);
         ellipse(p, cx, cy, 1, 1, rimCol);
     } else if (sty == BigClockStyle::FlipClock) {
-        // Retro Storybook Split-Flap Desk Flip-Clock Cards ([H0 H1] : [M0 M1]) with 0.38s real split-flap fold!
-        const uint16_t ink = night > 0.35f ? rgb(24, 34, 58) : rgb(39, 47, 78);
-        const uint16_t cardBg = night > 0.35f ? rgb(40, 56, 86) : rgb(255, 249, 232);
-        const uint16_t cardTop = night > 0.35f ? rgb(50, 68, 102) : rgb(255, 253, 242);
-        const uint16_t flapShade = night > 0.35f ? rgb(28, 40, 64) : rgb(232, 222, 198);
-        const uint16_t digitCol = night > 0.35f ? rgb(255, 206, 134) : rgb(39, 47, 78);
-        const uint16_t digitSh = night > 0.35f ? rgb(18, 24, 42) : rgb(216, 208, 188);
+        // Retro Storybook Split-Flap Desk Flip-Clock Cards ([H0 H1] : [M0 M1]) with soft warm-cream storybook frames!
+        const uint16_t ink = isNight ? rgb(32, 46, 74) : rgb(78, 86, 112);
+        const uint16_t cardBg = isNight ? rgb(40, 56, 86) : rgb(255, 249, 232);
+        const uint16_t cardTop = isNight ? rgb(52, 70, 104) : rgb(255, 253, 244);
+        const uint16_t flapShade = isNight ? rgb(28, 40, 64) : rgb(236, 226, 204);
+        const uint16_t digitCol = isNight ? rgb(255, 206, 134) : rgb(52, 62, 92);
+        const uint16_t digitSh = isNight ? rgb(18, 24, 42) : rgb(222, 212, 192);
         const float flipP = scene.clockFlipProgress();
         const int fromM = scene.clockFlipFromMinutes();
         const int o0 = fromM >= 0 ? (fromM / 60) / 10 : d0;
@@ -3131,15 +3000,15 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
         const int o3 = fromM >= 0 ? (fromM % 60) % 10 : d3;
         const int flipY = baseY + driftY;
         const auto drawFlipTile = [&](int tx, int digL, int digR, bool rolling) {
-            const uint32_t shPack = packRgb565(ink) * 4u + 0x01004008u;
+            const uint32_t shPack = packRgb565(ink) * 3u + 0x01004008u;
             for (int yy = flipY - 3; yy < flipY + 51; ++yy) {
-                blendSpanFast(p + yy * W, tx + 3, tx + 67, shPack, 12u);
+                blendSpanFast(p + yy * W, tx + 3, tx + 67, shPack, 13u);
             }
             roundedCard(p, tx, flipY - 6, 66, 54, 9, ink);
-            roundedCard(p, tx + 2, flipY - 4, 62, 50, 7, cardBg);
+            roundedCard(p, tx + 1, flipY - 5, 64, 52, 8, cardBg);
             const uint32_t topPack = packRgb565(cardTop) * 8u + 0x01004008u;
             for (int yy = flipY - 3; yy < flipY + 20; ++yy) {
-                blendSpanFast(p + yy * W, tx + 3, tx + 62, topPack, 8u);
+                blendSpanFast(p + yy * W, tx + 2, tx + 63, topPack, 8u);
             }
             drawBigRoundedDigit(p, tx + 7, flipY, digL, digitCol, digitSh, 15u, 4u);
             drawBigRoundedDigit(p, tx + 36, flipY, digR, digitCol, digitSh, 15u, 4u);
@@ -3161,10 +3030,10 @@ static void drawBigDeskClock(uint16_t *p, const Scene &scene, float night) {
                     span(p, midY + fh, tx + 3, tx + 63, ink);
                 }
             }
-            const uint32_t hPack = packRgb565(ink) * 9u + 0x01004008u;
-            blendSpanFast(p + midY * W, tx + 2, tx + 63, hPack, 7u);
-            rect(p, tx + 1, midY - 2, 3, 5, ink);
-            rect(p, tx + 62, midY - 2, 3, 5, ink);
+            const uint32_t hPack = packRgb565(ink) * 6u + 0x01004008u;
+            blendSpanFast(p + midY * W, tx + 2, tx + 63, hPack, 10u);
+            rect(p, tx + 1, midY - 2, 2, 5, ink);
+            rect(p, tx + 63, midY - 2, 2, 5, ink);
         };
         drawFlipTile(85 + driftX, d0, d1, flipP >= 0.0f && (d0 != o0 || d1 != o1));
         drawFlipTile(169 + driftX, d2, d3, flipP >= 0.0f && (d2 != o2 || d3 != o3));
@@ -4197,7 +4066,20 @@ static void drawHermitCrab(uint16_t *p, int cx, int cy, int dir, uint8_t shellSt
                             src = uint16_t(m | (m >> 16));
                         }
                     }
-                    if (alpha >= 5u && alpha <= 11u) blendPixel(src, crayonInk, 7u);
+                    if (alpha >= 5u && alpha <= 11u) blendPixel(src, crayonInk, 6u);
+                    if (inShell) {
+                        // v43.6 3D Pearl-Spiral Volumetric Dome Relief on Hermit Crab shell (matches 3D Sand Crab!)
+                        const float sdx = (su - 0.34f) * (1.0f / 0.32f);
+                        const float sdy = (sv - 0.36f) * (1.0f / 0.34f);
+                        const float sr2 = sdx * sdx + sdy * sdy;
+                        if (sr2 < 0.42f) {
+                            const unsigned spA = static_cast<unsigned>(clampf((0.42f - sr2) * 16.0f, 1.0f, 7.0f));
+                            blendPixel(src, applyTint(rgb(255, 250, 232), rMap, gMap, bMap), spA);
+                        } else if (sv > 0.56f) {
+                            const unsigned shA = static_cast<unsigned>(clampf((sv - 0.56f) * 18.0f, 1.0f, 5.0f));
+                            blendPixel(src, applyTint(rgb(96, 62, 64), rMap, gMap, bMap), shA);
+                        }
+                    }
                     if (lit3D) {
                         const int lxIdx = flipX ? (w - 1 - sx) : sx;
                         const int nx = (((lxIdx * 14) / wDen) - 7);
@@ -4304,8 +4186,8 @@ static void drawGardenEel3D(uint16_t *p, int bx, int by, int visibleH, uint8_t s
     const float swayTip = lookAmt * 3.8f + tiltX * 4.2f;
     const float Lx = clampf(lightDirX, -0.68f, 0.68f);
     const float Ly = -0.72f, Lz = 0.56f;
-    const uint16_t inkBot = applyTint(rgb(42, 50, 80), rMap, gMap, bMap);
-    const uint16_t inkTop = applyTint(mixRgb565(rgb(72, 92, 122), rgb(92, 132, 176), eelNB16), rMap, gMap, bMap);
+    const uint16_t inkBot = applyTint(mixRgb565(rgb(82, 68, 62), rgb(44, 58, 86), eelNB16), rMap, gMap, bMap);
+    const uint16_t inkTop = applyTint(mixRgb565(rgb(104, 92, 92), rgb(92, 132, 176), eelNB16), rMap, gMap, bMap);
     const uint16_t rimCol = mixRgb565(rgb(252, 255, 240), rgb(192, 236, 255), eelNB16);
     const uint16_t shCol  = mixRgb565(rgb(68, 92, 122), rgb(28, 46, 82), eelNB16);
     const uint16_t creamCol  = applyTint(rgb(252, 246, 228), rMap, gMap, bMap);
@@ -4340,7 +4222,7 @@ static void drawGardenEel3D(uint16_t *p, int bx, int by, int visibleH, uint8_t s
         const int py = by - step;
         if (py < 26 || py >= H || py > by) continue;
         const float u = float(step) * invHF; // 0 at burrow, 1 at head
-        const float cxF = float(bx) + swayTip * (u * u) + fastSin(phase + u * 2.7f) * (1.35f * u);
+        const float cxF = float(bx) + swayTip * (u * u) + fastSin(phase + u * 3.1f) * (1.85f * u);
         const float halfW = 3.15f + (1.0f - u) * 0.40f;
         const int x0 = std::max(0, int(cxF - halfW - 1.0f + 256.0f) - 256);
         const int x1 = std::min(W - 1, int(cxF + halfW + 1.999f + 256.0f) - 256);
@@ -4358,8 +4240,8 @@ static void drawGardenEel3D(uint16_t *p, int bx, int by, int visibleH, uint8_t s
         for (int px = x0; px <= x1; ++px, nx += invHW) {
             const float ax = fabsf(nx);
             if (ax > 1.08f) continue;
-            if (ax > 0.76f) {
-                blendPixel(row[px], inkBotFog, (ax > 0.96f) ? 8u : 14u);
+            if (ax > 0.78f) {
+                blendPixel(row[px], inkBotFog, (ax > 0.94f) ? 6u : 9u);
                 continue;
             }
             const float nz = fastSqrt01(std::max(0.05f, 1.0f - nx * nx));
@@ -4383,7 +4265,7 @@ static void drawGardenEel3D(uint16_t *p, int bx, int by, int visibleH, uint8_t s
             row[px] = uint16_t(s | (s >> 16));
         }
     }
-    tipX = float(bx) + swayTip + fastSin(phase + 2.7f) * 1.35f;
+    tipX = float(bx) + swayTip + fastSin(phase + 3.1f) * 1.85f;
     tipY = float(by) - hF + 2.0f;
 
     // Pass 2: Plump 3D Shaded Spherical Eel Head + Continuous Smooth-Yawing Eyes + Blink + 'o' Plankton Nibble!
@@ -4474,8 +4356,13 @@ static void drawSnailLivingAccents(uint16_t *p, int sx, int sy, uint8_t surface,
     const float sway = fastSin(wavePhase * 1.15f + time * 2.1f) * 1.6f;
     const bool blink = fmodf(time + 1.1f, 4.9f) < 0.15f;
     if (surface == 1u) {
-        // Floor snail: two delicate swaying antennae tips above head + cute blink!
+        // Floor snail: soft pearl shell specular bead + two delicate swaying antennae tips + cute blink!
         const int d = (dir < 0) ? -1 : 1;
+        const int spx = sx - d * 2, spy = sy - 7;
+        if (spx >= 2 && spx < W - 2 && spy >= 28 && spy < H - 2) {
+            blendEllipse(p, spx, spy, 2, 1, applyTint(rgb(255, 252, 230), rMap, gMap, bMap), 8u);
+            blendPixel(p[(spy - 1) * W + spx], applyTint(rgb(255, 255, 246), rMap, gMap, bMap), 10u);
+        }
         const int hx = sx + d * 8, hy = sy - 10;
         for (int a = 0; a < 2; ++a) {
             const int ax = hx + d * (a == 0 ? 1 : 3) + int(sway * (a == 0 ? 0.8f : 1.1f));
@@ -4495,9 +4382,23 @@ static void drawSnailLivingAccents(uint16_t *p, int sx, int sy, uint8_t surface,
             }
         }
     } else if (surface == 0u || surface == 2u) {
-        // Side-wall snail: delicate swaying antennae reaching along the climb direction!
+        // Side-wall snail: pearl shell glint + delicate translucent aqua-pearl mucin shimmer trail + swaying antennae!
         const int climbDir = (surface == 0u) ? (dir < 0 ? -1 : 1) : (dir > 0 ? -1 : 1);
         const int outDir = (surface == 0u) ? 1 : -1;
+        const uint16_t trailCol = applyTint(rgb(212, 250, 255), rMap, gMap, bMap);
+        for (int t = 1; t <= 4; ++t) {
+            const int tx = sx + outDir * ((t & 1) ? 1 : 2);
+            const int ty = sy - climbDir * (8 + t * 5);
+            if (tx >= 1 && tx < W - 1 && ty >= 28 && ty < H - 18) {
+                const unsigned ta = static_cast<unsigned>(std::max(2, 9 - t * 2));
+                blendPixel(p[ty * W + tx], trailCol, ta);
+                if (ty + 1 < H - 18) blendPixel(p[(ty + 1) * W + tx], trailCol, ta / 2u);
+            }
+        }
+        const int spx = sx + outDir * 5, spy = sy - climbDir * 1;
+        if (spx >= 2 && spx < W - 2 && spy >= 28 && spy < H - 2) {
+            blendPixel(p[spy * W + spx], applyTint(rgb(255, 254, 238), rMap, gMap, bMap), 10u);
+        }
         const int hx = sx + outDir * 6;
         const int hy = sy + climbDir * 10;
         for (int a = 0; a < 2; ++a) {
@@ -4767,8 +4668,19 @@ static void drawStaticSeabedAndAtmosphereBg(uint16_t *dst, float night, TankThem
 }
 
 __attribute__((noinline))
-static void drawStaticGlassAccentsBg(uint16_t *dst, TankTheme tankTheme, float daylight,
+static void drawStaticGlassAccentsBg(uint16_t *dst, TankTheme tankTheme, float night, float daylight,
                                      bool quiet, WeatherKind liveWeather, float warm, bool dawnTint) {
+    if (tankTheme == TankTheme::Amber) {
+        // Pre-bake static flat Amber Café sunset warm upper gradient into bgCache (saves 23,040 per-pixel blends/frame!)
+        const uint32_t ambPack = packRgb565(rgb(255, 198, 128));
+        const float baseA = night > 0.45f ? 2.15f : 3.05f;
+        for (int y = 24; y < 96; ++y) {
+            const float t = clampf(float(y - 24) / 72.0f, 0.0f, 1.0f);
+            const float fA = baseA * (1.0f - t) * (1.0f - t * 0.55f);
+            if (fA < 0.22f) break;
+            blendSpanDither2D(dst + y * W, 0, W - 1, y, ambPack, fA);
+        }
+    }
     if (tankTheme == TankTheme::Sunlit && daylight > 0.35f && !quiet && liveWeather == WeatherKind::Cloudy) {
         const uint32_t ovPack = packRgb565(rgb(206, 224, 234));
         const uint32_t ov2 = ovPack * 2u + 0x01004008u;
@@ -4804,7 +4716,7 @@ static void inflateAndBakeBackground(uint16_t *dst, bool tintActive,
     }
     if (bakeFlatReef) {
         drawFarReefDunesBg(dst, 0, 0, farReefCol, farReefRim);
-        drawStaticGlassAccentsBg(dst, tankTheme, daylight, quiet, liveWeather, warm, dawnTint);
+        drawStaticGlassAccentsBg(dst, tankTheme, night, daylight, quiet, liveWeather, warm, dawnTint);
         drawSideGlassVignetteBg(dst, night, tankTheme, 26, 26);
     }
     drawStaticSeabedAndAtmosphereBg(dst, night, tankTheme);
@@ -4986,7 +4898,7 @@ static void bakePreLitPropSlot(PreLitPropCache *cache, int slotIdx, const prop_s
 
 void Scene::setDrawProfile(DrawProfile *prof) { gDrawProf = prof; }
 
-void Scene::draw(uint16_t *p, bool includeHearts) const {
+void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
     if (!p) return;
     // v18.0/v19.0 Ultra-Calm Bedside Breathing Micro-Nightlight Mode (hoisted noinline to keep Scene::draw stack lean!)
     if (pureViewMode == PureViewMode::Nightlight) {
@@ -5039,11 +4951,32 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                                 : tone == 2 ? rgb(255, 196, 218) : rgb(255, 214, 148);
         const uint16_t coreCol  = tone == 1 ? rgb(222, 248, 255)
                                 : tone == 2 ? rgb(255, 232, 242) : rgb(255, 242, 212);
-        // Subtle floating translucent glowing pearl core in center of the breathing aura (tap to switch color tone!)
+        // Silky Bayer-dithered radial watercolor pearl core in center of the breathing aura (tap to switch color tone!)
         const int pcx = int(gx + 0.5f), pcy = int(gy + 0.5f);
-        blendEllipse(p, pcx, pcy, 16, 16, innerCol, boosted ? 5u : 2u);
-        blendEllipse(p, pcx, pcy, 9, 9, coreCol, boosted ? 6u : 3u);
-        blendEllipse(p, pcx - 3, pcy - 3, 2, 2, rgb(255, 252, 244), boosted ? 9u : 5u);
+        const int pRad = boosted ? 21 : 19;
+        const float invPR2 = 1.0f / float(pRad * pRad);
+        static constexpr float kPearlBay[4] = {0.15f, 0.65f, 0.85f, 0.35f};
+        for (int dy = -pRad; dy <= pRad; ++dy) {
+            const int py = pcy + dy;
+            if (py < 0 || py >= H) continue;
+            const float dy2 = float(dy * dy);
+            const int bRow = (py & 1) << 1;
+            for (int dx = -pRad; dx <= pRad; ++dx) {
+                const int px = pcx + dx;
+                if (px < 0 || px >= W) continue;
+                const float r2 = (float(dx * dx) + dy2) * invPR2;
+                if (r2 >= 1.0f) continue;
+                const float u = 1.0f - r2;
+                const float fall = u * u * (0.45f + 0.55f * u);
+                const float aF = fall * (boosted ? 10.5f : 6.2f) + kPearlBay[bRow | (px & 1)] - 0.5f;
+                const unsigned a16 = static_cast<unsigned>(clampf(aF, 0.0f, 12.0f));
+                if (a16 > 0u) {
+                    const uint16_t pc = (r2 < 0.24f) ? coreCol : innerCol;
+                    blendPixel(p[py * W + px], pc, a16);
+                }
+            }
+        }
+        blendEllipse(p, pcx - 3, pcy - 3, 2, 2, rgb(255, 253, 246), boosted ? 10u : 6u);
         // 2 dreamy ultra-slow glowing moon-jellyfish gliding peacefully across the nightlight
         for (int j = 0; j < 2; ++j) {
             const float cyc = fmodf(ambientTime * (0.018f + j * 0.007f) + j * 0.52f, 1.0f);
@@ -5131,7 +5064,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     const uint8_t wxKey = static_cast<uint8_t>(liveWeather);
     uint8_t redMap[32], greenMap[64], blueMap[32];
     uint8_t fishRedMap[32], fishGreenMap[64], fishBlueMap[32];
-    const bool flatReefBake = (bgCache != nullptr && farPx == 0 && farPy == 0);
+    const bool flatReefBake = (bgCache != nullptr && farPx == 0 && farPy == 0 &&
+                               fabsf(slosh) < 0.8f && surfaceOpenAmount() < 0.04f);
     if (tintActive) {
         // v22.1 4-Phase Sea-Window Color Temperature:
         // Morning Dawn (06:00-08:30) -> fresh airy champagne-gold mist; Evening Sunset (16:30-19:00) -> warm peach-coral glow!
@@ -5203,6 +5137,54 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     const float lightDirX3D = sunDirX3D + (moonDirX3D - sunDirX3D) * nightBlend;
     // S1 Stack Safety: hoist pre-fish theme atmosphere, parallax far reef & volumetric god rays out of Scene::draw's stack frame!
     [&]() __attribute__((noinline)) {
+    // LAYER 0 (3D Diorama Far Depth, z = -0.30): When not pre-baked into bgCache, draw far reef, static accents & side glass vignette first so cached & uncached paths match pixel-for-pixel!
+    if (!flatReefBake) {
+        drawFarReefDunesBg(p, farPx, farPy, farReefCol, farReefRim);
+        if (tankTheme == TankTheme::Amber) {
+            const bool amberFlat = fabsf(slosh) < 0.8f && surfaceOpenAmount() < 0.04f;
+            const uint32_t ambPack = packRgb565(rgb(255, 198, 128));
+            const float baseA = night > 0.45f ? 2.15f : 3.05f;
+            for (int y = 24; y < 96; ++y) {
+                const float t = clampf(float(y - 24) / 72.0f, 0.0f, 1.0f);
+                const float fA = baseA * (1.0f - t) * (1.0f - t * 0.55f);
+                if (fA < 0.22f) break;
+                if (amberFlat) {
+                    blendSpanDither2D(p + y * W, 0, W - 1, y, ambPack, fA);
+                } else {
+                    for (int bx = 0; bx < W; bx += 16) {
+                        const int bx1 = std::min(W - 1, bx + 15);
+                        if (y >= int(waterSurfaceYAt(float(bx + 8))) + 1) {
+                            blendSpanDither2D(p + y * W, bx, bx1, y, ambPack, fA);
+                        }
+                    }
+                }
+            }
+        }
+        if (tankTheme == TankTheme::Sunlit && daylight > 0.35f && !quiet && liveWeather == WeatherKind::Cloudy) {
+            const uint32_t ovPack = packRgb565(rgb(206, 224, 234));
+            const uint32_t ov2 = ovPack * 2u + 0x01004008u;
+            const uint32_t ov1 = ovPack * 1u + 0x01004008u;
+            for (int y = 26; y < 74; y += 2) {
+                const bool upper = y < 50;
+                for (int bx = 0; bx < W; bx += 16) {
+                    if (y >= int(waterSurfaceYAt(float(bx + 8))) + 1) {
+                        blendSpanFast(p + y * W, bx, std::min(W - 1, bx + 15), upper ? ov2 : ov1, upper ? 14u : 15u);
+                    }
+                }
+            }
+        }
+        if (warm > 0.12f) {
+            const uint32_t horizonPack = packRgb565(isDawnPhase ? rgb(255, 244, 206) : rgb(255, 206, 174));
+            const unsigned ga = static_cast<unsigned>(clampf(warm * (isDawnPhase ? 3.0f : 3.5f), 1.0f, 4.0f));
+            for (int y = 0; y < 68; ++y) {
+                const unsigned ra = (y > 38) ? std::max(1u, ga * (68 - y) / 30) : ga;
+                blendSpanFast(p + y * W, 0, W - 1, horizonPack * ra + 0x01004008u, 16u - ra);
+            }
+        }
+        drawSideGlassVignetteBg(p, night, tankTheme,
+                                std::max(26, int(waterSurfaceYAt(6.0f) + 2.5f)),
+                                std::max(26, int(waterSurfaceYAt(float(W - 7)) + 2.5f)));
+    }
     // Theme ambient flourishes in upper/mid water (v29.8: stripe-free 2D checkerboard silk feathering + tilted waterline clipping!).
     if (tankTheme == TankTheme::Aurora) {
         // Silky multi-tier feathered emerald-cyan & lavender aurora curtains clipped strictly below tilted waterline!
@@ -5215,7 +5197,9 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const int yTop = std::max(24, std::min(126, int(waterSurfaceYAt(bx0) + 3.0f)));
             const int yBot = std::min(156, yTop + 106);
             const float spanInv = 1.0f / float(std::max(28, yBot - yTop));
-            for (int y = yTop; y < yBot; ++y) {
+            const int surfGuard = int(waterSurfaceYAt(bx0)) + 2;
+            const bool flatSurf = (fabsf(slosh) < 0.8f && surfaceOpenAmount() < 0.04f);
+            for (int y = yTop; y < yBot; y += 2) {
                 const float frac = float(y - yTop) * spanInv;
                 const float envTop = frac < 0.24f ? (frac / 0.24f) : 1.0f;
                 const float envBot = frac > 0.36f ? (1.0f - (frac - 0.36f) / 0.64f) : 1.0f;
@@ -5223,21 +5207,30 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 const float fA = peakA * env;
                 if (fA < 0.22f) continue;
                 const int cx = int(bx0 + fastSin(float(y) * 0.036f + ambientTime * 0.68f + float(b) * 1.3f) * 13.5f + slosh * 0.26f * frac);
-                if (y < int(waterSurfaceYAt(float(cx))) + 2) continue;
+                if (y < (flatSurf ? surfGuard : (int(waterSurfaceYAt(float(cx))) + 2))) continue;
                 const int hw = std::max(4, int((21.0f - frac * 8.5f) * (0.86f + 0.14f * fastSin(float(y) * 0.055f + ambientTime * 0.9f + float(b)))));
                 const uint32_t aPack = frac < 0.36f ? topPack : (frac < 0.68f ? midPack : botPack);
                 const int x0 = std::max(0, cx - hw), x1 = std::min(W - 1, cx + hw);
                 if (x0 >= x1) continue;
                 const int mid0 = std::max(x0, cx - (hw * 2) / 3), mid1 = std::min(x1, cx + (hw * 2) / 3);
                 const int core0 = std::max(mid0, cx - hw / 3), core1 = std::min(mid1, cx + hw / 3);
-                uint16_t *row = p + y * W;
+                uint16_t *row0 = p + y * W;
                 const float fEdge = fA * 0.30f;
                 const float fMid  = fA * 0.62f;
-                if (x0 < mid0) blendSpanDither2D(row, x0, mid0 - 1, y, aPack, fEdge);
-                if (mid1 < x1) blendSpanDither2D(row, mid1 + 1, x1, y, aPack, fEdge);
-                if (mid0 < core0) blendSpanDither2D(row, mid0, core0 - 1, y, aPack, fMid);
-                if (core1 < mid1) blendSpanDither2D(row, core1 + 1, mid1, y, aPack, fMid);
-                if (core0 <= core1) blendSpanDither2D(row, core0, core1, y, aPack, fA);
+                if (y + 1 < yBot) {
+                    uint16_t *row1 = row0 + W;
+                    if (x0 < mid0) blendSpanDither2DPair(row0, row1, x0, mid0 - 1, y, aPack, fEdge);
+                    if (mid1 < x1) blendSpanDither2DPair(row0, row1, mid1 + 1, x1, y, aPack, fEdge);
+                    if (mid0 < core0) blendSpanDither2DPair(row0, row1, mid0, core0 - 1, y, aPack, fMid);
+                    if (core1 < mid1) blendSpanDither2DPair(row0, row1, core1 + 1, mid1, y, aPack, fMid);
+                    if (core0 <= core1) blendSpanDither2DPair(row0, row1, core0, core1, y, aPack, fA);
+                } else {
+                    if (x0 < mid0) blendSpanDither2D(row0, x0, mid0 - 1, y, aPack, fEdge);
+                    if (mid1 < x1) blendSpanDither2D(row0, mid1 + 1, x1, y, aPack, fEdge);
+                    if (mid0 < core0) blendSpanDither2D(row0, mid0, core0 - 1, y, aPack, fMid);
+                    if (core1 < mid1) blendSpanDither2D(row0, core1 + 1, mid1, y, aPack, fMid);
+                    if (core0 <= core1) blendSpanDither2D(row0, core0, core1, y, aPack, fA);
+                }
             }
         }
         // Twinkling icy starlight diamond dust drifting gently across Aurora deep sea (tilted-waterline clipped!).
@@ -5281,25 +5274,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
         }
     } else if (tankTheme == TankTheme::Amber) {
-        // Warm Lo-Fi Sunset Café Reef: seamless 2D-dithered honey-peach upper glow + lazy golden floating bokeh motes!
-        const uint32_t ambPack = packRgb565(rgb(255, 198, 128));
-        const float baseA = night > 0.45f ? 2.15f : 3.05f;
-        const bool amberFlat = fabsf(slosh) < 0.8f && surfaceOpenAmount() < 0.04f;
-        for (int y = 24; y < 96; ++y) {
-            const float t = clampf(float(y - 24) / 72.0f, 0.0f, 1.0f);
-            const float fA = baseA * (1.0f - t) * (1.0f - t * 0.55f);
-            if (fA < 0.22f) break;
-            if (amberFlat) {
-                blendSpanDither2D(p + y * W, 0, W - 1, y, ambPack, fA);
-            } else {
-                for (int bx = 0; bx < W; bx += 16) {
-                    const int bx1 = std::min(W - 1, bx + 15);
-                    if (y >= int(waterSurfaceYAt(float(bx + 8))) + 1) {
-                        blendSpanDither2D(p + y * W, bx, bx1, y, ambPack, fA);
-                    }
-                }
-            }
-        }
+        // Warm Lo-Fi Sunset Café Reef: upper warm gradient is pre-baked in bgCache (or drawn in LAYER 0 above when uncached/tilted).
         const uint16_t goldDust = rgb(255, 236, 168);
         const uint16_t peachDust = rgb(255, 198, 152);
         for (int m = 0; m < 10; ++m) {
@@ -5318,20 +5293,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const bool isCloudy = (liveWeather == WeatherKind::Cloudy);
         const bool isWindy = (liveWeather == WeatherKind::Windy);
         if (isCloudy) {
-            // Cozy overcast sky: pale veil is pre-baked into bgCache when flat; animate two gentle drifting cloud shadows!
-            if (!flatReefBake) {
-                const uint32_t ovPack = packRgb565(rgb(206, 224, 234));
-                const uint32_t ov2 = ovPack * 2u + 0x01004008u;
-                const uint32_t ov1 = ovPack * 1u + 0x01004008u;
-                for (int y = 26; y < 74; y += 2) {
-                    const bool upper = y < 50;
-                    for (int bx = 0; bx < W; bx += 16) {
-                        if (y >= int(waterSurfaceYAt(float(bx + 8))) + 1) {
-                            blendSpanFast(p + y * W, bx, std::min(W - 1, bx + 15), upper ? ov2 : ov1, upper ? 14u : 15u);
-                        }
-                    }
-                }
-            }
+            // Cozy overcast sky: pale veil is pre-baked into bgCache (or drawn in LAYER 0 above); animate two gentle drifting cloud shadows!
             const uint32_t shPack = packRgb565(rgb(76, 118, 146)) * 2u + 0x01004008u;
             for (int c = 0; c < 2; ++c) {
                 const float rawCx = ambientTime * (7.5f + c * 3.2f) + c * 170.0f;
@@ -5364,14 +5326,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             }
         }
     }
-    // LAYER 0 (3D Diorama Far Depth, z = -0.30): Hazy Distant Ocean Reef Silhouettes + 3D Glass Tank Interior Perspective Box!
+    // Distant swaying deep-ocean kelp silhouettes anchored on the far ridge (z = -0.30).
     {
-        if (!flatReefBake) {
-            drawFarReefDunesBg(p, farPx, farPy, farReefCol, farReefRim);
-            drawSideGlassVignetteBg(p, night, tankTheme,
-                                    std::max(26, int(waterSurfaceYAt(6.0f) + 2.5f)),
-                                    std::max(26, int(waterSurfaceYAt(float(W - 7)) + 2.5f)));
-        }
         const uint16_t farKelpCol = tankTheme == TankTheme::Sakura ? sceneColor(126, 134, 176)
                                   : tankTheme == TankTheme::Amber  ? sceneColor(148, 114, 92)
                                   : sceneColor(58, 134, 162);
@@ -5463,11 +5419,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         }
         return fallback;
     };
-    syncActiveFishSramCache();
-    const auto getFastFish = [&](uint8_t sp) -> const CachedSprite * {
-        if (sp < TotalSpeciesCount && fastFishCache[sp].pixels) return &fastFishCache[sp];
-        return (fishCacheReady && sp < TotalSpeciesCount) ? &fishCache[sp] : nullptr;
-    };
     const auto drawHotOrProp = [&](int idx, const prop_sprites::PropSprite &fallback,
                                    int cx, int bottomY, const uint8_t *rM, const uint8_t *gM, const uint8_t *bM,
                                    bool flipX = false, float swayTip = 0.0f,
@@ -5517,15 +5468,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     const uint8_t *fBlue = fishTintActive ? fishBlueMap : nullptr;
     // S1 Stack Safety: hoist seabed caustics, fish shadows, moon/ripples, background wonders & minnows out of Scene::draw!
     [&]() __attribute__((noinline)) {
-    // Soft horizon shimmer across the upper water during morning dawn or golden sunset (pre-baked into bgCache when flat!).
-    if (warm > 0.12f && !flatReefBake) {
-        const uint32_t horizonPack = packRgb565(isDawnPhase ? rgb(255, 244, 206) : rgb(255, 206, 174));
-        const unsigned ga = static_cast<unsigned>(clampf(warm * (isDawnPhase ? 3.0f : 3.5f), 1.0f, 4.0f));
-        for (int y = 0; y < 68; ++y) {
-            const unsigned ra = (y > 38) ? std::max(1u, ga * (68 - y) / 30) : ga;
-            blendSpanFast(p + y * W, 0, W - 1, horizonPack * ra + 0x01004008u, 16u - ra);
-        }
-    }
     // v37.0 Zero-Libm Integer-Table Dancing Seabed Caustic Web & Organic Honeycomb Micro-Caustics (fades smoothly at dusk!)
     if (daylight > 0.25f) {
         static constexpr int8_t kSin32[32] = {
@@ -6225,11 +6167,10 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 const int px = int(f.x) + fgGrassPx + patch.exitDirection * 7 + int(sinf(time * 2.2f + f.phase) * 1.5f);
                 const int py = int(f.y) + fgGrassPy - 6 + int(sinf(time * 2.9f + f.phase) * 1.5f);
                 const bool blinking = fmodf(time + f.phase * .17f, 4.1f) > 3.88f;
-                const auto *fc = getFastFish(f.species);
                 const FishLighting peekLit = makeEntityFishLit(px, py, 0.60f);
                 drawFish(p, f.species, px, py, patch.exitDirection, 0.92f, f.phase,
                          blinking, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                         fRed, fGreen, fBlue, fc ? fc->pixels : nullptr, fc ? fc->w : 0, fc ? fc->h : 0,
+                         fRed, fGreen, fBlue, nullptr, 0, 0,
                          FishQuirk::None, false, float(patch.exitDirection), EyeExpr::Normal,
                          0, 0, 0.0f, false, 0.30f, 99.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, f.breathePhase, 0.0f,
                          0.0f, false, 0.0f, 0.0f, 0.0f, false, 0.0f, &peekLit);
@@ -6263,10 +6204,11 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     }
                 }
             }
-            const auto *fc = getFastFish(f.species);
             const bool showMood = f.activity == FishActivity::Swim && f.mood != FishMood::None && time < f.moodUntil && size > 0.72f;
             const float chewRem = std::max(0.0f, f.chewUntil - time);
-            const bool blinking = fmodf(time + i * 1.7f, 6.2f) < .16f;
+            const bool clownAnemonePeek = (f.species == 3 && f.quirk == FishQuirk::AnemoneSnuggle);
+            const bool blinking = (clownAnemonePeek && fmodf(time * 2.1f, 1.35f) < 0.22f) ||
+                                  (fmodf(time + i * 1.7f, 6.2f) < .16f);
             int8_t gazeX = 0, gazeY = 0;
             bool foodNearby = false;
             bool starSighting = false;
@@ -6363,7 +6305,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const float giggleRem = std::max(0.0f, f.giggleUntil - time);
             const float camoRem = std::max(0.0f, f.camoUntil - time);
             const float camoAmt = camoRem > 0.0f ? clampf(std::min(camoRem * 2.5f, (2.6f - camoRem) * 4.0f), 0.0f, 1.0f) : 0.0f;
-            const bool rosyBlush = happyBliss || chewRem > 0.0f || time < f.fullUntil || time < f.socialUntil;
+            const bool rosyBlush = happyBliss || chewRem > 0.0f || time < f.fullUntil || time < f.socialUntil || clownAnemonePeek;
             const float stretchAmt = (f.quirk == FishQuirk::YawnStretch)
                 ? sinf(clampf((0.95f - (f.quirkUntil - time)) / 0.95f, 0.0f, 1.0f) * 3.1415926f)
                 : 0.0f;
@@ -6402,7 +6344,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                      blinking, f.puff,
                      reactionRem, f.scareUntil - time, f.vy, hop,
                      fRed, fGreen, fBlue,
-                     fc ? fc->pixels : nullptr, fc ? fc->w : 0, fc ? fc->h : 0, f.quirk, showMood,
+                     nullptr, 0, 0, f.quirk, showMood,
                      f.facing, eyeExpr, gazeX, gazeY, chewRem, time < f.fullUntil,
                      f.swimEffort, f.smoothPitch, f.turnWhip, f.eatOpen, f.chompPulse,
                      f.finDrag, f.cStartTimer, f.breathePhase, f.napPose, sipRem, isGlassPeek,
@@ -6503,7 +6445,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             for (const auto &b : babies) {
                 if (!b.active || b.parentIdx != i || f.activity != FishActivity::Swim) continue;
                 const uint32_t bT0 = dp ? dp->nowUs() : 0u;
-                const auto *bfc = getFastFish(b.species);
                 const int bx = int(b.x) + fPx, by = int(b.y) + fPy;
                 if (b.treatActive) {
                     const int cxT = int(b.treatX + 0.5f) + fPx, cyT = int(b.treatY + 0.5f) + fPy;
@@ -6517,8 +6458,8 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 const bool bBlink = (bBlinkRaw - float(int(bBlinkRaw * (1.0f / 5.5f))) * 5.5f) < 0.14f;
                 const EyeExpr bEye = (time < b.happyUntil) ? EyeExpr::Happy : EyeExpr::Normal;
                 drawFish(p, b.species, bx, by, b.vx >= 0 ? 1 : -1, 0.54f * dScale, b.phase,
-                         bBlink, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                         fRed, fGreen, fBlue, bfc ? bfc->pixels : nullptr, bfc ? bfc->w : 0, bfc ? bfc->h : 0,
+                         bBlink, 0.0f, 0.0f, 0.0f, b.vy, 0.0f,
+                         fRed, fGreen, fBlue, nullptr, 0, 0,
                          FishQuirk::None, false, b.facing, bEye, 0, 0, 0.0f, false,
                          0.35f, 99.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false, b.rollAngle,
                          0.0f, 0.0f, true, 0.0f, &fishLit, 0.0f, 1, 99.0f, nullptr, nullptr, nullptr, false, true);
@@ -6535,7 +6476,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             if (!h.active) continue;
             const int fryLayer = (h.z < 0.34f) ? 0 : ((h.z < ForegroundFishZCutoff) ? 1 : 2);
             if (fryLayer != pass) continue;
-            const auto *hfc = getFastFish(h.species);
             float hPxF = 0.0f, hPyF = 0.0f;
             fishParallaxOffset(h.z, hPxF, hPyF);
             const int hPx = int(hPxF);
@@ -6554,7 +6494,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const FishLighting fryLit = makeEntityFishLit(hx, hy, h.z);
             drawFish(p, h.species, hx, hy, h.vx >= 0.0f ? 1 : -1, hScale, h.phase,
                      fmodf(time + h.phase * 0.15f, 4.8f) < 0.14f, 0.0f, 0.0f, 0.0f, h.vy, 0.0f,
-                     fRed, fGreen, fBlue, hfc ? hfc->pixels : nullptr, hfc ? hfc->w : 0, hfc ? hfc->h : 0,
+                     fRed, fGreen, fBlue, nullptr, 0, 0,
                      FishQuirk::None, false, h.facing, h.graduating ? EyeExpr::Starry : EyeExpr::Happy,
                      0, 0, 0.0f, false, 0.45f, 99.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                      h.graduating, spinRoll, 0.0f, 0.0f, true, 0.0f, &fryLit,
@@ -6964,11 +6904,10 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const float out = rem > 2.4f ? (2.8f - rem) / 0.4f : rem < 0.45f ? rem / 0.45f : 1.0f;
         const int px = caveX + cavePxOut - 1 - int(clampf(out, 0.0f, 1.0f) * 8.0f);
         const int py = caveDrawYOut + 8 + int(sinf(time * 3.4f) * 1.5f);
-        const auto *fc = fishCacheReady ? &fishCache[cavePeekSpecies] : nullptr;
         const FishLighting cavePeekLit = makeEntityFishLit(px, py, 0.48f);
         drawFish(p, cavePeekSpecies, px, py, -1, 0.86f, time * 2.5f,
                  fmodf(time, 2.2f) > 2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                 fRed, fGreen, fBlue, fc ? fc->pixels : nullptr, fc ? fc->w : 0, fc ? fc->h : 0,
+                 fRed, fGreen, fBlue, nullptr, 0, 0,
                  FishQuirk::None, false, -1.0f, EyeExpr::Normal, 0, 0, 0.0f, false,
                  0.30f, 99.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, time * 1.4f, 0.0f, 0.0f, false, 0.0f,
                  0.0f, 0.0f, false, 0.0f, &cavePeekLit);
@@ -7028,7 +6967,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     // Eco-attracted Drop-In Wild Guest (full 3D-lit + gentle inviting twinkle halo + tap to adopt into tank)!
     if (dropIn.active) {
         const int gx = int(dropIn.x), gy = int(dropIn.y);
-        const auto *fc = fishCacheReady ? &fishCache[dropIn.species] : nullptr;
         if (!dropIn.leaving) {
             drawRadialWatercolorGlow(p, gx, gy, 19, 14, rgb(216, 250, 244), 3.0f);
             const int sx = gx + int(cosf(time * 3.2f) * 14.0f);
@@ -7044,7 +6982,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const FishLighting dropLit = makeEntityFishLit(gx, gy, 0.58f);
         drawFish(p, dropIn.species, gx, gy, dropIn.vx >= 0 ? 1 : -1, 1.0f, dropIn.phase,
                  fmodf(time, 5.2f) < 0.16f, 0.0f, 0.0f, 0.0f, dropIn.vy, 0.0f,
-                 fRed, fGreen, fBlue, fc ? fc->pixels : nullptr, fc ? fc->w : 0, fc ? fc->h : 0,
+                 fRed, fGreen, fBlue, nullptr, 0, 0,
                  FishQuirk::None, gMood, dropIn.facing, gEye,
                  0, 0, 0.0f, false, 0.40f, 99.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, time * 1.4f, 0.0f, 0.0f,
                  false, 0.0f, 0.0f, 0.0f, false, 0.0f, &dropLit);
@@ -7057,11 +6995,10 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
     for (const auto &lf : leaving) {
         if (!lf.active) continue;
         const int lx = int(lf.x), ly = int(lf.y);
-        const auto *fc = fishCacheReady ? &fishCache[lf.species] : nullptr;
         const FishLighting lvLit = makeEntityFishLit(lx, ly, 0.56f);
         drawFish(p, lf.species, lx, ly, lf.vx >= 0 ? 1 : -1, 1.0f, lf.phase,
                  false, 0.0f, 0.0f, 0.0f, lf.vy, 0.0f,
-                 fRed, fGreen, fBlue, fc ? fc->pixels : nullptr, fc ? fc->w : 0, fc ? fc->h : 0,
+                 fRed, fGreen, fBlue, nullptr, 0, 0,
                  FishQuirk::None, true, lf.vx >= 0 ? 1.0f : -1.0f, EyeExpr::Happy,
                  0, 0, 0.0f, false, 0.48f, 99.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, time * 1.4f, 0.0f, 0.0f,
                  false, 0.0f, 0.0f, 0.0f, false, 0.0f, &lvLit);
@@ -7922,11 +7859,33 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     const int asy = int(airStoneY + 0.5f) + asPy;
                     drawSandContact(asx, int(asGroundY + 0.5f) + asPy + 2, 13, asLift);
                     if (airStoneMode > 0 && !airStoneDragged) {
-                        const unsigned fizzA = airStoneMode == 2 ? 5u : 3u;
-                        blendEllipse(p, asx - 1, asy - 9, airStoneMode == 2 ? 12 : 9, 4, rgb(212, 248, 255), fizzA);
+                        const unsigned fizzA = airStoneMode == 2 ? 6u : 4u;
+                        blendEllipse(p, asx, asy - 10, airStoneMode == 2 ? 12 : 9, 4, rgb(216, 250, 255), fizzA);
+                        // Gentle centered effervescent micro-bubble crown rising straight from porous pebble pores!
+                        const int nPlume = airStoneMode == 2 ? 5 : 3;
+                        for (int k = 0; k < nPlume; ++k) {
+                            const float cyc = fmodf(ambientTime * (0.95f + float(k) * 0.14f) + float(k) * 0.29f, 1.0f);
+                            const int pxB = asx + int(fastSin(cyc * 6.283f + float(k) * 1.7f) * (airStoneMode == 2 ? 4.0f : 2.6f));
+                            const int pyB = asy - 9 - int(cyc * (airStoneMode == 2 ? 22.0f : 15.0f));
+                            const unsigned pa = static_cast<unsigned>(clampf((1.0f - cyc) * 12.0f, 2.0f, 12.0f));
+                            if (pxB >= 2 && pxB < W - 2 && pyB >= 28 && pyB < H - 2) {
+                                blendPixel(p[pyB * W + pxB], rgb(238, 254, 255), pa);
+                                if (k == 0 && pyB > 29) blendPixel(p[(pyB - 1) * W + pxB + 1], rgb(255, 255, 255), std::max(1u, pa >> 1));
+                            }
+                        }
                     }
                     const PropLit3D asLit = makePropLit(asx, asy - 4, asGroundY);
                     drawV4Sprite(p, v4_sprites::air_stone, asx, asy - 4, false, pRed, pGreen, pBlue, 0, 0, batteryEcoActive ? nullptr : &asLit);
+                    // Subtle warm porous mineral pebble dimples on air stone crown
+                    if (asx >= 10 && asx < W - 10 && asy >= 34 && asy < H - 4) {
+                        const uint16_t poreSh = sceneColor(112, 120, 134);
+                        const uint16_t poreHi = sceneColor(238, 242, 246);
+                        blendPixel(p[(asy - 6) * W + (asx - 3)], poreSh, 7u);
+                        blendPixel(p[(asy - 7) * W + (asx - 2)], poreHi, 6u);
+                        blendPixel(p[(asy - 5) * W + (asx + 2)], poreSh, 7u);
+                        blendPixel(p[(asy - 6) * W + (asx + 3)], poreHi, 6u);
+                        blendPixel(p[(asy - 7) * W + asx],       poreSh, 6u);
+                    }
                     drawSandLipOver(asx, asy + 2, 10, asLift);
                     break;
                 }
@@ -8529,7 +8488,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         const uint16_t coreCol = rgb(255, 253, 244);
         blendEllipse(p, cx, cy, r + 9, r + 9, haloCol, 2);
         blendEllipse(p, cx, cy, r + 2, r + 2, haloCol, 4);
-        blendEllipse(p, cx, cy, std::max(14, r - 6), std::max(14, r - 6), rgb(26, 48, 72), 4);
+        blendEllipse(p, cx, cy, std::max(14, r - 6), std::max(14, r - 6), rgb(20, 40, 66), 7);
         // Crisp 48-segment luminous ring outline + 6 gentle orbiting breath bubbles
         for (int s = 0; s < 48; ++s) {
             const float a = float(s) * (6.2831853f / 48.0f);
@@ -8546,23 +8505,29 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
             const int bx = cx + int(cosf(a) * br), by = cy + int(sinf(a) * br);
             if (bx >= 4 && bx < W - 4 && by >= 28 && by < H - 4) drawBubble(p, bx, by, 2, night);
         }
-        // Centered Chinese breath phase + integer seconds countdown!
+        // Centered Chinese breath phase + luminous warm-white countdown digit with soft drop shadow!
         const auto &bLbl = ph == 0 ? guide_text::breathInhale
                          : ph == 1 ? guide_text::breathHold : guide_text::breathExhale;
+        const uint16_t bSh = rgb(16, 34, 56);
+        drawLabel(p, cx - int(bLbl.w) / 2 + 1, cy - 12, bLbl, bSh);
         drawLabel(p, cx - int(bLbl.w) / 2, cy - 13, bLbl, coreCol);
         char secBuf[12];
         const int remSec = std::min(9, std::max(1, int(ceilf(breathingPhaseRemaining()))));
         snprintf(secBuf, sizeof(secBuf), "%d", remSec);
         const int sw = asciiTextWidth(secBuf, 2);
-        drawAsciiText(p, cx - sw / 2, cy + 4, secBuf, haloCol, 2);
-        // Soft bottom exit hint pill
-        const int hw = int(guide_text::breathSub.w) + 16;
+        drawAsciiText(p, cx - sw / 2 + 1, cy + 5, secBuf, bSh, 2);
+        drawAsciiText(p, cx - sw / 2, cy + 4, secBuf, coreCol, 2);
+        // Rounded frosted exit hint pill shifted cleanly above seabed crabs!
+        const int hw = int(guide_text::breathSub.w) + 18;
         const int hx = std::max(4, (W - hw) / 2);
-        const uint32_t pillPack = packRgb565(rgb(28, 44, 68)) * 8u + 0x01004008u;
-        for (int yy = 212; yy < 230; ++yy) {
-            blendSpanFast(p + yy * W, hx, std::min(W - 5, hx + hw - 1), pillPack, 8u);
+        const int hx1 = std::min(W - 5, hx + hw - 1);
+        const int py0 = 184, py1 = 202;
+        const uint32_t pillPack = packRgb565(rgb(20, 38, 62)) * 10u + 0x01004008u;
+        for (int yy = py0; yy < py1; ++yy) {
+            const int inset = (yy == py0 || yy == py1 - 1) ? 3 : ((yy == py0 + 1 || yy == py1 - 2) ? 1 : 0);
+            blendSpanFast(p + yy * W, hx + inset, hx1 - inset, pillPack, 6u);
         }
-        drawLabel(p, hx + 8, 212 + (18 - int(guide_text::breathSub.h)) / 2, guide_text::breathSub, coreCol);
+        drawLabel(p, hx + 9, py0 + (18 - int(guide_text::breathSub.h)) / 2, guide_text::breathSub, coreCol);
     }
     // Gentle surface rain ripples & falling droplets while raining!
     drawForegroundWeather(p, night);
@@ -8710,56 +8675,6 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
         } else if (note.asciiFallback[0]) {
             const int tw = asciiTextWidth(note.asciiFallback, 1);
             drawAsciiText(p, cx + (cw - tw) / 2, cy + 32, note.asciiFallback, ink, 1);
-        }
-    }
-    // Adorable Polaroid Camera Shutter Flash & Hand-Drawn Photo Frame Fade on double-tap group photo!
-    if (polaroidFrameActive()) {
-        const float age = photoFrameAge;
-        // Brief soft vintage camera flash (0..0.18s)
-        if (age < 0.18f) {
-            const unsigned fA = static_cast<unsigned>(clampf((1.0f - age / 0.18f) * 9.0f, 1.0f, 9.0f));
-            const uint32_t fPack = packRgb565(rgb(255, 253, 244)) * fA + 0x01004008u;
-            const unsigned fInv = 16u - fA;
-            for (int y = 0; y < H; ++y) blendSpanFast(p + y * W, 0, W - 1, fPack, fInv);
-        }
-        // Soft fading cream-white Polaroid border (top/sides 8px, bottom 22px with cute mini heart & stamp!)
-        const float frameEnv = age < 0.12f ? (age / 0.12f)
-                             : age > 1.05f ? clampf((1.55f - age) / 0.50f, 0.0f, 1.0f) : 1.0f;
-        const unsigned bA = static_cast<unsigned>(clampf(frameEnv * 14.0f, 0.0f, 14.0f));
-        if (bA >= 2u) {
-            const uint16_t paper = rgb(255, 252, 242);
-            const uint32_t pPack = packRgb565(paper) * bA + 0x01004008u;
-            const unsigned pInv = 16u - bA;
-            for (int y = 0; y < 8; ++y) blendSpanFast(p + y * W, 0, W - 1, pPack, pInv);
-            for (int y = H - 22; y < H; ++y) blendSpanFast(p + y * W, 0, W - 1, pPack, pInv);
-            for (int y = 8; y < H - 22; ++y) {
-                blendSpanFast(p + y * W, 0, 7, pPack, pInv);
-                blendSpanFast(p + y * W, W - 8, W - 1, pPack, pInv);
-            }
-            // Delicate inner photo outline + coral mini-heart & date/PHOTO stamp along bottom Polaroid strip!
-            const uint16_t fInk = rgb(72, 82, 108);
-            const unsigned iA = std::max(1u, bA * 2 / 3);
-            for (int x = 8; x < W - 8; ++x) {
-                blendPixel(p[8 * W + x], fInk, iA);
-                blendPixel(p[(H - 23) * W + x], fInk, iA);
-            }
-            for (int y = 8; y < H - 22; ++y) {
-                blendPixel(p[y * W + 8], fInk, iA);
-                blendPixel(p[y * W + (W - 9)], fInk, iA);
-            }
-            if (bA >= 6u) {
-                char stamp[24];
-                if (calDate.valid()) {
-                    snprintf(stamp, sizeof(stamp), "SNAP %02u/%02u #%u",
-                             unsigned(calDate.month), unsigned(calDate.day), unsigned(photoCalls));
-                } else {
-                    snprintf(stamp, sizeof(stamp), "AQUARIUM SNAP #%u", unsigned(photoCalls));
-                }
-                const int sw = asciiTextWidth(stamp, 1);
-                const int sx = (W - sw) / 2 + 6;
-                drawAsciiText(p, sx, H - 14, stamp, fInk, 1);
-                drawFishMood(p, sx - 10, H - 11, FishMood::Heart, 0.0f, night);
-            }
         }
     }
     }();
@@ -9184,7 +9099,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     break;
                 }
                 case SurfKind::BloomLotus: {
-                    const float rawLx = clampf(262.0f + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
+                    const float rawLx = clampf(lotusBaseX() + fastSin(ambientTime * 0.9f + 2.3f) * 5.0f + slosh * 0.45f, 28.0f, float(W - 28));
                     drawWaterlineLotus(rawLx, false, lotusOpenBlend >= 0.35f, lotusWobble, it.z);
                     break;
                 }
@@ -9224,7 +9139,7 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                     break;
                 }
                 case SurfKind::IceFloe: {
-                    const float iceX = clampf(iceFloeX, 64.0f, 226.0f);
+                    const float iceX = clampf(iceFloeX, 46.0f, 226.0f);
                     const float iZ = it.z;
                     const float iScale = surfacePerspectiveScale(iZ);
                     const int ix = int(clampf(surfacePerspectiveX(iceX, iZ), 26.0f, float(W - 26)) + 0.5f);
@@ -9721,23 +9636,87 @@ void Scene::draw(uint16_t *p, bool includeHearts) const {
                 }
             }
         }
+        // v43.6 Dual-ring staggered translucent aqua-cyan refraction tap ripples (zero libm sinf/cosf!)
         const unsigned alpha = static_cast<unsigned>(clampf((1.0f - progress) * 14.0f, 0.0f, 14.0f));
-        const uint16_t color = rgb(245, 253, 246);
+        const uint16_t colorMain = rgb(232, 254, 255);
+        const uint16_t colorAqua = rgb(146, 236, 250);
+        const uint16_t colorTrail = rgb(192, 248, 252);
+        const float prog2 = clampf((progress - 0.14f) * (1.0f / 0.86f), 0.0f, 1.0f);
+        const float rad2 = 4.0f + prog2 * 25.0f;
+        const unsigned alpha2 = (progress > 0.14f) ? static_cast<unsigned>(clampf((1.0f - prog2) * 10.5f, 0.0f, 10.5f)) : 0u;
         for (int i = 0; i < 32; ++i) {
-            const float angle = i * (6.2831853f / 32);
-            const int px = int(rippleX + fastCos(angle) * radius);
-            const int py = int(rippleY + fastSin(angle) * radius);
-            if (px >= 0 && px < W && py >= 0 && py < H) blendPixel(p[py * W + px], color, alpha);
-            if (radius > 7) {
-                const int ix = int(rippleX + cosf(angle) * (radius * 0.62f));
-                const int iy = int(rippleY + sinf(angle) * (radius * 0.62f));
-                if (ix >= 0 && ix < W && iy >= 0 && iy < H) blendPixel(p[iy * W + ix], color, alpha / 2);
+            const float angle = i * (6.2831853f / 32.0f);
+            const float ca = fastCos(angle), sa = fastSin(angle);
+            const int px = int(rippleX + ca * radius);
+            const int py = int(rippleY + sa * radius);
+            if (px >= 0 && px < W && py >= 0 && py < H) blendPixel(p[py * W + px], colorMain, alpha);
+            if (radius > 5.0f && alpha >= 3u) {
+                const int hx = int(rippleX + ca * (radius - 1.5f));
+                const int hy = int(rippleY + sa * (radius - 1.5f));
+                if (hx >= 0 && hx < W && hy >= 0 && hy < H) blendPixel(p[hy * W + hx], colorAqua, alpha / 2u);
+            }
+            if (alpha2 > 0u) {
+                const int ix = int(rippleX + ca * rad2);
+                const int iy = int(rippleY + sa * rad2);
+                if (ix >= 0 && ix < W && iy >= 0 && iy < H) blendPixel(p[iy * W + ix], colorTrail, alpha2);
             }
         }
     }
     }();
     if (includeHearts) drawHearts(p);
+    if (!cleanSnapshot) drawPolaroidBorderOverlay(p);
     if (dp) dp->fgWorldUs = dp->nowUs() - dpT0;
+}
+
+void Scene::drawPolaroidBorderOverlay(uint16_t *p) const {
+    if (!p || !polaroidFrameActive()) return;
+    const float age = photoFrameAge;
+    const float night = quiet ? 1.0f : clampf(1.0f - daylight, 0.0f, 1.0f);
+    // Brief soft vintage camera flash (0..0.18s)
+    if (age < 0.18f) {
+        const unsigned fA = static_cast<unsigned>(clampf((1.0f - age / 0.18f) * 9.0f, 1.0f, 9.0f));
+        const uint32_t fPack = packRgb565(rgb(255, 253, 244)) * fA + 0x01004008u;
+        const unsigned fInv = 16u - fA;
+        for (int y = 0; y < H; ++y) blendSpanFast(p + y * W, 0, W - 1, fPack, fInv);
+    }
+    // Soft fading cream-white Polaroid border (top/sides 8px, bottom 22px with cute mini heart & stamp!)
+    const float frameEnv = age < 0.12f ? (age / 0.12f)
+                         : age > 1.05f ? clampf((1.55f - age) / 0.50f, 0.0f, 1.0f) : 1.0f;
+    const unsigned bA = static_cast<unsigned>(clampf(frameEnv * 14.0f, 0.0f, 14.0f));
+    if (bA >= 2u) {
+        const uint16_t paper = rgb(255, 252, 242);
+        const uint32_t pPack = packRgb565(paper) * bA + 0x01004008u;
+        const unsigned pInv = 16u - bA;
+        for (int y = 0; y < 8; ++y) blendSpanFast(p + y * W, 0, W - 1, pPack, pInv);
+        for (int y = H - 22; y < H; ++y) blendSpanFast(p + y * W, 0, W - 1, pPack, pInv);
+        for (int y = 8; y < H - 22; ++y) {
+            blendSpanFast(p + y * W, 0, 7, pPack, pInv);
+            blendSpanFast(p + y * W, W - 8, W - 1, pPack, pInv);
+        }
+        const uint16_t fInk = rgb(72, 82, 108);
+        const unsigned iA = std::max(1u, bA * 2 / 3);
+        for (int x = 8; x < W - 8; ++x) {
+            blendPixel(p[8 * W + x], fInk, iA);
+            blendPixel(p[(H - 23) * W + x], fInk, iA);
+        }
+        for (int y = 8; y < H - 22; ++y) {
+            blendPixel(p[y * W + 8], fInk, iA);
+            blendPixel(p[y * W + (W - 9)], fInk, iA);
+        }
+        if (bA >= 6u) {
+            char stamp[24];
+            if (calDate.valid()) {
+                snprintf(stamp, sizeof(stamp), "SNAP %02u/%02u #%u",
+                         unsigned(calDate.month), unsigned(calDate.day), unsigned(photoCalls));
+            } else {
+                snprintf(stamp, sizeof(stamp), "AQUARIUM SNAP #%u", unsigned(photoCalls));
+            }
+            const int sw = asciiTextWidth(stamp, 1);
+            const int sx = (W - sw) / 2 + 6;
+            drawAsciiText(p, sx, H - 14, stamp, fInk, 1);
+            drawFishMood(p, sx - 10, H - 11, FishMood::Heart, 0.0f, night);
+        }
+    }
 }
 
 void Scene::drawHearts(uint16_t *p) const {

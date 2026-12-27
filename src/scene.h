@@ -363,7 +363,9 @@ public:
     void step(float dt);
     void rebaseTimeClock(float shift = 86400.0f);
     uint32_t clockRebaseCount() const { return clockRebases; }
-    void draw(uint16_t *pixels, bool includeHearts = true) const;
+    void draw(uint16_t *pixels, bool includeHearts = true, bool cleanSnapshot = false) const;
+    void drawPolaroidBorderOverlay(uint16_t *pixels) const;
+    float lotusBaseX() const { return tankTheme == TankTheme::Aurora ? 222.0f : 86.0f; }
     void drawHearts(uint16_t *pixels) const;
     bool isUnlocked(unsigned id) const;
     bool isInTank(unsigned id) const;
@@ -1195,7 +1197,7 @@ private:
         bool active = false;
         uint8_t parentIdx = 0;
         uint8_t species = 0;
-        float x = 0, y = 0, vx = 0, phase = 0;
+        float x = 0, y = 0, vx = 0, vy = 0, phase = 0;
         float facing = 1.0f;
         float petJoinUntil = 0.0f;
         float spinUntil = 0.0f;
@@ -1477,7 +1479,7 @@ private:
     float floaterZ = 0.58f, floaterZv = 0.0f;
     float iceFloeZ = 0.56f, iceFloeZv = 0.0f;
     float lotusZ = 0.58f, lotusZv = 0.0f;
-    float iceFloeX = 142.0f, iceFloeVx = 0.0f, iceFloeWobble = 0.0f, iceBoopCooldown = 14.0f;
+    float iceFloeX = 84.0f, iceFloeVx = 0.0f, iceFloeWobble = 0.0f, iceBoopCooldown = 14.0f;
     uint8_t iceFloeTapStreak = 0;
     float iceFloeTapResetAt = -1.0f;
     int8_t iceBoopFishIdx = -1;
@@ -1524,17 +1526,10 @@ private:
         uint16_t rowOff[88]{};
         const uint32_t *pixels = nullptr;
     };
-    CachedSprite fishCache[TotalSpeciesCount]{};
     CachedSprite propCache[7]{};
-    mutable CachedSprite fastFishCache[TotalSpeciesCount]{};
-    mutable uint32_t fastFishMask = 0;
-    uint32_t *activeFishSramBuf = nullptr;
-    size_t activeFishSramCap = 0;
     TrimmedProp hotPropCache[4]{}; // 0=cave, 1=grass_left, 2=grass_right, 3=waterweed
-    bool fishCacheReady = false;
     bool propCacheReady = false;
     bool hotPropCacheReady = false;
-    void syncActiveFishSramCache() const;
     bool quiet = false, muted = false, manualMuted = false;
     AmbientMode ambMode = AmbientMode::OceanFlow;
     PureViewMode pureViewMode = PureViewMode::Off;

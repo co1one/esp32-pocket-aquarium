@@ -54,6 +54,7 @@ function label(id, text, size) {
 }
 label('title', '小鱼绘本图鉴', 15);
 label('hint', '左右滑动 · 点鱼互动', 12);
+label('hintBrowse', '左右滑动 · 切换页面', 12);
 label('mysteryMark', '?', 52);
 label('btnInvite', '邀请入缸', 12);
 label('btnSwap', '替换入缸', 12);
@@ -338,6 +339,7 @@ label('bannerPaperBoat', '水面漂来一只小纸船!', 12);
 label('bannerSnailClean', '黄金小螺帮缸壁大扫除!', 12);
 label('bannerBestFriends', '鱼缸好朋友结伴同游!', 12);
 label('moodHappyFull', '吃饱饱 · 心情正好', 10);
+label('moodChill', '悠闲游逛 · 状态正好', 10);
 label('moodHungry', '盼着你撒一把鱼食', 10);
 label('moodSleepy', '窝里暖呼呼打盹', 10);
 label('moodBestie', '和好朋友贴贴中', 10);
@@ -459,13 +461,7 @@ label('bannerEcoBubbleNest', '水面吐出泡泡巢', 11);
 label('bannerEcoAnemoneEgg', '海葵旁有了小鱼卵', 11);
 label('bannerEcoCaveEgg', '石窝里挂上珍珠卵', 11);
 label('bannerEcoLiveBirth', '迎来新小鱼宝宝', 11);
-label('breedTagBubble', '泡泡巢', 10);
-label('breedTagAnemone', '海葵护卵', 10);
-label('breedTagCave', '石窝护卵', 10);
-label('breedTagPouch', '爸爸育儿袋', 10);
-label('breedTagLive', '卵胎生', 10);
-label('breedTagSideHug', '贴身带娃', 10);
-label('breedTagGrass', '水草产卵', 10);
+// v43.5 Species breeding habit badges removed from Guide single-fish cards per user preference.
 label('lblQuietShort', '安静', 12);
 label('lblWeatherShort', '天气', 12);
 label('critBatSleep', '电量见底啦 · 小鱼要睡觉咯', 11);

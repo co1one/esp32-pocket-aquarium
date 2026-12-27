@@ -982,7 +982,7 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
                   FishGuide::Popup activePopup = FishGuide::Popup::None,
                   FishGuide::PressedBtn pressedBtn = FishGuide::PressedBtn::None,
                   float pinchCharge = 0.0f, int pinchX = 0, int pinchY = 0, bool pinchActive = false,
-                  float popupEase = 1.0f);
+                  float popupEase = 1.0f, bool skipSceneDraw = false);
 void drawFishGuide(uint16_t *pixels, unsigned page, float time, float position = -999,
                    const Scene *scene = nullptr, float previewReact = 0, int8_t selectedWonder = -1,
                    uint8_t albumCount = 0, bool gridOpen = false, uint8_t sceneryTab = 0,

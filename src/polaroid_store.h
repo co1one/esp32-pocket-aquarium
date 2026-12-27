@@ -10,7 +10,7 @@
 namespace aquarium {
 
 // Single source of truth for firmware version across Diagnostics, Phone Studio & Serial telemetry.
-constexpr const char FirmwareVersion[] = "V43.4";
+constexpr const char FirmwareVersion[] = "V43.6";
 
 constexpr int PolaroidGalleryCap = 12;
 

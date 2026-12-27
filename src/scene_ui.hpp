@@ -38,7 +38,8 @@ static void drawFrostedCircleBadge(uint16_t *p, int cx, int cy, int r,
         blendEllipse(p, cx, cy, r - 1, r - 1, fillCol, fillAlpha);
     }
     blendEllipse(p, cx, cy - r / 2 + 1, r - 4, 2, rgb(255, 255, 250), darkGlass ? 4u : 8u);
-    // Exact zero-sqrtf incremental circle rim tracer (touches only ~56 rim pixels instead of 625!)
+    // Exact zero-sqrtf incremental circle rim tracer using pre-packed RGB565 (touches only ~56 rim pixels!)
+    const uint32_t rimMul = packRgb565(rimCol) * 13u + 0x01004008u;
     const int outer2 = r * r + r / 2;
     const int inner2 = (r - 1) * (r - 1) - 1;
     int ox = r, ix = r - 1;
@@ -51,10 +52,10 @@ static void drawFrostedCircleBadge(uint16_t *p, int cx, int cy, int r,
             const int py = s ? (cy - dy) : (cy + dy);
             if (py < 0 || py >= H) continue;
             uint16_t *row = p + py * W;
-            for (int dx = rx0; dx <= ox; ++dx) {
-                if (cx + dx >= 0 && cx + dx < W) blendPixel(row[cx + dx], rimCol, 13);
-                if (dx > 0 && cx - dx >= 0 && cx - dx < W) blendPixel(row[cx - dx], rimCol, 13);
-            }
+            const int r0 = std::max(0, cx + rx0), r1 = std::min(W - 1, cx + ox);
+            if (r0 <= r1) blendSpanFast(row, r0, r1, rimMul, 3u);
+            const int l0 = std::max(0, cx - ox), l1 = std::min(W - 1, cx - std::max(1, rx0));
+            if (l0 <= l1) blendSpanFast(row, l0, l1, rimMul, 3u);
         }
     }
 }
@@ -866,11 +867,12 @@ static void drawVolumePopup(uint16_t *p, const Scene &scene, int dyOff = 0) {
 
 void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power,
                   FishGuide::Popup activePopup, FishGuide::PressedBtn pressedBtn,
-                  float pinchCharge, int pinchX, int pinchY, bool pinchActive, float popupEase) {
-    scene.draw(pixels, false);
-    // Crisp contracting warm-gold scatter-food charge ring (110..340ms), transitioning into gentle pinch-sprinkle shimmer!
+                  float pinchCharge, int pinchX, int pinchY, bool pinchActive, float popupEase,
+                  bool skipSceneDraw) {
+    if (!skipSceneDraw) scene.draw(pixels, false);
+    // Crisp contracting warm-gold scatter-food charge ring (outlined noinline to keep hot HUD I-Cache tiny!)
     if ((pinchCharge > 0.01f || pinchActive) && activePopup == FishGuide::Popup::None &&
-        pinchX >= 8 && pinchX < W - 8 && pinchY >= 34 && pinchY < H - 8) {
+        pinchX >= 8 && pinchX < W - 8 && pinchY >= 34 && pinchY < H - 8) [&]() __attribute__((noinline)) {
         const uint16_t gold = rgb(255, 214, 88);
         const uint16_t cream = rgb(255, 252, 232);
         const uint16_t ink = rgb(39, 47, 78);
@@ -910,7 +912,7 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
             }
             blendEllipse(pixels, pinchX, pinchY, 2 + int(pc * 2.5f), 2 + int(pc * 2.5f), cream, static_cast<unsigned>(6 + pc * 7));
         }
-    }
+    }();
     // Keep left/right HUD hidden when opening the Pomodoro/PureView popup in Pure Viewing Mode!
     const bool showHud = scene.hudVisible()
         || activePopup == FishGuide::Popup::Brightness
@@ -943,6 +945,7 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
     };
     const int bannerY = (scene.pureView() == PureViewMode::BigClock && !showHud) ? 10 : 39;
     const bool hideForPomo = (activePopup == FishGuide::Popup::Pomodoro);
+    if (scene.isAlarmRinging() || (power && power->shutdownHold > 0.01f) || (!hideForPomo && !scene.isNightlightMode())) [&]() __attribute__((noinline)) {
     if (scene.isAlarmRinging()) {
         // Gentle glowing Sunrise Wake-Up Bedside Alarm card (tap anywhere or flip board to dismiss!)
         const int bw = 186, bh = 46;
@@ -966,7 +969,7 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         roundedCard(pixels, bx + 10, by + 20, bw - 20, 6, 3, rgb(218, 232, 232));
         const int fill = std::max(4, int((bw - 20) * clampf(power->shutdownHold, 0.0f, 1.0f)));
         roundedCard(pixels, bx + 10, by + 20, fill, 6, 3, rgb(242, 132, 118));
-    } else if (!hideForPomo) {
+    } else if (!hideForPomo && !scene.isNightlightMode()) {
         // v21.0 Quiet-Luxury Frosted Glass Micro-Pill Toast: 19px translucent glass capsule + 1px hairline sheen + 2px jewel dot!
         const bool darkGlass = scene.isQuiet() || scene.daylightLevel() < 0.45f;
         const auto drawFrostedPill = [&](int bx, int by, int bw, int bh, uint16_t fillCol, uint16_t rimCol,
@@ -1149,6 +1152,7 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
             drawToast(gLbl, (gk == 5 || gk == 6 || gk == 9) ? dotSky : dotGold);
         }
     }
+    }();
 }
 
 // Compact ASCII-safe Wi-Fi SSID formatter for 5x7 status ribbons (handles UTF-8, trims spaces & respects pixel budgets cleanly!)
@@ -2503,23 +2507,10 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
     drawLabel(p, x + 22, 35, card[0], ink);
     drawLabel(p, x + 22, 60, card[1], tealSub);
 
-    // Row 3: Explicit '亲密' label + 3 affection stars + v20.0 sleek 2px pastel progress bar underneath!
+    // Row 3: Explicit '亲密' label + 3 affection stars (clean breathing room above Row 4 fullness bar!)
     drawLabel(p, x + 22, 81, guide_text::lblAffection, tealSub);
     for (int s = 0; s < 3; ++s) {
         drawStarBadge(p, x + 54 + s * 14, 88, s < stars);
-    }
-    if (scene && page < TotalSpeciesCount) {
-        const uint8_t aff = scene->affection[page];
-        const int barX = x + 49, barY = 95, barW = 40;
-        const int fillW = std::min(barW, (int(aff) * barW + 74) / 75);
-        rect(p, barX, barY, barW, 2, rgb(142, 202, 214));
-        if (fillW > 0) {
-            const uint16_t fCol = stars >= 3 ? rgb(255, 216, 86) : rgb(244, 168, 72);
-            rect(p, barX, barY, fillW, 2, fCol);
-            if (stars >= 3 && barX + fillW - 1 >= 0 && barX + fillW - 1 < W) {
-                p[barY * W + barX + fillW - 1] = rgb(255, 252, 226);
-            }
-        }
     }
     if (stars >= 3) {
         const uint8_t hStyle = scene ? scene->speciesHat(page) : 0;
@@ -2595,49 +2586,18 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
     roundedCard(p, x + 12, 142, 296, 58, 9, paper);
     drawLabel(p, x + 24, 142, card[2], ink);
     drawLabel(p, x + 24, 161, card[3], ink);
-    // v43.0 Compact Species Breeding & Parenting Habit Badge (bottom-left of description card, zero overlap with right mood pill!)
-    {
-        const BreedingStyle bSt = Scene::speciesBreedingStyle(uint8_t(page));
-        const BabyFollowStyle bFl = Scene::speciesBabyFollowStyle(uint8_t(page));
-        if (bSt != BreedingStyle::None) {
-            const guide_text::Label &bLbl =
-                (bSt == BreedingStyle::BubbleNest) ? guide_text::breedTagBubble
-              : (bSt == BreedingStyle::AnemoneOrCave) ? guide_text::breedTagAnemone
-              : (bSt == BreedingStyle::CaveEggs) ? guide_text::breedTagCave
-              : (bSt == BreedingStyle::PouchBirth) ? guide_text::breedTagPouch
-              : (bSt == BreedingStyle::Livebearer) ? guide_text::breedTagLive
-              : (bFl == BabyFollowStyle::SideHug) ? guide_text::breedTagSideHug
-              : guide_text::breedTagGrass;
-            const uint16_t bBg =
-                (bSt == BreedingStyle::BubbleNest) ? rgb(214, 244, 255)
-              : (bSt == BreedingStyle::AnemoneOrCave) ? rgb(255, 228, 214)
-              : (bSt == BreedingStyle::PouchBirth) ? rgb(212, 246, 232)
-              : (bSt == BreedingStyle::Livebearer) ? rgb(255, 242, 198)
-              : (bFl == BabyFollowStyle::SideHug) ? rgb(255, 226, 238)
-              : rgb(228, 244, 226);
-            const uint16_t bDot =
-                (bSt == BreedingStyle::BubbleNest) ? rgb(66, 174, 216)
-              : (bSt == BreedingStyle::AnemoneOrCave) ? rgb(238, 122, 74)
-              : (bSt == BreedingStyle::PouchBirth) ? rgb(56, 172, 146)
-              : (bSt == BreedingStyle::Livebearer) ? rgb(224, 162, 42)
-              : rgb(222, 114, 148);
-            const int bw = int(bLbl.w) + 18;
-            const int bx = x + 22;
-            roundedCard(p, bx, 184, bw, 14, 5, bBg);
-            ellipse(p, bx + 6, 191, 2, 2, bDot);
-            drawLabel(p, bx + 11, 184 + (14 - int(bLbl.h)) / 2, bLbl, tealSub);
-        }
-    }
     if (inTank && scene) {
         const uint8_t mc = scene->speciesMoodCode(page);
-        const auto &mLbl = mc == 7 ? guide_text::moodParade
+        const auto &mLbl = mc == 8 ? guide_text::moodChill
+                         : mc == 7 ? guide_text::moodParade
                          : mc == 6 ? guide_text::moodGlassPeek
                          : mc == 5 ? guide_text::moodHiding
                          : mc == 4 ? guide_text::moodSunbathe
                          : mc == 3 ? guide_text::moodBestie
                          : mc == 2 ? guide_text::moodSleepy
                          : mc == 1 ? guide_text::moodHungry : guide_text::moodHappyFull;
-        const uint16_t mBg = mc == 6 ? rgb(255, 224, 236)
+        const uint16_t mBg = mc == 8 ? rgb(218, 242, 248)
+                           : mc == 6 ? rgb(255, 224, 236)
                            : mc == 5 ? rgb(206, 246, 220)
                            : mc == 7 ? rgb(214, 242, 255)
                            : mc == 3 ? rgb(255, 228, 236)
@@ -3471,8 +3431,80 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
     chevron(p, 20, 17, -1, ink);
     line(p, 16, 17, 31, 17, ink);
 
-    // v12.0 / v13.0 22-Fish One-Screen Quick-Jump Grid (6 cols x 4 rows + live collection progress pill!)
+    // v12.0 / v13.0 / v43.5 22-Fish One-Screen Quick-Jump Grid with Lazy 3D PSRAM Thumbnail Cache (22x40x32 = 55 KiB PSRAM)!
     if (gridOpen) {
+        static constexpr int ThumbW = 40, ThumbH = 32;
+        static constexpr uint16_t ThumbKey = 0xF81Fu;
+        static uint16_t *thumbBuf = nullptr;
+        static uint32_t thumbValidMask = 0u;
+        if (!thumbBuf) {
+            const size_t bytes = size_t(TotalSpeciesCount) * ThumbW * ThumbH * sizeof(uint16_t);
+#ifdef ARDUINO
+            thumbBuf = static_cast<uint16_t *>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (!thumbBuf) thumbBuf = static_cast<uint16_t *>(heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+#else
+            thumbBuf = static_cast<uint16_t *>(std::malloc(bytes));
+#endif
+        }
+        uint8_t idR[32], idG[64], idB[32];
+        for (int i = 0; i < 32; ++i) { idR[i] = uint8_t(i); idB[i] = uint8_t(i); }
+        for (int i = 0; i < 64; ++i) idG[i] = uint8_t(i);
+        // Lazily rasterize any missing unlocked species into the 40x32 3D thumbnail cache (once per boot, ~0.3ms blit thereafter!)
+        if (thumbBuf) {
+            static constexpr float kThumbScales[TotalSpeciesCount] = {
+                0.56f, 0.56f, 0.52f, 0.58f, 0.56f, 0.50f, 0.56f, 0.62f,
+                0.44f, 0.48f, 0.46f, 0.48f, 0.56f, 0.56f, 0.44f, 0.52f,
+                0.50f, 0.52f, 0.58f, 0.54f, 0.48f, 0.44f
+            };
+            FishLighting thumbLit{};
+            thumbLit.enabled = true;
+            thumbLit.depthZ = 0.88f;
+            thumbLit.nightAmt = 0.0f;
+            thumbLit.rimCol = rgb(255, 250, 224);
+            thumbLit.shadeCol = rgb(74, 134, 162);
+            thumbLit.fogCol = rgb(184, 232, 240);
+            thumbLit.rayLit = 0.36f;
+            thumbLit.lightDirX = -0.35f;
+            thumbLit.sssCol = rgb(255, 238, 198);
+            thumbLit.inkRimCol = rgb(146, 198, 218);
+            const uint16_t scratchBase = cream;
+            constexpr int cxS = 160, cyS = 120;
+            bool renderedAny = false;
+            for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+                const int hSlot = hiddenSlotForSpecies(sp);
+                const bool unlocked = hSlot < 0 || !scene || scene->isUnlocked(sp);
+                if (!unlocked || (thumbValidMask & (1u << sp))) continue;
+                renderedAny = true;
+                for (int yy = cyS - 28; yy <= cyS + 28; ++yy) {
+                    std::fill_n(p + yy * W + (cxS - 32), 65, scratchBase);
+                }
+                const int cyAdj = (sp == 14) ? (cyS + 1) : (sp == 16) ? (cyS + 2) : cyS;
+                drawFish(p, sp, cxS, cyAdj, 1, kThumbScales[sp], 0.35f + float(sp) * 0.25f,
+                         false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, idR, idG, idB, nullptr, 0, 0,
+                         FishQuirk::None, false, 0.96f, EyeExpr::Normal, 0, 0, 0.0f, false,
+                         0.30f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, false,
+                         0.0f, 0.0f, 0.0f, false, 0.0f, &thumbLit, 0.0f, 1, 0.16f);
+                uint16_t *dst = thumbBuf + size_t(sp) * ThumbW * ThumbH;
+                for (int ty = 0; ty < ThumbH; ++ty) {
+                    const uint16_t *srcRow = p + (cyS - ThumbH / 2 + ty) * W + (cxS - ThumbW / 2);
+                    uint16_t *dstRow = dst + ty * ThumbW;
+                    for (int tx = 0; tx < ThumbW; ++tx) {
+                        const uint16_t px = srcRow[tx];
+                        dstRow[tx] = (px == scratchBase) ? ThumbKey : px;
+                    }
+                }
+                thumbValidMask |= (1u << sp);
+            }
+            if (renderedAny) {
+                std::fill(p, p + W * H, bg);
+                rect(p, 0, 0, W, 35, header);
+                span(p, 35, 0, W, ink);
+                roundedCard(p, 6, 5, 34, 25, 8, ink);
+                roundedCard(p, 8, 7, 30, 21, 6, cream);
+                chevron(p, 20, 17, -1, ink);
+                line(p, 16, 17, 31, 17, ink);
+            }
+        }
         drawLabel(p, 44 + (200 - int(guide_text::guideGridTitle.w)) / 2,
                   7 + (21 - int(guide_text::guideGridTitle.h)) / 2, guide_text::guideGridTitle, cream);
         if (scene) {
@@ -3489,9 +3521,6 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
             const int pw = asciiTextWidth(progTxt, 1);
             drawAsciiText(p, pillX + 2 + std::max(1, (pillW - 4 - pw) / 2), 14, progTxt, rgb(34, 118, 108), 1);
         }
-        uint8_t idR[32], idG[64], idB[32];
-        for (int i = 0; i < 32; ++i) { idR[i] = uint8_t(i); idB[i] = uint8_t(i); }
-        for (int i = 0; i < 64; ++i) idG[i] = uint8_t(i);
         for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
             const int col = int(sp % 6u), row = int(sp / 6u);
             const int tx = 12 + col * 49;
@@ -3507,8 +3536,24 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
             roundedCard(p, tx, ty, 46, 39, 7, cur ? coral : ink);
             roundedCard(p, tx + 2, ty + 2, 42, 35, 5, tileFill);
             if (unlocked) {
-                drawFish(p, sp, tx + 23, ty + 16, 1, 0.42f, time * 2.2f + float(sp) * 0.45f,
-                         false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, idR, idG, idB);
+                if (thumbBuf && (thumbValidMask & (1u << sp))) {
+                    const uint16_t *src = thumbBuf + size_t(sp) * ThumbW * ThumbH;
+                    const int ox = tx + 3;
+                    const int oy = ty + 3;
+                    for (int dy = 0; dy < ThumbH; ++dy) {
+                        const int sy = oy + dy;
+                        if (sy < 0 || sy >= H) continue;
+                        uint16_t *dstRow = p + sy * W + ox;
+                        const uint16_t *srcRow = src + dy * ThumbW;
+                        for (int dx = 0; dx < ThumbW; ++dx) {
+                            const uint16_t px = srcRow[dx];
+                            if (px != ThumbKey) dstRow[dx] = px;
+                        }
+                    }
+                } else {
+                    drawFish(p, sp, tx + 23, ty + 16, 1, 0.45f, 0.35f,
+                             false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, idR, idG, idB);
+                }
             } else {
                 drawAsciiText(p, tx + 18, ty + 8, "?", rgb(96, 128, 146), 2);
             }
@@ -3589,10 +3634,12 @@ void drawFishGuide(uint16_t *p, unsigned page, float time, float position,
     char pgText[10];
     const int pgLen = snprintf(pgText, sizeof(pgText), "%u/%d", page + 1, GuidePageCount);
     const int pgW = std::max(0, pgLen * 6 - 1);
-    const int totalRowW = int(guide_text::hint.w) + 12 + pgW + (page < TotalSpeciesCount ? 10 : 0);
+    const bool canTapFishHere = (page < TotalSpeciesCount) && (!scene || scene->isUnlocked(page));
+    const auto &navHint = canTapFishHere ? guide_text::hint : guide_text::hintBrowse;
+    const int totalRowW = int(navHint.w) + 12 + pgW + (page < TotalSpeciesCount ? 10 : 0);
     const int rowStart = (W - totalRowW) / 2;
-    drawLabel(p, rowStart, 206, guide_text::hint, ink);
-    const int pgX = rowStart + int(guide_text::hint.w) + 8;
+    drawLabel(p, rowStart, 206, navHint, ink);
+    const int pgX = rowStart + int(navHint.w) + 8;
     if (page < TotalSpeciesCount) {
         // Subtle tactile pill around page number ("3/25") hinting 1-tap opens the 22-fish quick-jump grid!
         roundedCard(p, pgX - 4, 207, pgW + 14, 16, 6, ink);

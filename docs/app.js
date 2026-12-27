@@ -50,6 +50,7 @@ const state = {
     connected: false,
     lines: [],
     metrics: {
+      fw: null,
       fps: null,
       renderUs: null,
       heap: null,
@@ -654,7 +655,7 @@ function summarizeBootEcho(bytes) {
   return `收到 ${bytes.length} B: ${clean || "(二进制数据)"}`;
 }
 
-function createSmartUsbJtagReset(transport, port, logFn, onSignalError) {
+function createSmartUsbJtagReset(transport, port, logFn, onSignalError, preferNoResetFirst = false, onSoftBootAck = null) {
   let attempt = 0;
 
   async function safeSetSignals(sigObj) {
@@ -670,10 +671,48 @@ function createSmartUsbJtagReset(transport, port, logFn, onSignalError) {
     }
   }
 
+  async function drainStaleRx(ms = 140) {
+    try {
+      await transport.drainInput(35, ms);
+    } catch (_) {
+      transport.flushInput();
+    }
+  }
+
+  async function trySoftDownloadBoot() {
+    if (!port?.writable) return false;
+    try {
+      await drainStaleRx(120);
+      const w = port.writable.getWriter();
+      try {
+        await w.write(new TextEncoder().encode("!AQUA_BOOT_DL\n"));
+      } finally {
+        w.releaseLock();
+      }
+      const deadline = Date.now() + 480;
+      while (Date.now() < deadline) {
+        const peekText = new TextDecoder("utf-8", { fatal: false }).decode(transport.peek());
+        if (peekText.includes("AQUA_BOOT_DL_ACK")) {
+          if (typeof onSoftBootAck === "function") onSoftBootAck();
+          logFn("[握手] 固件已响应软进下载模式 (AQUA_BOOT_DL_ACK)，等待原生 ROM 引导就绪...");
+          await sleep(460);
+          return true;
+        }
+        if (/waiting for download/i.test(peekText)) {
+          return true;
+        }
+        await sleep(25);
+      }
+    } catch (err) {
+      logFn(`[软握手提示] ${err?.message || err}（自动回退至 USB-JTAG 脉冲复位）`);
+    }
+    return false;
+  }
+
   async function atomicUsbJtagPulse(d1, d2, d3, d4, settleMs) {
     // Clean USB-Serial-JTAG sequence with explicit (DTR=1,RTS=1) corner dwell
     // so Linux cdc_acm / macOS / Windows usbser.sys never coalesce (1,0)->(0,1).
-    transport.flushInput();
+    await drainStaleRx(110);
     await safeSetSignals({ dataTerminalReady: false, requestToSend: false });
     await sleep(d1);
     await safeSetSignals({ dataTerminalReady: true, requestToSend: false });
@@ -724,11 +763,28 @@ function createSmartUsbJtagReset(transport, port, logFn, onSignalError) {
     async reset() {
       const idx = attempt++;
       if (idx === 0) {
-        logFn("[握手] 尝试 #1：ESP32-S3 原生 USB-JTAG 原子复位序列...");
-        await atomicUsbJtagPulse(100, 100, 40, 120, 160);
+        if (preferNoResetFirst) {
+          logFn("[握手] 自愈探测 #1：芯片可能已处于下载模式，先无复位直连探测...");
+          await sleep(140);
+        } else {
+          logFn("[握手] 尝试 #1：清空旧串口缓冲并请求固件软进下载模式...");
+          const softOk = await trySoftDownloadBoot();
+          if (!softOk) {
+            logFn("[握手] 尝试 #1b：ESP32-S3 原生 USB-JTAG 原子复位序列...");
+            await atomicUsbJtagPulse(100, 100, 40, 120, 180);
+          }
+        }
       } else if (idx === 1) {
-        logFn("[握手] 尝试 #2：无复位直接探测（兼容已进入下载模式或手动 BOOT+RST）...");
-        await sleep(140);
+        if (preferNoResetFirst) {
+          logFn("[握手] 自愈探测 #2：请求固件软进下载模式 / USB-JTAG 原子复位...");
+          const softOk = await trySoftDownloadBoot();
+          if (!softOk) {
+            await atomicUsbJtagPulse(100, 100, 40, 120, 180);
+          }
+        } else {
+          logFn("[握手] 尝试 #2：无复位直接探测（兼容已进入下载模式或手动 BOOT+RST）...");
+          await sleep(160);
+        }
       } else if (idx === 2) {
         logFn("[握手] 尝试 #3：esptool.py 兼容分步 USB-JTAG 复位序列...");
         await sequentialUsbJtagPulse(200);
@@ -768,9 +824,12 @@ function translateWebSerialError(err, ctx = {}) {
     };
   }
   if (/timed out|failed to connect|no serial data/i.test(msg)) {
+    const dlHint = (ctx.softBootSent && !ctx.clearedDownloadLatch)
+      ? "提示：设备可能已处于黑屏下载模式，直接再点一次「一键无损升级」或短按一下板载 RST 键即可恢复正常画面。"
+      : "请确认使用支持数据传输的 USB-C 线，或先按住 BOOT 键再点按 RST 键（松开 BOOT）进入下载模式后点击重试。";
     return {
       cancelled: false,
-      text: "未能与 ESP32-S3 引导程序握手：请确认使用支持数据传输的 USB-C 线，或先按住 BOOT 键再点按 RST 键（松开 BOOT）进入下载模式后点击重试。",
+      text: `未能与 ESP32-S3 引导程序握手：${dlHint}`,
     };
   }
   return { cancelled: false, text: msg };
@@ -798,6 +857,8 @@ async function runFlashPipeline() {
   let didReset = false;
   let signalError = null;
   let lastSyncErr = "";
+  let softBootSent = false;
+  let clearedDownloadLatch = false;
   const startedAt = performance.now();
 
   try {
@@ -818,40 +879,12 @@ async function runFlashPipeline() {
     const totalUncompressed = parts.reduce((sum, p) => sum + p.data.length, 0);
     appendFlashLog(`[清单] 共 ${parts.length} 个分区待写入，合计 ${formatBytes(totalUncompressed)}`);
 
-    // 3. Connect & run ESP32-S3 RAM stub
+    // 3. Connect & run ESP32-S3 RAM stub (with automatic port-reopen self-heal on first-open stream stall!)
     setProgress(10, "正在唤醒芯片并加载 ESP32-S3 RAM 烧录 Stub...");
-    transport = new Transport(port, false);
-    transport.setDeviceLostCallback(() => {
-      appendFlashLog("[串口警告] 检测到 USB 设备断开或重新枚举！");
-    });
-
-    // Tolerate leading ASCII boot banner / firmware telemetry before 0xC0 SLIP frame ONLY during sync().
-    // Stock esptool-js Transport.read() throws immediately on any non-0xC0 byte, which races with
-    // asynchronous Chrome WebSerial ReadableStream chunks right after USB_UART_CHIP_RESET.
-    let allowSyncPreambleSkip = false;
-    const origRead = transport.read.bind(transport);
-    transport.read = async function patchedRead(timeout) {
-      if (!allowSyncPreambleSkip) {
-        return origRead(timeout);
-      }
-      const deadline = Date.now() + Math.max(150, timeout || 100);
-      while (Date.now() < deadline) {
-        if (transport.buffer.length > 0) {
-          const idx = transport.buffer.indexOf(transport.SLIP_END);
-          if (idx === 0) {
-            return origRead(Math.max(50, deadline - Date.now()));
-          }
-          if (idx > 0) {
-            transport.buffer = transport.buffer.subarray(idx);
-            return origRead(Math.max(50, deadline - Date.now()));
-          }
-          // Entire pending chunk is non-SLIP text (ROM banner or firmware logs); drop and keep waiting
-          transport.buffer = new Uint8Array(0);
-        }
-        await sleep(2);
-      }
-      return origRead(20);
-    };
+    const effectiveBaudrate = isNativeJtag ? 115200 : state.settings.baudrate;
+    if (isNativeJtag && state.settings.baudrate !== 115200) {
+      appendFlashLog("[串口] 原生 ESP32-S3 USB-JTAG 走全速 USB 通道，自动跳过串口重开改波特率以防断连。");
+    }
 
     const terminal = {
       clean() {},
@@ -867,38 +900,78 @@ async function runFlashPipeline() {
       },
     };
 
-    // On native ESP32-S3 USB-Serial-JTAG (PID 0x1001), USB transfers run at full 12 Mbps regardless
-    // of virtual CDC baudrate. Keeping 115200 avoids closing & reopening the WebSerial port mid-flash.
-    const effectiveBaudrate = isNativeJtag ? 115200 : state.settings.baudrate;
-    if (isNativeJtag && state.settings.baudrate !== 115200) {
-      appendFlashLog("[串口] 原生 ESP32-S3 USB-JTAG 走全速 USB 通道，自动跳过串口重开改波特率以防断连。");
-    }
-
-    esploader = new ESPLoader({
-      transport,
-      baudrate: effectiveBaudrate,
-      romBaudrate: 115200,
-      terminal,
-      resetConstructors: {
-        usbJTAGSerialReset: (t) => createSmartUsbJtagReset(t, port, appendFlashLog, (e) => { signalError = e; }),
-      },
-    });
-
-    const origSync = esploader.sync.bind(esploader);
-    esploader.sync = async function patchedSync() {
-      allowSyncPreambleSkip = true;
-      try {
-        return await origSync();
-      } catch (e) {
-        lastSyncErr = e?.message || String(e);
-        await sleep(50);
-        throw e;
-      } finally {
-        allowSyncPreambleSkip = false;
-      }
+    const buildLoaderForPort = (preferNoResetFirst = false) => {
+      const t = new Transport(port, false);
+      t.setDeviceLostCallback(() => {
+        appendFlashLog("[串口警告] 检测到 USB 设备断开或重新枚举！");
+      });
+      let allowSyncPreambleSkip = false;
+      const origRead = t.read.bind(t);
+      t.read = async function patchedRead(timeout) {
+        if (!allowSyncPreambleSkip) return origRead(timeout);
+        const deadline = Date.now() + Math.max(150, timeout || 100);
+        while (Date.now() < deadline) {
+          if (t.buffer.length > 0) {
+            const idx = t.buffer.indexOf(t.SLIP_END);
+            if (idx === 0) return origRead(Math.max(50, deadline - Date.now()));
+            if (idx > 0) {
+              t.buffer = t.buffer.subarray(idx);
+              return origRead(Math.max(50, deadline - Date.now()));
+            }
+            t.buffer = new Uint8Array(0);
+          }
+          await sleep(2);
+        }
+        return origRead(20);
+      };
+      const loader = new ESPLoader({
+        transport: t,
+        baudrate: effectiveBaudrate,
+        romBaudrate: 115200,
+        terminal,
+        resetConstructors: {
+          usbJTAGSerialReset: (tr) => createSmartUsbJtagReset(
+            tr, port, appendFlashLog, (e) => { signalError = e; }, preferNoResetFirst, () => { softBootSent = true; }
+          ),
+        },
+      });
+      const origSync = loader.sync.bind(loader);
+      loader.sync = async function patchedSync() {
+        allowSyncPreambleSkip = true;
+        try {
+          return await origSync();
+        } catch (e) {
+          lastSyncErr = e?.message || String(e);
+          await sleep(50);
+          throw e;
+        } finally {
+          allowSyncPreambleSkip = false;
+        }
+      };
+      return { t, loader };
     };
 
-    const chipDesc = await esploader.main("default_reset");
+    let chipDesc = "";
+    for (let pass = 0; pass < 2; ++pass) {
+      const built = buildLoaderForPort(pass > 0);
+      transport = built.t;
+      esploader = built.loader;
+      try {
+        chipDesc = await esploader.main("default_reset");
+        break;
+      } catch (connErr) {
+        const msg = String(connErr?.message || connErr || "");
+        const canSelfHeal = pass === 0 && !signalError &&
+          (/failed to connect|serial data stream stopped|timed out|invalid head/i.test(msg) ||
+           /serial data stream stopped/i.test(lastSyncErr));
+        if (!canSelfHeal) throw connErr;
+        appendFlashLog("[串口自愈] 检测到首次连接流中断，自动关闭并重开同一串口重试（无需拔插 USB）...");
+        try { await transport.disconnect(); } catch (_) {}
+        try { if (port && (port.readable || port.writable)) await port.close(); } catch (_) {}
+        await sleep(450);
+        lastSyncErr = "";
+      }
+    }
     setStepState("connect", "done");
     setStepState("verify-chip", "active");
     setProgress(18, "正在核验芯片型号是否为 ESP32-S3...");
@@ -909,6 +982,18 @@ async function runFlashPipeline() {
     if (!detectedName.toUpperCase().includes("ESP32-S3")) {
       setStepState("verify-chip", "error");
       throw new Error(`安全拦截：检测到连接的芯片是「${detectedName || "未知芯片"}」，并非 ESP32-S3！已安全中止，未擦除或写入任何数据。`);
+    }
+    // Critical ESP32-S3 Native USB-JTAG fix: clear RTC_CNTL_OPTION1_REG (0x6000812C) bit 0
+    // (RTC_CNTL_FORCE_DOWNLOAD_BOOT) IMMEDIATELY after entering the RAM stub!
+    // Otherwise USB_UART_CHIP_RESET (RTS pulse) does not reset the RTC domain and the board
+    // would reboot right back into ROM Download Mode instead of booting the aquarium!
+    try {
+      const ESP32S3_RTC_CNTL_OPTION1_REG = 0x6000812c;
+      await esploader.writeReg(ESP32S3_RTC_CNTL_OPTION1_REG, 0x0, 0x00000001);
+      clearedDownloadLatch = true;
+      appendFlashLog("[芯片] 已清除 RTC 强制下载锁存位 (0x6000812C[0]=0)，确保复位后直接启动水族馆。");
+    } catch (regErr) {
+      appendFlashLog(`[芯片警告] 清除 0x6000812C 失败（若通过手动 BOOT+RST 进入则无影响）: ${regErr?.message || regErr}`);
     }
     setStepState("verify-chip", "done");
 
@@ -995,7 +1080,7 @@ async function runFlashPipeline() {
       true
     );
   } catch (err) {
-    const translated = translateWebSerialError(err, { signalError });
+    const translated = translateWebSerialError(err, { signalError, softBootSent, clearedDownloadLatch });
     appendFlashLog(`[${translated.cancelled ? "取消" : "错误"}] ${translated.text}`);
     if (!translated.cancelled) {
       appendFlashLog(`[底层错误] ${err?.name || "Error"}: ${err?.message || err}`);
@@ -1072,12 +1157,32 @@ function updateSerialButtons() {
   el.btnSerialConnect.textContent = conn ? "⏏️ 断开串口" : "🔌 连接串口 (115200)";
   el.btnSerialConnect.className = conn ? "btn-tool peach" : "btn-tool mint";
   el.btnSerialConnect.disabled = !isWebSerialSupported() || state.isFlashing;
+  el.btnQueryHealth.disabled = !conn || state.isFlashing;
   el.btnSyncClock.disabled = !conn || state.isFlashing;
   el.btnBenchFps.disabled = !conn || state.isFlashing;
 }
 
 function parseTelemetryLine(line) {
   let updated = false;
+  // Parse V24+/V43+ Q-command JSON telemetry: aquarium status {"fw":"V43.6","fps":26.1,...}
+  if (line.includes("aquarium status {")) {
+    try {
+      const jsonStr = line.slice(line.indexOf("{"));
+      const st = JSON.parse(jsonStr);
+      if (st.fw) { state.serial.metrics.fw = String(st.fw); updated = true; }
+      if (typeof st.fps === "number") { state.serial.metrics.fps = `${st.fps.toFixed(1)} FPS`; updated = true; }
+      if (typeof st.cpu === "number") { state.serial.metrics.cpu = `${st.cpu} MHz`; updated = true; }
+      if (typeof st.heap === "number") { state.serial.metrics.heap = `${(st.heap / 1024).toFixed(1)} KB`; updated = true; }
+      if (typeof st.pct === "number" || typeof st.vbat === "number") {
+        state.serial.metrics.bat = `${st.pct ?? "--"}% (${typeof st.vbat === "number" ? `${st.vbat.toFixed(2)}V` : "--"})`;
+        updated = true;
+      }
+      const psramMb = typeof st.psram === "number" ? ` · PSRAM ${(st.psram / 1048576).toFixed(2)} MB` : "";
+      showSerialToast(
+        `🩺 体检正常：${st.fw || "--"} · ${typeof st.fps === "number" ? `${st.fps.toFixed(1)} FPS` : "--"} · 电量 ${st.pct ?? "--"}% · 陪伴 ${st.days ?? 0} 天 · ${st.fish ?? 0} 条鱼 · Heap ${typeof st.heap === "number" ? `${(st.heap / 1024).toFixed(1)} KB` : "--"}${psramMb}`
+      );
+    } catch (_) {}
+  }
   // Parse uptime_ms line: aquarium uptime_ms=... fps=20.42 render_avg_us=... heap=... vbat=4.18V pct=98
   if (line.includes("uptime_ms=")) {
     const fpsM = line.match(/\bfps=([0-9.]+)/);
@@ -1111,6 +1216,7 @@ function parseTelemetryLine(line) {
   }
   if (updated) {
     el.telemetryStrip.classList.remove("hidden");
+    el.mFw.textContent = state.serial.metrics.fw || "--";
     el.mFps.textContent = state.serial.metrics.fps || "--";
     el.mRender.textContent = state.serial.metrics.renderUs || "--";
     el.mHeap.textContent = state.serial.metrics.heap || "--";
@@ -1124,7 +1230,7 @@ function classifySerialLine(line, kind) {
   if (kind === "err") return "hl-err";
   if (/aquarium\s+(prof|subfish|fish_us)\b/i.test(line)) return "hl-prof";
   if (/aquarium\s+stages\b/i.test(line)) return "hl-stages";
-  if (/\buptime_ms=/.test(line)) return "hl-uptime";
+  if (/\buptime_ms=/.test(line) || /aquarium\s+status\s*\{/i.test(line)) return "hl-uptime";
   if (/\brtc(\s+date)?\s+synced\b/i.test(line)) return "hl-rtc";
   return "";
 }
@@ -1283,6 +1389,13 @@ async function handleSyncClock() {
   }
 }
 
+async function handleQueryHealth() {
+  const ok = await sendSerialText("Q\n", "Q (读取设备固件版本与实时体检)");
+  if (ok) {
+    showSerialToast("🩺 已发送体检查询指令 (Q)，等待设备回报版本、电量与内存状态...");
+  }
+}
+
 async function handleBenchFps() {
   const ok = await sendSerialText("B", "B (请求单帧性能与 FPS 剖析)");
   if (ok) {
@@ -1357,9 +1470,9 @@ function bindElements() {
     "progressPanel", "stepTrack", "progressBarWrap", "progressBarFill",
     "progressStatusText", "progressPercentText", "flashResultBanner",
     "flashLogDetails", "flashLogOutput", "btnCopyFlashLog",
-    "serialDrawer", "btnCloseConsole", "btnSerialConnect", "btnSyncClock",
+    "serialDrawer", "btnCloseConsole", "btnSerialConnect", "btnQueryHealth", "btnSyncClock",
     "btnBenchFps", "btnCopyDiag", "btnClearSerial", "serialToast",
-    "telemetryStrip", "mFps", "mRender", "mHeap", "mCpu", "mBat", "serialLogBox",
+    "telemetryStrip", "mFw", "mFps", "mRender", "mHeap", "mCpu", "mBat", "serialLogBox",
     "settingsModal", "btnCloseSettings", "baudSelect", "chkMd5Verify",
     "btnResetSettings", "btnSaveSettings",
     "wipeConfirmModal", "btnCancelWipeTop", "btnCancelWipe", "wipeConfirmInput", "btnProceedWipe",
@@ -1475,6 +1588,7 @@ function initEvents() {
   });
   el.btnCloseConsole.addEventListener("click", closeSerialDrawer);
   el.btnSerialConnect.addEventListener("click", connectSerialConsole);
+  el.btnQueryHealth.addEventListener("click", handleQueryHealth);
   el.btnSyncClock.addEventListener("click", handleSyncClock);
   el.btnBenchFps.addEventListener("click", handleBenchFps);
   el.btnClearSerial.addEventListener("click", () => {
@@ -1490,7 +1604,7 @@ function initEvents() {
     const report = [
       "=== Pocket Crayon Aquarium 诊断报告 ===",
       `时间: ${new Date().toISOString()}`,
-      `在线固件版本: ${state.manifest?.version || "N/A"}`,
+      `在线固件版本: ${state.manifest?.version || "N/A"} · 设备当前固件: ${m.fw || "--"}`,
       `指标: FPS=${m.fps || "--"}, 单帧=${m.renderUs || "--"}, Heap=${m.heap || "--"}, CPU=${m.cpu || "--"}, 电源=${m.bat || "--"}`,
       `浏览器: ${navigator.userAgent}`,
       "--- 串口日志 ---",

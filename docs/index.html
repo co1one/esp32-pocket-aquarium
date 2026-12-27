@@ -18,7 +18,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=436">
 </head>
 <body>
   <div class="page-shell">
@@ -197,9 +197,10 @@
 
         <div class="serial-toolbar">
           <button id="btnSerialConnect" type="button" class="btn-tool mint">🔌 连接串口 (115200)</button>
-          <button id="btnSyncClock" type="button" class="btn-tool sky" disabled>🕒 用电脑时间一键校时</button>
-          <button id="btnBenchFps" type="button" class="btn-tool gold" disabled>📊 一键测 FPS</button>
-          <button id="btnCopyDiag" type="button" class="btn-tool cream">📋 复制诊断报告</button>
+          <button id="btnQueryHealth" type="button" class="btn-tool peach" disabled>🩺 设备体检</button>
+          <button id="btnSyncClock" type="button" class="btn-tool sky" disabled>🕒 一键校时</button>
+          <button id="btnBenchFps" type="button" class="btn-tool gold" disabled>📊 测 FPS</button>
+          <button id="btnCopyDiag" type="button" class="btn-tool cream">📋 复制报告</button>
           <button id="btnClearSerial" type="button" class="btn-tool cream">🧹 清空</button>
         </div>
 
@@ -207,6 +208,7 @@
 
         <!-- Parsed Live Telemetry Pills -->
         <div id="telemetryStrip" class="telemetry-strip hidden">
+          <div class="metric-chip"><span class="metric-k">固件版本</span><strong id="mFw">--</strong></div>
           <div class="metric-chip"><span class="metric-k">FPS</span><strong id="mFps">--</strong></div>
           <div class="metric-chip"><span class="metric-k">单帧耗时</span><strong id="mRender">--</strong></div>
           <div class="metric-chip"><span class="metric-k">空闲 Heap</span><strong id="mHeap">--</strong></div>
@@ -377,6 +379,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=434b"></script>
+  <script type="module" src="app.js?v=436"></script>
 </body>
 </html>

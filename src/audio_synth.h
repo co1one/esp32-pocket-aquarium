@@ -38,7 +38,7 @@ public:
     void setAirStoneLevel(uint8_t level) { airStoneTarget = level == 0 ? 0.0f : (level == 1 ? 0.55f : 1.0f); }
     float airStoneLevel() const { return airStoneTarget; }
     bool shouldStream(bool extClipActive = false) const {
-        if (!muted && volumePercent > 0 && (ambientMode != AmbientMode::Off || rainTarget > 0.01f || airStoneTarget > 0.01f || active() || extClipActive)) return true;
+        if (!muted && volumePercent > 0 && (ambientMode != AmbientMode::Off || airStoneTarget > 0.01f || active() || extClipActive)) return true;
         return (masterGain > 0.002f && (ambientGain > 0.002f || rainGain > 0.002f || snowGain > 0.002f || windGain > 0.002f || musicBoxGain > 0.002f || bowlGain > 0.002f || jukeGain > 0.002f || airStoneGain > 0.002f || revEnergy > 0.0015f || active() || extClipActive))
             || fabsf(outLpL) > 0.001f || fabsf(outLpR) > 0.001f;
     }
@@ -585,7 +585,8 @@ public:
                 ambientNoise = ambientNoise * 1664525u + 1013904223u;
                 const float sWhite = float(int32_t(ambientNoise) >> 16) * (1.0f / 32768.0f);
                 snowHearthLp += (sWhite - snowHearthLp) * 0.032f;
-                const float sSample = snowHearthLp * (0.068f * (0.82f + 0.18f * swell));
+                snowHearthDc += (snowHearthLp - snowHearthDc) * 0.004f;
+                const float sSample = (snowHearthLp - snowHearthDc) * (0.068f * (0.82f + 0.18f * swell));
                 if (snowChimeLeft == 0) {
                     if (snowNextChime > 0) --snowNextChime;
                     else {
@@ -940,7 +941,7 @@ private:
     float rainGain = 0.0f;
     float snowTarget = 0.0f;
     float snowGain = 0.0f;
-    float snowHearthLp = 0.0f, snowChimeFreq = 523.25f, snowChimePhase = 0.0f, snowChimePan = 0.0f;
+    float snowHearthLp = 0.0f, snowHearthDc = 0.0f, snowChimeFreq = 523.25f, snowChimePhase = 0.0f, snowChimePan = 0.0f;
     uint32_t snowChimeTotal = 1, snowChimeLeft = 0, snowNextChime = SampleRate / 2;
     float windTarget = 0.0f;
     float windGain = 0.0f;
