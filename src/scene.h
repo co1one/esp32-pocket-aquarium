@@ -581,6 +581,7 @@ public:
     float pomodoroBreakProgress() const;
     bool breakDoneBannerActive() const { return time < breakDoneUntil; }
     bool tapWater(float x, float y);
+    bool feedSpreeActive() const { return time < feedSpreeUntil; }
     void callFishToGlass(float x, float y);
     bool photoRallyActive() const { return time < photoRallyUntil; }
     bool polaroidFrameActive() const { return photoFrameAge >= 0.0f && photoFrameAge < 1.55f; }
@@ -1507,6 +1508,9 @@ private:
     uint8_t activePomoMinutes = 0;
     int8_t lastChimeHour = -1;
     float lastWaterTapTime = -10.0f, lastWaterTapX = 0.0f, lastWaterTapY = 0.0f;
+    float feedSpreeUntil = -1.0f;
+    int8_t lastAddedPelletIdx = -1;
+    int8_t lastWaterTapPellet = -1;
     float photoRallyX = 0.0f, photoRallyY = 0.0f, photoRallyUntil = 0.0f;
     float photoShutterAt = -1.0f;
     float photoFrameAge = -1.0f;

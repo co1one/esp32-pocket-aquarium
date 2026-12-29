@@ -5875,13 +5875,20 @@ static void testV220TactileEnduranceCraft() {
         assert(det.update(false, false, 4.17f) == false);
         assert(det.update(false, false, 4.16f) == false);
 
-        // Case B: Booted on battery (3.78V) -> plugs into dumb 5V wall charger (+0.12V jump -> true) -> unplugs (sags -> false)
+        // Case B: Booted on battery (3.78V, settled) -> plugs into dumb 5V wall charger (+0.16V sustained -> true) -> unplugs (sustained sag -> false)
         UsbPowerDetector wall;
-        assert(wall.update(false, true, 3.78f) == false);
-        assert(wall.update(false, true, 3.78f) == false);
-        assert(wall.update(false, true, 3.92f) == true);
+        for (int k = 0; k < 8; ++k) assert(wall.update(false, true, 3.78f) == false);
+        assert(wall.update(false, true, 3.94f) == false); // median warming
+        assert(wall.update(false, true, 3.96f) == false); // streak 1
+        assert(wall.update(false, true, 3.98f) == false); // streak 2
+        assert(wall.update(false, true, 4.00f) == false); // streak 3
+        assert(wall.update(false, true, 4.02f) == true);  // streak 4 -> confirmed 5V wall charger!
         assert(wall.update(false, true, 4.02f) == true);
-        assert(wall.update(false, true, 3.90f) == false);
+        // Sustained unplug drop -> confirmed false after median + 3 consecutive drops
+        assert(wall.update(false, true, 3.88f) == true);
+        assert(wall.update(false, true, 3.88f) == true);
+        assert(wall.update(false, true, 3.88f) == true);
+        assert(wall.update(false, true, 3.88f) == false);
 
         // Pure-battery smart CPU scaling
         assert(recommendedActiveCpuMhz(true, false, false, false, false, false, false) == 240u);
@@ -12334,7 +12341,7 @@ static void testV432PerfBigClockAndLowBatEscort() {
 
     // 3. FirmwareVersion + On-Screen Hardware Diagnostics Live Perf Strip + Low-Battery Escort!
     {
-        assert(std::strcmp(FirmwareVersion, "V43.7") == 0);
+        assert(std::strcmp(FirmwareVersion, "V43.8") == 0);
         HardwareDiagView dv{};
         dv.fps = 21.4f;
         dv.renderMs = 42;
@@ -12571,7 +12578,7 @@ static void testV434OtaHeaderValidationAndOverlay() {
     using namespace aquarium;
 
     // 1. FirmwareVersion V43.6 check
-    assert(std::strcmp(FirmwareVersion, "V43.7") == 0);
+    assert(std::strcmp(FirmwareVersion, "V43.8") == 0);
 
     // 2. ESP32-S3 App Image Header validator (esp_image_header_t: 24 B, magic=0xE9, chip_id@12=9)
     {
@@ -12875,7 +12882,7 @@ static void testV435FullPolishAndStudio68() {
 
 static void testV436FullSuite() {
     using namespace aquarium;
-    assert(std::strcmp(FirmwareVersion, "V43.7") == 0);
+    assert(std::strcmp(FirmwareVersion, "V43.8") == 0);
 
     // 1. Fast 1x #17 Sea Turtle + #0/#3/#6/#9/#15 pastel crayon polish + Hermit/Snail 3D accents!
     {
@@ -13053,4 +13060,134 @@ static void testV437BelugaV1PixarAndPlanAMouth() {
     assert(fbOpen[90 * W + 240] != fbBg[90 * W + 240]);
 }
 
-int main(){testV437BelugaV1PixarAndPlanAMouth();testV436FullSuite();testV435FullPolishAndStudio68();testV434OtaHeaderValidationAndOverlay();testV433PieCopyWeatherAudioParentFeedAndFocusRing();testV432PerfBigClockAndLowBatEscort();testV431WeatherFeedingAudioAndPerf();testV430FullPolishSuite();testV429SpeciesBreedingAndParenting();testV428BelugaSwimGoodnightAndBootPolish();testV42BettaOutlineBelugaScaleAndPerf();testV41FiveSpeciesSculptSwimAndBoxfishEyes();testV40DepthInteractionsAndHiddenUnlocks();testV381DeepDetailPolish();testV38SystemReliabilityAndFixes();testV37Full22Species3D();testV36FullOverhaul();testV350Unified360Continuity();testV342Sculpted3DTailsAndBiomechanicalTurtle();testV340FullDiorama3DLightingAndAtmosphere();testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV438UsbFalseChargeGuardAndThumbDoubleTap() {
+    using namespace aquarium;
+    assert(std::strcmp(FirmwareVersion, "V43.8") == 0);
+
+    // 1. UsbPowerDetector immune to cold-boot voltage relaxation, Flash/audio load-sag rebounds & wall-charge bounce!
+    {
+        // (a) Pure-battery cold-boot relaxation (3.82V boot surge -> 3.97V idle): NEVER triggers fake charging!
+        UsbPowerDetector bat;
+        assert(bat.update(false, true, 3.82f) == false);
+        for (int k = 0; k < 10; ++k) assert(bat.update(false, true, 3.97f) == false);
+
+        // (b) 1-second & 2-second 130mV load-sag rebound (Polaroid FFat write + speaker chime): NEVER triggers fake charging!
+        assert(bat.update(false, true, 3.84f) == false);
+        for (int k = 0; k < 6; ++k) assert(bat.update(false, true, 3.97f) == false);
+        assert(bat.update(false, true, 3.84f) == false);
+        assert(bat.update(false, true, 3.84f) == false);
+        for (int k = 0; k < 6; ++k) assert(bat.update(false, true, 3.97f) == false);
+
+        // (c) Multi-second loadBurstActive sag (Wi-Fi sync / FFat burst) then release: NEVER triggers fake charging!
+        for (int k = 0; k < 6; ++k) assert(bat.update(false, true, 3.82f, true) == false);
+        for (int k = 0; k < 8; ++k) assert(bat.update(false, true, 3.97f, false) == false);
+
+        // (d) Real 5V wall charger plugged in mid-session (+0.15V sustained) -> confirms true & ignores brief 2s sag!
+        for (int k = 0; k < 5; ++k) bat.update(false, true, 4.13f, false);
+        assert(bat.update(false, true, 4.14f, false) == true);
+        // Brief 2s audio sag while wall-charging -> stays true without unplug/replug oscillation!
+        assert(bat.update(false, true, 4.00f, false) == true);
+        assert(bat.update(false, true, 4.00f, false) == true);
+        assert(bat.update(false, true, 4.14f, false) == true);
+
+        // (e) bootGrace (cold boot on dumb 5V charger) resists brief 2s sag below 4.06V, clears on sustained unplug!
+        UsbPowerDetector grace;
+        assert(grace.update(false, false, 4.12f) == true);
+        assert(grace.update(false, false, 3.98f) == true);
+        assert(grace.update(false, false, 3.98f) == true);
+        assert(grace.update(false, false, 4.12f) == true);
+        assert(grace.update(false, false, 4.12f) == true); // Cleanly recovered in bootGrace!
+        assert(grace.update(false, false, 3.96f) == true);
+        assert(grace.update(false, false, 3.96f) == true);
+        assert(grace.update(false, false, 3.96f) == true);
+        assert(grace.update(false, false, 3.96f) == false); // Confirmed unplugged!
+    }
+
+    // 2. Thumb-tuned Plan A fast double-tap Polaroid (<=0.30s, <=26px) vs zero-lag slow/spread feeding!
+    auto countActiveFood = [](const Scene &sc) {
+        int c = 0;
+        for (const auto &fd : sc.food) if (fd.active) ++c;
+        return c;
+    };
+    auto advance = [](Scene &sc, float sec) {
+        while (sec > 0.0001f) {
+            const float stepDt = std::min(sec, 0.05f);
+            sc.step(stepDt);
+            sec -= stepDt;
+        }
+    };
+    {
+        Scene s(4380u);
+        s.activeFishCount = 0; // Isolate pure tapWater/pellet logic without fish immediately eating pellets
+        advance(s, 1.0f);
+
+        // (a) Quick thumb double-tap (dt=0.22s <= 0.30s, dist=24px <= 26px): retracts Tap-1 pellet & triggers Polaroid + Saved banner!
+        assert(s.tapWater(160.0f, 110.0f));
+        assert(!s.photoRallyActive() && countActiveFood(s) == 1);
+        advance(s, 0.22f);
+        assert(s.tapWater(184.0f, 110.0f)); // dx=24 <= 26px
+        assert(s.photoRallyActive());
+        assert(countActiveFood(s) == 0); // Stray Tap-1 pellet cleanly retracted!
+        assert(s.photoCalls == 1);
+        // Rapid taps during active photo rally do NOT re-trigger a second photo call
+        advance(s, 0.15f);
+        assert(s.tapWater(160.0f, 110.0f));
+        advance(s, 0.15f);
+        assert(s.tapWater(160.0f, 110.0f));
+        assert(s.photoCalls == 1);
+        // After 0.88s shutter fires -> Polaroid frame + "已存入相册" banner both active!
+        advance(s, 0.70f);
+        assert(s.polaroidFrameActive() && s.snapSavedBannerActive());
+
+        // Wait for photo rally & cooldown to finish cleanly
+        advance(s, 4.5f);
+        assert(!s.photoRallyActive() && !s.polaroidFrameActive());
+        for (auto &fd : s.food) fd.active = false;
+
+        // (b) Slow repeat feeding at the EXACT same spot (dt=0.40s > 0.30s) -> stays feeding & activates 1.6s feeding spree!
+        assert(s.tapWater(120.0f, 100.0f));
+        assert(countActiveFood(s) == 1 && !s.photoRallyActive());
+        advance(s, 0.40f);
+        assert(s.tapWater(120.0f, 100.0f));
+        assert(countActiveFood(s) == 2 && !s.photoRallyActive() && s.feedSpreeActive());
+        // Even if the 3rd feeding tap is fast (0.20s, same spot), feeding-spree guard keeps feeding!
+        advance(s, 0.20f);
+        assert(s.tapWater(124.0f, 102.0f));
+        assert(countActiveFood(s) == 3 && !s.photoRallyActive());
+
+        // Wait >1.6s so feeding spree expires
+        advance(s, 2.0f);
+        assert(!s.feedSpreeActive());
+        for (auto &fd : s.food) fd.active = false;
+
+        // (c) Fast spread feeding across different spots (>26px apart) -> stays feeding & guards immediate next fast tap!
+        assert(s.tapWater(100.0f, 100.0f));
+        advance(s, 0.20f);
+        assert(s.tapWater(132.0f, 100.0f)); // dx=32 > 26px -> feeding + spree!
+        assert(countActiveFood(s) == 2 && !s.photoRallyActive() && s.feedSpreeActive());
+        advance(s, 0.20f);
+        assert(s.tapWater(136.0f, 102.0f)); // Fast nearby tap during spree -> still feeds!
+        assert(countActiveFood(s) == 3 && !s.photoRallyActive());
+
+        // (d) After 1.8s calm pause, deliberate quick thumb double-tap works cleanly again!
+        advance(s, 1.8f);
+        assert(!s.feedSpreeActive());
+        assert(s.tapWater(200.0f, 110.0f));
+        advance(s, 0.24f);
+        assert(s.tapWater(218.0f, 122.0f)); // dist=21.6 <= 26px
+        assert(s.photoRallyActive() && s.photoCalls == 2);
+
+        // (e) scatterFood enters feeding spree so immediate follow-up taps never misfire Polaroid
+        advance(s, 5.0f);
+        for (auto &fd : s.food) fd.active = false;
+        assert(s.scatterFood(160.0f, 90.0f, 3) == 3);
+        assert(s.feedSpreeActive());
+        advance(s, 0.18f);
+        assert(s.tapWater(160.0f, 90.0f));
+        advance(s, 0.18f);
+        assert(s.tapWater(160.0f, 90.0f));
+        assert(!s.photoRallyActive());
+    }
+}
+
+int main(){testV438UsbFalseChargeGuardAndThumbDoubleTap();testV437BelugaV1PixarAndPlanAMouth();testV436FullSuite();testV435FullPolishAndStudio68();testV434OtaHeaderValidationAndOverlay();testV433PieCopyWeatherAudioParentFeedAndFocusRing();testV432PerfBigClockAndLowBatEscort();testV431WeatherFeedingAudioAndPerf();testV430FullPolishSuite();testV429SpeciesBreedingAndParenting();testV428BelugaSwimGoodnightAndBootPolish();testV42BettaOutlineBelugaScaleAndPerf();testV41FiveSpeciesSculptSwimAndBoxfishEyes();testV40DepthInteractionsAndHiddenUnlocks();testV381DeepDetailPolish();testV38SystemReliabilityAndFixes();testV37Full22Species3D();testV36FullOverhaul();testV350Unified360Continuity();testV342Sculpted3DTailsAndBiomechanicalTurtle();testV340FullDiorama3DLightingAndAtmosphere();testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

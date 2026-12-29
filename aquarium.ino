@@ -443,6 +443,7 @@ static void savePolaroidSnapshot(const uint16_t *src, bool persistFlash = true) 
     } else {
       ok = polaroidStore.saveSlot(physIdx, dst, polaroidMetas, polaroidGalleryCount, polaroidGalleryHead, polaroidTotalShots);
     }
+    power.noteLoadBurst(millis(), 4500UL);
     Serial.printf("aquarium polaroid saved slot=%u count=%u shot=#%u ffat=%d%s\n",
                   unsigned(physIdx), unsigned(polaroidGalleryCount), unsigned(polaroidTotalShots),
                   ok ? 1 : 0, needFullRewrite ? " (repacked)" : "");
@@ -803,10 +804,12 @@ static void pollTouch() {
     brightnessSlidingNow = true;
     lastManualBrightMs = nowMs;
     hasManualBright = true;
+    power.noteLoadBurst(nowMs, 4000UL);
     scene.setBrightnessNormalized(guide.sliderNormalized());
   } else if (action == Action::BrightnessSlideEnd) {
     lastManualBrightMs = nowMs;
     hasManualBright = true;
+    power.noteLoadBurst(nowMs, 4000UL);
     markSettingsNvsDirty(SetBitBright, nowMs);
     Serial.printf("aquarium brightness popup saved day=%u night=%u active=%u\n",
                   scene.dayBrightnessValue(), scene.nightBrightnessValue(), scene.brightness());
@@ -4449,6 +4452,7 @@ static void applyUiCrossFade() {
 void loop() {
   feedWdt();
   const uint32_t nowMs = millis();
+  if (bgNetSyncRunning) power.noteLoadBurst(nowMs, 4500UL);
   const auto powerEvent = power.update(nowMs);
   if (powerEvent == aquarium::PowerEvent::RequestShutdown) {
     restoreActiveCpuClock();

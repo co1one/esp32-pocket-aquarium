@@ -44,12 +44,21 @@ public:
         const PowerEvent ev = key.update(pressed, nowMs, mode);
         if (nowMs - lastAdcMs >= 1000) {
             lastAdcMs = nowMs;
-            sampleBatteryNow();
+            sampleBatteryNow(nowMs);
         }
         return ev;
     }
 
-    void sampleBatteryNow() {
+    void noteLoadBurst(uint32_t nowMs, uint32_t durationMs = 4000UL) {
+        const uint32_t until = nowMs + durationMs;
+        if (!loadBurstArmed || int32_t(until - loadBurstUntilMs) > 0) {
+            loadBurstUntilMs = until;
+            loadBurstArmed = true;
+        }
+    }
+
+    void sampleBatteryNow(uint32_t nowMs = 0) {
+        if (nowMs == 0) nowMs = millis();
         // 8-sample trimmed mean (drop min & max) using ESP32-S3 factory eFuse ADC calibration.
         uint32_t samples[8];
         for (int i = 0; i < 8; ++i) samples[i] = analogReadMilliVolts(power_hw::PinBatAdc);
@@ -58,7 +67,9 @@ public:
         for (int i = 1; i < 7; ++i) sum += samples[i];
         const float avgMv = sum / 6.0f;
         const float rawV = BatteryEstimator::voltageFromAdcMilliVolts(avgMv);
-        const bool usbNow = usbDetector.update(usb_serial_jtag_is_connected(), bootedWithKey, rawV);
+        const bool burstActive = loadBurstArmed && int32_t(loadBurstUntilMs - nowMs) > 0;
+        if (loadBurstArmed && !burstActive) loadBurstArmed = false;
+        const bool usbNow = usbDetector.update(usb_serial_jtag_is_connected(), bootedWithKey, rawV, burstActive);
         battery.update(avgMv, usbNow);
     }
 
@@ -121,6 +132,8 @@ private:
     UsbPowerDetector usbDetector;
     PowerMode mode = PowerMode::Active;
     uint32_t lastAdcMs = 0;
+    uint32_t loadBurstUntilMs = 0;
+    bool loadBurstArmed = false;
     bool bootedWithKey = false;
     bool latched = false;
 };

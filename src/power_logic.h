@@ -139,12 +139,14 @@ inline uint32_t recommendedActiveCpuMhz(bool usbPowered, bool nightlight, bool b
     return 240u;
 }
 
-// v22.0 Smart USB & Dumb 5V Wall-Charger Detector:
+// v22.0/v43.8 Smart USB & Dumb 5V Wall-Charger Detector:
 // - Instant 0-second unplug detection when PC USB-JTAG disconnects (even when LiPo is still 4.17V / 98%!)
-// - Detects dumb 5V wall chargers plugged in mid-session via crisp +0.075V charging rise, and unplug via voltage sag!
+// - Immune to load-sag rebounds (Flash writes, speaker chimes, Wi-Fi bursts, CPU boost) via:
+//   (1) 3-sample median spike rejection, (2) slow-slew steadyBaseV (-5mV/s max, frozen during load bursts),
+//   (3) 6s cold-boot voltage settle window, and (4) 4s sustained +115mV confirmation (3s sustained drop to clear).
 class UsbPowerDetector {
 public:
-    bool update(bool jtagConnected, bool bootedWithKey, float volts) {
+    bool update(bool jtagConnected, bool bootedWithKey, float volts, bool loadBurstActive = false) {
         if (!std::isfinite(volts) || volts < 1.5f) {
             jtagWasConnected = jtagConnected;
             return jtagConnected;
@@ -152,14 +154,20 @@ public:
         if (!initialized) {
             initialized = true;
             bootGrace = !bootedWithKey;
-            rollingMinV = volts;
+            hist[0] = hist[1] = hist[2] = volts;
+            steadyBaseV = volts;
             peakV = volts;
+            riseStreak = dropStreak = graceDropStreak = 0;
+            bootSettleLeft = bootedWithKey ? 6u : 0u;
         }
         if (jtagConnected) {
             jtagWasConnected = true;
             wallCharger = false;
-            rollingMinV = volts;
+            hist[0] = hist[1] = hist[2] = volts;
+            steadyBaseV = volts;
             peakV = volts;
+            riseStreak = dropStreak = graceDropStreak = 0;
+            bootSettleLeft = 0u;
             return true;
         }
         // Transition from active USB-JTAG host -> disconnected: immediately drop grace latch (0s lag!)
@@ -167,36 +175,80 @@ public:
             jtagWasConnected = false;
             bootGrace = false;
             wallCharger = false;
-            rollingMinV = volts;
+            hist[0] = hist[1] = hist[2] = volts;
+            steadyBaseV = volts;
             peakV = volts;
+            riseStreak = dropStreak = graceDropStreak = 0;
+            bootSettleLeft = 4u;
             return false;
         }
-        // Dumb 5V wall charger at cold boot (no JTAG, no power key): hold until battery drops below 4.08V
+        // 3-sample median rejects single-second ADC / speaker / Flash-write voltage spikes & sags!
+        hist[0] = hist[1];
+        hist[1] = hist[2];
+        hist[2] = volts;
+        float a = hist[0], b = hist[1], c = hist[2];
+        if (a > b) std::swap(a, b);
+        if (b > c) std::swap(b, c);
+        if (a > b) std::swap(a, b);
+        const float medV = b;
+
+        // Dumb 5V wall charger at cold boot (no JTAG, no power key): hold until sustained 3s drop below 4.06V
         if (bootGrace) {
-            if (volts < 4.08f) {
-                bootGrace = false;
-                rollingMinV = volts;
+            if (medV < 4.06f && !loadBurstActive) {
+                if (++graceDropStreak >= 3u) {
+                    bootGrace = false;
+                    steadyBaseV = medV;
+                    riseStreak = 0u;
+                    graceDropStreak = 0u;
+                } else {
+                    return true;
+                }
             } else {
+                graceDropStreak = 0u;
                 return true;
             }
         }
-        // Mid-session dumb 5V wall charger plug-in / unplug detection via voltage jump & load drop
-        if (!wallCharger) {
-            if (volts < rollingMinV) {
-                rollingMinV = volts;
-            } else {
-                // Track slow natural recovery while preserving crisp +75mV charger jump detection
-                rollingMinV = std::min(volts, rollingMinV + 0.002f);
+        // Cold-boot / post-unplug voltage relaxation settle window so boot-surge recovery never fakes a charger!
+        if (bootSettleLeft > 0u) {
+            --bootSettleLeft;
+            if (!loadBurstActive) {
+                if (medV > steadyBaseV) steadyBaseV = medV;
+                else steadyBaseV = std::max(medV, steadyBaseV - 0.008f);
             }
-            if (volts >= rollingMinV + 0.075f && volts >= 3.82f) {
-                wallCharger = true;
-                peakV = volts;
+            riseStreak = 0u;
+            return false;
+        }
+        // Mid-session dumb 5V wall charger plug-in / unplug detection via sustained steady-baseline step
+        if (!wallCharger) {
+            const bool elevated = (medV >= steadyBaseV + 0.115f && medV >= 3.88f);
+            if (elevated) {
+                if (!loadBurstActive && ++riseStreak >= 4u) {
+                    wallCharger = true;
+                    peakV = medV;
+                    riseStreak = 0u;
+                    dropStreak = 0u;
+                }
+            } else {
+                riseStreak = 0u;
+                if (medV < steadyBaseV) {
+                    if (!loadBurstActive) {
+                        steadyBaseV = std::max(medV, steadyBaseV - 0.005f);
+                    }
+                } else {
+                    steadyBaseV = std::min(medV, steadyBaseV + 0.002f);
+                }
             }
         } else {
-            if (volts > peakV) peakV = volts;
-            if (volts <= peakV - 0.065f && volts < 4.10f) {
-                wallCharger = false;
-                rollingMinV = volts;
+            if (medV > peakV) peakV = medV;
+            if (medV <= peakV - 0.085f && medV < 4.10f && !loadBurstActive) {
+                if (++dropStreak >= 3u) {
+                    wallCharger = false;
+                    steadyBaseV = medV;
+                    riseStreak = 0u;
+                    dropStreak = 0u;
+                }
+            } else {
+                dropStreak = 0u;
             }
         }
         return wallCharger;
@@ -207,8 +259,13 @@ private:
     bool jtagWasConnected = false;
     bool bootGrace = false;
     bool wallCharger = false;
-    float rollingMinV = 0.0f;
+    float hist[3]{};
+    float steadyBaseV = 0.0f;
     float peakV = 0.0f;
+    uint8_t riseStreak = 0;
+    uint8_t dropStreak = 0;
+    uint8_t graceDropStreak = 0;
+    uint8_t bootSettleLeft = 0;
 };
 
 // Conservative pure-battery remaining runtime estimate (minutes) for Waveshare 2.8" ESP32-S3

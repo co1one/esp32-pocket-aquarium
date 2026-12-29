@@ -638,16 +638,36 @@ bool Scene::tapWater(float x, float y) {
     if (tapMoonReflection(x, y)) return true;
     // v26.0 Tapping open sandy seabed kicks up golden sand & attracts curious fish/crab!
     if (y >= 204.0f) return pokeSandAt(x, y);
+    // v43.8 Thumb-friendly Plan A: crisp fast same-spot double-tap (<=0.30s, <=26px ~4.6mm radius)
+    // triggers Polaroid group photo (and cleanly retracts Tap-1's extra pellet), while slow taps (>0.30s),
+    // spread taps (>26px), or active feeding sprees (1.6s window) stay 100% responsive zero-lag feeding!
+    const float sincePrev = time - lastWaterTapTime;
     const float dx = x - lastWaterTapX, dy = y - lastWaterTapY;
-    if (time - lastWaterTapTime <= 0.52f && dx * dx + dy * dy <= 38.0f * 38.0f) {
+    const bool photoBusy = photoRallyActive() || polaroidFrameActive() || photoShutterAt > 0.0f;
+    if (sincePrev >= 0.0f && sincePrev <= 0.30f && dx * dx + dy * dy <= 26.0f * 26.0f &&
+        time >= feedSpreeUntil && !photoBusy) {
+        if (lastWaterTapPellet >= 0 && lastWaterTapPellet < MAX_FOOD) {
+            auto &p = food[lastWaterTapPellet];
+            if (p.active && !p.starlight && !p.fairy) {
+                p.active = false;
+                p.owner = -1;
+            }
+        }
         lastWaterTapTime = -10.0f;
+        lastWaterTapPellet = -1;
         callFishToGlass(x, y);
         return true;
+    }
+    if (sincePrev >= 0.0f && sincePrev <= 1.6f) {
+        feedSpreeUntil = std::max(feedSpreeUntil, time + 1.6f);
     }
     lastWaterTapTime = time;
     lastWaterTapX = x;
     lastWaterTapY = y;
-    return feed(x, y);
+    lastAddedPelletIdx = -1;
+    const bool fed = feed(x, y);
+    lastWaterTapPellet = fed ? lastAddedPelletIdx : -1;
+    return fed;
 }
 
 unsigned Scene::activeBabies() const {
@@ -2423,7 +2443,8 @@ static bool inside(float x, float y) {
 }
 
 bool Scene::addPellet(float x, float y, float drift, float sink, bool starlight, bool fairy) {
-    for (auto &pellet : food) {
+    for (int idx = 0; idx < MAX_FOOD; ++idx) {
+        auto &pellet = food[idx];
         if (pellet.active) continue;
         // Match the fishes' reachable water volume; if dropped in open air above a tilted waterline, fall & plop in!
         const float px = clampf(x, 18.0f, 302.0f);
@@ -2435,6 +2456,7 @@ bool Scene::addPellet(float x, float y, float drift, float sink, bool starlight,
         const float pz = 0.40f + float((v13Rng >> 16) % 39u) * 0.01f;
         const uint8_t pzQ = static_cast<uint8_t>(pz * 255.0f + 0.5f);
         pellet = {px, depth, true, -1, drift, sink, time, -1.0f, starlight || fairy, 0.0f, fairy, aboveWater, pzQ};
+        lastAddedPelletIdx = static_cast<int8_t>(idx);
         return true;
     }
     return false;
@@ -6172,6 +6194,9 @@ unsigned Scene::scatterFood(float x, float y, unsigned count) {
         ++added;
     }
     if (added) {
+        feedSpreeUntil = std::max(feedSpreeUntil, time + 1.6f);
+        lastWaterTapTime = -10.0f;
+        lastWaterTapPellet = -1;
         maybeTriggerDailyFortune(center, depth);
         completeDailyGoal(DailyFeed);
         splash(center, depth);

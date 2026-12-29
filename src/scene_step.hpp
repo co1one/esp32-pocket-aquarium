@@ -115,6 +115,8 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(pomoDoneUntil);
     shiftUntil(breakDoneUntil, -1.0f);
     shiftElapsedStart(lastWaterTapTime, -10.0f);
+    shiftUntil(feedSpreeUntil, -1.0f);
+    lastWaterTapPellet = -1;
     shiftUntil(photoRallyUntil);
     shiftOptionalFuture(photoShutterAt, -1.0f);
     shiftUntil(deskKnockUntil, -1.0f);
@@ -515,6 +517,8 @@ void Scene::step(float dt) {
     if (photoShutterAt > 0.0f && time >= photoShutterAt) {
         photoShutterAt = -1.0f;
         photoFrameAge = 0.0f;
+        snapSavedBannerUntil = time + 3.6f;
+        completeDailyGoal(DailyPlay);
         emitSound(SoundEvent::ShutterClick);
         for (int i = 0; i < activeFishCount; ++i) {
             if (fish[i].activity != FishActivity::Swim) continue;
