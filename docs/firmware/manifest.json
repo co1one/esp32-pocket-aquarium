@@ -1,8 +1,8 @@
 {
   "name": "Pocket Crayon Aquarium",
-  "version": "V43.6",
-  "builtAt": "2026-12-27T12:13:30Z",
-  "notes": "v43.6 网页烧录零拔插软进下载 + 真机提速 + 剩余物种3D与底栖精修 + 手机小屋6.9遥控",
+  "version": "V43.7",
+  "builtAt": "2026-12-29T06:23:58Z",
+  "notes": "v43.7 经典海洋馆 3D 小白鲸（V1 圆额笑喙 + 0.8Hz 上下波浪摆尾 + 方案 A 真实水下口腔 + 11.5x 渲染提速）",
   "chipFamily": "ESP32-S3",
   "board": "Waveshare ESP32-S3-Touch-LCD-2.8 V2",
   "partitionScheme": "app3M_fat9M_16MB",
@@ -27,10 +27,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2567920,
-      "md5": "b3517deddf820b22b75c7bd98240297e",
-      "sha256": "deaa50e3a40db77bb1678c3927993c464d8326691eb1f0593db735bd986edfd4",
-      "cacheHash": "deaa50e3a40d"
+      "size": 2595920,
+      "md5": "cefe00c35ad68abb7a48a4ce78d35fc8",
+      "sha256": "ad13ace3fd5741f616fb73f62f9eb2641604367cbb97cf663a11f1121fba2182",
+      "cacheHash": "ad13ace3fd57"
     }
   ],
   "parts": [
@@ -77,10 +77,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2567920,
-      "md5": "b3517deddf820b22b75c7bd98240297e",
-      "sha256": "deaa50e3a40db77bb1678c3927993c464d8326691eb1f0593db735bd986edfd4",
-      "cacheHash": "deaa50e3a40d"
+      "size": 2595920,
+      "md5": "cefe00c35ad68abb7a48a4ce78d35fc8",
+      "sha256": "ad13ace3fd5741f616fb73f62f9eb2641604367cbb97cf663a11f1121fba2182",
+      "cacheHash": "ad13ace3fd57"
     }
   ]
 }

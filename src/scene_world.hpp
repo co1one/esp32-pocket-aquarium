@@ -2401,8 +2401,8 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                                 eatOpen, chewRem, outHatBehind, isBaby);
         return;
     }
-    // v37.0/v43.5 Complete Special 3D Cast (#10 Seahorse, #14 Jellyfish, #15 Axolotl, #16 Octopus w/ native 3D camo, #21 Ice Seadragon)
-    if (id == 10 || id == 14 || id == 15 || id == 16 || id == 21) {
+    // v37.0/v43.7 Complete Special 3D Cast (#10 Seahorse, #14 Jellyfish, #15 Axolotl, #16 Octopus, #20 V1 Baby Beluga, #21 Ice Seadragon)
+    if (id == 10 || id == 14 || id == 15 || id == 16 || id == 20 || id == 21) {
         const float giggleAmpS = clampf(giggleRem, 0.0f, 1.0f);
         const float giggleWaveS = giggleAmpS > 0.01f ? fastSin(phase * 15.5f) * giggleAmpS : 0.0f;
         const float rawPitchS = (smoothPitch < 50.0f) ? smoothPitch : clampf(vy * 0.0060f, -0.18f, 0.18f);
@@ -2420,7 +2420,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                               phase, breathePhase, hop, reaction,
                               resolvedEyeS, gazeX, gazeY, rosyBlush,
                               eatOpen, chewRem, glassPeek,
-                              rMap, gMap, bMap, effLit, outHatX, outHatY, outHatBehind, isBaby, napPose, camoAmt);
+                              rMap, gMap, bMap, effLit, outHatX, outHatY, outHatBehind, isBaby, napPose, camoAmt, turnWhip);
     }
 }
 
@@ -5587,11 +5587,12 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
             const int sy = int(groundY + 0.5f);
             const float sc = fishDepthScale(f.z);
             const float spHalfLen = fish3d::FrontSpecs[f.species].enabled ? fish3d::FrontSpecs[f.species].axBase
+                                  : (f.species == 20 ? 19.0f
                                   : (f.species == 17 ? 15.2f
                                   : (f.species == 21 ? 14.0f
                                   : (f.species == 15 ? 12.2f
                                   : (f.species == 16 ? 9.4f
-                                  : (f.species == 14 ? 8.5f : 8.2f)))));
+                                  : (f.species == 14 ? 8.5f : 8.2f))))));
             const float yawShrink = 0.54f + 0.46f * fabsf(fastCos(f.yaw3D));
             const int rx = std::max(5, int((spHalfLen * 1.12f * yawShrink) * sc + (1.0f - lowAmt) * 5.5f));
             const int ry = std::max(3, int(3.8f * sc + (1.0f - lowAmt) * 2.0f));

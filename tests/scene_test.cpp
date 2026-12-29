@@ -9336,20 +9336,20 @@ static void testV342Sculpted3DTailsAndBiomechanicalTurtle() {
             }
             assert((maxGx - minGx) >= 14); // Wide lush flowing silk fan, NEVER narrow symmetric needle!
 
-            // Beluga 3/4-rear view: BOTH left & right fluke lobes clearly rendered above/across the upper back!
+            // Beluga 3/4-rear view: BOTH left & right crescent fluke lobes clearly rendered along the streamlined tail!
             gs.fish[0].species = 20;
             gs.fish[0].yaw3D = -1.05f; gs.fish[0].facing = cosf(-1.05f); gs.fish[0].turnSide = -1; gs.fish[0].phase = 1.6f;
             gs.draw(fbB.data());
             int leftFluke = 0, rightFluke = 0;
-            for (int y = 94; y <= 107; ++y) {
-                for (int x = 134; x <= 150; ++x) if (fbB[y * W + x] != fbBg[y * W + x]) ++leftFluke;
-                for (int x = 151; x <= 168; ++x) if (fbB[y * W + x] != fbBg[y * W + x]) ++rightFluke;
+            for (int y = 104; y <= 126; ++y) {
+                for (int x = 130; x <= 150; ++x) if (fbB[y * W + x] != fbBg[y * W + x]) ++leftFluke;
+                for (int x = 151; x <= 172; ++x) if (fbB[y * W + x] != fbBg[y * W + x]) ++rightFluke;
             }
             assert(leftFluke >= 14 && rightFluke >= 14);
             // Round 3 invariant: Beluga fluke must be luminous snowy-porcelain (NEVER a dark slate-blue visor!)
             int snowWhiteFlukePx = 0;
-            for (int y = 94; y <= 107; ++y) {
-                for (int x = 134; x <= 168; ++x) {
+            for (int y = 104; y <= 126; ++y) {
+                for (int x = 130; x <= 172; ++x) {
                     const uint16_t cB = fbB[y * W + x];
                     if (cB != fbBg[y * W + x]) {
                         const int r5 = (cB >> 11) & 31, g6 = (cB >> 5) & 63, b5 = cB & 31;
@@ -11383,7 +11383,7 @@ static void testV41FiveSpeciesSculptSwimAndBoxfishEyes() {
                     minY = std::min(minY, y); maxY = std::max(maxY, y);
                 }
         const float aspect = float(maxX - minX + 1) / float(std::max(1, maxY - minY + 1));
-        assert(aspect >= 1.20f && aspect <= 1.85f); // Plump beluga.png aspect (~1.5), NOT stretched >2.0 torpedo!
+        assert(aspect >= 1.90f && aspect <= 3.10f); // v43.7 V1 sleek oceanarium baby beluga (~2.45 aspect)!
 
         // -45 deg 3/4-rear proportional fluke invariant: fluke top stays proportional to 0 deg (ZERO doubled-up monster ear!)
         sc.fish[0].yaw3D = -0.7854f; sc.fish[0].facing = cosf(-0.7854f); sc.fish[0].turnSide = -1;
@@ -11429,14 +11429,20 @@ static void testV41FiveSpeciesSculptSwimAndBoxfishEyes() {
                     for (int x = 154; x <= bMaxX; ++x)
                         if (fbA[y * W + x] != fbBg[y * W + x]) { crownSumX += x; ++crownCnt; }
                 assert(crownCnt >= 3 && (crownSumX / crownCnt) >= 162);
-                // Blunt rounded front wall (NOT a 1-2px pointed bird beak): 2px behind nose tip has generous vertical span!
-                int noseMinY = H, noseMaxY = 0;
+                // v43.7 V1 short plump smiling beak (2px behind beak tip >= 4px) + high round melon dome (6px behind tip >= 10px)!
+                int noseMinY = H, noseMaxY = 0, melonMinY = H, melonMaxY = 0;
                 const int probeX = bMaxX - 2;
-                for (int y = 90; y <= 140; ++y)
+                const int melonX = bMaxX - 6;
+                for (int y = 90; y <= 140; ++y) {
                     if (fbA[y * W + probeX] != fbBg[y * W + probeX]) {
                         noseMinY = std::min(noseMinY, y); noseMaxY = std::max(noseMaxY, y);
                     }
-                assert((noseMaxY - noseMinY + 1) >= (zTest > 0.8f ? 11 : 8));
+                    if (fbA[y * W + melonX] != fbBg[y * W + melonX]) {
+                        melonMinY = std::min(melonMinY, y); melonMaxY = std::max(melonMaxY, y);
+                    }
+                }
+                assert((noseMaxY - noseMinY + 1) >= (zTest > 0.8f ? 4 : 3));
+                assert((melonMaxY - melonMinY + 1) >= (zTest > 0.8f ? 11 : 8));
             }
             // +90 deg Front inset eyes: BOTH eyes sit warmly INSIDE the snowy cheeks (>=2px inside body outer silhouette!)
             sc.time = 1.2f;
@@ -11471,13 +11477,13 @@ static void testV41FiveSpeciesSculptSwimAndBoxfishEyes() {
                 }
             }
             assert(minX65 >= 126 && snow65 >= 28);
-            // Downstroke phase (sin(phase*1.65) ~= -1) at -111 deg (mirror of -69 deg) + slight pitch keeps a plump open fluke (ZERO razor-thin horizontal slit!)
+            // Downstroke phase at -111 deg (mirror of -69 deg) + slight pitch keeps a plump sculpted crescent fluke (ZERO razor-thin horizontal slit!)
             sc.fish[0].yaw3D = -1.9373f; sc.fish[0].facing = cosf(-1.9373f); sc.fish[0].turnSide = -1;
             sc.fish[0].phase = 2.85f; sc.fish[0].smoothPitch = -0.13f;
             sc.draw(fbB.data());
             int dnMinY = H, dnMaxY = 0;
-            for (int y = 84; y <= 116; ++y)
-                for (int x = 174; x <= 194; ++x)
+            for (int y = 96; y <= 134; ++y)
+                for (int x = 166; x <= 198; ++x)
                     if (fbB[y * W + x] != fbBg[y * W + x]) { dnMinY = std::min(dnMinY, y); dnMaxY = std::max(dnMaxY, y); }
             assert((dnMaxY - dnMinY + 1) >= 6);
 
@@ -11491,8 +11497,8 @@ static void testV41FiveSpeciesSculptSwimAndBoxfishEyes() {
                     sc.fish[0].phase = 2.85f; sc.fish[0].smoothPitch = steepP;
                     sc.draw(fbB.data());
                     int fMinY = H, fMaxY = 0, fSnow = 0;
-                    for (int y = 84; y <= 114; ++y) {
-                        for (int x = 128; x <= 182; ++x) {
+                    for (int y = 94; y <= 138; ++y) {
+                        for (int x = 128; x <= 186; ++x) {
                             const uint16_t c = fbB[y * W + x];
                             if (c != fbBg[y * W + x]) {
                                 fMinY = std::min(fMinY, y); fMaxY = std::max(fMaxY, y);
@@ -11522,7 +11528,7 @@ static void testV41FiveSpeciesSculptSwimAndBoxfishEyes() {
                 assert(darkScarPx == 0);
             }
 
-            // +55 deg front-3/4 cleanly tucks tail behind round snowy body (ZERO stray stub outside enlarged body silhouette!)
+            // +55 deg front-3/4 sleek oceanarium tail sweeps cleanly at mid-body (ZERO detached stray pixels high above back!)
             {
                 const float rad55 = 55.0f * 3.1415926f / 180.0f;
                 sc.fish[0] = Fish{}; sc.fish[0].species = 20; sc.fish[0].activity = FishActivity::Swim;
@@ -11531,8 +11537,8 @@ static void testV41FiveSpeciesSculptSwimAndBoxfishEyes() {
                 sc.fish[0].phase = 0.9f;
                 sc.draw(fbB.data());
                 int stubPx = 0;
-                for (int y = 92; y <= 110; ++y)
-                    for (int x = 124; x <= 136; ++x)
+                for (int y = 82; y <= 94; ++y)
+                    for (int x = 120; x <= 136; ++x)
                         if (fbB[y * W + x] != fbBg[y * W + x]) ++stubPx;
                 assert(stubPx == 0);
             }
@@ -12328,7 +12334,7 @@ static void testV432PerfBigClockAndLowBatEscort() {
 
     // 3. FirmwareVersion + On-Screen Hardware Diagnostics Live Perf Strip + Low-Battery Escort!
     {
-        assert(std::strcmp(FirmwareVersion, "V43.6") == 0);
+        assert(std::strcmp(FirmwareVersion, "V43.7") == 0);
         HardwareDiagView dv{};
         dv.fps = 21.4f;
         dv.renderMs = 42;
@@ -12565,7 +12571,7 @@ static void testV434OtaHeaderValidationAndOverlay() {
     using namespace aquarium;
 
     // 1. FirmwareVersion V43.6 check
-    assert(std::strcmp(FirmwareVersion, "V43.6") == 0);
+    assert(std::strcmp(FirmwareVersion, "V43.7") == 0);
 
     // 2. ESP32-S3 App Image Header validator (esp_image_header_t: 24 B, magic=0xE9, chip_id@12=9)
     {
@@ -12869,7 +12875,7 @@ static void testV435FullPolishAndStudio68() {
 
 static void testV436FullSuite() {
     using namespace aquarium;
-    assert(std::strcmp(FirmwareVersion, "V43.6") == 0);
+    assert(std::strcmp(FirmwareVersion, "V43.7") == 0);
 
     // 1. Fast 1x #17 Sea Turtle + #0/#3/#6/#9/#15 pastel crayon polish + Hermit/Snail 3D accents!
     {
@@ -12986,4 +12992,65 @@ static void testV436FullSuite() {
     }
 }
 
-int main(){testV436FullSuite();testV435FullPolishAndStudio68();testV434OtaHeaderValidationAndOverlay();testV433PieCopyWeatherAudioParentFeedAndFocusRing();testV432PerfBigClockAndLowBatEscort();testV431WeatherFeedingAudioAndPerf();testV430FullPolishSuite();testV429SpeciesBreedingAndParenting();testV428BelugaSwimGoodnightAndBootPolish();testV42BettaOutlineBelugaScaleAndPerf();testV41FiveSpeciesSculptSwimAndBoxfishEyes();testV40DepthInteractionsAndHiddenUnlocks();testV381DeepDetailPolish();testV38SystemReliabilityAndFixes();testV37Full22Species3D();testV36FullOverhaul();testV350Unified360Continuity();testV342Sculpted3DTailsAndBiomechanicalTurtle();testV340FullDiorama3DLightingAndAtmosphere();testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testV437BelugaV1PixarAndPlanAMouth() {
+    using namespace aquarium;
+    Scene bg(4370u), sc(4370u);
+    for (Scene *sp : {&bg, &sc}) {
+        sp->setPureView(PureViewMode::FullClean);
+        sp->applyCalendarDate({2026, 6, 15});
+        sp->applyClockMinutes(11 * 60, true);
+        sp->setQuiet(false, true);
+        sp->setPropMask(0, false);
+        sp->unlockHidden(2);
+    }
+    bg.activeFishCount = 0;
+    sc.activeFishCount = 1;
+    std::vector<uint16_t> fbBg(W * H), fbClosed(W * H), fbOpen(W * H), fbPhase2(W * H);
+    bg.draw(fbBg.data());
+
+    // 1. Plan A realistic underwater open mouth at +88 deg front: clear carved cavity delta + ZERO bright cartoon-red pixels!
+    sc.fish[0] = Fish{};
+    sc.fish[0].species = 20;
+    sc.fish[0].activity = FishActivity::Swim;
+    sc.fish[0].x = 160.0f; sc.fish[0].y = 114.0f; sc.fish[0].z = 0.92f;
+    sc.fish[0].yaw3D = 1.535f; sc.fish[0].facing = cosf(1.535f); sc.fish[0].turnSide = 1;
+    sc.fish[0].phase = 0.8f; sc.fish[0].eatOpen = 0.0f;
+    sc.draw(fbClosed.data());
+    sc.fish[0].eatOpen = 0.95f;
+    sc.draw(fbOpen.data());
+    int mouthDiff = 0, brightRedPx = 0;
+    for (int y = 112; y <= 130; ++y) {
+        for (int x = 148; x <= 172; ++x) {
+            const uint16_t cO = fbOpen[y * W + x];
+            if (cO != fbClosed[y * W + x]) {
+                ++mouthDiff;
+                const int r5 = (cO >> 11) & 31, g6 = (cO >> 5) & 63, b5 = cO & 31;
+                // Plan A underwater mouth is cool slate-blue / pale dusty-mauve (NEVER saturated cartoon red!)
+                if (r5 >= 18 && (r5 - b5) >= 8 && g6 <= 34) ++brightRedPx;
+            }
+        }
+    }
+    assert(mouthDiff >= 18);
+    assert(brightRedPx == 0);
+
+    // 2. Dorsoventral whale-wave swim motion clearly animates tail across phase + all 6 EyeExpr states & baby scale render cleanly!
+    sc.fish[0].yaw3D = 0.0f; sc.fish[0].facing = 1.0f; sc.fish[0].eatOpen = 0.0f;
+    sc.fish[0].phase = 0.5f;
+    sc.draw(fbClosed.data());
+    sc.fish[0].phase = 4.9f;
+    sc.draw(fbPhase2.data());
+    int tailMotionDiff = 0;
+    for (int y = 96; y <= 136; ++y)
+        for (int x = 118; x <= 156; ++x)
+            if (fbClosed[y * W + x] != fbPhase2[y * W + x]) ++tailMotionDiff;
+    assert(tailMotionDiff >= 36);
+
+    // 3. Forehead 3-star hat + Guide showcase + Baby Beluga all render cleanly without clipping or UB!
+    sc.addAffection(20, 100);
+    sc.setSpeciesHat(20, 5);
+    sc.draw(fbOpen.data());
+    drawFishGuide(fbOpen.data(), 20, 1.0f, 1.5f, &sc, 0.0f, 0.0f);
+    assert(fbOpen[90 * W + 240] != fbBg[90 * W + 240]);
+}
+
+int main(){testV437BelugaV1PixarAndPlanAMouth();testV436FullSuite();testV435FullPolishAndStudio68();testV434OtaHeaderValidationAndOverlay();testV433PieCopyWeatherAudioParentFeedAndFocusRing();testV432PerfBigClockAndLowBatEscort();testV431WeatherFeedingAudioAndPerf();testV430FullPolishSuite();testV429SpeciesBreedingAndParenting();testV428BelugaSwimGoodnightAndBootPolish();testV42BettaOutlineBelugaScaleAndPerf();testV41FiveSpeciesSculptSwimAndBoxfishEyes();testV40DepthInteractionsAndHiddenUnlocks();testV381DeepDetailPolish();testV38SystemReliabilityAndFixes();testV37Full22Species3D();testV36FullOverhaul();testV350Unified360Continuity();testV342Sculpted3DTailsAndBiomechanicalTurtle();testV340FullDiorama3DLightingAndAtmosphere();testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

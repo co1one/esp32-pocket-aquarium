@@ -107,8 +107,8 @@ static constexpr FrontSpec FrontSpecs[TotalSpeciesCount] = {
     {true, 10.6f,  9.6f,  9.2f, 0.00f, 1.0f, 0.26f, 0.90f, 0.14f, 0.88f, 0.68f, -0.14f, 0.68f, 2.60f, 4.6f, 2.8f,  7.8f, FrontFinKind::Normal,      f3Rgb(252, 166, 62), f3Rgb(255, 224, 132), 0.28f, -0.98f},
     // 19: Tancho Kohaku Koi — sleeker sinuous porcelain koi + lacquer crimson saddles + billowing double-lobe veil tail
     {true, 14.8f,  8.2f,  7.6f, 0.30f, 0.0f, 0.29f, 0.96f, 0.22f, 0.84f, 0.64f, -0.10f, 0.58f, 2.30f, 6.2f, 3.2f, 15.2f, FrontFinKind::VeilSilk,    f3Rgb(255, 248, 236), f3Rgb(255, 176, 138), 0.36f, -0.96f},
-    // 20: Smiling Baby Beluga (+22% plump streamlined beluga.png hero: round melon forehead + soft blunt smile + plush flippers!)
-    {true, 18.8f, 13.0f, 11.8f, 0.32f, 0.0f, 0.24f, 0.97f, 0.08f, 0.90f, 0.42f, 0.04f, 0.58f, 3.25f, 10.6f, 5.6f, 13.4f, FrontFinKind::BelugaNone,  f3Rgb(192, 228, 248), f3Rgb(255, 254, 246), 0.28f, -0.89f},
+    // 20: Smiling Baby Beluga (routed to bespoke V1 Pixar 3D SDF Engine drawBabyBeluga3D in fish_3d_special.hpp!)
+    {false, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, FrontFinKind::BelugaNone, 0, 0, 0.0f, 0.0f},
     // 21: Ice Leafy Seadragon
     {false, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, FrontFinKind::Normal, 0, 0, 0.0f, 0.0f},
 };

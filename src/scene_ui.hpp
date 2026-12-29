@@ -1906,7 +1906,7 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
         case 14: prevScale = 1.28f; prevOffXBase = 0;  prevOffYBase = 2; break; // 3D Starlight Jellyfish
         case 17: prevScale = 1.28f; prevOffXBase = -2; prevOffYBase = 2; break; // 3D Sea Turtle span
         case 19: prevScale = 1.32f; prevOffXBase = 2;  prevOffYBase = 2; break; // Tancho Koi
-        case 20: prevScale = 1.16f; prevOffXBase = -2; prevOffYBase = 2; break; // Baby Beluga (+22% larger base, >=1.15f keeps HD Guide LOD)
+        case 20: prevScale = 1.18f; prevOffXBase = 0;  prevOffYBase = 2; break; // V1 3D Baby Beluga centered on turntable
         case 21: prevScale = 1.24f; prevOffXBase = 1;  prevOffYBase = 2; break; // 3D Ice Leafy Seadragon
         default: break;
     }
@@ -2138,6 +2138,8 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
         shadowAx = 13.0f; shadowCz = 8.0f;
     } else if (page == 10) {
         shadowAx = 8.6f; shadowCz = 6.8f;
+    } else if (page == 20) {
+        shadowAx = 19.5f; shadowCz = 11.2f;
     } else if (page == 21) {
         shadowAx = 12.2f; shadowCz = 7.4f;
     }
@@ -2409,7 +2411,9 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
                 const int by = std::max(48, prevY + 12 - int(bt * 36.0f));
                 drawBubble(p, bx, by, (b & 1) ? 2 : 3, 0.0f);
             }
-        } else if (page == 21) {
+        } else if (page == 20) {
+        shadowAx = 19.5f; shadowCz = 11.2f;
+    } else if (page == 21) {
             // Ice Leafy Seadragon crystalline shimmer: 5 twinkling 4-point frost-crystal sparkles!
             for (int k = 0; k < 5; ++k) {
                 const float ang = reactT * 4.2f + float(k) * 1.2566f;
