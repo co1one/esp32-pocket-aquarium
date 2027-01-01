@@ -1214,20 +1214,20 @@ static void testUpgradesCacheClockAndScrapbook() {
     chimeTank.applyClockMinutes(23 * 60, false);
     assert(chimeTank.popSoundEvent() == SoundEvent::None);
 
-    // 10. Double-tap glass calls all fish into photo pose + emits GlassTap!
+    // 10. Repeated water taps feed without firing the shutter.
     Scene photoTank(41);
     photoTank.step(1.0f);
     while (photoTank.popSoundEvent() != SoundEvent::None) {}
-    assert(photoTank.tapWater(160.0f, 110.0f) && !photoTank.photoRallyActive());
+    assert(photoTank.tapWater(160.0f, 110.0f) && !photoTank.polaroidSnapReady());
     photoTank.step(0.20f);
-    assert(photoTank.tapWater(165.0f, 112.0f) && photoTank.photoRallyActive());
+    assert(photoTank.tapWater(165.0f, 112.0f) && !photoTank.polaroidSnapReady());
     bool heardGlass = false;
     while (true) {
         const auto ev = photoTank.popSoundEvent();
         if (ev == SoundEvent::None) break;
         if (ev == SoundEvent::GlassTap) heardGlass = true;
     }
-    assert(heardGlass);
+    assert(!heardGlass && photoTank.photoCalls == 0);
 
     // 11. 3-star bonded parenting fish spawns a mini baby companion that follows smoothly!
     Scene babyTank(43);
@@ -3317,15 +3317,16 @@ static void testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat() {
     g3.triggerDailyGreeting();
     assert(g3.greetingKind() == 6); // Rain!
 
-    // 4. Polaroid Photo Shutter triggers after double-tap glass call & fades out cleanly!
+    // 4. Polaroid shutter triggers immediately & fades out cleanly!
     Scene p(1114u);
     p.setQuiet(false);
     p.applyClockMinutes(22 * 60 + 15, true);
     p.setPureView(PureViewMode::BigClock);
     p.setPowerHint(64, false, false);
     while (p.popSoundEvent() != SoundEvent::None) {}
-    p.callFishToGlass(160.0f, 115.0f);
-    assert(!p.polaroidFrameActive());
+    p.triggerInstantSnap();
+    assert(p.polaroidFrameActive() && p.polaroidSnapReady());
+    p.consumeInstantSnap();
     bool gotShutter = false;
     for (int k = 0; k < 24; ++k) {
         p.step(0.05f);
@@ -3578,7 +3579,7 @@ static void testV30HardwareEcosystemWardrobeBreathAndStudio() {
         s.showBottleNoteCard(0, 6.0f);
         assert(s.bottleNoteCardActive());
         s.draw(frame.data());
-        drawPhoneStudioOverlay(frame.data(), 1.2f, "192.168.4.1", "WIFI: AQUARIUM-28");
+        drawPhoneStudioOverlay(frame.data(), 1.2f, "192.168.4.1", StudioNetwork::Hotspot);
         s.clearCustomBottleNotes();
         assert(s.customBottleNoteCount() == 0);
     }
@@ -4436,9 +4437,26 @@ static void testV100GrandFinale() {
         assert(tapG(160, 202, 300) == FishGuide::Action::InstantSnap && g.activePopup() == FishGuide::Popup::None);
         Scene snapS(2007u);
         snapS.triggerInstantSnap();
-        assert(snapS.snapSavedBannerActive() && snapS.polaroidFrameActive());
+        assert(!snapS.snapSavedBannerActive() && snapS.polaroidFrameActive());
+        assert(snapS.polaroidSnapReady());
+        snapS.triggerInstantSnap();
+        assert(snapS.photoCalls == 1);
+        FishGuide camera;
+        TouchPoint lens{79, 21};
+        assert(camera.sample(&lens, 100) == FishGuide::Action::InstantSnap);
+        assert(camera.sample(&lens, 900) == FishGuide::Action::None);
+        for (int k = 0; k < 3; ++k) assert(camera.sample(nullptr, 920 + 20*k) == FishGuide::Action::None);
+        assert(camera.sample(&lens, 1200, true, false) == FishGuide::Action::None);
+        for (int k = 0; k < 3; ++k) {
+            auto act = camera.sample(nullptr, 1220 + 20*k, true, false);
+            assert(act == (k == 2 ? FishGuide::Action::PeekHud : FishGuide::Action::None));
+        }
         for (int k = 0; k < 6; ++k) snapS.step(0.05f);
         assert(snapS.polaroidSnapReady());
+        snapS.consumeInstantSnap();
+        assert(!snapS.polaroidSnapReady());
+        snapS.setPolaroidTxNotice(Scene::PolaroidTxNotice::SavedOk);
+        assert(snapS.snapSavedBannerActive());
         drawAquarium(frame.data(), snapS, nullptr, FishGuide::Popup::Pomodoro);
 
         // Album -> [▶ 轮播] Desk Polaroid Slideshow -> tap anywhere exits cleanly!
@@ -4489,8 +4507,32 @@ static void testV110CausticsQrAndCraft() {
         assert(q.at(0, 0) && q.at(3, 3) && !q.at(1, 1) && q.at(4 * 3 + 9, 8));
 
         drawWifiPortalOverlay(frame.data(), 1.2f);
-        drawPhoneStudioOverlay(frame.data(), 1.2f, "CONNECTING...", "LAN WIFI");
-        drawPhoneStudioOverlay(frame.data(), 1.2f, "172.20.10.2", "HTTP://172.20.10.2");
+        drawPhoneStudioOverlay(frame.data(), 1.2f, nullptr, StudioNetwork::Connecting);
+        assert(std::strcmp(phoneStudioSsid(), "Aquarium-28") == 0);
+        auto checkStudio = [&](const char *ip, StudioNetwork mode) {
+            drawPhoneStudioOverlay(frame.data(), 1.2f, ip, mode);
+            char url[32];
+            std::snprintf(url, sizeof(url), "http://%s", ip);
+            assert(q.encode(url));
+            const int pad = (100 - q.size() * 3) / 2;
+            for (int y = 0; y < q.size(); ++y)
+                for (int x = 0; x < q.size(); ++x)
+                    assert((frame[(28 + pad + 3*y + 1)*W + 194 + pad + 3*x + 1] == 0) == q.at(y, x));
+        };
+        checkStudio("172.20.10.2", StudioNetwork::Lan);
+        checkStudio("192.168.123.234", StudioNetwork::Lan);
+        checkStudio("192.168.4.1", StudioNetwork::Hotspot);
+        // Each of the eight password positions must contain visible digits.
+        for (int digit = 0; digit < 8; ++digit) {
+            int ink = 0;
+            for (int y = 94; y < 108; ++y)
+                for (int x = 65 + digit*12; x < 75 + digit*12; ++x)
+                    if (frame[y*W + x] != frame[y*W + 64]) ++ink;
+            assert(ink > 12);
+        }
+        drawPhoneStudioOverlay(frame.data(), 1.2f, "192.168.4.1", StudioNetwork::Unavailable);
+        for (int y = 28; y < 128; ++y)
+            for (int x = 194; x < 294; ++x) assert(frame[y*W + x] != 0);
     }
 
     // 2. Daytime Underwater Caustics + Sunbeam Dorsal Highlight + Gravity Sliding Glass Dewdrops!
@@ -12740,7 +12782,7 @@ static void testV435FullPolishAndStudio68() {
         Scene s(4352u);
         s.setQuiet(false, true);
         s.setPureView(PureViewMode::Off);
-        s.callFishToGlass(160.0f, 118.0f);
+        s.triggerInstantSnap();
         for (int k = 0; k < 50; ++k) { s.step(0.05f); if (s.polaroidFrameActive()) break; }
         assert(s.polaroidFrameActive());
         std::vector<uint16_t> fbClean(W * H, 0), fbBorder(W * H, 0);
@@ -13119,7 +13161,7 @@ static void testV438UsbFalseChargeGuardAndThumbDoubleTap() {
         assert(grace.update(false, false, 3.96f) == false); // Confirmed unplugged!
     }
 
-    // 2. Thumb-tuned Plan A fast double-tap Polaroid (<=0.30s, <=26px) vs zero-lag slow/spread feeding!
+    // 2. Camera and water taps are independent.
     auto countActiveFood = [](const Scene &sc) {
         int c = 0;
         for (const auto &fd : sc.food) if (fd.active) ++c;
@@ -13137,39 +13179,33 @@ static void testV438UsbFalseChargeGuardAndThumbDoubleTap() {
         s.activeFishCount = 0; // Isolate pure tapWater/pellet logic without fish immediately eating pellets
         advance(s, 1.0f);
 
-        // (a) Quick thumb double-tap (dt=0.22s <= 0.30s, dist=24px <= 26px): retracts Tap-1 pellet & triggers Polaroid + Saved banner!
+        // (a) Repeated taps always keep both pellets. Only the camera fires a shutter.
         assert(s.tapWater(160.0f, 110.0f));
-        assert(!s.photoRallyActive() && countActiveFood(s) == 1);
-        advance(s, 0.22f);
-        assert(s.tapWater(184.0f, 110.0f)); // dx=24 <= 26px
-        assert(s.photoRallyActive());
-        assert(countActiveFood(s) == 0); // Stray Tap-1 pellet cleanly retracted!
-        assert(s.photoCalls == 1);
-        // Rapid taps during active photo rally do NOT re-trigger a second photo call
-        advance(s, 0.15f);
+        advance(s, .22f);
+        assert(s.tapWater(184.0f, 110.0f));
+        assert(countActiveFood(s) == 2 && s.photoCalls == 0 && !s.polaroidFrameActive());
+        s.triggerInstantSnap();
+        assert(s.polaroidSnapReady() && !s.snapSavedBannerActive());
+        s.consumeInstantSnap();
+        s.setPolaroidTxNotice(Scene::PolaroidTxNotice::SaveFailed);
+        assert(s.isSnapSaveFailed());
+        advance(s, .15f);
         assert(s.tapWater(160.0f, 110.0f));
-        advance(s, 0.15f);
-        assert(s.tapWater(160.0f, 110.0f));
-        assert(s.photoCalls == 1);
-        // After 0.88s shutter fires -> Polaroid frame + "已存入相册" banner both active!
-        advance(s, 0.70f);
-        assert(s.polaroidFrameActive() && s.snapSavedBannerActive());
-
-        // Wait for photo rally & cooldown to finish cleanly
+        assert(s.photoCalls == 1 && countActiveFood(s) == 3);
         advance(s, 4.5f);
-        assert(!s.photoRallyActive() && !s.polaroidFrameActive());
+        assert(!s.polaroidSnapReady() && !s.polaroidFrameActive());
         for (auto &fd : s.food) fd.active = false;
 
         // (b) Slow repeat feeding at the EXACT same spot (dt=0.40s > 0.30s) -> stays feeding & activates 1.6s feeding spree!
         assert(s.tapWater(120.0f, 100.0f));
-        assert(countActiveFood(s) == 1 && !s.photoRallyActive());
+        assert(countActiveFood(s) == 1 && !s.polaroidSnapReady());
         advance(s, 0.40f);
         assert(s.tapWater(120.0f, 100.0f));
-        assert(countActiveFood(s) == 2 && !s.photoRallyActive() && s.feedSpreeActive());
+        assert(countActiveFood(s) == 2 && !s.polaroidSnapReady() && s.feedSpreeActive());
         // Even if the 3rd feeding tap is fast (0.20s, same spot), feeding-spree guard keeps feeding!
         advance(s, 0.20f);
         assert(s.tapWater(124.0f, 102.0f));
-        assert(countActiveFood(s) == 3 && !s.photoRallyActive());
+        assert(countActiveFood(s) == 3 && !s.polaroidSnapReady());
 
         // Wait >1.6s so feeding spree expires
         advance(s, 2.0f);
@@ -13180,18 +13216,19 @@ static void testV438UsbFalseChargeGuardAndThumbDoubleTap() {
         assert(s.tapWater(100.0f, 100.0f));
         advance(s, 0.20f);
         assert(s.tapWater(132.0f, 100.0f)); // dx=32 > 26px -> feeding + spree!
-        assert(countActiveFood(s) == 2 && !s.photoRallyActive() && s.feedSpreeActive());
+        assert(countActiveFood(s) == 2 && !s.polaroidSnapReady() && s.feedSpreeActive());
         advance(s, 0.20f);
         assert(s.tapWater(136.0f, 102.0f)); // Fast nearby tap during spree -> still feeds!
-        assert(countActiveFood(s) == 3 && !s.photoRallyActive());
+        assert(countActiveFood(s) == 3 && !s.polaroidSnapReady());
 
-        // (d) After 1.8s calm pause, deliberate quick thumb double-tap works cleanly again!
+        // (d) After a calm pause the same quick taps still feed.
+        for (auto &fd : s.food) fd.active = false;
         advance(s, 1.8f);
         assert(!s.feedSpreeActive());
         assert(s.tapWater(200.0f, 110.0f));
         advance(s, 0.24f);
         assert(s.tapWater(218.0f, 122.0f)); // dist=21.6 <= 26px
-        assert(s.photoRallyActive() && s.photoCalls == 2);
+        assert(!s.polaroidSnapReady() && s.photoCalls == 1 && countActiveFood(s) == 2);
 
         // (e) scatterFood enters feeding spree so immediate follow-up taps never misfire Polaroid
         advance(s, 5.0f);
@@ -13202,7 +13239,7 @@ static void testV438UsbFalseChargeGuardAndThumbDoubleTap() {
         assert(s.tapWater(160.0f, 90.0f));
         advance(s, 0.18f);
         assert(s.tapWater(160.0f, 90.0f));
-        assert(!s.photoRallyActive());
+        assert(!s.polaroidSnapReady());
     }
 }
 

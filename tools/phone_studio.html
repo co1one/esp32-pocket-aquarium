@@ -167,7 +167,7 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="chip gold" onclick="rem('sprinkle',0)">🍤 撒一把鱼粮</button>
 <button class="chip peach" onclick="rem('fairy',0)">🌟 撒彩虹仙女饵</button>
 <button class="chip mint" onclick="rem('airstone',0)">🫧 切换氧气石</button>
-<button class="chip gold" onclick="rem('snap',0)">📷 唤鱼拍合影</button>
+<button class="chip gold" onclick="rem('snap',0)">📷 即时抓拍</button>
 <button class="chip sky" onclick="rem('alarmtest',0)">🌅 试听日出闹钟</button>
 <button class="chip peach" onclick="rem('boat',0)">⛵ 放折纸小船</button>
 <button class="chip mint" onclick="rem('snail',0)">🐌 召小螺上壁</button>
@@ -428,7 +428,7 @@ const SP=['金鱼','蓝倒吊','斗鱼','小丑鱼','珍珠马甲','孔雀鱼','
 async function downloadAllPhotos(){
   const cnt=(lastSt&&lastSt.gallery)?Number(lastSt.gallery):0;
   const m=document.getElementById('jmsg'),btn=document.getElementById('dlall');
-  if(cnt<=0){m.textContent='相册暂时还是空的，先去拍一张合影吧~';return;}
+  if(cnt<=0){m.textContent='相册暂时还是空的，先去拍一张照片吧~';return;}
   if(btn)btn.disabled=true;
   let ok=0;
   try{

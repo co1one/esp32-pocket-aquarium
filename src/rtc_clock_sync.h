@@ -186,4 +186,79 @@ private:
     }
 };
 
+struct SerialClockCommand {
+    bool hasDate = false;
+    uint16_t year = 0;
+    uint8_t month = 0;
+    uint8_t day = 0;
+    uint8_t hour = 0;
+    uint8_t minute = 0;
+    uint8_t second = 0;
+};
+
+// Strict parser for serial RTC sync payloads after leading 'T'/'C':
+//   "YYYY-MM-DD HH:MM" / "YYYY-MM-DD HH:MM:SS" / "HH:MM" / "HH:MM:SS"
+inline bool parseSerialClockCommand(const char *buf, SerialClockCommand &out) {
+    out = {};
+    if (!buf) return false;
+    auto skipWs = [](const char *&p) {
+        while (*p == ' ' || *p == '\t') ++p;
+    };
+    auto parseUInt = [](const char *&p, int minDigits, int maxDigits, int &val) -> bool {
+        val = 0;
+        int n = 0;
+        while (*p >= '0' && *p <= '9' && n < maxDigits) {
+            val = val * 10 + (*p - '0');
+            ++p;
+            ++n;
+        }
+        return n >= minDigits && (*p < '0' || *p > '9');
+    };
+    const char *p = buf;
+    skipWs(p);
+    int a = 0, b = 0, c = 0, hh = 0, mm = 0, ss = 0;
+    const char *q = p;
+    if (parseUInt(q, 4, 4, a) && *q == '-' &&
+        (++q, parseUInt(q, 1, 2, b)) && *q == '-' &&
+        (++q, parseUInt(q, 1, 2, c)) && (*q == ' ' || *q == 'T')) {
+        ++q;
+        skipWs(q);
+        if (!parseUInt(q, 1, 2, hh) || *q != ':' || (++q, !parseUInt(q, 1, 2, mm))) return false;
+        if (*q == ':') {
+            ++q;
+            if (!parseUInt(q, 1, 2, ss)) return false;
+        }
+        skipWs(q);
+        if (*q != '\0') return false;
+        if (!isValidCivilDate(uint16_t(a), uint8_t(b), uint8_t(c)) ||
+            hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) {
+            return false;
+        }
+        out.hasDate = true;
+        out.year = uint16_t(a);
+        out.month = uint8_t(b);
+        out.day = uint8_t(c);
+        out.hour = uint8_t(hh);
+        out.minute = uint8_t(mm);
+        out.second = uint8_t(ss);
+        return true;
+    }
+    q = p;
+    if (parseUInt(q, 1, 2, hh) && *q == ':' && (++q, parseUInt(q, 1, 2, mm))) {
+        if (*q == ':') {
+            ++q;
+            if (!parseUInt(q, 1, 2, ss)) return false;
+        }
+        skipWs(q);
+        if (*q != '\0') return false;
+        if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) return false;
+        out.hasDate = false;
+        out.hour = uint8_t(hh);
+        out.minute = uint8_t(mm);
+        out.second = uint8_t(ss);
+        return true;
+    }
+    return false;
+}
+
 } // namespace aquarium

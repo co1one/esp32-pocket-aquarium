@@ -1698,7 +1698,7 @@ static void bakePreLitCrab(PreLitCrabCache *cc, const prop_sprites::PropSprite &
 }
 
 static void drawAnimatedCrab(uint16_t *p, const prop_sprites::PropSprite &sp, int cx, int bottomY,
-                             bool walking, bool waving, bool shy, float walkPhase, float time,
+                             bool walking, bool waving, bool shy, int sandClipY, float walkPhase, float time,
                              const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
                              float night = 0.0f, float lightDirX = -0.35f, bool lifted = false,
                              uint16_t fogCol = 0, unsigned fogA16 = 0u,
@@ -1746,7 +1746,7 @@ static void drawAnimatedCrab(uint16_t *p, const prop_sprites::PropSprite &sp, in
             const float fW = float(w), fH = float(h);
             const uint32_t *litPix = cc->fullPixels;
             const int dy0 = std::max(-pad, 26 - top);
-            const int dy1 = std::min(h + pad - 1, H - 1 - top);
+            const int dy1 = std::min(h + pad - 1, std::min(H, sandClipY) - 1 - top);
             const int dx0 = std::max(-pad, -left);
             const int dx1 = std::min(w + pad - 1, W - 1 - left);
             const float startSu = (float(dx0) + 0.5f) * invW;
@@ -1828,7 +1828,7 @@ static void drawAnimatedCrab(uint16_t *p, const prop_sprites::PropSprite &sp, in
         const int ey = top + int(0.45f * h);
         for (int e = 0; e < 2; ++e) {
             const int ex = exs[e];
-            if (ex < 2 || ex >= W - 2 || ey < 28 || ey >= H - 2) continue;
+            if (ex < 2 || ex >= W - 2 || ey < 28 || ey >= std::min(H, sandClipY) - 2) continue;
             ellipse(p, ex, ey, 2, 2, shellCol);
             for (int dx = -2; dx <= 2; ++dx) {
                 const int py = ey + (waving ? (std::abs(dx) == 2 ? 1 : (dx == 0 ? -1 : 0)) : (dx == 0 ? 1 : 0));
@@ -7971,10 +7971,15 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
                     const bool lifted = crabDragged || crabSettling;
                     const bool shy = !lifted && time < crabShyUntil;
                     const bool walking = lifted || (!shy && crabPause <= 0.0f);
-                    const bool waving = lifted || (!shy && time < crabWaveUntil) || crabHop > 0.22f;
+                    const float remaining = crabShyUntil - time;
+                    const float elapsed = CrabShyDuration - remaining;
+                    const float u = shy ? clampf(std::min((elapsed - .22f) / .32f, remaining / .42f), 0.f, 1.f) : 0.f;
+                    const float buried = u * u * (3.f - 2.f * u);
+                    const bool hopping = !lifted && (!shy || elapsed < .38f) && crabHop > .01f;
+                    const bool waving = lifted || (!shy && time < crabWaveUntil) || (hopping && crabHop > .22f);
                     const int walkBob = (!lifted && walking) ? int(fabsf(fastSin(crabWalk * 6.0f)) * 1.4f) : 0;
-                    const int hopLift = (!lifted && crabHop > 0.01f) ? int(fastSin(crabHop * 3.14159f) * 6.0f) : 0;
-                    const int shyDuck = shy ? 6 : 0;
+                    const int hopLift = hopping ? int(fastSin(crabHop * 3.14159f) * 6.0f) : 0;
+                    const int shyDuck = int(5.f * buried + .5f);
                     const float crGroundY = std::max(sandMidSlopeY(crabX) + 6.0f, crabY);
                     const int crPx = sandPxAt(crGroundY), crPy = sandPyAt(crGroundY);
                     const int cx = int(crabX + 0.5f) + crPx;
@@ -7987,16 +7992,21 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
                     const float crabLocalAmt = computeLocalUnderGlow(cx, bottomY - 8, crabLocalCol);
                     const float crDepthT = clampf((crGroundY - 208.0f) / 26.0f, 0.0f, 1.0f);
                     const unsigned crabFogA16 = static_cast<unsigned>(clampf((1.0f - crDepthT) * 2.4f, 0.0f, 2.0f));
+                    // Clip the entire animated sprite against the stationary sand surface.
+                    // The sand lip is decorative: it must never be the only occluder.
+                    const int ground = int(crabY + .5f) + crPy;
+                    const int clipY = shy ? ground - int(3.f * buried + .5f) : H;
                     drawAnimatedCrab(p, crabSp, cx, bottomY,
-                                     walking, waving, shy, crabWalk, time, fRed, fGreen, fBlue,
+                                     walking, waving, shy, clipY, crabWalk, time, fRed, fGreen, fBlue,
                                      night, lightDirX3D, lifted, fogCol3D, crabFogA16, crabLocalCol, crabLocalAmt);
-                    // Little Crab intentionally stays hat-free (hats belong exclusively on swimming fish).
-                    if (shy) {
-                        const int shyY = int(crabY + 0.5f) + crPy;
-                        blendEllipse(p, cx, shyY - 1, 17, 5, sceneColor(246, 224, 178), 15);
-                        blendEllipse(p, cx, shyY - 3, 13, 3, sceneColor(252, 236, 198), 11);
+                    if (buried > .05f) {
+                        const int rise = int(3.f * buried + .5f);
+                        const unsigned strength = unsigned(16.f * buried + .5f);
+                        blendEllipse(p, cx, ground, 19, rise + 1, sceneColor(211, 173, 125), strength / 2);
+                        blendEllipse(p, cx, ground - 1, 18, std::max(1, rise), sceneColor(246, 224, 178), strength);
+                        blendEllipse(p, cx - 2, ground - rise, 13, 1, sceneColor(255, 239, 203), strength);
                     }
-                    if (crabHop > 0.35f) {
+                    if (hopping && crabHop > 0.35f) {
                         drawExclamation(p, cx, std::max(12, bottomY - 24));
                     } else if (crabSleeping && !shy && !lifted) {
                         const float cyc = fmodf(time * 0.46f, 1.0f);
@@ -9842,6 +9852,7 @@ void __attribute__((noinline)) Scene::drawBubbleCat(uint16_t *p, float night) co
 
     if (cx > -70.0f && cx < float(W) + 70.0f) {
         fish3d::cat3d::Pose pose{};
+        pose.sprout = c.visit == CatVisit::Sprout;
         pose.bodyYaw     = c.bodyYaw;
         pose.bodyPitch   = c.bodyPitch;
         pose.bodyRoll    = c.bodyRoll;

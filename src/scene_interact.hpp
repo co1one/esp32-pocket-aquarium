@@ -559,28 +559,6 @@ float Scene::pomodoroBreakProgress() const {
     return clampf(1.0f - pomoBreakRemaining / pomoBreakTotal, 0.0f, 1.0f);
 }
 
-void Scene::callFishToGlass(float x, float y) {
-    photoRallyX = clampf(x, 42.0f, float(W - 42));
-    photoRallyY = clampf(y, 52.0f, 178.0f);
-    photoRallyUntil = time + 4.8f;
-    photoShutterAt = time + 0.88f; // Cute Polaroid shutter fires once the fish gather in pose!
-    ++photoCalls;
-    rippleX = photoRallyX;
-    rippleY = photoRallyY;
-    rippleTime = 0.72f;
-    emitSoundAt(SoundEvent::GlassTap, photoRallyX);
-    spawnPopBurst(photoRallyX, photoRallyY, 2);
-    for (int i = 0; i < activeFishCount; ++i) {
-        auto &f = fish[i];
-        if (f.activity == FishActivity::Swim) {
-            f.reactionUntil = std::max(f.reactionUntil, time + 2.0f);
-            if (i % 2 == 0) spawnHeart(f.x, f.y - 12.0f);
-        } else if (f.activity == FishActivity::PeekGrass) {
-            f.wakeTime = std::min(f.wakeTime, time + 0.3f);
-        }
-    }
-}
-
 void Scene::onDeskKnock() {
     deskKnockUntil = time + 2.8f;
     rippleX = 160.0f;
@@ -643,36 +621,12 @@ bool Scene::tapWater(float x, float y) {
     if (tapMoonReflection(x, y)) return true;
     // v26.0 Tapping open sandy seabed kicks up golden sand & attracts curious fish/crab!
     if (y >= 204.0f) return pokeSandAt(x, y);
-    // v43.8 Thumb-friendly Plan A: crisp fast same-spot double-tap (<=0.30s, <=26px ~4.6mm radius)
-    // triggers Polaroid group photo (and cleanly retracts Tap-1's extra pellet), while slow taps (>0.30s),
-    // spread taps (>26px), or active feeding sprees (1.6s window) stay 100% responsive zero-lag feeding!
     const float sincePrev = time - lastWaterTapTime;
-    const float dx = x - lastWaterTapX, dy = y - lastWaterTapY;
-    const bool photoBusy = photoRallyActive() || polaroidFrameActive() || photoShutterAt > 0.0f;
-    if (sincePrev >= 0.0f && sincePrev <= 0.30f && dx * dx + dy * dy <= 26.0f * 26.0f &&
-        time >= feedSpreeUntil && !photoBusy) {
-        if (lastWaterTapPellet >= 0 && lastWaterTapPellet < MAX_FOOD) {
-            auto &p = food[lastWaterTapPellet];
-            if (p.active && !p.starlight && !p.fairy) {
-                p.active = false;
-                p.owner = -1;
-            }
-        }
-        lastWaterTapTime = -10.0f;
-        lastWaterTapPellet = -1;
-        callFishToGlass(x, y);
-        return true;
-    }
     if (sincePrev >= 0.0f && sincePrev <= 1.6f) {
         feedSpreeUntil = std::max(feedSpreeUntil, time + 1.6f);
     }
     lastWaterTapTime = time;
-    lastWaterTapX = x;
-    lastWaterTapY = y;
-    lastAddedPelletIdx = -1;
-    const bool fed = feed(x, y);
-    lastWaterTapPellet = fed ? lastAddedPelletIdx : -1;
-    return fed;
+    return feed(x, y);
 }
 
 unsigned Scene::activeBabies() const {
@@ -2461,7 +2415,6 @@ bool Scene::addPellet(float x, float y, float drift, float sink, bool starlight,
         const float pz = 0.40f + float((v13Rng >> 16) % 39u) * 0.01f;
         const uint8_t pzQ = static_cast<uint8_t>(pz * 255.0f + 0.5f);
         pellet = {px, depth, true, -1, drift, sink, time, -1.0f, starlight || fairy, 0.0f, fairy, aboveWater, pzQ};
-        lastAddedPelletIdx = static_cast<int8_t>(idx);
         return true;
     }
     return false;
@@ -3234,6 +3187,8 @@ bool Scene::tapClam(float x, float y) {
 bool Scene::tapCrab(float x, float y) {
     if (!propEnabled(PropCrab) || !inside(x, y)) return false;
     if (fabsf(x - crabX) > 22.0f || y < crabY - 24.0f || y > crabY + 6.0f) return false;
+    // Consume taps on the mound without teleporting the crab back above the sand.
+    if (isCrabShy()) return true;
     crabSleeping = false;
     crabWakeUntil = time + 12.0f;
     crabShyUntil = time + CrabShyDuration;
@@ -3249,8 +3204,8 @@ bool Scene::tapCrab(float x, float y) {
         spawnTrailDot(crabX + (i - 1) * 6.0f, crabY - 14.0f - i * 3.0f,
                       (i - 1) * 8.0f, -14.0f - i * 4.0f, 3);
     }
-    spawnSandPuff(crabX - 6.0f, 230.0f, -10.0f, -15.0f);
-    spawnSandPuff(crabX + 6.0f, 230.0f, 10.0f, -13.0f);
+    spawnSandPuff(crabX - 6.0f, crabY - 3.0f, -10.0f, -15.0f);
+    spawnSandPuff(crabX + 6.0f, crabY - 3.0f, 10.0f, -13.0f);
     return true;
 }
 
@@ -4938,13 +4893,13 @@ void Scene::anticipateFeed(float x, float y) {
 }
 
 void Scene::triggerInstantSnap() {
-    photoShutterAt = -1.0f;
+    if (snapPending || polaroidFrameActive()) return;
+    snapPending = true;
     photoFrameAge = 0.0f;
     ++photoCalls;
     completeDailyGoal(DailyPlay);
     emitSound(SoundEvent::ShutterClick);
-    polaroidNotice = PolaroidTxNotice::SavedOk;
-    snapSavedBannerUntil = time + 3.6f;
+    snapSavedBannerUntil = -1.0f; // Only the storage transaction can confirm a save.
 }
 
 bool Scene::spawnGlassDewdrop(float x, float y) {
@@ -6203,7 +6158,6 @@ unsigned Scene::scatterFood(float x, float y, unsigned count) {
     if (added) {
         feedSpreeUntil = std::max(feedSpreeUntil, time + 1.6f);
         lastWaterTapTime = -10.0f;
-        lastWaterTapPellet = -1;
         maybeTriggerDailyFortune(center, depth);
         completeDailyGoal(DailyFeed);
         splash(center, depth);
@@ -6838,7 +6792,7 @@ void Scene::endAnemoneDrag() {
 }
 
 bool Scene::beginCrabDrag(int touchX, int touchY) {
-    if (crabDragged || crabSettling || caveDragged || clamDragged || anemoneDragged || chestDragged ||
+    if (isCrabShy() || crabDragged || crabSettling || caveDragged || clamDragged || anemoneDragged || chestDragged ||
         airStoneDragged || snail.dragged || draggedCharmIdx >= 0 || draggedGrass >= 0 ||
         draggedWaterPlant >= 0 || !crabAtTouch(float(touchX), float(touchY))) return false;
     crabDragged = true;
@@ -7915,7 +7869,10 @@ bool Scene::spawnBubbleCat(int forcedDir) {
     bubbleCat.cruiseX = enterFromLeft ? (142.0f + float(catRand() % 38u)) : (152.0f + float(catRand() % 36u));
     bubbleCat.cruiseY = 96.0f + float(catRand() % 20u);
     bubbleCat.stayLeft = 34.0f + float(catRand() % 11u);
-    bubbleCat.nextIn = 220.0f + float(catRand() % 140u);
+    // One draw per visit, using the cat's own generator. Departure schedules the next visit.
+    const unsigned roll = (catRand() >> 16) * 100u >> 16;
+    bubbleCat.visit = roll < 5 ? CatVisit::Peek : roll < 8 ? CatVisit::Sprout
+                     : roll < 10 ? CatVisit::Wave : CatVisit::Ordinary;
     bubbleCat.bodyYaw = isNightNow ? -0.18f : (enterFromLeft ? 0.22f : -0.22f);
     bubbleCat.tailCurl = 0.90f;
     bubbleCat.sleepZAccum = 0.5f;

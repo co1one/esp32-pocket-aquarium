@@ -66,6 +66,7 @@ static AQ_INLINE Vec3 rotZ(Vec3 v, float a) {
 }
 
 struct Pose {
+    bool sprout = false;
     float bodyYaw = 0.0f;
     float bodyPitch = 0.0f;
     float bodyRoll = 0.0f;
@@ -103,6 +104,7 @@ enum PartId : uint8_t {
     PART_PAW_BR = 7,
     PART_TAIL = 8,
     PART_NOSE = 9,
+    PART_LEAF = 10,
 };
 
 struct MeshVert {
@@ -249,6 +251,10 @@ static AQ_INLINE void evalCatAlbedo(PartId part, float lx, float ly, float lz, f
 
     r = baseR; g = baseG; b = baseB;
 
+    if (part == PART_LEAF) {
+        r = 74.f + 76.f * uVal; g = 209.f + 23.f * uVal; b = 111.f;
+        return;
+    }
     if (part == PART_NOSE) {
         r = 242.0f; g = 124.0f; b = 136.0f;
         if (ly < -0.070f) { r *= 0.74f; g *= 0.70f; b *= 0.70f; }
@@ -652,15 +658,15 @@ static void drawBubbleCat3D(uint16_t *p, int clipTop, int clipBot,
         rasterPolar(CatMeshCache::kHeadRings, CatMeshCache::kHeadSegs, PART_HEAD, 18);
     }
 
-    // === 3. PINK 3D BUTTON NOSE ===
-    {
+    // Head-local ellipsoids share the depth buffer, including during a shake or escape.
+    auto headDetail = [&](Vec3 nC, Vec3 nR, float tilt, PartId part) {
         constexpr int kNS = 8;
-        constexpr Vec3 nC = {0.0f, -0.055f, 0.445f};
-        constexpr Vec3 nR = {0.058f, 0.040f, 0.036f};
+
         auto noseV = [&](float ux, float uy, float uz) -> PVert {
-            const Vec3 loc = {nC.x + ux * nR.x, nC.y + uy * nR.y, nC.z + uz * nR.z};
+            const Vec3 offset = {ux * nR.x, uy * nR.y, uz * nR.z};
+            const Vec3 loc = vAdd(nC, tilt ? rotZ(offset, tilt) : offset);
             const Vec3 nrm = vNormFast({ux / nR.x, uy / nR.y, uz / nR.z});
-            return projWorld(headPosToWorld(loc), headDirToWorld(nrm), loc, 0.0f);
+            return projWorld(headPosToWorld(loc), headDirToWorld(tilt ? rotZ(nrm, tilt) : nrm), loc, tilt > 0.f ? 1.f : 0.f);
         };
         mc->scratch[0] = noseV(0.0f, 0.0f, 1.0f);
         mc->scratch[1] = noseV(0.0f, 0.0f, -1.0f);
@@ -672,7 +678,13 @@ static void drawBubbleCat3D(uint16_t *p, int clipTop, int clipBot,
                 mc->scratch[2 + r * kNS + s] = noseV(sp * fastCos(th), sp * fastSin(th), cp);
             }
         }
-        rasterPolar(2, kNS, PART_NOSE, 45);
+        rasterPolar(2, kNS, part, 45);
+    };
+    headDetail({0.f, -.055f, .445f}, {.058f, .040f, .036f}, 0.f, PART_NOSE);
+    if (pose.sprout) {
+        headDetail({0.f, .382f, .09f}, {.023f, .073f, .024f}, 0.f, PART_LEAF);
+        headDetail({-.084f, .455f, .09f}, {.114f, .055f, .049f}, -.54f, PART_LEAF);
+        headDetail({ .080f, .471f, .09f}, {.118f, .057f, .047f},  .70f, PART_LEAF);
     }
 
     // === 4. ARTICULATED TRIANGULAR CAT EARS (WITH TRUE AIRPLANE EARS!) ===

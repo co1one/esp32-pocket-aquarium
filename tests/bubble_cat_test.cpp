@@ -235,7 +235,69 @@ static void testClockRebaseAndRendering() {
     }
 }
 
+static void testRareVisits() {
+    using Visit = Scene::CatVisit;
+    int counts[4]{};
+    std::vector<uint16_t> frame(W * H);
+    for (unsigned seed = 1; seed <= 1000; ++seed) {
+        Scene s(seed);
+        s.applyClockMinutes(720);
+        s.activeFishCount = 0;
+        assert(s.spawnBubbleCat(+1));
+        const Visit visit = s.bubbleCatVisit();
+        if (++counts[unsigned(visit)] > 1) continue;
+        float x, y;
+        for (int k = 0; k < 110; ++k) {
+            s.step(.05f);
+            assert(s.bubbleCatVisit() == visit);
+            s.bubbleCatPosition(x, y);
+            if (k == 21) assert((x < 32.f) == (visit == Visit::Peek));
+            if (k == 21 || k == 65) s.draw(frame.data(), false, true);
+        }
+        assert(x > 60.f && x < W - 60.f);
+        for (int i = 0; i < 3; ++i) assert(s.tapBubbleCat(x, y));
+        for (int i = 0; i < 10; ++i) s.step(.05f);
+        assert(s.bubbleCatPopped());
+        s.draw(frame.data(), false, true);
+    }
+    assert(counts[0] > 850 && counts[0] < 950);
+    for (int i = 1; i < 4; ++i) assert(counts[i] > 0);
+}
+
+static void testCrabSandOcclusion() {
+    std::vector<uint16_t> frame(W * H), withoutCrab(W * H);
+    for (bool night : {false, true}) {
+        Scene s(41);
+        s.setQuiet(night, true);
+        s.activeFishCount = 0;
+        s.setPropMask(Scene::PropCrab, false);
+        const float x = s.crabPositionX(), y = s.crabPositionY();
+        assert(s.tapCrab(x, y - 8));
+        for (int k = 0; k < 66; ++k) {
+            s.step(.05f);
+            if (k == 20) {
+                assert(s.tapCrab(x, y - 8));
+                assert(!s.beginCrabDrag(int(x), int(y - 8))); // Buried crab cannot be yanked out by a sloppy drag!
+                assert(s.isCrabShy() && s.crabTaps == 1);
+            }
+            if (k != 12 && k != 21 && k != 50) continue;
+            s.draw(frame.data(), false, true);
+            s.setPropMask(0, false);
+            s.draw(withoutCrab.data(), false, true);
+            s.setPropMask(Scene::PropCrab, false);
+            assert(diffPixels(frame, withoutCrab) > 40);
+            // No feet below the lip or red pixels showing through its base.
+            for (int py = int(y) + 5; py < H; ++py)
+                for (int px = int(x) - 21; px <= int(x) + 21; ++px)
+                    assert(frame[py * W + px] == withoutCrab[py * W + px]);
+        }
+        assert(!s.isCrabShy());
+    }
+}
+
 int main() {
+    testRareVisits();
+    testCrabSandOcclusion();
     testNightlightGuardAndNaturalLifecycle();
     testThreePokeEscalationRelaxAndPop();
     testShakePopAndDoubleShakeSnap();

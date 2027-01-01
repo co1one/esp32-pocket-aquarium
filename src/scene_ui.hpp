@@ -926,6 +926,17 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         drawBrightnessButton(pixels, scene.isQuiet(),
                              activePopup == FishGuide::Popup::Brightness || pressedBtn == FishGuide::PressedBtn::Bright);
         drawBatteryButton(pixels, power, scene.time);
+        const int cx = FishGuide::CameraX, cy = FishGuide::CameraY;
+        const auto cameraInk = rgb(39, 47, 78);
+        const auto cameraFill = scene.polaroidFrameActive() ? rgb(163, 235, 221) : rgb(255, 224, 147);
+        roundedCard(pixels, cx - 12, cy - 12, 25, 25, 9, cameraInk);
+        roundedCard(pixels, cx - 10, cy - 10, 21, 21, 7, cameraFill);
+        rect(pixels, cx - 3, cy - 7, 7, 3, cameraInk);
+        roundedCard(pixels, cx - 8, cy - 5, 17, 12, 3, cameraInk);
+        ellipse(pixels, cx, cy + 1, 4, 4, rgb(153, 226, 241));
+        ellipse(pixels, cx, cy + 1, 2, 2, cameraInk);
+        rect(pixels, cx - 2, cy - 1, 2, 2, rgb(255, 255, 246));
+        rect(pixels, cx + 5, cy - 3, 2, 2, cameraFill);
         if (pressedBtn == FishGuide::PressedBtn::Battery) blendEllipse(pixels, 49, 21, 11, 11, rgb(255, 240, 172), 6);
         drawGuideButton(pixels, scene.hasUnreadDiscovery(), scene.time);
         if (pressedBtn == FishGuide::PressedBtn::Guide) blendEllipse(pixels, 301, 21, 11, 11, rgb(255, 246, 206), 6);
@@ -3360,79 +3371,49 @@ void drawWifiPortalOverlay(uint16_t *p, float time) {
     drawLabel(p, 194 + (100 - int(guide_text::qrWifiHint.w)) / 2, 158, guide_text::qrWifiHint, teal);
 }
 
-void drawPhoneStudioOverlay(uint16_t *p, float time, const char *urlText, const char *apHint) {
+const char *phoneStudioSsid() { return guide_text::studioSsid; }
+
+void drawPhoneStudioOverlay(uint16_t *p, float time, const char *ip, StudioNetwork mode) {
     if (!p) return;
-    const uint16_t ink = rgb(39, 47, 78);
-    const uint16_t cream = rgb(255, 250, 236);
-    const uint16_t aqua = rgb(206, 242, 246);
-    const uint16_t mint = rgb(194, 242, 216);
-    const uint16_t teal = rgb(44, 112, 128);
-    roundedCard(p, 10, 26, 300, 188, 14, ink);
-    roundedCard(p, 12, 28, 296, 184, 12, cream);
-    const bool hasLiveIp = urlText && urlText[0] >= '0' && urlText[0] <= '9';
-    if (!hasLiveIp) {
-        // Connecting spinner layout (centered)
-        const int phase = int(time * 3.0f) % 3;
-        ellipse(p, W / 2, 58, 3, 3, rgb(64, 168, 186));
-        for (int r = 1; r <= 2; ++r) {
-            const uint16_t arcCol = (phase >= r) ? rgb(78, 184, 198) : rgb(204, 224, 228);
-            const int rad = r * 6;
-            for (int a = -4; a <= 4; ++a) {
-                const float ang = -1.5708f + a * 0.19f;
-                const int ax = W / 2 + int(cosf(ang) * rad);
-                const int ay = 58 + int(sinf(ang) * rad);
-                if (ax >= 0 && ax < W && ay >= 0 && ay < H) p[ay * W + ax] = arcCol;
-            }
+    const uint16_t ink = rgb(39, 47, 78), teal = rgb(44, 112, 128);
+    const uint16_t cream = rgb(255, 250, 236), mint = rgb(194, 242, 216);
+    roundedCard(p, 8, 9, 304, 222, 14, ink);
+    roundedCard(p, 10, 11, 300, 218, 12, cream);
+    auto center = [&](int x, int y, const guide_text::Label &label, uint16_t color) {
+        drawLabel(p, x - int(label.w) / 2, y - int(label.h) / 2, label, color);
+    };
+    const bool waiting = mode == StudioNetwork::Connecting;
+    if (waiting || mode == StudioNetwork::Unavailable || !ip || !ip[0] || !std::strcmp(ip, "0.0.0.0")) {
+        if (waiting) {
+            for (int i = 0; i < 3; ++i)
+                ellipse(p, 144 + 16*i, 76, 4, 4, int(time * 3.f) % 3 == i ? teal : mint);
+        } else {
+            center(160, 203, guide_text::studioExit, teal);
         }
-        drawLabel(p, (W - int(guide_text::studioTitle.w)) / 2, 72, guide_text::studioTitle, ink);
-        roundedCard(p, 54, 108, 212, 28, 8, mint);
-        if (urlText && urlText[0]) {
-            const int uw = asciiTextWidth(urlText, 2);
-            drawAsciiText(p, (W - uw) / 2, 115, urlText, ink, 2);
-        }
-        if (apHint && apHint[0]) {
-            drawAsciiText(p, (W - asciiTextWidth(apHint, 1)) / 2, 148, apHint, teal, 1);
-        }
-        drawLabel(p, (W - int(guide_text::studioExit.w)) / 2, 178, guide_text::studioExit, teal);
+        center(160, 112, waiting ? guide_text::studioWaiting : guide_text::studioUnavailable, ink);
         return;
     }
 
-    // Left column (x=18..182): Title, live IP pill, AP/LAN hint, and exit prompt
-    const int lcx = 100;
-    const int phase = int(time * 3.0f) % 3;
-    ellipse(p, lcx, 50, 3, 3, rgb(64, 168, 186));
-    for (int r = 1; r <= 2; ++r) {
-        const uint16_t arcCol = (phase >= r) ? rgb(78, 184, 198) : rgb(204, 224, 228);
-        const int rad = r * 6;
-        for (int a = -4; a <= 4; ++a) {
-            const float ang = -1.5708f + a * 0.19f;
-            const int ax = lcx + int(cosf(ang) * rad);
-            const int ay = 50 + int(sinf(ang) * rad);
-            if (ax >= 0 && ax < W && ay >= 0 && ay < H) p[ay * W + ax] = arcCol;
-        }
+    center(101, 32, guide_text::studioTitle, ink);
+    roundedCard(p, 18, 49, 166, 82, 9, rgb(218, 244, 247));
+    if (mode == StudioNetwork::Hotspot) {
+        center(101, 61, guide_text::studioJoin, teal);
+        center(101, 82, guide_text::studioNetwork, ink);
+        center(46, 101, guide_text::studioPassword, ink);
+        drawAsciiText(p, 65, 94, StudioPassword, ink, 2);
+        center(101, 120, guide_text::studioStay, teal);
+    } else {
+        center(101, 77, guide_text::studioSameWifi, teal);
+        center(101, 102, guide_text::studioWifi, ink);
     }
-    drawLabel(p, lcx - int(guide_text::studioTitle.w) / 2, 58, guide_text::studioTitle, ink);
-    roundedCard(p, 18, 90, 164, 26, 8, mint);
-    {
-        const int sc = asciiTextWidth(urlText, 2) <= 152 ? 2 : 1;
-        const int uw = asciiTextWidth(urlText, sc);
-        drawAsciiText(p, 18 + (164 - uw) / 2, 90 + (26 - 7 * sc) / 2, urlText, ink, sc);
-    }
-    roundedCard(p, 18, 122, 164, 24, 8, aqua);
-    if (apHint && apHint[0]) {
-        // Trim cleanly if long AP hint string exceeds 25 chars
-        char shortHint[28];
-        std::snprintf(shortHint, sizeof(shortHint), "%.25s", apHint);
-        const int aw = asciiTextWidth(shortHint, 1);
-        drawAsciiText(p, 18 + std::max(4, (164 - aw) / 2), 131, shortHint, ink, 1);
-    }
-    drawLabel(p, lcx - int(guide_text::studioExit.w) / 2, 174, guide_text::studioExit, teal);
-
-    // Right column (x=194..294): Real Scannable ISO-18004 QR Code for http://<IP> !
-    char qrUrl[48];
-    std::snprintf(qrUrl, sizeof(qrUrl), "http://%.36s", urlText);
-    drawMiniQrCard(p, qrUrl, 194, 48, 100);
-    drawLabel(p, 194 + (100 - int(guide_text::qrScanHint.w)) / 2, 158, guide_text::qrScanHint, teal);
+    center(101, 146, guide_text::studioOpen, ink);
+    char url[32];
+    std::snprintf(url, sizeof(url), "http://%.15s", ip);
+    if (drawMiniQrCard(p, url, 194, 28, 100))
+        center(244, 146, guide_text::qrScanHint, teal);
+    roundedCard(p, 18, 160, 284, 32, 8, mint);
+    drawAsciiText(p, (W - asciiTextWidth(url, 2)) / 2, 169, url, ink, 2);
+    center(160, 209, guide_text::studioExit, teal);
 }
 
 static void drawGuidePage(uint16_t *p, unsigned page, float time, int x,

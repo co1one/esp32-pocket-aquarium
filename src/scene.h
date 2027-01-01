@@ -512,6 +512,8 @@ public:
     bool dropInGuestActive() const { return dropIn.active; }
     uint8_t dropInGuestSpecies() const { return dropIn.species; }
     // True-3D Bubble-Cat Easter Egg (3-stage playful poke + shake-pop + true 3D doggy-paddle escape!)
+    enum class CatVisit : uint8_t { Ordinary, Peek, Sprout, Wave };
+    CatVisit bubbleCatVisit() const { return bubbleCat.active ? bubbleCat.visit : CatVisit::Ordinary; }
     bool spawnBubbleCat(int forcedDir = 0);
     bool tapBubbleCat(float x, float y);
     bool bubbleCatActive() const { return bubbleCat.active; }
@@ -597,10 +599,8 @@ public:
     bool breakDoneBannerActive() const { return time < breakDoneUntil; }
     bool tapWater(float x, float y);
     bool feedSpreeActive() const { return time < feedSpreeUntil; }
-    void callFishToGlass(float x, float y);
-    bool photoRallyActive() const { return time < photoRallyUntil; }
     bool polaroidFrameActive() const { return photoFrameAge >= 0.0f && photoFrameAge < 1.55f; }
-    bool polaroidSnapReady() const { return photoFrameAge >= 0.22f && photoFrameAge < 0.42f; }
+    bool polaroidSnapReady() const { return snapPending; }
     bool dropFairyTreat(float x, float y);
     uint8_t activeCharmAnimKind() const;
     unsigned activeBabies() const;
@@ -928,6 +928,7 @@ public:
     bool feedAnticipationActive() const { return time < feedAnticipateUntil; }
     bool favGreetBannerActive() const { return time < favGreetBannerUntil; }
     void triggerInstantSnap();
+    void consumeInstantSnap() { snapPending = false; }
     enum class PolaroidTxNotice : uint8_t {
         SavedOk = 0,
         SaveFailed,
@@ -1550,12 +1551,9 @@ private:
     float pomoBreakTotal = 0.0f, pomoBreakRemaining = 0.0f, breakDoneUntil = -1.0f;
     uint8_t activePomoMinutes = 0;
     int8_t lastChimeHour = -1;
-    float lastWaterTapTime = -10.0f, lastWaterTapX = 0.0f, lastWaterTapY = 0.0f;
+    float lastWaterTapTime = -10.0f;
     float feedSpreeUntil = -1.0f;
-    int8_t lastAddedPelletIdx = -1;
-    int8_t lastWaterTapPellet = -1;
-    float photoRallyX = 0.0f, photoRallyY = 0.0f, photoRallyUntil = 0.0f;
-    float photoShutterAt = -1.0f;
+    bool snapPending = false;
     float photoFrameAge = -1.0f;
     float deskKnockUntil = -1.0f;
     float snowglobeStart = -10.0f;
@@ -1912,6 +1910,7 @@ private:
     struct BubbleCatState {
         static constexpr int FxCap = 28;
         static constexpr float PrePopDur = 0.22f;
+        CatVisit visit = CatVisit::Ordinary;
         bool active = false;
         bool popped = false;
         bool prePop = false;

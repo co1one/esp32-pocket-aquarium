@@ -216,6 +216,10 @@ int main(int argc, char **argv) {
             scene.tapWater(position.x, position.y);
         else if (action == Action::Pinch || action == Action::PinchTick)
             scene.scatterFood(position.x, position.y, action == Action::Pinch ? 3u : 2u);
+        else if (action == Action::InstantSnap) {
+            scene.triggerInstantSnap();
+            scene.consumeInstantSnap(); // Preview only. The simulator has no device album.
+        }
         else if (action == Action::BrightnessSlide) scene.setBrightnessNormalized(guide.sliderNormalized());
         else if (action == Action::VolumeSlide) {
             const uint8_t pct = static_cast<uint8_t>(guide.sliderNormalized() * 100.0f + 0.5f);

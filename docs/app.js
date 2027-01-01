@@ -97,10 +97,9 @@ function formatDateTime(iso) {
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
 }
 
-function formatNowClockCommand() {
-  const now = new Date();
+function formatNowClockCommand(now = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
-  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
   return { cmd: `T${stamp}\n`, display: stamp };
 }
 
@@ -900,6 +899,147 @@ async function hardResetSerialPort(port) {
   }
 }
 
+async function autoSyncTimeAfterFlash(port, options = {}) {
+  if (!port || typeof port.open !== "function") {
+    return { synced: false, display: "", reason: "串口对象不可重连" };
+  }
+  const waitBootMs = Number.isFinite(options.waitBootMs) ? options.waitBootMs : 1200;
+  const openRetries = Number.isFinite(options.openRetries) ? options.openRetries : 3;
+  const openRetryMs = Number.isFinite(options.openRetryMs) ? options.openRetryMs : 400;
+  const maxWindowMs = Number.isFinite(options.maxWindowMs) ? options.maxWindowMs : 4200;
+  const sendIntervalMs = Number.isFinite(options.sendIntervalMs) ? options.sendIntervalMs : 1100;
+  const log = typeof options.log === "function" ? options.log : appendFlashLog;
+
+  if (waitBootMs > 0) await sleep(waitBootMs);
+
+  let opened = false;
+  let lastOpenErr = null;
+  for (let i = 0; i < openRetries; i++) {
+    try {
+      if (port.readable || port.writable) {
+        try { await port.close(); } catch (_) {}
+      }
+      await port.open({ baudRate: 115200 });
+      opened = true;
+      break;
+    } catch (err) {
+      lastOpenErr = err;
+      if (i + 1 < openRetries && openRetryMs > 0) await sleep(openRetryMs);
+    }
+  }
+  if (!opened) {
+    const reason = lastOpenErr?.message || String(lastOpenErr || "串口暂未就绪");
+    log(`[校时] 设备重启后未能自动回连串口（不影响固件烧录）：${reason}`);
+    return { synced: false, display: "", reason };
+  }
+
+  let reader = null;
+  let writer = null;
+  let synced = false;
+  let hwFailed = false;
+  let lastDisplay = "";
+  let ackLine = "";
+  let timedOut = false;
+
+  try {
+    try {
+      await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    } catch (_) {}
+
+    if (!port.writable) {
+      return { synced: false, display: "", reason: "串口写入通道不可用" };
+    }
+    writer = port.writable.getWriter();
+    reader = port.readable ? port.readable.getReader() : null;
+
+    const decoder = new TextDecoder("utf-8", { fatal: false });
+    let pending = "";
+    let doneReading = false;
+    const deadline = Date.now() + maxWindowMs;
+
+    const readTask = (async () => {
+      if (!reader) return;
+      try {
+        while (!doneReading && Date.now() < deadline) {
+          const remaining = Math.max(10, deadline - Date.now());
+          const chunk = await Promise.race([
+            reader.read(),
+            sleep(remaining).then(() => ({ timeout: true })),
+          ]);
+          if (chunk?.timeout) {
+            timedOut = true;
+            break;
+          }
+          if (chunk?.done) break;
+          if (chunk?.value) {
+            pending += decoder.decode(chunk.value, { stream: true });
+            const lines = pending.split(/\r?\n/);
+            pending = lines.pop() || "";
+            for (const raw of lines) {
+              const line = raw.trim();
+              if (!line) continue;
+              if (/rtc date synced\b/i.test(line)) {
+                ackLine = line;
+                if (/\bok=1\b/i.test(line)) {
+                  synced = true;
+                  doneReading = true;
+                  return;
+                }
+                if (/\bok=0\b/i.test(line)) {
+                  hwFailed = true;
+                  doneReading = true;
+                  return;
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    })();
+
+    const encoder = new TextEncoder();
+    for (let attempt = 0; attempt < 3 && !synced && !hwFailed && Date.now() < deadline; attempt++) {
+      const { cmd, display } = formatNowClockCommand();
+      lastDisplay = display;
+      try {
+        await writer.write(encoder.encode(cmd));
+        log(`[校时] 已发送电脑时间 (${display})，等待设备确认...`);
+      } catch (writeErr) {
+        log(`[校时] 发送时间指令失败：${writeErr?.message || writeErr}`);
+        break;
+      }
+      const waitEnd = Math.min(deadline, Date.now() + sendIntervalMs);
+      while (!synced && !hwFailed && Date.now() < waitEnd) {
+        await sleep(Math.min(50, Math.max(10, waitEnd - Date.now())));
+      }
+    }
+
+    doneReading = true;
+    if (reader) {
+      await reader.cancel().catch(() => {});
+    }
+    await Promise.race([readTask, sleep(150)]);
+
+    if (synced) {
+      log(`[校时] 设备时间同步成功：${lastDisplay}`);
+      return { synced: true, display: lastDisplay, ackLine };
+    }
+    if (hwFailed) {
+      log(`[校时] 设备硬件时钟写入未确认（${ackLine}），不影响固件烧录。`);
+      return { synced: false, display: lastDisplay, reason: "设备硬件时钟写入未确认" };
+    }
+    log(`[校时] 未在等待窗口内收到校时确认（${timedOut ? "等待超时" : "串口已断开"}），不影响固件烧录。`);
+    return { synced: false, display: lastDisplay, reason: "未收到设备校时回显" };
+  } finally {
+    if (reader) {
+      try { await reader.cancel(); } catch (_) {}
+      try { reader.releaseLock(); } catch (_) {}
+    }
+    try { if (writer) writer.releaseLock(); } catch (_) {}
+    try { if (opened || port.readable || port.writable) await port.close(); } catch (_) {}
+  }
+}
+
 function summarizeBootEcho(bytes) {
   if (!bytes || bytes.length === 0) {
     return "收到 0 字节（芯片未回传引导日志）";
@@ -1337,20 +1477,50 @@ async function runFlashPipeline(job) {
     setStepState("md5", job.settings.md5Verify ? "done" : "skipped");
     currentStage = "reset";
     setStepState("reset", "active");
-    setProgress(97, "写入完成，正在发送复位信号…");
+    setProgress(96, "写入完成，正在发送复位信号…");
     resetAttempted = true;
     const resetSent = await hardResetSerialPort(port);
+
+    // Release esptool transport before optional post-flash automatic RTC time sync
+    let clockSyncRes = { synced: false, display: "" };
+    if (resetSent) {
+      try {
+        if (transport) {
+          await transport.disconnect();
+          transport = null;
+        } else if (port && (port.readable || port.writable)) {
+          await port.close();
+        }
+      } catch (_) {
+        transport = null;
+        try {
+          if (port && (port.readable || port.writable)) await port.close();
+        } catch (_) {}
+      }
+      setProgress(98, "设备重启中，自动同步电脑时间…");
+      try {
+        clockSyncRes = await autoSyncTimeAfterFlash(port);
+      } catch (syncErr) {
+        appendFlashLog(`[校时] 自动同步时间跳过：${syncErr?.message || syncErr}`);
+      }
+    }
     setStepState("reset", resetSent ? "done" : "error");
 
     const elapsedSec = ((performance.now() - startedAt) / 1000).toFixed(1);
-    const title = resetSent ? "写入完成，已发送复位信号" : "写入完成，请手动重启";
+    const title = resetSent
+      ? (clockSyncRes.synced ? "写入完成，已自动同步时间" : "写入完成，已发送复位信号")
+      : "写入完成，请手动重启";
     const verification = job.settings.md5Verify ? "硬件 MD5 校验通过" : "已跳过硬件 MD5 校验";
     setProgress(100, `${title}（${elapsedSec} 秒）`);
     appendFlashLog(`[完成] ${title}，${verification}。`);
     const safetyNote = job.settings.mode === "wipe"
-      ? "启动后请重新配置 Wi-Fi 与时间。"
-      : "启动后请检查鱼缸存档和设置。";
-    const next = resetSent ? "请确认设备已启动，若未启动请手动重启。" : "自动复位失败，请按 RESET 键或重新上电。";
+      ? (clockSyncRes.synced
+          ? `设备时间已自动同步为 ${clockSyncRes.display}，启动后请重新配置 Wi-Fi。`
+          : "启动后请重新配置 Wi-Fi 与时间。")
+      : (clockSyncRes.synced
+          ? `设备时间已自动同步为 ${clockSyncRes.display}，鱼缸存档和相册已完好保留。`
+          : "启动后请检查鱼缸存档和设置（如需校时可在「串口诊断与校时」一键同步）。");
+    const next = resetSent ? "" : "自动复位失败，请按 RESET 键或重新上电。";
     showFlashResult(true, title, `${verification}。${next}${safetyNote}`, resetSent, "", !resetSent);
   } catch (err) {
     const translated = translateWebSerialError(err, {

@@ -116,9 +116,6 @@ void Scene::rebaseTimeClock(float shift) {
     shiftUntil(breakDoneUntil, -1.0f);
     shiftElapsedStart(lastWaterTapTime, -10.0f);
     shiftUntil(feedSpreeUntil, -1.0f);
-    lastWaterTapPellet = -1;
-    shiftUntil(photoRallyUntil);
-    shiftOptionalFuture(photoShutterAt, -1.0f);
     shiftUntil(deskKnockUntil, -1.0f);
     shiftElapsedStart(snowglobeStart, -10.0f);
     shiftUntil(snowglobeUntil, -1.0f);
@@ -517,20 +514,6 @@ void Scene::step(float dt) {
     if (luckyPearlOrbAge >= 0.0f) {
         luckyPearlOrbAge += dt;
         if (luckyPearlOrbAge >= 2.2f) luckyPearlOrbAge = -1.0f;
-    }
-    // Polaroid Group-Photo Shutter & soft frame fade-out after double-tap photo rally!
-    if (photoShutterAt > 0.0f && time >= photoShutterAt) {
-        photoShutterAt = -1.0f;
-        photoFrameAge = 0.0f;
-        polaroidNotice = PolaroidTxNotice::SavedOk;
-        snapSavedBannerUntil = time + 3.6f;
-        completeDailyGoal(DailyPlay);
-        emitSound(SoundEvent::ShutterClick);
-        for (int i = 0; i < activeFishCount; ++i) {
-            if (fish[i].activity != FishActivity::Swim) continue;
-            fish[i].reactionUntil = std::max(fish[i].reactionUntil, time + 1.8f);
-            setFishMood(fish[i], (i & 1) ? FishMood::Note : FishMood::Heart, 1.6f);
-        }
     }
     if (photoFrameAge >= 0.0f) {
         photoFrameAge += dt;
@@ -1271,7 +1254,7 @@ void Scene::step(float dt) {
         // (a) Crab x Hermit Crab seabed greeting or comic mutual startle!
         crabHermitCooldown = std::max(0.0f, crabHermitCooldown - dt);
         if (propEnabled(PropCrab) && propEnabled(PropHermit) &&
-            crabHermitCooldown <= 0.0f && !crabDragged && !crabSettling && !hermitHiding() &&
+            crabHermitCooldown <= 0.0f && !isCrabShy() && !crabDragged && !crabSettling && !hermitHiding() &&
             time >= hermit.danceUntil && fabsf(crabX - hermit.x) <= 26.0f) {
             crabHermitCooldown = 16.0f;
             crabHermitMeetUntil = time + 1.8f;
@@ -1994,7 +1977,7 @@ void Scene::step(float dt) {
             }
         }
     }
-    if (!quiet && !stirring && wonder.type == WonderType::None && time >= photoRallyUntil) {
+    if (!quiet && !stirring && wonder.type == WonderType::None) {
         nextGlassPeekIn -= dt;
         if (nextGlassPeekIn <= 0.0f) {
             nextGlassPeekIn = 38.0f + float(random() % 24);
@@ -2714,7 +2697,7 @@ void Scene::step(float dt) {
     int feedAnticipateCount = 0;
     const bool fullMoonNow = quiet && ((currentHoliday() == HolidayKind::MidAutumn) || isFullMoonPhase(currentLunarPhase()));
     const bool lowBatDrowsy = isLowBatteryDrowsy();
-    const bool anyGlobalSpecial = breathingActive() || laserActive() || time < photoRallyUntil ||
+    const bool anyGlobalSpecial = breathingActive() || laserActive() ||
                                   time < snowglobeUntil || time < deskKnockUntil ||
                                   (wonder.type == WonderType::Whale && wonder.x > -135.0f && wonder.x < W + 135.0f) ||
                                   (wonder.type == WonderType::RainRainbow && wonder.stage == 0) ||
@@ -4491,14 +4474,6 @@ void Scene::step(float dt) {
                             targetY = clampf(laserY + fastSin(time * 5.0f + i) * 6.0f, 42.0f, 190.0f);
                         }
                         return true;
-                    } else if (time < photoRallyUntil) {
-                        // Double-tap glass photo pose: all swimming fish gather in a cute curved semicircle facing you!
-                        const float angle = (float(i) - float(activeFishCount - 1) * 0.5f) * 0.42f;
-                        const float poseX = clampf(photoRallyX + fastSin(angle) * 58.0f, 24.0f, float(W - 24));
-                        const float poseY = clampf(photoRallyY + fastCos(angle) * 28.0f - 8.0f, 44.0f, 184.0f);
-                        desired = clampf((poseX - f.x) * 1.45f, -38.0f, 38.0f);
-                        targetY = poseY;
-                        return true;
                     } else if (time < snowglobeUntil) {
                         // Dreamy zero-G snowglobe swirl: fish float in gentle wide arcs across the starry tank!
                         const float ang = time * 1.15f + float(i) * 1.12f;
@@ -4603,7 +4578,7 @@ void Scene::step(float dt) {
                     }
                 }
             }
-            if (pomoRemaining > 0.0f && time >= photoRallyUntil) {
+            if (pomoRemaining > 0.0f) {
                 // Calm companion pace during Pomodoro focus sessions.
                 desired *= 0.82f;
             }
@@ -4632,7 +4607,7 @@ void Scene::step(float dt) {
             if (vortexTimer > 0.25f && i == activeFishCount - 1) vortexRewarded = true;
             // Species-Specific Cozy Nap Poses & True Nighttime Sleeping Ecosystem!
             const bool nightSleep = (quiet || isLateNightAwake()) && !vortexActive() && !stirring;
-            const bool wantNap = (time >= f.glassPeekUntil && time >= photoRallyUntil && !vortexActive() &&
+            const bool wantNap = (time >= f.glassPeekUntil && !vortexActive() &&
                                   (time < f.fullUntil || nightSleep ||
                                    (f.mood == FishMood::Sleep && time < f.moodUntil)));
             const float napGoal = wantNap ? 1.0f : 0.0f;
@@ -6183,9 +6158,17 @@ void Scene::stepBubbleCat(float dt) {
             if (c.stayLeft <= 0.0f) c.exiting = true;
         }
 
-        const float targetX = c.exiting
+        const bool peaceful = !c.exiting && !shaking && !c.prePop && c.pokeCount == 0;
+        const bool peek = peaceful && c.visit == CatVisit::Peek && c.t < 3.8f;
+        float targetX = c.exiting
             ? (c.enterDir > 0 ? float(W + 64) : -64.0f)
             : (c.cruiseX + fastSin(c.t * 0.56f) * 38.0f + clampf(slosh * 0.9f, -14.0f, 14.0f));
+        if (peek) {
+            // Peek around the bezel, duck back, then drift into the tank.
+            const float inset = 16.f - 26.f * smstep(1.4f, 2.3f, c.t);
+            const float edge = c.enterDir > 0 ? inset : float(W) - inset;
+            targetX = edge + (targetX - edge) * smstep(2.6f, 3.8f, c.t);
+        }
         const float minY = std::max(64.0f, waterSurfaceYAt(clampf(c.x, 20.0f, float(W - 20))) + 40.0f);
         const float targetY = clampf(c.cruiseY + fastSin(c.t * 1.02f) * 11.0f, minY, 150.0f);
 
@@ -6248,10 +6231,10 @@ void Scene::stepBubbleCat(float dt) {
                 curiousFishIdx = i;
             }
         }
-        // Subtle living-tank cohesion: during peaceful daytime floating, a nearby curious fish
-        // briefly notices the floating Bubble-Cat with a '?' curiosity cue and tiny bubble!
+        // Subtle living-tank cohesion: during peaceful daytime floating (after any edge peek),
+        // a nearby curious fish briefly notices the floating Bubble-Cat with a '?' cue and tiny bubble!
         if (c.fishCuriosityCd > 0.0f) c.fishCuriosityCd = std::max(0.0f, c.fishCuriosityCd - dt);
-        if (!isNightNow && !c.prePop && !shaking && !c.exiting &&
+        if (!isNightNow && !peek && !c.prePop && !shaking && !c.exiting &&
             curiousFishIdx >= 0 && c.fishCuriosityCd <= 0.0f) {
             auto &nf = fish[curiousFishIdx];
             setFishMood(nf, FishMood::Question, 1.35f);
@@ -6411,6 +6394,26 @@ void Scene::stepBubbleCat(float dt) {
             }
         }
 
+        if (peek) {
+            tEyeOpen = .96f;
+            tGazeX = .52f * c.enterDir;
+            tHeadRoll = -.24f * c.enterDir;
+            tHeadYaw = .18f * c.enterDir;
+        } else if (peaceful && c.visit == CatVisit::Wave && c.t >= 2.f && c.t < 5.f) {
+            const float wave = fastSin((c.t - 2.f) * 6.283185f);
+            tHeadRoll = .16f;
+            tEyeOpen = .04f;
+            tMouthOpen = .36f;
+            tPawLiftR = .68f + .31f * wave;
+            tPawReachR = .85f;
+            tPawSpread = .6f;
+            tPawLiftL = tPawReachL = .12f;
+            for (int i = 0; i < 3; ++i) {
+                const float beat = 2.25f + i;
+                if (c.t - dt < beat && c.t >= beat)
+                    spawnBubbleCatFx(2, c.x + 23.f, c.y - 7.f, 7.f, -22.f, 1.45f, 1.f);
+            }
+        }
         c.sweatAlpha = damp(c.sweatAlpha, wantSweat, 11.0f, dt);
 
         const float rFast = c.prePop ? 26.0f : 14.0f;

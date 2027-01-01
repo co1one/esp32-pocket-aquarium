@@ -51,6 +51,7 @@ public:
     uint8_t clearCacheStage() const { return clearConfirmStage; }
     float clearCacheTimeFrac() const { return clearConfirmStage > 0 ? std::max(0.0f, std::min(1.0f, clearConfirmTimer / 4.0f)) : 0.0f; }
     void resetClearCacheConfirm() { clearConfirmStage = 0; clearConfirmTimer = 0.0f; }
+    static constexpr int CameraX = 79, CameraY = 21;
     Popup activePopup() const { return popup; }
     PressedBtn pressedButton() const {
         if (!held || open || settingsOpen) return PressedBtn::None;
@@ -496,7 +497,7 @@ public:
         // Unified 25x25 top-bar icon hitboxes (exact 6px gaps: Bright=18, Battery=49, Clock=144, Sound=239, Quiet=270, Guide=301).
         // When Pure Viewing Mode hides the HUD, tapping the top strip gently wakes the HUD for 6s without mis-triggering!
         const bool inTopBar = point->y < 42;
-        if (hudHidden && inTopBar) {
+        if (hudHidden && popup != Popup::Brightness && popup != Popup::Volume && inTopBar) {
             if (clockVisible && point->x >= 72 && point->x <= 248) {
                 clockPress = true;
                 return Action::None;
@@ -525,6 +526,13 @@ public:
         if (inTopBar && point->x >= 34 && point->x < 66) {
             settingsPress = true;
             return Action::None;
+        }
+        // Fire on contact. Consume the release so holding never feeds or shoots twice.
+        if (inTopBar && point->x >= CameraX - 13 && point->x < CameraX + 13) {
+            popup = Popup::None;
+            popupTimer = 0.0f;
+            dismissPress = true;
+            return Action::InstantSnap;
         }
         if (inTopBar && point->x >= 92 && point->x <= 220) {
             clockPress = true;
@@ -1012,5 +1020,8 @@ void drawShutdownAnimation(uint16_t *pixels, float progress, float time, const S
 void drawPowerHoldOverlay(uint16_t *pixels, float shutdownHold);
 void drawSyncingOverlay(uint16_t *pixels, float time);
 void drawWifiPortalOverlay(uint16_t *pixels, float time);
-void drawPhoneStudioOverlay(uint16_t *pixels, float time, const char *urlText, const char *apHint);
+enum class StudioNetwork : uint8_t { Connecting, Lan, Hotspot, Unavailable };
+constexpr char StudioPassword[] = "12345678";
+const char *phoneStudioSsid();
+void drawPhoneStudioOverlay(uint16_t *pixels, float time, const char *ip, StudioNetwork mode);
 }

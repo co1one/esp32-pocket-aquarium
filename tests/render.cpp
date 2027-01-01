@@ -64,7 +64,8 @@ int main() {
     sakuraScene.addAffection(sakuraScene.fish[0].species, 80);
     sakuraScene.addAffection(sakuraScene.fish[2].species, 80);
     for (int i = 0; i < 40; ++i) sakuraScene.step(.1f);
-    sakuraScene.callFishToGlass(160.0f, 112.0f);
+    sakuraScene.triggerInstantSnap();
+    sakuraScene.consumeInstantSnap();
     for (int i = 0; i < 12; ++i) sakuraScene.step(.1f);
     aquarium::drawAquarium(pixels.data(), sakuraScene, &demoPower);
     if (!writePpm("preview/theme-sakura.ppm", pixels.data())) return 1;
