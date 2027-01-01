@@ -417,7 +417,10 @@ function renderManifest(manifest) {
   el.manifestVersion.textContent = manifest.version || "V--";
   el.manifestChip.textContent = manifest.chipFamily || "ESP32-S3";
   el.manifestBuiltAt.textContent = `构建时间：${formatDateTime(manifest.builtAt)}`;
-  el.manifestNotes.textContent = manifest.notes || "常规功能优化与稳定性提升";
+  if (el.manifestNotes) {
+    el.manifestNotes.textContent = "";
+    el.manifestNotes.classList.add("hidden");
+  }
 
   el.manifestFileBadges.textContent = "";
   const list = Array.isArray(manifest.parts) ? manifest.parts : [];

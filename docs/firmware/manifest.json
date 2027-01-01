@@ -2,7 +2,7 @@
   "name": "Pocket Crayon Aquarium",
   "version": "V43.9.4",
   "builtAt": "2027-01-01T05:35:21Z",
-  "notes": "v43.9.4 海底游乐园 8 款小游戏/48 关 + 真 3D 泡泡大橘彩蛋 + 全链路存储/相册/音频/RTC/IMU 可靠性加固 + 游乐园交互音效 + UltraEco 全关 IMU + 贴图压缩释放 64KB Flash + 网页烧录微信引导与 H/Z 诊断升级",
+  "notes": "V43.9.4",
   "chipFamily": "ESP32-S3",
   "board": "Waveshare ESP32-S3-Touch-LCD-2.8 V2",
   "partitionScheme": "app3M_fat9M_16MB",

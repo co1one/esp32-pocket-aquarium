@@ -721,6 +721,10 @@ summary:focus-visible,
   white-space: pre-line;
 }
 
+.manifest-card .pills {
+  margin-top: 10px;
+}
+
 .pills {
   display: flex;
   flex-wrap: wrap;

@@ -10,7 +10,7 @@ BOOT_APP0_DEFAULT="$HOME/esp32/tools/arduino-data/packages/esp32/hardware/esp32/
 BOOT_APP0_PATH="${BOOT_APP0_PATH:-$BOOT_APP0_DEFAULT}"
 
 NO_BUILD=0
-NOTES="Pocket Crayon Aquarium 固件更新"
+NOTES=""
 
 usage() {
   cat <<'EOF'
@@ -222,11 +222,12 @@ for spec in part_specs:
         upgrade_parts_out.append(entry)
 
 built_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+resolved_notes = notes.strip() or version
 manifest = {
     "name": "Pocket Crayon Aquarium",
     "version": version,
     "builtAt": built_at,
-    "notes": notes,
+    "notes": resolved_notes,
     "chipFamily": "ESP32-S3",
     "board": "Waveshare ESP32-S3-Touch-LCD-2.8 V2",
     "partitionScheme": "app3M_fat9M_16MB",
