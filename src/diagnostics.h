@@ -110,6 +110,7 @@ struct DeviceHealthSnapshot {
     uint16_t galleryDeletePendingMask = 0u;
     GalleryIndexHealth galleryHealth = GalleryIndexHealth::Empty;
     GalleryFailReason galleryFailReason = GalleryFailReason::None;
+    const char *gallerySaveStage = "NONE";
     // 6. NVS Persistence
     bool hasLastNvsSave = false;
     uint64_t lastNvsSaveUptimeSec = 0ULL;
@@ -219,7 +220,7 @@ inline size_t formatDeviceHealthJson(const DeviceHealthSnapshot &s, char *out, s
         "\"fs\":{\"state\":\"%s\",\"state_zh\":\"%s\",\"readable\":%s,\"writable\":%s,\"can_del\":%s,%s,"
         "\"last_err\":\"%s\",\"last_rec\":\"%s\",\"last_rec_zh\":\"%s\"},"
         "\"gallery\":{\"state\":\"%s\",\"state_zh\":\"%s\",\"valid\":%u,\"corrupt\":%u,\"orphan\":%u,\"indet\":%u,"
-        "\"index\":\"%s\",\"index_zh\":\"%s\",\"fail_reason\":\"%s\","
+        "\"index\":\"%s\",\"index_zh\":\"%s\",\"fail_reason\":\"%s\",\"save_stage\":\"%s\","
         "\"uncertain\":%u,\"read_fails\":%lu,\"transient_fails\":%lu,\"del_pending\":%u},"
         "\"nvs\":{\"last_ok_s\":%s,\"fails\":%u,\"last_err\":\"%s\"},"
         "\"power\":%s,"
@@ -240,6 +241,7 @@ inline size_t formatDeviceHealthJson(const DeviceHealthSnapshot &s, char *out, s
         unsigned(s.validPhotos), unsigned(s.corruptPhotos), unsigned(s.orphanPhotos), unsigned(s.indeterminateTx),
         galleryHealthAscii(s.galleryHealth), galleryHealthZh(s.galleryHealth),
         galleryFailReasonAscii(s.galleryFailReason),
+        (s.gallerySaveStage && s.gallerySaveStage[0]) ? s.gallerySaveStage : "NONE",
         unsigned(s.uncertainPhotos), static_cast<unsigned long>(s.photoReadFails),
         static_cast<unsigned long>(s.photoTransientFails), unsigned(galleryPopcount16(s.galleryDeletePendingMask)),
         nvsSaveBuf, unsigned(s.nvsSaveFails), failKeySafe,

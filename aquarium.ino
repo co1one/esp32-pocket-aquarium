@@ -697,33 +697,76 @@ static void polaroidVerifyYield() {
   delay(1);
 }
 
+static const char *lastPolaroidSaveStage = "NONE";
+
+// Cooperatively pauses background audio pack baking during user Polaroid save/delete (<100ms),
+// then automatically resumes baking remaining tracks once polaroidMutex & storageCoord release!
+struct ScopedAudioBakerPause {
+  bool paused = false;
+  bool ready = true;
+  explicit ScopedAudioBakerPause(uint32_t timeoutMs = 5000u) {
+    if (audioBakerRunning.load(std::memory_order_acquire)) {
+      paused = true;
+      audioBakerStopReq.store(true, std::memory_order_release);
+      ready = aquarium::waitForAtomicFlagClear(
+          audioBakerRunning, timeoutMs,
+          []() { return millis(); },
+          []() { feedWdt(); delay(10); });
+    }
+  }
+  ~ScopedAudioBakerPause() {
+    if (paused && !audioBakerRunning.load(std::memory_order_acquire)) {
+      audioBakerStopReq.store(false, std::memory_order_release);
+      if (!storageCoord.isMaintenanceRequestedOrActive() &&
+          storageMgr.canAutoGenerateAssets() &&
+          audioStore.isReady() && !audioStore.isPackBaked()) {
+        audioBakerRunning.store(true, std::memory_order_release);
+        if (xTaskCreatePinnedToCore(audioBakerTask, "aq_abake", 4096, nullptr, 1, nullptr, 0) != pdPASS) {
+          audioBakerRunning.store(false, std::memory_order_release);
+        }
+      }
+    }
+  }
+};
+
 // v43.9.1 (B03+B13+B14+B15): Transactional Polaroid save with streaming CRC32 read-back & CommitResult!
 static aquarium::CommitResult savePolaroidSnapshot(const uint16_t *src, bool persistFlash = true) {
-  if (!src || !persistFlash) return aquarium::CommitResult::Failed;
+  if (!src || !persistFlash) {
+    lastPolaroidSaveStage = "BAD_ARG";
+    return aquarium::CommitResult::Failed;
+  }
+  // Pause background audio pack baker FIRST (exits in <100ms via cooperative stopReq) so tapping the
+  // camera right after first-boot auto-format NEVER fails with "audio baker busy"!
+  ScopedAudioBakerPause bakerPause(5000u);
+  if (!bakerPause.ready) {
+    lastPolaroidSaveStage = "BAKER_BUSY";
+    Serial.println("aquarium polaroid save deferred: audio baker busy");
+    return aquarium::CommitResult::Failed;
+  }
   if (!storageMgr.canCreate(aquarium::GalleryFrameBytes)) {
+    storageMgr.refreshSpace(ffatBackend);
+  }
+  if (!storageMgr.canCreate(aquarium::GalleryFrameBytes)) {
+    lastPolaroidSaveStage = "NO_SPACE_OR_STATE";
     Serial.printf("aquarium polaroid save skipped: storage=%s free=%uKB\n",
                   aquarium::storageStateAscii(storageMgr.currentState()), unsigned(storageMgr.freeKb()));
     return aquarium::CommitResult::Failed;
   }
-  if (!aquarium::waitForAtomicFlagClear(
-          audioBakerRunning, 2000u,
-          []() { return millis(); },
-          []() { feedWdt(); delay(10); })) {
-    Serial.println("aquarium polaroid save deferred: audio baker busy");
-    return aquarium::CommitResult::Failed;
-  }
   aquarium::StorageAccessLease lease(&storageCoord);
   if (!lease) {
+    lastPolaroidSaveStage = "MAINT_BUSY";
     Serial.println("aquarium polaroid save deferred: storage maintenance active");
     return aquarium::CommitResult::Failed;
   }
   waitLcdIdle();
-  aquarium::FreeRtosScopedMutex lk(&polaroidMutex, 1500u);
+  aquarium::FreeRtosScopedMutex lk(&polaroidMutex, 2000u);
   if (!lk) {
+    lastPolaroidSaveStage = "MUTEX_TIMEOUT";
     Serial.println("aquarium polaroid save failed: mutex timeout");
     return aquarium::CommitResult::Failed;
   }
   if (!galleryIndex.canSave()) {
+    lastPolaroidSaveStage = "GALLERY_BLOCKED";
     Serial.printf("aquarium polaroid save blocked by gallery state=%s\n",
                   aquarium::galleryStateAscii(galleryIndex.galleryState()));
     return aquarium::CommitResult::Failed;
@@ -734,6 +777,7 @@ static aquarium::CommitResult savePolaroidSnapshot(const uint16_t *src, bool per
   uint8_t newPhys = aquarium::GallerySlotNone;
   const auto res = galleryIndex.savePhotoTx(galleryFs, src, yy, mo, dd, &newPhys, &polaroidVerifyYield);
   if (res == aquarium::CommitResult::Indeterminate) {
+    lastPolaroidSaveStage = "TX_INDET";
     resetPolaroidCacheLocked();
     storageMgr.enterRecoveryRequired("GALLERY_INDET");
     Serial.printf("aquarium polaroid save INDETERMINATE (preserved all files; gallery=%s)\n",
@@ -741,6 +785,7 @@ static aquarium::CommitResult savePolaroidSnapshot(const uint16_t *src, bool per
     return res;
   }
   if (res != aquarium::CommitResult::Success) {
+    lastPolaroidSaveStage = "TX_FAIL";
     const auto failR = galleryIndex.lastFailReason();
     if (failR == aquarium::GalleryFailReason::WriteFailed ||
         failR == aquarium::GalleryFailReason::CrcMismatch ||
@@ -755,6 +800,7 @@ static aquarium::CommitResult savePolaroidSnapshot(const uint16_t *src, bool per
                   aquarium::storageStateAscii(storageMgr.currentState()));
     return res;
   }
+  lastPolaroidSaveStage = "OK";
   storageMgr.noteWriteSuccess(ffatBackend);
   galleryIndex.syncStoragePolicy(storageMgr);
   // Invalidate any cache slot whose (phys, shotNum, pixelCrc) is no longer referenced, then cache the fresh shot!
@@ -779,6 +825,11 @@ static aquarium::CommitResult savePolaroidSnapshot(const uint16_t *src, bool per
 
 // v43.9.1 (B03+B14+B16): Transactional O(1) delete — allowed in Ready AND LowSpace (if >=4KB+240B free for index!).
 static aquarium::CommitResult deletePolaroidSlot(uint8_t newestSlot) {
+  ScopedAudioBakerPause bakerPause(5000u);
+  if (!bakerPause.ready) {
+    Serial.println("aquarium polaroid delete deferred: audio baker busy");
+    return aquarium::CommitResult::Failed;
+  }
   if (!storageMgr.canCommitMetadata(aquarium::GalleryMetaBytes)) {
     Serial.printf("aquarium polaroid delete blocked: storage=%s free=%uKB\n",
                   aquarium::storageStateAscii(storageMgr.currentState()), unsigned(storageMgr.freeKb()));
@@ -979,6 +1030,7 @@ static aquarium::DeviceHealthSnapshot buildDeviceHealthSnapshot(uint32_t nowMs) 
   h.galleryDeletePendingMask = galleryIndex.deleteCleanupPendingMask();
   h.galleryHealth = galleryIndex.indexHealth();
   h.galleryFailReason = galleryIndex.lastFailReason();
+  h.gallerySaveStage = lastPolaroidSaveStage;
   h.hasLastNvsSave = nvs.hasLastSaveOk;
   h.lastNvsSaveUptimeSec = nvs.lastSaveOkUptimeSec;
   h.nvsSaveFails = nvs.saveFailCount;

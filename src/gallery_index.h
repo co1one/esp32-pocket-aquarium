@@ -2232,6 +2232,10 @@ public:
     bool writeAll(const char *path, const uint8_t *data, size_t len) override {
         if (isReadOnly() || !path || !data || len == 0u) return false;
         File f = FFat.open(path, FILE_WRITE);
+        if (!f && std::strncmp(path, "/polaroids/", 11u) == 0) {
+            FFat.mkdir("/polaroids");
+            f = FFat.open(path, FILE_WRITE);
+        }
         if (!f) return false;
         constexpr size_t Chunk = 16384u;
         size_t written = 0u;
@@ -2312,7 +2316,7 @@ public:
         constexpr size_t HeapChunk = 8192u;
         uint8_t *heapBuf = static_cast<uint8_t *>(heap_caps_malloc(HeapChunk, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
         if (!heapBuf) heapBuf = static_cast<uint8_t *>(std::malloc(HeapChunk));
-        uint8_t stackFallback[512];
+        uint8_t stackFallback[256];
         uint8_t *buf = heapBuf ? heapBuf : stackFallback;
         const size_t chunkCap = heapBuf ? HeapChunk : sizeof(stackFallback);
 
@@ -2333,7 +2337,7 @@ public:
             }
         }
         f.close();
-        if (heapBuf) std::free(heapBuf);
+        if (heapBuf) heap_caps_free(heapBuf);
         if (total != expectedSize) return FileCheckResult::ShortRead;
         outCrc = crc;
         return FileCheckResult::Valid;

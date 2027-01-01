@@ -5,8 +5,8 @@
 #include <cstring>
 #include <new>
 #include <algorithm>
-#ifdef ARDUINO
 #include <atomic>
+#ifdef ARDUINO
 #include <FFat.h>
 #include "storage_manager.h"
 #include "ffat_file_probe.h"
@@ -259,9 +259,11 @@ static inline float adpFastSin(float rad) {
 }
 
 // Streams physical-modeling Hi-Fi synthesis directly into an IMA-ADPCM output buffer with tiny RAM (~10 KB stack/heap).
-// Returns encoded ADP1 byte size (0 on invalid args).
+// Returns encoded ADP1 byte size (0 on invalid args or cooperative stopReq cancellation).
 inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t outCap,
-                                  void (*yieldCb)() = nullptr) {
+                                  void (*yieldCb)() = nullptr,
+                                  const std::atomic<bool> *stopReq = nullptr) {
+    if (stopReq && stopReq->load(std::memory_order_acquire)) return 0;
     const uint32_t total = builtinTrackSamples(tr);
     const size_t needed = sizeof(AdpHeader) + (size_t(total) + 1u) / 2u;
     if (!outAdp || outCap < needed) return 0;
@@ -393,7 +395,13 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
     uint32_t stepIdx = 0;
 
     for (uint32_t i = 0; i < total; ++i) {
-        if (yieldCb && (i & 8191u) == 0u) yieldCb();
+        if ((i & 4095u) == 0u) {
+            if (stopReq && stopReq->load(std::memory_order_acquire)) {
+                delete wk;
+                return 0;
+            }
+            if (yieldCb && (i & 8191u) == 0u) yieldCb();
+        }
         const float tSec = float(i) * invSr;
         const float frac = float(i) / float(total);
         float dry = 0.0f;
@@ -756,19 +764,45 @@ public:
             if (stopReq && stopReq->load(std::memory_order_acquire)) return false;
             if (storage && !storage->canAutoGenerateAssets()) return false;
             const auto tr = static_cast<BuiltinAudioTrack>(t);
-            const size_t bytes = bakeBuiltinAdpTrack(tr, psramScratch, scratchCap, yieldCb);
+            const char *destPath = builtinTrackPath(tr);
+            const uint32_t expectedSamples = builtinTrackSamples(tr);
+            const size_t expectedBytes = sizeof(AdpHeader) + (size_t(expectedSamples) + 1u) / 2u;
+            // Resume-friendly: skip tracks already baked & header-verified on disk (e.g. after Polaroid pause!).
+            const FileProbeResult existing = probeFfatFile(storage, destPath, false);
+            if (existing.status == FileCheckResult::Valid && existing.size == expectedBytes) {
+                File ef = FFat.open(destPath, FILE_READ);
+                AdpHeader eh{};
+                const bool hdrOk = ef && (ef.read(reinterpret_cast<uint8_t *>(&eh), sizeof(eh)) == sizeof(eh)) &&
+                                   eh.magic == AdpMagic && eh.sampleRate == AdpSampleRate &&
+                                   eh.totalSamples == expectedSamples && eh.reserved == 0u;
+                if (ef) ef.close();
+                if (hdrOk) continue;
+            }
+            const size_t bytes = bakeBuiltinAdpTrack(tr, psramScratch, scratchCap, yieldCb, stopReq);
             if (bytes == 0) return false;
             if (stopReq && stopReq->load(std::memory_order_acquire)) return false;
             if (FFat.freeBytes() < bytes + 32768u) return false;
-            const char *destPath = builtinTrackPath(tr);
             static constexpr const char *TmpBakePath = "/audio/_bake.tmp";
             if (probeFfatFile(storage, TmpBakePath, false).status == FileCheckResult::Valid) FFat.remove(TmpBakePath);
             File f = FFat.open(TmpBakePath, FILE_WRITE);
             if (!f) return false;
-            const size_t wr = f.write(psramScratch, bytes);
-            f.flush();
+            constexpr size_t BakeChunk = 16384u;
+            size_t wr = 0u;
+            bool aborted = false;
+            while (wr < bytes) {
+                if (stopReq && stopReq->load(std::memory_order_acquire)) {
+                    aborted = true;
+                    break;
+                }
+                const size_t want = (bytes - wr > BakeChunk) ? BakeChunk : (bytes - wr);
+                const size_t w = f.write(psramScratch + wr, want);
+                if (w != want) break;
+                wr += w;
+                if (yieldCb) yieldCb();
+            }
+            if (!aborted && wr == bytes) f.flush();
             f.close();
-            if (wr != bytes) {
+            if (aborted || wr != bytes) {
                 FFat.remove(TmpBakePath);
                 return false;
             }

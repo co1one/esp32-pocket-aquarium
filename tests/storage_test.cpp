@@ -3,7 +3,9 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <vector>
 #include "../src/storage_manager.h"
+#include "../src/audio_store.h"
 
 using namespace aquarium;
 
@@ -330,6 +332,41 @@ void testAutoFormatOnPersistentFailPolicy() {
     }
 }
 
+void testAudioBakerCooperativeStop() {
+    const size_t fullCap = 240000u;
+    std::vector<uint8_t> buf(fullCap, 0u);
+    // 1. Pre-armed stopReq aborts immediately (0 bytes returned)
+    {
+        std::atomic<bool> stopReq{true};
+        assert(bakeBuiltinAdpTrack(BuiltinAudioTrack::JukeUkulele, buf.data(), buf.size(), nullptr, &stopReq) == 0u);
+    }
+    // 2. Mid-track stopReq via yieldCb aborts cleanly on the very next 4096-sample checkpoint
+    {
+        static std::atomic<bool> *gStop = nullptr;
+        static int gYields = 0;
+        std::atomic<bool> stopReq{false};
+        gStop = &stopReq;
+        gYields = 0;
+        auto onYield = []() {
+            ++gYields;
+            if (gYields >= 2 && gStop) gStop->store(true, std::memory_order_release);
+        };
+        const size_t aborted = bakeBuiltinAdpTrack(BuiltinAudioTrack::JukeUkulele, buf.data(), buf.size(), onYield, &stopReq);
+        assert(aborted == 0u);
+        assert(gYields == 2); // Stopped promptly right after 2nd yield instead of baking full 352,800 samples!
+    }
+    // 3. Uncancelled track bakes complete valid ADP1 buffer
+    {
+        std::atomic<bool> stopReq{false};
+        const size_t n = bakeBuiltinAdpTrack(BuiltinAudioTrack::SfxFanfare, buf.data(), buf.size(), nullptr, &stopReq);
+        const size_t expected = sizeof(AdpHeader) + (size_t(builtinTrackSamples(BuiltinAudioTrack::SfxFanfare)) + 1u) / 2u;
+        assert(n == expected);
+        AdpHeader hdr{};
+        std::memcpy(&hdr, buf.data(), sizeof(hdr));
+        assert(hdr.magic == AdpMagic && hdr.sampleRate == AdpSampleRate);
+    }
+}
+
 void testStateStrings() {
     for (uint8_t s = 0; s <= uint8_t(StorageState::RecoveryRequired); ++s) {
         const auto st = static_cast<StorageState>(s);
@@ -354,7 +391,8 @@ int main() {
     testExplicitUserConfirmedFormatOnly();
     testProvenBlankAutoInitSafety();
     testAutoFormatOnPersistentFailPolicy();
+    testAudioBakerCooperativeStop();
     testStateStrings();
-    std::printf("storage_test: ALL PASS (8 test groups, WL-safe blank check + cold-boot auto-recovery)\n");
+    std::printf("storage_test: ALL PASS (9 test groups, WL-safe blank check + cold-boot auto-recovery + baker pause)\n");
     return 0;
 }
