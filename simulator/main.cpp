@@ -1,4 +1,9 @@
 #include <SDL.h>
+#include "sim_input.h"
+#include "../src/park.h"
+#include <cerrno>
+#include <ctime>
+#include <sys/stat.h>
 #include "../src/scene.h"
 #include "../src/fish_guide.h"
 #include "../src/grass_drag.h"
@@ -15,7 +20,7 @@ int main(int argc, char **argv) {
     }
 
     SDL_Window *window = SDL_CreateWindow(
-        "Pocket Aquarium — Click: feed/book | Arrows: tilt/page | M: shake | N: night",
+        "Pocket Aquarium — Click: feed/book | A: park | Arrows: tilt/page | M: shake | N: night",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 720,
         smokeTest ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN);
     SDL_Renderer *renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE) : nullptr;
@@ -32,6 +37,94 @@ int main(int argc, char **argv) {
     SDL_RenderSetLogicalSize(renderer, aquarium::W, aquarium::H);
 
     aquarium::Scene scene(smokeTest ? 1 : static_cast<uint32_t>(SDL_GetPerformanceCounter()));
+    aquarium::park::Park park;
+    uint8_t parkBufA[aquarium::park::ParkSlotBufBytes]{};
+    uint8_t parkBufB[aquarium::park::ParkSlotBufBytes]{};
+    Uint32 parkRetryMs = 0;
+    Uint32 parkLastWriteMs = 0;
+    Uint32 parkLoadRetryMs = 0;
+    uint8_t parkLoadRetryFails = 0;
+    auto localDateCode = []() -> uint32_t {
+        const auto nowDay = std::time(nullptr);
+        if (auto date = std::localtime(&nowDay)) {
+            return uint32_t(date->tm_year + 1900) * 10000u + uint32_t(date->tm_mon + 1) * 100u +
+                   uint32_t(date->tm_mday);
+        }
+        return 0u;
+    };
+    aquarium::park::DateRefreshPoller datePoller{};
+    uint32_t simDateCode = 0u;
+    auto refreshParkDate = [&](bool force) {
+        if (datePoller.poll(SDL_GetTicks(), force, localDateCode, simDateCode) || force) {
+            park.setDate(simDateCode, aquarium::park::TimeSource::HostSystem);
+        }
+    };
+    auto readParkFileSlot = [](int i, uint8_t *buf, size_t cap, size_t &outLen) -> aquarium::park::SlotReadStatus {
+        using RS = aquarium::park::SlotReadStatus;
+        outLen = 0u;
+        const char *path = i ? "build/park_b.dat" : "build/park_a.dat";
+        struct stat st{};
+        if (::stat(path, &st) != 0) {
+            return errno == ENOENT ? RS::NotFound : RS::ReadError;
+        }
+        if (!S_ISREG(st.st_mode)) return RS::ReadError;
+        if (st.st_size == 0) return RS::Corrupted;
+        if (static_cast<size_t>(st.st_size) > cap) {
+            outLen = static_cast<size_t>(st.st_size);
+            return RS::Oversized;
+        }
+        auto f = std::fopen(path, "rb");
+        if (!f) return RS::ReadError;
+        const size_t expected = static_cast<size_t>(st.st_size);
+        const size_t n = std::fread(buf, 1, expected, f);
+        const int extra = std::fgetc(f);
+        const bool hadErr = std::ferror(f) != 0;
+        std::fclose(f);
+        if (hadErr || n != expected) return RS::ReadError;
+        if (extra != EOF) {
+            outLen = expected + 1u;
+            return RS::Oversized;
+        }
+        outLen = n;
+        return RS::Ok;
+    };
+    auto savePark = [&](bool force = false) {
+        if (!park.dirty || park.isReadOnly()) return;
+        const Uint32 nowMs = SDL_GetTicks();
+        if (!force && park.hasPermanentSaveError()) return;
+        if (!force && park.settingOnlyDirty && park.page == aquarium::park::Controls &&
+            Uint32(nowMs - parkLastWriteMs) < 1500u)
+            return;
+        if (!force && park.saveError && Uint32(nowMs - parkRetryMs) < 4000u) return;
+        parkRetryMs = nowMs;
+        if (park.saveEncoded(
+                [&](int i, const uint8_t *buf, size_t len) {
+                    if (smokeTest) return true;
+                    auto f = std::fopen(i ? "build/park_b.dat" : "build/park_a.dat", "wb");
+                    if (!f) return false;
+                    bool ok = std::fwrite(buf, 1, len, f) == len;
+                    return std::fclose(f) == 0 && ok;
+                },
+                parkBufA, sizeof(parkBufA))) {
+            parkLastWriteMs = nowMs;
+            park.sync(scene);
+        } else if (park.playing()) {
+            park.pause();
+        }
+    };
+    auto loadPark = [&]() {
+        const auto st = park.loadSlots(readParkFileSlot, parkBufA, parkBufB, sizeof(parkBufA));
+        if (st == aquarium::park::ParkLoadStatus::Empty) {
+            park.data.seed = static_cast<uint32_t>(SDL_GetPerformanceCounter()) | 1u;
+        }
+        if (!park.isReadOnly()) {
+            parkLoadRetryFails = 0u;
+            if (park.migrationPending) savePark(false);
+            park.sync(scene);
+        }
+    };
+    if (!smokeTest) loadPark();
+    refreshParkDate(true);
     aquarium::FishGuide guide;
     aquarium::AquariumDragGesture dragGesture;
     std::vector<uint16_t> pixels(aquarium::W * aquarium::H);
@@ -48,10 +141,9 @@ int main(int argc, char **argv) {
     float shutdownPreview = -1.0f;
     Uint64 last = SDL_GetPerformanceCounter();
     int frames = 0;
-    bool mouseHeld = false;
-    aquarium::TouchPoint mouse{};
+    aquarium::sim::SimulatorInput simInput{};
     using Action = aquarium::FishGuide::Action;
-    const auto touch = [&](const aquarium::TouchPoint *point) {
+    const auto tankTouch = [&](const aquarium::TouchPoint *point) {
         if (dragGesture.sample(scene, point, !guide.overlayOpen(), SDL_GetTicks())) {
             if (dragGesture.consumeClamLongPress()) scene.triggerMusicBubbles();
             if (dragGesture.consumeCaveLongPress()) scene.startHideSeekGame();
@@ -87,6 +179,10 @@ int main(int argc, char **argv) {
                                            scene.ambientMode() == aquarium::AmbientMode::Jukebox,
                                            scene.bigClockStyle() == aquarium::BigClockStyle::AnalogDial,
                                            scene.isNightlightMode(), curPageUnlocked, curCanHat);
+        if (action == Action::OpenPark) {
+            simInput.enterPark(park, scene, guide, dragGesture, [&]() { refreshParkDate(true); });
+            return;
+        }
         if (!wasSettings && guide.settingsOpened()) {
             editClockMin = scene.currentClockMinutes() >= 0 ? scene.currentClockMinutes() : simClockMin;
         }
@@ -166,6 +262,7 @@ int main(int argc, char **argv) {
             scene = aquarium::Scene(static_cast<uint32_t>(SDL_GetPerformanceCounter()));
             scene.applyClockMinutes(simClockMin, true);
             scene.applyCalendarDate({2026, 12, 19});
+            park.sync(scene);
             scene.showCacheClearedBanner();
             guide.close();
         } else if (action == Action::GuideNextInTank) {
@@ -227,27 +324,27 @@ int main(int argc, char **argv) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT) running = false;
+            if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                simInput.onFocusLost(park, scene, guide, dragGesture);
+            } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                const bool leftDown = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+                simInput.onFocusGained(leftDown, park, scene, guide, dragGesture);
+            }
             if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
                 if (screenSleeping) {
                     screenSleeping = false;
                     scene.prepareNaturalWake(180.0f);
+                    simInput.physicalMouseDown = true;
+                    simInput.suppressTankUntilRelease = true;
                     continue;
                 }
-                mouseHeld = true;
-                mouse = {event.button.x, event.button.y};
-                touch(&mouse);
-            } else if (event.type == SDL_MOUSEMOTION && mouseHeld) {
-                mouse = {event.motion.x, event.motion.y};
-                touch(&mouse);
-            } else if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT &&
-                       mouseHeld) {
-                mouseHeld = false;
-                for (int i = 0; i < 3; ++i) touch(nullptr);
-            } else if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST &&
-                       mouseHeld) {
-                mouseHeld = false;
-                guide.cancel();
-                dragGesture.cancel(scene);
+                simInput.onMouseDown(event.button.x, event.button.y, park, scene, guide, dragGesture,
+                                     shutdownPreview >= 0.0f, savePark, tankTouch);
+            } else if (event.type == SDL_MOUSEMOTION && simInput.physicalMouseDown) {
+                simInput.onMouseMoveOrHold(event.motion.x, event.motion.y, park, scene, guide, dragGesture,
+                                           shutdownPreview >= 0.0f, savePark, tankTouch);
+            } else if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
+                simInput.onMouseUp(park, scene, guide, dragGesture, shutdownPreview >= 0.0f, savePark, tankTouch);
             }
             if (event.type != SDL_KEYDOWN || event.key.repeat) continue;
             if (screenSleeping) {
@@ -255,7 +352,18 @@ int main(int argc, char **argv) {
                 scene.prepareNaturalWake(180.0f);
                 continue;
             }
+            if (park.active() &&
+                aquarium::park::parkIsForegroundVisible(park.active(), scene.sunriseWakeNeeded(),
+                                                        scene.isAlarmRinging())) {
+                if (event.key.keysym.sym == SDLK_ESCAPE) {
+                    simInput.onEscapeInPark(park, scene, savePark);
+                }
+                continue;
+            }
             switch (event.key.keysym.sym) {
+                case SDLK_a:
+                    simInput.enterPark(park, scene, guide, dragGesture, [&]() { refreshParkDate(true); });
+                    break;
                 case SDLK_ESCAPE:
                     if (guide.overlayOpen()) guide.close(); else running = false;
                     break;
@@ -288,6 +396,7 @@ int main(int argc, char **argv) {
                 case SDLK_7: scene.spawnWonder(aquarium::WonderType::RainRainbow); break;
                 case SDLK_8: scene.spawnWonder(aquarium::WonderType::BlueTears); break;
                 case SDLK_9: scene.spawnLanternfish(); break;
+                case SDLK_0: scene.spawnBubbleCat(); break;
                 case SDLK_l: scene.bloomLotusNow(); break;
                 case SDLK_h: scene.gentleGlassKnock(); break;
                 case SDLK_c: scene.cycleBigClockStyle(); break;
@@ -298,7 +407,10 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (mouseHeld) touch(&mouse);
+        if (simInput.physicalMouseDown) {
+            simInput.onMouseMoveOrHold(simInput.mouse.x, simInput.mouse.y, park, scene, guide, dragGesture,
+                                       shutdownPreview >= 0.0f, savePark, tankTouch);
+        }
         const Uint8 *keys = SDL_GetKeyboardState(nullptr);
         if (guide.opened()) { scene.clearUnreadDiscovery(); scene.setTilt(0, 0); }
         else scene.setTilt(.5f * (keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT]),
@@ -307,12 +419,34 @@ int main(int argc, char **argv) {
         const float elapsed = float(now - last) / SDL_GetPerformanceFrequency();
         last = now;
         const float dt = std::min(elapsed, .1f);
+        if (!smokeTest && park.loadRetryNeeded && !park.dirty) {
+            const Uint32 nowMs = SDL_GetTicks();
+            const uint8_t shift = parkLoadRetryFails > 0u ? uint8_t(std::min<uint8_t>(parkLoadRetryFails - 1u, 4u)) : 0u;
+            const Uint32 backoffMs = std::min<Uint32>(60000u, 4000u << shift);
+            if (parkLoadRetryFails == 0u || Uint32(nowMs - parkLoadRetryMs) >= backoffMs) {
+                parkLoadRetryMs = nowMs;
+                loadPark();
+                if (park.loadStatus == aquarium::park::ParkLoadStatus::ReadError && parkLoadRetryFails < 255u) {
+                    ++parkLoadRetryFails;
+                }
+            }
+        }
+        refreshParkDate(false);
         guide.step(dt);
         if (!guide.overlayOpen() && (guide.pinchChargeProgress() > 0.08f || guide.pinchSprinkling())) {
             const auto tp = guide.touchPosition();
             scene.anticipateFeed(tp.x, tp.y);
         }
         if (!paused && !screenSleeping) scene.step(dt);
+        const bool parkObscured =
+            aquarium::park::syncParkWithForeground(park, scene, simInput.parkObscuredByAlarm);
+        if (park.active() && !parkObscured) {
+            park.imu = true;
+            park.tilt.fx = keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT];
+            park.tilt.fy = keys[SDL_SCANCODE_DOWN] - keys[SDL_SCANCODE_UP];
+            park.tick(dt);
+        }
+        savePark();
         if (scene.unlockedHidden != prevUnlockedHidden) {
             const uint8_t newly = static_cast<uint8_t>(scene.unlockedHidden & ~prevUnlockedHidden);
             for (unsigned hs = 0; hs < aquarium::HiddenSpeciesCount; ++hs) {
@@ -329,6 +463,9 @@ int main(int argc, char **argv) {
             shutdownPreview += dt * 0.62f;
             aquarium::drawShutdownAnimation(pixels.data(), shutdownPreview, scene.time, &scene);
             if (shutdownPreview >= 1.15f) shutdownPreview = -1.0f;
+        } else if (aquarium::park::parkIsForegroundVisible(park.active(), scene.sunriseWakeNeeded(),
+                                                           scene.isAlarmRinging())) {
+            park.draw(pixels.data(), scene);
         } else if (guide.diagnosticsOpened()) {
             aquarium::HardwareDiagView dv{};
             dv.fps = 60.0f; dv.cpuMhz = 240; dv.touchOk = true;
@@ -357,6 +494,7 @@ int main(int argc, char **argv) {
         if (smokeTest && ++frames == 3) running = false;
         SDL_Delay(16);
     }
+    park.pause();savePark(true);
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

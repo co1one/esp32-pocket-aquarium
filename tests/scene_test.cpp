@@ -5900,19 +5900,35 @@ static void testV220TactileEnduranceCraft() {
         assert(recommendedActiveCpuMhz(true, true, false, false, false, false, false) == 80u);
     }
 
-    // 3. Handheld Auto-Leveling Natural Water Horizon (responsive during tilts, gently re-levels after >3.2s steady hold!)
+    // 3. Handheld Auto-Leveling Pitch Horizon + Gravity-Anchored Roll Horizon:
+    //    - Comfortable leaned-back handheld viewing pitch gently re-levels after >4.2s steady hold,
+    //      and responds immediately to subsequent pitch gestures.
+    //    - Lateral roll NEVER drifts away from true Earth gravity horizontal, so holding the tank
+    //      sideways for 10s and then setting it upright ("摆正") NEVER pours water to the opposite side!
     {
-        MotionInput m;
-        m.update(0.0f, -1.0f, 0.0f, 0.05f);
-        // Tilt comfortably to ~24 deg handheld roll -> immediately tilted at 1.8s
-        for (int k = 0; k < 36; ++k) m.update(0.42f, -0.907f, 0.0f, 0.05f);
-        assert(std::fabs(m.tiltX()) > 0.45f);
-        // Hold steadily in that comfortable reading posture for another 10 seconds -> gently re-levels near 0!
-        for (int k = 0; k < 200; ++k) m.update(0.42f, -0.907f, 0.0f, 0.05f);
-        assert(std::fabs(m.tiltX()) < 0.14f);
-        // New gesture from handheld posture immediately responds with crisp tilt again!
-        for (int k = 0; k < 25; ++k) m.update(0.0f, -1.0f, 0.0f, 0.05f);
-        assert(std::fabs(m.tiltX()) > 0.35f);
+        // (a) Pitch viewing-angle auto-leveling
+        MotionInput mp;
+        mp.update(0.0f, -1.0f, 0.0f, 0.05f);
+        // Lean back ~25 deg -> immediately opens 3D top surface at 1.8s
+        for (int k = 0; k < 36; ++k) mp.update(0.0f, -0.906f, -0.423f, 0.05f);
+        assert(mp.tiltY() > 0.55f && std::fabs(mp.tiltX()) < 0.01f);
+        // Hold steadily in that comfortable reading angle for 10s -> gently re-levels near 0!
+        for (int k = 0; k < 200; ++k) mp.update(0.0f, -0.906f, -0.423f, 0.05f);
+        assert(std::fabs(mp.tiltY()) < 0.14f);
+        // New pitch gesture from that handheld viewing angle immediately responds!
+        for (int k = 0; k < 25; ++k) mp.update(0.0f, -0.643f, -0.766f, 0.05f);
+        assert(mp.tiltY() > 0.35f);
+
+        // (b) Lateral roll obeys real gravity: tilted stays tilted, upright ALWAYS levels to 0!
+        MotionInput mr;
+        mr.update(0.0f, -1.0f, 0.0f, 0.05f);
+        for (int k = 0; k < 36; ++k) mr.update(0.42f, -0.907f, 0.0f, 0.05f);
+        assert(mr.tiltX() < -0.50f);
+        for (int k = 0; k < 200; ++k) mr.update(0.42f, -0.907f, 0.0f, 0.05f);
+        assert(mr.tiltX() < -0.50f);
+        // Return upright (0, -1, 0): settles cleanly to exact 0.0f — zero opposite-side water pour!
+        for (int k = 0; k < 40; ++k) mr.update(0.0f, -1.0f, 0.0f, 0.05f);
+        assert(mr.tiltX() == 0.0f && mr.tiltY() == 0.0f);
     }
 
     // 4. Zero-Text Golden USB Charging Star-Bubbles + Mist-Window Peeking Fish + FW:V22.0!
@@ -12341,7 +12357,7 @@ static void testV432PerfBigClockAndLowBatEscort() {
 
     // 3. FirmwareVersion + On-Screen Hardware Diagnostics Live Perf Strip + Low-Battery Escort!
     {
-        assert(std::strcmp(FirmwareVersion, "V43.8") == 0);
+        assert(std::strcmp(FirmwareVersion, "V43.9.4") == 0);
         HardwareDiagView dv{};
         dv.fps = 21.4f;
         dv.renderMs = 42;
@@ -12578,7 +12594,7 @@ static void testV434OtaHeaderValidationAndOverlay() {
     using namespace aquarium;
 
     // 1. FirmwareVersion V43.6 check
-    assert(std::strcmp(FirmwareVersion, "V43.8") == 0);
+    assert(std::strcmp(FirmwareVersion, "V43.9.4") == 0);
 
     // 2. ESP32-S3 App Image Header validator (esp_image_header_t: 24 B, magic=0xE9, chip_id@12=9)
     {
@@ -12882,7 +12898,7 @@ static void testV435FullPolishAndStudio68() {
 
 static void testV436FullSuite() {
     using namespace aquarium;
-    assert(std::strcmp(FirmwareVersion, "V43.8") == 0);
+    assert(std::strcmp(FirmwareVersion, "V43.9.4") == 0);
 
     // 1. Fast 1x #17 Sea Turtle + #0/#3/#6/#9/#15 pastel crayon polish + Hermit/Snail 3D accents!
     {
@@ -13062,7 +13078,7 @@ static void testV437BelugaV1PixarAndPlanAMouth() {
 
 static void testV438UsbFalseChargeGuardAndThumbDoubleTap() {
     using namespace aquarium;
-    assert(std::strcmp(FirmwareVersion, "V43.8") == 0);
+    assert(std::strcmp(FirmwareVersion, "V43.9.4") == 0);
 
     // 1. UsbPowerDetector immune to cold-boot voltage relaxation, Flash/audio load-sag rebounds & wall-charge bounce!
     {
@@ -13190,4 +13206,277 @@ static void testV438UsbFalseChargeGuardAndThumbDoubleTap() {
     }
 }
 
-int main(){testV438UsbFalseChargeGuardAndThumbDoubleTap();testV437BelugaV1PixarAndPlanAMouth();testV436FullSuite();testV435FullPolishAndStudio68();testV434OtaHeaderValidationAndOverlay();testV433PieCopyWeatherAudioParentFeedAndFocusRing();testV432PerfBigClockAndLowBatEscort();testV431WeatherFeedingAudioAndPerf();testV430FullPolishSuite();testV429SpeciesBreedingAndParenting();testV428BelugaSwimGoodnightAndBootPolish();testV42BettaOutlineBelugaScaleAndPerf();testV41FiveSpeciesSculptSwimAndBoxfishEyes();testV40DepthInteractionsAndHiddenUnlocks();testV381DeepDetailPolish();testV38SystemReliabilityAndFixes();testV37Full22Species3D();testV36FullOverhaul();testV350Unified360Continuity();testV342Sculpted3DTailsAndBiomechanicalTurtle();testV340FullDiorama3DLightingAndAtmosphere();testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}
+static void testMotionUprightHorizonAndGyroDeadlockFixes() {
+    using namespace aquarium;
+
+    // 1. Gyro bias permanent-deadlock regression:
+    //    (a) Booting/waking while rotating briskly (+135 dps) MUST NOT lock spin as zero-rate bias!
+    {
+        MotionInput m;
+        m.update(0.0f, -1.0f, 0.0f, 0.03f);
+        m.updateGyro(2.0f, -1.0f, 135.0f, 0.03f);
+        m.updateGyro(2.0f, -1.0f, 135.0f, 0.03f);
+        // Stop moving completely with realistic thermal ZRO (3.5, -2.0, 2.5) dps
+        for (int k = 0; k < 80; ++k) {
+            m.update(0.0f, -1.0f, 0.0f, 0.03f);
+            m.updateGyro(3.5f, -2.0f, 2.5f, 0.03f);
+        }
+        assert(m.gyroSloshX() == 0.0f && m.gyroSloshY() == 0.0f);
+        assert(m.consumeWristFlick() == 0);
+        // Subsequent real wrist flick still triggers cleanly
+        m.updateGyro(3.5f, -2.0f, 165.0f, 0.03f);
+        m.updateGyro(3.5f, -2.0f, 165.0f, 0.03f);
+        assert(m.consumeWristFlick() == 1);
+    }
+    //    (b) Booting while slowly rotating at +20 dps (inside plausible bias window, >16 dps from real 1 dps ZRO)
+    //        previously deadlocked forever because |1 - 20| = 19 >= 16! Must recover cleanly when still!
+    {
+        MotionInput m;
+        m.update(0.0f, -1.0f, 0.0f, 0.03f);
+        m.updateGyro(0.0f, 0.0f, 20.0f, 0.03f);
+        for (int k = 0; k < 100; ++k) {
+            m.update(0.0f, -1.0f, 0.0f, 0.03f);
+            m.updateGyro(0.5f, -0.5f, 1.0f, 0.03f);
+        }
+        assert(m.gyroSloshX() == 0.0f && m.gyroSloshY() == 0.0f);
+        assert(m.gyroRateDps() < 2.0f);
+    }
+
+    // 2. Booting crooked / mid-jerk / corrupt all-zero / flat on crooked USB cable -> holding upright ALWAYS levels!
+    {
+        // (a) Boot tilted 30 deg sideways -> hold upright -> immediate 0.0 tilt!
+        MotionInput m;
+        m.update(0.50f, -0.866f, 0.0f, 0.03f);
+        for (int k = 0; k < 50; ++k) m.update(0.0f, -1.0f, 0.0f, 0.03f);
+        assert(m.tiltX() == 0.0f && m.tiltY() == 0.0f);
+
+        // (b) Corrupt zero/all-0xFF readings and startup 1.8g jerk are ignored before ready, and never fake-shake after ready!
+        MotionInput m2;
+        assert(!m2.update(0.0f, 0.0f, 0.0f, 0.03f));
+        assert(!m2.update(-0.00012f, -0.00012f, -0.00012f, 0.03f));
+        assert(!m2.update(0.8f, -1.6f, 0.3f, 0.03f));
+        assert(m2.tiltX() == 0.0f && m2.tiltY() == 0.0f);
+        assert(!m2.update(0.0f, -1.0f, 0.0f, 0.03f));
+        assert(!m2.update(0.0f, 0.0f, 0.0f, 0.03f)); // Must NOT trigger false shake or poison gravity!
+        assert(m2.tiltX() == 0.0f && m2.tiltY() == 0.0f);
+
+        // (c) Boot lying flat face-up on a crooked cable (0.22, -0.10, -0.97) -> pick up upright (0, -1, 0):
+        //     Roll is 0 immediately, pitch NEVER flips positive (old !upright bug gave +1.62!), and recovers <1.5s!
+        MotionInput m3;
+        for (int k = 0; k < 20; ++k) m3.update(0.22f, -0.10f, -0.97f, 0.05f);
+        float maxPositivePitch = 0.0f;
+        for (int k = 0; k < 35; ++k) {
+            m3.update(0.0f, -1.0f, 0.0f, 0.05f);
+            if (m3.tiltY() > maxPositivePitch) maxPositivePitch = m3.tiltY();
+        }
+        assert(maxPositivePitch <= 0.01f); // Zero inverted +26px drop!
+        assert(m3.tiltX() == 0.0f && std::fabs(m3.tiltY()) < 0.08f);
+    }
+
+    // 3. Continuity across 56..65 deg leaned-back handheld angle (NO !upright 180-deg sign inversion or 1/restMag blowup!)
+    {
+        MotionInput m;
+        // Rest at 60 deg back (down=0.50 < old 0.55 cutoff!)
+        for (int k = 0; k < 10; ++k) m.update(0.0f, -0.500f, -0.866f, 0.04f);
+        assert(m.tiltX() == 0.0f && m.tiltY() == 0.0f);
+        // Lean +20 deg further back -> MUST be positive tiltY (old code inverted it negative!)
+        MotionInput mBack = m, mFwd = m;
+        for (int k = 0; k < 50; ++k) {
+            mBack.update(0.0f, -0.174f, -0.985f, 0.04f);
+            mFwd.update(0.0f, -0.866f, -0.500f, 0.04f);
+        }
+        assert(mBack.tiltY() > 0.40f && mBack.tiltX() == 0.0f);
+        assert(mFwd.tiltY() < -0.40f && mFwd.tiltX() == 0.0f);
+
+        // Slightly crooked while leaned back (0.20, -0.56, -0.80) -> hold upright -> ZERO sideways amplification!
+        MotionInput mAmp;
+        for (int k = 0; k < 150; ++k) mAmp.update(0.20f, -0.56f, -0.80f, 0.05f);
+        for (int k = 0; k < 40; ++k) mAmp.update(0.0f, -1.0f, 0.0f, 0.05f);
+        assert(mAmp.tiltX() == 0.0f);
+    }
+
+    // 4. Leaning forward for 10s NEVER poisons pitch neutral into dropping waterline when upright!
+    {
+        MotionInput m;
+        m.update(0.0f, -1.0f, 0.0f, 0.05f);
+        for (int k = 0; k < 200; ++k) m.update(0.0f, -0.906f, 0.423f, 0.05f);
+        for (int k = 0; k < 40; ++k) m.update(0.0f, -1.0f, 0.0f, 0.05f);
+        assert(m.tiltX() == 0.0f && m.tiltY() == 0.0f);
+    }
+
+    // 5. ScreenOff allowAutoLevel=false & Flip-to-Wake resetForWake(true) mid-flip protection!
+    {
+        MotionInput m;
+        // Normal upright -> face-down sleep -> flip-wake while mid-flip tilted + spinning 140 dps
+        for (int k = 0; k < 20; ++k) m.update(0.0f, -1.0f, 0.0f, 0.04f);
+        for (int k = 0; k < 40; ++k) m.update(0.0f, 0.0f, 0.98f, 0.04f);
+        assert(m.faceDownSleeping());
+        // During sleep, allowAutoLevel=false prevents flat/crooked sleep poses from drifting pitch neutral
+        for (int k = 0; k < 200; ++k) m.update(0.35f, -0.10f, -0.93f, 0.05f, false);
+        // Flip wake fires mid-flip (crooked 45 deg + spinning 140 dps)
+        m.resetForWake(true);
+        assert(!m.faceDownSleeping());
+        for (int k = 0; k < 6; ++k) {
+            m.update(0.60f, -0.60f, 0.53f, 0.03f);
+            m.updateGyro(0.0f, 0.0f, 140.0f, 0.03f);
+        }
+        // User finishes turning board upright and holds still
+        for (int k = 0; k < 60; ++k) {
+            m.update(0.0f, -1.0f, 0.0f, 0.03f);
+            m.updateGyro(2.0f, -1.5f, 3.0f, 0.03f);
+        }
+        assert(m.tiltX() == 0.0f && m.tiltY() == 0.0f);
+        assert(m.gyroSloshX() == 0.0f && m.gyroSloshY() == 0.0f);
+        assert(!m.faceDownSleeping());
+    }
+
+    // 6. Real-world QMI8658C +/-50mg MEMS zero-g offset tolerance + handheld micro-tremor pitch leveling
+    {
+        MotionInput m;
+        for (int k = 0; k < 40; ++k) m.update(0.05f, -0.9987f, 0.0f, 0.03f);
+        assert(m.tiltX() == 0.0f && m.tiltY() == 0.0f);
+        for (int k = 0; k < 40; ++k) m.update(-0.05f, -0.9987f, 0.0f, 0.03f);
+        assert(m.tiltX() == 0.0f && m.tiltY() == 0.0f);
+
+        // Handheld 30-deg lean-back with alternating +/-0.045g micro-tremor still auto-levels pitch cleanly!
+        MotionInput mh;
+        mh.update(0.0f, -1.0f, 0.0f, 0.05f);
+        for (int k = 0; k < 240; ++k) {
+            const float j = (k & 1) ? 0.045f : -0.045f;
+            mh.update(j * 0.5f, -0.866f + j * 0.5f, -0.500f - j * 0.5f, 0.05f);
+        }
+        assert(std::fabs(mh.tiltY()) < 0.14f && mh.tiltX() == 0.0f);
+    }
+
+    // 7. Scene::resetWaterMotion() & slosh exact zero-snap on calm upright return!
+    {
+        Scene s(4399u);
+        s.setTilt(0.6f, 0.6f);
+        s.setGyroSlosh(1.0f, 0.8f);
+        for (int k = 0; k < 25; ++k) s.step(0.05f);
+        assert(s.surfaceTiltSlosh() > 45.0f && s.surfacePitchSlosh() > 20.0f);
+        s.resetWaterMotion();
+        assert(s.surfaceTiltSlosh() == 0.0f && s.surfacePitchSlosh() == 0.0f);
+        assert(s.parallaxOffsetX() == 0.0f && s.parallaxOffsetY() == 0.0f);
+        assert(std::fabs(s.waterSurfaceYAt(0.0f) - 11.0f) < 0.01f);
+        assert(std::fabs(s.waterSurfaceYAt(319.0f) - 11.0f) < 0.01f);
+
+        // Natural return to flat snaps slosh cleanly to exact 0.0f
+        s.setTilt(0.5f, 0.0f);
+        for (int k = 0; k < 20; ++k) s.step(0.05f);
+        assert(s.surfaceTiltSlosh() > 30.0f);
+        s.setTilt(0.0f, 0.0f);
+        for (int k = 0; k < 100; ++k) s.step(0.05f);
+        assert(s.surfaceTiltSlosh() == 0.0f);
+    }
+
+    // 8. Face-down boot/wake antipodal singularity & forward-lean boot/hold poisoning regressions!
+    {
+        // (a) Boot face-down (0,0,+1) -> flip flat face-up 16s -> slight tilt toward upright MUST be negative (never inverted!)
+        MotionInput m;
+        m.update(0.0f, 0.0f, 1.0f, 0.04f);
+        for (int k = 0; k < 400; ++k) m.update(0.0f, 0.0f, -1.0f, 0.04f);
+        for (int k = 0; k < 30; ++k) m.update(0.0f, -0.25f, -0.968f, 0.04f);
+        assert(m.tiltY() < -0.25f);
+
+        // (b) Boot/wake leaned 13 deg forward (gZ=+0.225) -> set upright -> exact 0.0f!
+        MotionInput mf1;
+        mf1.update(0.0f, -0.974f, 0.225f, 0.05f);
+        for (int k = 0; k < 40; ++k) mf1.update(0.0f, -1.0f, 0.0f, 0.05f);
+        assert(mf1.tiltX() == 0.0f && mf1.tiltY() == 0.0f);
+
+        // (c) Hold leaned 8 deg forward (gZ=+0.14) for 10s -> set upright -> exact 0.0f!
+        MotionInput mf2;
+        mf2.update(0.0f, -1.0f, 0.0f, 0.05f);
+        for (int k = 0; k < 200; ++k) mf2.update(0.0f, -0.990f, 0.140f, 0.05f);
+        for (int k = 0; k < 40; ++k) mf2.update(0.0f, -1.0f, 0.0f, 0.05f);
+        assert(mf2.tiltX() == 0.0f && mf2.tiltY() == 0.0f);
+    }
+
+    // 9. Desk-pickup recovery under +/-0.045g handheld tremor (NO permanent lock-in!) + 60..70 deg cliffs!
+    {
+        // (a) Flat desk -> pick up upright with +/-0.045g tremor -> recovers to 0.0f AND exits cleanly so 30 deg back lean works!
+        MotionInput m;
+        for (int k = 0; k < 20; ++k) m.update(0.0f, 0.0f, -1.0f, 0.05f);
+        for (int k = 0; k < 60; ++k) {
+            const float j = (k & 1) ? 0.045f : -0.045f;
+            m.update(j * 0.5f, -1.0f + j * 0.5f, j * 0.5f, 0.05f);
+        }
+        assert(std::fabs(m.tiltY()) < 0.02f);
+        for (int k = 0; k < 24; ++k) {
+            const float j = (k & 1) ? 0.045f : -0.045f;
+            m.update(j * 0.5f, -0.866f + j * 0.5f, -0.500f - j * 0.5f, 0.05f);
+        }
+        assert(m.tiltY() > 0.60f);
+
+        // (b) Wake mid-lift at 70 deg back (gD=0.34, gZ=-0.94) -> stand upright -> recovers to 0.0f within <2s!
+        MotionInput m70;
+        m70.update(0.0f, -0.34f, -0.94f, 0.05f);
+        for (int k = 0; k < 40; ++k) m70.update(0.0f, -1.0f, 0.0f, 0.05f);
+        assert(m70.tiltX() == 0.0f && m70.tiltY() == 0.0f);
+
+        // (c) Flat desk -> lifted to 60 deg back (gD=0.50, gZ=-0.866) -> recovers to 0.0f within 2s!
+        MotionInput m60;
+        for (int k = 0; k < 20; ++k) m60.update(0.0f, 0.0f, -1.0f, 0.05f);
+        for (int k = 0; k < 40; ++k) m60.update(0.0f, -0.500f, -0.866f, 0.05f);
+        assert(m60.tiltX() == 0.0f && m60.tiltY() == 0.0f);
+    }
+
+    // 10. Gyro hardening: slow 20 dps yaw non-poisoning, locked +15.5 dps deadlock recovery,
+    //     25 dps outlier hardware ZRO recovery, and !ready pickup-jerk gyro gating!
+    {
+        // (a) Slow steady 20 dps yaw turn for 1.5s -> stop upright -> ZERO reverse ghost slosh!
+        MotionInput my;
+        for (int k = 0; k < 20; ++k) {
+            my.update(0.0f, -1.0f, 0.0f, 0.03f);
+            my.updateGyro(0.0f, 0.0f, 0.0f, 0.03f);
+        }
+        for (int k = 0; k < 50; ++k) {
+            my.update(0.0f, -1.0f, 0.0f, 0.03f);
+            my.updateGyro(0.0f, -20.0f, 0.0f, 0.03f);
+        }
+        for (int k = 0; k < 25; ++k) {
+            my.update(0.0f, -1.0f, 0.0f, 0.03f);
+            my.updateGyro(0.0f, 0.0f, 0.0f, 0.03f);
+            assert(my.gyroSloshX() >= 0.0f); // Strictly non-negative decay, zero reverse kick!
+        }
+        assert(my.gyroSloshX() == 0.0f && my.gyroRateDps() < 0.5f);
+
+        // (b) Locked first-sample bias (+15.5 dps) -> still at -2.5 dps (|diff|=18 dps) -> recovers cleanly!
+        MotionInput ml;
+        ml.update(0.0f, -1.0f, 0.0f, 0.03f);
+        ml.updateGyro(0.0f, 0.0f, 15.5f, 0.03f);
+        for (int k = 0; k < 110; ++k) {
+            ml.update(0.0f, -1.0f, 0.0f, 0.03f);
+            ml.updateGyro(0.0f, 0.0f, -2.5f, 0.03f);
+        }
+        assert(ml.gyroSloshX() == 0.0f && ml.gyroRateDps() < 1.0f);
+
+        // (c) Outlier 25 dps hardware ZRO while stationary -> converges to 0 slosh & 0 dps!
+        MotionInput mz;
+        for (int k = 0; k < 120; ++k) {
+            mz.update(0.0f, -1.0f, 0.0f, 0.033f);
+            mz.updateGyro(0.0f, 0.0f, 25.0f, 0.033f);
+        }
+        assert(mz.gyroSloshX() == 0.0f && mz.gyroRateDps() < 0.5f);
+
+        // (d) Rejected 1.8g pickup jerk (!ready) -> updateGyro emits exact 0 slosh and never locks spin!
+        MotionInput mj;
+        mj.update(0.0f, -1.8f, 0.0f, 0.03f);
+        mj.updateGyro(0.0f, 0.0f, 18.0f, 0.03f);
+        mj.updateGyro(0.0f, 0.0f, 80.0f, 0.03f);
+        assert(mj.gyroSloshX() == 0.0f && mj.gyroSloshY() == 0.0f);
+    }
+
+    // 11. Brisk 180-deg flip chord-collapse anti-amplification: 45mg in-deadzone MEMS X offset stays 0.0f!
+    {
+        MotionInput m;
+        for (int k = 0; k < 30; ++k) m.update(0.045f, 0.0f, 0.999f, 0.033f);
+        for (int k = 0; k < 40; ++k) {
+            m.update(0.045f, 0.0f, -0.999f, 0.033f);
+            assert(m.tiltX() == 0.0f);
+        }
+    }
+}
+
+int main(){testMotionUprightHorizonAndGyroDeadlockFixes();testV438UsbFalseChargeGuardAndThumbDoubleTap();testV437BelugaV1PixarAndPlanAMouth();testV436FullSuite();testV435FullPolishAndStudio68();testV434OtaHeaderValidationAndOverlay();testV433PieCopyWeatherAudioParentFeedAndFocusRing();testV432PerfBigClockAndLowBatEscort();testV431WeatherFeedingAudioAndPerf();testV430FullPolishSuite();testV429SpeciesBreedingAndParenting();testV428BelugaSwimGoodnightAndBootPolish();testV42BettaOutlineBelugaScaleAndPerf();testV41FiveSpeciesSculptSwimAndBoxfishEyes();testV40DepthInteractionsAndHiddenUnlocks();testV381DeepDetailPolish();testV38SystemReliabilityAndFixes();testV37Full22Species3D();testV36FullOverhaul();testV350Unified360Continuity();testV342Sculpted3DTailsAndBiomechanicalTurtle();testV340FullDiorama3DLightingAndAtmosphere();testV331TurtleRigidJointsAndUnifiedCrabHat();testV330SeabedTerrainTurtleJelly();testV320Turntable3DGuideGuppyCrabAndAllFrontFaces();testV311Cute3DReliefRoundPufferAndShatterMoon();testV310True3DFishWhalesMoonAndLantern();testV300SDFNormal3DDiorama();testV299Volumetric3DPlumpFish();testV298SilkDitherWatercolorAndRain3D();testV297HatNightTintAndLivingTheaters();testV296AuroraMoonFrostAndPearl2D();testV295LiquidRefractionDepthAndBelugaIceBoop();testV294BackwardTiltFloaterDepth();testV293SeabedDepthWaterLapAndInteractiveFloaters();testV292PitchSloshFlatIceFloeAndCopy();testV291LivingSurfaceFloaters();testV290LivingChoreographyAndLightSleep();testV283LivingAnticipationAndMoonGlide();testV282TouchWakeMoonbeamAndStudio();testV281InstantWakeNaturalSync();testV280CraftGoldFinale();testV271CraftGlintPolish();testV270SceneryStudioMultiCharm();testV261SantaHatHeadAndChinanago();testV260Living3DDiorama();testV252GracefulFishChoreography();testV250LivingLiquidPhysics();testV240LivingRhythmRemote();testV230ZenFocusStudio();testV221GoldMasterFinale();testV220TactileEnduranceCraft();testV211WarmLiquidAcoustics();testV210QuietLuxuryAndEndurance();testV200LtsCraftPerfection();testV190GrandPolishFinale();testV180SeasonsNightlightPlaylistAndTheater();testV170CraftHarmonyAndBehaviors();testV160GyroJukeboxForecastAndCompanion();testV150LivingCycleAndFfatAudio();testV140ModularAndLongRunHardening();testV130LivingDepthFinale();testV120DialWeatherAndCraft();testV110CausticsQrAndCraft();testV100GrandFinale();testV90SilkyLivingReef();testV80CraftAndAcoustic();testV70LivingMasterpiece();testV60UltimateEdition();testV40MasterpieceUpgrades();testV30HardwareEcosystemWardrobeBreathAndStudio();testAudioBedsideGreetingsPolaroidCharmsAndFairyTreat();testVolumetric3DDepthShadowsAndParallax();testSocialDramasPropComedyAndKeepyUppy();testSoloTricksBellyFloatYawnAndOwnBubble();testBodyZonesPettingAndMicroExpressions();testRandomizeTankAndMultiStepCacheReset();testVortexBubbleComboAndNightSleep();testSixPolishAndEelUpgrade();testTenFeatureMasterUpgrade();testLeviathanWhaleAndLivingFishAnimations();testPinchSprinkleAndSeabedEcosystem();testUnifiedArtAnimationsGuideAndLayoutPersistence();testAppetitePoliteFeedingAndOfflineDigestion();testGesturePriorityPropDropsEelBurrowAndCavePeekFix();testDelightAndPolishUpgrade();testLivingCareAndSmartPresets();testCharacterArticulationAndExpressions();testLivingOceanEcosystem();testMegaPufferAndSpeciesPersonalities();testFinalPolishArchiveWeatherAndPresets();testNewCreaturesEelsMusicMistAndPureView();testUpgradesCacheClockAndScrapbook();testWondersAndSocialTheater();testBrightnessFishCountAndAmbient();testPowerManagerLogicAndSettings();testAudioSynthAndMute();testHiddenVisitorsAndStorybookGuide();testInteractivePropsAndStir();testGrassShelter();testAquariumQuietIconPersists();testQuietMode();testScatterAndPersonalities();testFeedingBehavior();testFishGuide();testMealHeart();testFishCave();testPanelLayout();testMotion();testDaylight();testProgress();using namespace aquarium;testTouch();Scene s;std::vector<uint16_t> pixels(W*H);float x=s.fish[0].x;s.step(.1f);assert(s.fish[0].x>x);assert(!s.feed(-1,10));assert(!s.feed(NAN,10));for(int i=0;i<MAX_FOOD;i++)assert(s.feed(100,20));assert(!s.feed(100,20));float time=s.time;s.step(NAN);assert(s.time==time);for(int i=0;i<10000;i++)s.step(.1f);for(auto f:s.fish){assert(f.x>=18&&f.x<=302);assert(f.y>=35&&f.y<=195);assert(std::isfinite(f.x));}s.draw(pixels.data());assert(pixels[0]!=pixels.back());Scene eating;float hunger=eating.fish[0].hunger;assert(eating.feed(eating.fish[0].x,eating.fish[0].y));eating.step(.01f);assert(!eating.food[0].active);assert(eating.meals==1);assert(eating.fish[0].hunger<hunger);}

@@ -1,0 +1,1168 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>口袋蜡笔鱼缸 · 手机小屋 7.2</title>
+<style>
+body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
+.card{max-width:420px;margin:0 auto 12px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:13px;box-shadow:0 3px 0 #c6e2e4}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:0 0 7px;color:#2c7080}
+p{font-size:12.5px;margin:3px 0 8px;color:#4a6170;line-height:1.45}
+img{width:100%;border-radius:10px;border:2px solid #272f4e;image-rendering:pixelated;background:#bfe8ee;display:block}
+.btn{display:block;width:100%;box-sizing:border-box;text-align:center;padding:10px;margin-top:8px;border-radius:11px;border:2px solid #272f4e;font-weight:700;font-size:13.5px;text-decoration:none;color:#272f4e;background:#a8ecd4;cursor:pointer}
+.btn.peach{background:#ffd8c2}.btn.sky{background:#bceaf4}.btn.gold{background:#ffea9e}.btn.sub{background:#e4f2f4;font-size:12.5px;padding:8px}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:6px}
+.chip{padding:7px 4px;border-radius:10px;border:2px solid #272f4e;background:#fff;font-weight:700;font-size:12px;color:#272f4e;cursor:pointer;text-align:center}
+.chip.mint{background:#c2f2df}.chip.peach{background:#ffdec8}.chip.sky{background:#c6eef8}.chip.gold{background:#fff0b4}.chip.off{background:#eef4f5;color:#7d94a0;border-color:#98b0bc}
+.pills{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.pill{padding:3px 7px;border-radius:99px;border:1.5px solid #272f4e;background:#eaf8fa;font-size:11px;font-weight:700;color:#272f4e}
+.pill.star{background:#fff1be}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.thumb{border:2px solid #272f4e;border-radius:8px;overflow:hidden;cursor:pointer;background:#d2eef2;text-align:center;font-size:11px;padding-bottom:2px}
+.thumb.sel{border-color:#e8745a;box-shadow:0 0 0 2px #ffcab8}
+.thumb img{border:0;border-radius:0;margin-bottom:2px}
+input[type=text],input[type=time],select{width:100%;box-sizing:border-box;padding:9px;margin-top:6px;border-radius:10px;border:2px solid #272f4e;font-size:14px;background:#fff;color:#272f4e}
+.msg{margin-top:6px;font-size:12.5px;font-weight:700;color:#267a5c;min-height:16px}
+label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;color:#2c7080;font-weight:700}
+.warn{display:none;margin:6px 0;padding:8px 10px;border-radius:10px;border:2px solid #d45a4a;background:#ffe4dc;color:#8e2a20;font-size:12px;font-weight:700;line-height:1.4}
+.pwrap{display:none;margin-top:8px;height:20px;border-radius:99px;border:2px solid #272f4e;background:#e4f4f2;overflow:hidden;position:relative}
+.pbar{height:100%;width:0%;background:#6ad4b2;transition:width .12s}
+.ptxt{position:absolute;inset:0;text-align:center;font-size:11px;line-height:20px;font-weight:700;color:#272f4e}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12px;margin:6px 0;padding:8px 10px;border-radius:10px;border:1.5px solid #98b8c2;background:#f4fbfb}.kv .k{color:#4a6674;font-weight:700}.kv .v{text-align:right;font-weight:700;color:#272f4e}.note-amber{margin:6px 0;padding:8px 10px;border-radius:10px;border:2px solid #d4963a;background:#fff4d8;color:#784a12;font-size:12px;font-weight:700;line-height:1.45}.danger-box{display:none;margin-top:8px;padding:8px 10px;border-radius:10px;border:1.5px dashed #d45a4a;background:#fff1ee;font-size:11.5px;color:#8e2a20;line-height:1.45}
+</style></head><body>
+<div class="card">
+<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 7.2</h1>
+<p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8 · 存储：<b id="fs">-</b></p>
+<div class="pills" id="live"></div>
+<div class="pills" id="roster"></div>
+<div id="stwarn" class="warn">
+<div id="stwtxt">⚠️ 存储异常：现有照片和音乐已保留，当前暂停高风险写入（绝不自动格式化）。</div>
+<div class="grid2" style="margin-top:6px">
+<button class="chip sky" id="st_top_retry" onclick="runStorageAction('retry')">🔄 重新尝试挂载</button>
+<button class="chip gold" onclick="gotoStorageCard()">💾 存储维护详情</button>
+</div>
+</div>
+<div class="msg" id="hmsg"></div>
+</div>
+<div class="card">
+<h2>🎮 鱼缸一键遥控台</h2>
+<button class="btn gold" style="margin-top:0" onclick="remoteAct('feed',0)">🍤 远程撒一把鱼粮</button>
+<p style="margin-top:8px">切换场景主题：</p>
+<div class="pills" id="rm_th">
+<button class="chip" id="rth0" onclick="remoteAct('theme',0)">☀️ 阳光海湾</button>
+<button class="chip" id="rth1" onclick="remoteAct('theme',1)">🌸 樱花浅海</button>
+<button class="chip" id="rth2" onclick="remoteAct('theme',2)">🌌 极光冰海</button>
+<button class="chip" id="rth3" onclick="remoteAct('theme',3)">☕ 琥珀暖礁</button>
+</div>
+<p style="margin-top:8px">切换大钟表盘样式：</p>
+<div class="pills" id="rm_ck">
+<button class="chip" id="rck0" onclick="remoteAct('clock',0)">🕰 经典</button>
+<button class="chip" id="rck1" onclick="remoteAct('clock',1)">🧭 复古表盘</button>
+<button class="chip" id="rck2" onclick="remoteAct('clock',2)">📅 翻页钟</button>
+<button class="chip" id="rck3" onclick="remoteAct('clock',3)">✨ 暖金极简</button>
+</div>
+<p style="margin-top:8px">一键召唤深海奇观：</p>
+<div class="pills" id="rm_wd">
+<button class="chip sky" onclick="remoteAct('wonder',0)">🐋 蓝鲸</button>
+<button class="chip sky" onclick="remoteAct('wonder',1)">🦈 魔鬼鱼</button>
+<button class="chip sky" onclick="remoteAct('wonder',2)">🌈 雨后彩虹</button>
+<button class="chip sky" onclick="remoteAct('wonder',3)">✨ 蓝眼泪</button>
+<button class="chip sky" onclick="remoteAct('wonder',4)">🪼 月光水母</button>
+<button class="chip sky" onclick="remoteAct('wonder',5)">🚤 迷你潜艇</button>
+</div>
+<button class="btn mint" style="margin-top:8px" onclick="remoteAct('exit',0)">🚪 退出小屋 · 立即看实时鱼缸</button>
+<div class="msg" id="rmmsg"></div>
+</div>
+<div class="card">
+<h2>🐠 22 种鱼缸阵容与 3★ 换帽衣橱（最多 8 条同游）</h2>
+<p>轻点任意已解锁伙伴一键请入或移出鱼缸；在上方在缸列表轻点 📌 可设为常驻不轮换：</p>
+<div class="grid" id="fish_grid"></div>
+<div class="msg" id="fmsg"></div>
+</div>
+<div id="gal_rec_card" class="card" style="display:none;border-color:#d4963a;background:#fffbf0">
+<h2>🛡️ 相册需要恢复</h2>
+<div class="kv" id="gal_rec_kv"></div>
+<div class="note-amber" id="gal_rec_note">已暂停部分操作以保护照片</div>
+<div class="grid2">
+<button class="btn sky" style="margin-top:0" id="gal_rec_open_btn" onclick="openRecoveryPanel()">🔎 查看待恢复照片</button>
+<button class="btn sub" style="margin-top:0" id="gal_rec_chk_btn" onclick="runStorageAction('check')">🔄 重新检查相册</button>
+</div>
+<div id="gal_rec_panel" style="display:none;margin-top:10px"></div>
+<div class="msg" id="gal_rec_msg"></div>
+</div>
+<div class="card">
+<h2>📸 拍立得成长相册墙（最多存 12 张）</h2>
+<img id="pic" src="/photo.bmp?live=1" alt="Aquarium Live Preview">
+<div class="grid2" style="margin-top:8px">
+<a id="dlpic" class="btn" style="margin-top:0" href="/photo.bmp?live=1" download="aquarium_live.bmp">保存原图 (.bmp)</a>
+<button class="btn peach" style="margin-top:0" onclick="makeJournalCard()">✨ 生成手账纪念卡</button>
+</div>
+<div class="grid2" style="margin-top:6px">
+<button class="btn sky" style="margin-top:0" onclick="selLive()">📷 实时预览 (不入相册)</button>
+<button class="btn gold" style="margin-top:0" id="dlall" onclick="downloadAllPhotos()">📦 保存全部拍立得</button>
+</div>
+<div id="galempty" style="display:none;margin-top:8px;padding:10px;border-radius:10px;border:1.5px dashed #7aa4b0;background:#f3fbfc;font-size:12px;color:#3d6878;text-align:center">当前还没有照片 · 拍下第一张鱼缸照片吧（上方为实时预览，不会占用正式相册）</div>
+<canvas id="jcv" width="680" height="820" style="display:none"></canvas>
+<div class="thumbs" id="gal"></div>
+<div class="msg" id="jmsg"></div>
+</div>
+<div class="card">
+<h2>🎛️ 远程亮度 / 音量 / 声景微调</h2>
+<p>亮度：<b id="blv">50%</b><input id="bsl" type="range" min="6" max="100" value="50" style="width:100%" oninput="document.getElementById('blv').textContent=this.value+'%'" onchange="sendCtrl({bright:this.value})"></p>
+<p style="margin-top:6px">音量：<b id="vlv">50%</b><input id="vsl" type="range" min="0" max="100" value="50" style="width:100%" oninput="document.getElementById('vlv').textContent=this.value+'%'" onchange="sendCtrl({vol:this.value})"></p>
+<div class="grid2" style="margin-top:8px">
+<button class="chip peach" id="mbtn" onclick="toggleMute()">🔊 有声</button>
+<select id="ambsel" style="margin-top:0;padding:6px" onchange="sendCtrl({amb:this.value})">
+<option value="0">🔇 声景：关闭</option><option value="1">🌊 深海暖流</option><option value="2">🌧 绵绵雨夜</option>
+<option value="3">🎵 水底八音盒</option><option value="4">🔮 水晶冥想钵</option><option value="5">📻 留声机</option>
+</select>
+</div>
+<div style="margin-top:6px">
+<select id="wxsel" style="margin-top:0;padding:6px;width:100%" onchange="sendCtrl({wx:this.value})">
+<option value="0">🌤 天气氛围：自动同步</option><option value="1">☀️ 晴朗日光</option><option value="2">🌧 温柔细雨</option>
+<option value="3">❄️ 飘雪炉火</option><option value="4">🍃 轻风微澜</option>
+</select>
+</div>
+<div style="margin-top:8px">
+<p style="margin:0 0 4px;font-weight:700;color:#2c7080">💤 纯电池息屏唤醒策略：</p>
+<select id="wakesel" style="margin-top:0;padding:6px;width:100%" onchange="sendCtrl({wake:this.value})">
+<option value="0">⚡ 灵敏唤醒（全程支持双敲与快速翻面，纯电池耗电略高）</option>
+<option value="1">⚖️ 均衡模式（推荐：前45秒支持双敲，之后休眠省电）</option>
+<option value="2">🌙 极致省电（10秒即休眠，优先按键/触摸双击唤醒）</option>
+</select>
+<p id="wakedesc" style="font-size:11.5px;margin-top:4px;color:#527080">均衡模式：息屏前45秒支持双敲，45秒后进入低功耗休眠；支持电源键/触摸双击及翻面唤醒（休眠中翻面最长约8.5秒响应）。</p>
+</div>
+<div class="msg" id="cmsg"></div>
+</div>
+<div class="card">
+<h2>🪸 鱼缸布景开关（伙伴 / 造景 / 挂件）</h2>
+<p>石窝与两丛前景水草常驻护航生态；下方 12 项一键请出或收起，点完可刷图即时预览：</p>
+<div class="grid2" id="scn_props"></div>
+<div class="grid2" id="scn_charms" style="margin-top:6px"></div>
+<div class="grid2" style="margin-top:8px">
+<button class="chip gold" onclick="scnAct('rand',0)">🎲 清爽随机搭配</button>
+<button class="chip sky" id="scn_auto" onclick="scnAct('auto',0)">📅 每日随机:开</button>
+<button class="chip mint" onclick="scnAct('all',0)">✨ 全部请出/极简</button>
+<button class="chip peach" onclick="selLive();window.scrollTo({top:180,behavior:'smooth'})">📷 刷图看效果</button>
+</div>
+<div class="msg" id="smsg"></div>
+</div>
+<div class="card">
+<h2>🎬 手机一键遥控展示台</h2>
+<p>拍视频/给朋友展示鱼缸超顺手！点击立即下发指令：</p>
+<label class="chk"><input id="autoex" type="checkbox" checked> 点按奇遇/特效后自动退屏播放</label>
+<div class="grid">
+<button class="chip sky" onclick="rem('wonder',0)">🐳 蓝鲸</button>
+<button class="chip sky" onclick="rem('wonder',1)">🪁 蝠鲼</button>
+<button class="chip gold" onclick="rem('wonder',2)">🚤 潜艇</button>
+<button class="chip peach" onclick="rem('wonder',3)">🧜 美人鱼</button>
+<button class="chip sky" onclick="rem('wonder',4)">🌙 月水母</button>
+<button class="chip peach" onclick="rem('wonder',5)">🍾 漂流瓶</button>
+<button class="chip mint" onclick="rem('wonder',6)">🌈 阵雨虹</button>
+<button class="chip sky" onclick="rem('wonder',7)">✨ 蓝眼泪</button>
+<button class="chip gold" onclick="rem('wonder',8)">🏮 灯笼鱼</button>
+<button class="chip peach" onclick="rem('meteor',0)">🌠 流星许愿</button>
+</div>
+<div class="grid2">
+<button class="chip gold" onclick="rem('sprinkle',0)">🍤 撒一把鱼粮</button>
+<button class="chip peach" onclick="rem('fairy',0)">🌟 撒彩虹仙女饵</button>
+<button class="chip mint" onclick="rem('airstone',0)">🫧 切换氧气石</button>
+<button class="chip gold" onclick="rem('snap',0)">📷 唤鱼拍合影</button>
+<button class="chip sky" onclick="rem('alarmtest',0)">🌅 试听日出闹钟</button>
+<button class="chip peach" onclick="rem('boat',0)">⛵ 放折纸小船</button>
+<button class="chip mint" onclick="rem('snail',0)">🐌 召小螺上壁</button>
+<button class="chip sky" onclick="rem('snailfront',0)">🔍 小螺爬前玻璃</button>
+<button class="chip gold" onclick="rem('randscenery',0)">🎲 随机搭配布景</button>
+<button class="chip peach" onclick="rem('bloom',0)">🌸 体验水草开花</button>
+<button class="chip gold" onclick="rem('eggs',0)">🥚 体验产卵孵化</button>
+<button class="chip sky" onclick="rem('nightlight',0)">🌙 切换微光夜灯</button>
+<button class="chip peach" onclick="rem('nltone',0)">🎨 切换夜灯光色</button>
+<button class="chip peach" onclick="rem('lotus',0)">🪷 绽放水面睡莲</button>
+<button class="chip mint" onclick="rem('resetlayout',0)">🪨 恢复清爽默认造景</button>
+</div>
+<div class="grid2">
+<button class="chip" onclick="rem('theme',0)">☀ 阳光浅海</button>
+<button class="chip peach" onclick="rem('theme',1)">🌸 樱花春海</button>
+<button class="chip sky" onclick="rem('theme',2)">🌌 极光深海</button>
+<button class="chip gold" onclick="rem('theme',3)">☕ 琥珀夕海</button>
+</div>
+<div class="msg" id="rmsg"></div>
+</div>
+<div class="card">
+<h2>🎵 鱼缸留声机 3 槽自定义歌单 &amp; 音效台</h2>
+<p>把喜欢的歌 (.mp3/.wav/.m4a) 转成水底无损压缩音轨存入板载 9.9MB 存储（最多 3 首轮播），或一键试听内置乐曲：</p>
+<div class="grid">
+<button class="chip gold" onclick="rem('juke',0)">🎸 浅海尤克</button>
+<button class="chip sky" onclick="rem('juke',1)">🎹 雨夜电钢</button>
+<button class="chip mint" onclick="rem('juke',2)">🪘 珊瑚马林</button>
+<button class="chip peach" id="cb0" onclick="rem('juke',3)">💿 自定义曲1</button>
+<button class="chip peach" id="cb1" onclick="rem('juke',4)">💿 自定义曲2</button>
+<button class="chip peach" id="cb2" onclick="rem('juke',5)">💿 自定义曲3</button>
+<button class="chip sky" onclick="rem('sfx',0)">🐳 鲸歌合唱</button>
+<button class="chip peach" onclick="rem('sfx',1)">🌊 海鸥浪花</button>
+<button class="chip gold" onclick="rem('sfx',2)">🎺 欢庆小号</button>
+</div>
+<select id="auslot" style="margin-top:8px">
+<option value="bgm">自定义歌单 · 曲目 1（最长 42 秒循环）</option>
+<option value="bgm2">自定义歌单 · 曲目 2（最长 42 秒循环）</option>
+<option value="bgm3">自定义歌单 · 曲目 3（最长 42 秒循环）</option>
+<option value="alarm">自定义日出闹钟铃声（最长 42 秒）</option>
+<option value="greet">迎主 / 彩蛋趣味短语音（最长 5 秒）</option>
+</select>
+<input id="aufile" type="file" accept="audio/*" style="margin-top:6px;font-size:12px">
+<button class="btn peach" onclick="uploadAudio()">转码并写入鱼缸存储</button>
+<div class="pills" id="audel" style="margin-top:8px"></div>
+<button class="btn sub" onclick="clearAudio()">恢复当前下拉槽位默认音轨</button>
+<div class="msg" id="amsg"></div>
+</div>
+<div class="card">
+<h2>🕒 手机一键校时 &amp; 自定义日出闹钟</h2>
+<button class="btn sky" onclick="syncTime()">立即用手机时间校准鱼缸</button>
+<div class="grid2" style="margin-top:8px">
+<input id="altm" type="time" value="07:30">
+<select id="alon"><option value="1">闹钟开启</option><option value="0">闹钟关闭</option></select>
+</div>
+<button class="btn gold" onclick="saveAlarm()">保存日出唤醒闹钟</button>
+<div class="msg" id="tmsg"></div>
+</div>
+<div class="card">
+<h2>🏷️ 给爱鱼起专属中文昵称</h2>
+<select id="sp">
+<option value="0">#1 金鱼</option><option value="1">#2 蓝倒吊</option><option value="2">#3 蓝红斗鱼</option>
+<option value="3">#4 小丑鱼</option><option value="4">#5 珍珠马甲</option><option value="5">#6 孔雀鱼</option>
+<option value="6">#7 刚果斑点鲀</option><option value="7">#8 霓虹灯鱼</option><option value="8">#9 皇家神仙鱼</option>
+<option value="9">#10 七彩神仙鱼</option><option value="10">#11 黄金小海马</option><option value="11">#12 斑马狮子鱼</option>
+<option value="12">#13 金斑河豚</option><option value="13">#14 珊瑚河豚</option><option value="14" disabled>#15 神秘伙伴 (?)</option>
+<option value="15" disabled>#16 神秘伙伴 (?)</option><option value="16">#17 珊瑚小章鱼</option><option value="17">#18 小绿海龟</option>
+<option value="18">#19 黄色小木瓜</option><option value="19">#20 红白丹顶鲤</option><option value="20" disabled>#21 神秘伙伴 (?)</option>
+<option value="21" disabled>#22 神秘伙伴 (?)</option>
+</select>
+<input id="nick" type="text" maxlength="12" placeholder="例如：胖橘 / 泡芙 / 多莉">
+<canvas id="cvn" width="88" height="14" style="display:none"></canvas>
+<button class="btn gold" onclick="sendNick()">保存爱鱼昵称</button>
+<button class="btn sub" onclick="clearNicks()">清空全部昵称</button>
+<div class="msg" id="nmsg"></div>
+</div>
+<div class="card">
+<h2>🍾 往漂流瓶写悄悄话</h2>
+<input id="txt" type="text" maxlength="24" placeholder="例如：今天也要开心哦~">
+<canvas id="cv" width="160" height="18" style="display:none"></canvas>
+<button class="btn peach" onclick="sendNote()">塞进漂流瓶</button>
+<button class="btn sub" onclick="clearNotes()">清空全部悄悄话</button>
+<div class="msg" id="msg"></div>
+</div>
+<div class="card">
+<h2>💾 完整存档备份与恢复</h2>
+<p>完整导出养鱼进度、布景、爱鱼昵称、漂流瓶悄悄话与天气氛围，换机或重刷一键还原：</p>
+<a class="btn" href="/backup.json" download="aquarium_backup.json">导出备份文件 (.json)</a>
+<input id="bkfile" type="file" accept=".json,application/json" style="margin-top:8px;font-size:12px">
+<button class="btn sub" onclick="restoreBk()">上传并恢复备份</button>
+<div class="msg" id="bmsg"></div>
+</div>
+<div class="card">
+<h2>📶 Wi-Fi 网络配置（主用 + 备用双路）</h2>
+<p>当前主用：<b id="w1">未配置</b> · 备用：<b id="w2">无</b>（保存新网络时原主用会自动降为备用，切换房间/换家不断联）</p>
+<input id="wssid" type="text" maxlength="32" placeholder="输入 2.4GHz Wi-Fi 名称 (SSID)">
+<input id="wpass" type="text" maxlength="63" placeholder="输入 Wi-Fi 密码（开放网络可留空）">
+<button class="btn sky" onclick="saveWifi()">保存 Wi-Fi（退出小屋自动校时）</button>
+<div class="msg" id="wmsg"></div>
+</div>
+<div class="card" id="storage_card">
+<h2 id="st_title">💾 设备存储</h2>
+<div id="st_banner" style="display:none"></div>
+<div class="kv" id="st_kv">
+<span class="k">挂载状态</span><span class="v">加载中...</span>
+</div>
+<div id="st_actions">
+<button class="btn sky" id="st_check_btn" onclick="runStorageAction('check')">🔄 重新检查存储</button>
+</div>
+<div id="st_danger" class="danger-box">
+<div>⚠️ <b>仅限全新未初始化分区：</b>若当前分区已存有正常文件系统，执行初始化将优先保留原数据而不会清空；仅在确认无法挂载时才执行首次空白初始化，损坏分区强行初始化存在数据丢失风险。</div>
+<button class="btn peach" id="st_init_btn" style="margin-top:6px" onclick="initStorageConfirm()">⚠️ 初始化空白存储分区</button>
+</div>
+<div class="msg" id="stmsg"></div>
+</div>
+<div class="card" id="health_card">
+<h2>🩺 设备健康诊断</h2>
+<p>轻量级只读诊断（不暴露 Wi-Fi 密码或私人文本，不额外擦写闪存）：</p>
+<div class="pills" id="hdiag"></div>
+<button class="btn sub" id="hd_ref_btn" onclick="loadHealth()">🔄 刷新设备健康诊断</button>
+<div class="msg" id="hdmsg"></div>
+</div>
+<div class="card">
+<h2>📡 无线固件升级 (A/B 安全 OTA)</h2>
+<p>选择 <code>aquarium.ino.bin</code>，写入备用分区并保留全部存档、相册与 Wi-Fi；若新版本异常将自动回退！当前分区：<b id="otaslot">-</b></p>
+<div id="otabat" class="warn">⚠️ 当前电池电量低于 20% 且未插 USB，请先插上 USB 电源后再升级以防断电！</div>
+<input id="otafile" type="file" accept=".bin,application/octet-stream" style="margin-top:6px;font-size:12px" onchange="inspectOtaFile()">
+<div id="otainfo" style="font-size:11.5px;color:#4a6170;margin-top:5px"></div>
+<div id="otapw" class="pwrap"><div id="otapb" class="pbar"></div><div id="otapt" class="ptxt">0%</div></div>
+<button class="btn sky" id="otabtn" onclick="startOta()">🚀 校验并开始无线升级</button>
+<button class="btn peach" id="rbbtn" style="display:none" disabled onclick="doRollback()">↩ 回退上一版本</button>
+<div class="msg" id="omsg"></div>
+</div>
+<script>
+let curSlot=-1,lastSt=null;
+const HATS=['👑皇冠','🎀蝴蝶结','🏴‍☠️海盗帽','🌱小绿芽','🚫无饰品','🎅圣诞帽'];
+const PROPS=['🦀小螃蟹','🐚小寄居蟹','🐌黄金小螺','🪱花园鳗','🦪珍珠贝壳','🪸珊瑚海葵','📦沉船宝箱','🫧氧气石'];
+const CHARMS=['⭐幸运海星','🐚粉嫩扇贝','🍀四叶海草','🍾小漂流瓶'];
+function renderScenery(pm,cm,cu,ar){
+  const pe=document.getElementById('scn_props'),ce=document.getElementById('scn_charms'),ae=document.getElementById('scn_auto');
+  if(!pe||!ce)return;
+  pe.innerHTML='';
+  PROPS.forEach((n,i)=>{
+    const on=!!(pm&(1<<i));
+    const b=document.createElement('button');
+    b.className='chip '+(on?(i<4?'peach':'mint'):'off');
+    b.textContent=n+(on?' ✓':' · 收起');
+    b.onclick=()=>scnAct('prop',i);
+    pe.appendChild(b);
+  });
+  ce.innerHTML='';
+  CHARMS.forEach((n,i)=>{
+    const unl=!!(cu&(1<<i)),on=unl&&!!(cm&(1<<i));
+    const b=document.createElement('button');
+    b.className='chip '+(on?'gold':'off');
+    b.textContent=unl?(n+(on?' ✓':' · 未摆')):(n+' 🔒');
+    if(!unl)b.disabled=true; else b.onclick=()=>scnAct('charm',i);
+    ce.appendChild(b);
+  });
+  if(ae){ae.textContent=ar?'📅 每日随机:开':'📅 每日随机:关';ae.className='chip '+(ar?'sky':'off');}
+}
+async function scnAct(act,id){
+  const m=document.getElementById('smsg');
+  try{
+    const r=await fetch('/scenery',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`act=${act}&id=${id}`});
+    if(r.ok){const j=await r.json();renderScenery(j.pm,j.cm,j.cu,j.ar);m.textContent='✨ 布景已实时更新并保存！点「刷图看效果」可预览~';}
+    else m.textContent='更新失败';
+  }catch(e){m.textContent='连接已断开';}
+}
+function selPhoto(s){
+  curSlot=s;
+  const u=s<0?'/photo.bmp':'/photo.bmp?slot='+s;
+  document.getElementById('pic').src=u+(u.includes('?')?'&t=':'?t=')+Date.now();
+  const dl=document.getElementById('dlpic');dl.href=u;dl.download='aquarium_snap_'+(s<0?'live':(s+1))+'.bmp';
+  document.querySelectorAll('.thumb').forEach(el=>el.classList.toggle('sel',Number(el.dataset.s)===s));
+}
+function selLive(){
+  curSlot=-2;
+  const u='/photo.bmp?live=1&t='+Date.now();
+  document.getElementById('pic').src=u;
+  const dl=document.getElementById('dlpic');dl.href=u;dl.download='aquarium_live.bmp';
+  document.querySelectorAll('.thumb').forEach(el=>el.classList.remove('sel'));
+  document.getElementById('jmsg').textContent='📸 已抓取当前实时鱼缸画面，可直接保存或生成手账卡！';
+}
+async function remoteAct(act,v){
+  const m=document.getElementById('rmmsg');
+  try{
+    const r=await fetch('/remote',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`act=${act}&v=${v}`});
+    const t=(await r.text()).trim();
+    if(r.ok){
+      const msgs={FED_OK:'🍤 鱼粮已就位！点下方「退出小屋」或轻触屏幕即可看小鱼抢食~',FED_FULL:'🌊 水面鱼粮还很充足哦~',THEME_OK:'🎨 已切换鱼缸场景主题！（退出小屋或刷新预览即刻生效）',CLOCK_OK:'🕰 已切换大钟表盘样式！',WONDER_OK:'✨ 奇观已就绪！点下方「退出小屋」或轻触屏幕即可观赏~',WONDER_BUSY:'✨ 当前已有奇观正在上演，稍后再召唤~',EXIT_OK:'🌊 正在退出手机小屋，快看鱼缸屏幕吧！'};
+      m.textContent=msgs[t]||'✅ 遥控指令已送达！';
+      refreshStatus();
+    }else m.textContent='⚠️ 遥控操作失败';
+  }catch(e){m.textContent='连接已断开';}
+}
+async function rosterAct(act,sp){
+  const m=document.getElementById('fmsg');
+  try{
+    const r=await fetch('/fish_roster',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`act=${act}&sp=${sp}`});
+    if(r.ok){
+      const j=await r.json();
+      m.textContent=act==='pin'?`📌 已更新 ${SP[sp]||('#'+sp)} 常驻状态！`:(j.in?`✨ 已将 ${SP[sp]||('#'+sp)} 请入鱼缸！(当前 ${j.cnt}/8 条)`:`🌊 已请 ${SP[sp]||('#'+sp)} 暂离休息 (当前 ${j.cnt}/8 条)`);
+      refreshStatus();
+    }else{
+      const t=(await r.text()).trim();
+      const map={FULL:'鱼缸已满 8 条，请先轻点移出 1 条再请入~',LAST_FISH:'鱼缸至少要保留 2 条小鱼陪伴哦~',LOCKED:'该神秘伙伴尚未解锁'};
+      m.textContent='⚠️ '+(map[t]||t||'操作失败');
+    }
+  }catch(e){m.textContent='连接已断开';}
+}
+async function saveWifi(){
+  const s=document.getElementById('wssid').value.trim(),pw=document.getElementById('wpass').value,m=document.getElementById('wmsg');
+  if(!s){m.textContent='请先输入 Wi-Fi 名称 (SSID)';return;}
+  try{
+    const r=await fetch('/wifi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`ssid=${encodeURIComponent(s)}&pass=${encodeURIComponent(pw)}`});
+    if(r.ok){m.textContent=`✅ 已保存 Wi-Fi「${s}」！退出手机小屋后将自动连接并校时同步天气~`;document.getElementById('wpass').value='';refreshStatus();}
+    else m.textContent='❌ Wi-Fi 名称或密码格式无效';
+  }catch(e){m.textContent='连接已断开';}
+}
+async function setHat(sp,st){
+  const m=document.getElementById('hmsg'),fm=document.getElementById('fmsg');
+  try{
+    const r=await fetch('/hat',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`sp=${sp}&style=${st}`});
+    const txt=r.ok?`✨ 已为 ${SP[sp]||('#'+sp)} 换上 ${HATS[st]||''}！`:'换装失败';
+    if(m)m.textContent=txt;
+    if(fm)fm.textContent=txt;
+    if(r.ok)refreshStatus();
+  }catch(e){if(m)m.textContent='连接已断开';if(fm)fm.textContent='连接已断开';}
+}
+function makeJournalCard(){
+  const img=document.getElementById('pic'),cv=document.getElementById('jcv'),m=document.getElementById('jmsg');
+  if(!img.complete||!img.naturalWidth){m.textContent='请等待上方照片加载完成哦~';return;}
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#fffaf0';ctx.fillRect(0,0,680,820);
+  ctx.strokeStyle='#272f4e';ctx.lineWidth=8;ctx.strokeRect(16,16,648,788);
+  ctx.fillStyle='#272f4e';ctx.font='bold 28px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign='center';ctx.fillText('🐠 口袋蜡笔水族箱 · 今日手账',340,68);
+  ctx.fillStyle='#eaf7f8';ctx.fillRect(38,94,604,458);
+  ctx.imageSmoothingEnabled=false;ctx.drawImage(img,42,98,596,450);
+  ctx.strokeStyle='#272f4e';ctx.lineWidth=4;ctx.strokeRect(42,98,596,450);
+  const st=lastSt||{},d=new Date();
+  const dt=`${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')}`;
+  const fav=(st.favSp!==undefined&&SP[st.favSp])?SP[st.favSp]:'小金鱼';
+  const wx=(st.temp!==undefined&&st.temp>-90)?(`🌡️ ${st.temp}°C`+(st.tMin>-90&&st.tMax>-90?` (${st.tMin}~${st.tMax}°C)`:'')):'☀️ 晴朗好心情';
+  ctx.fillStyle='#272f4e';ctx.font='bold 24px sans-serif';ctx.textAlign='left';
+  ctx.fillText(`📅 ${dt}   ·   陪伴第 ${st.days||1} 天`,46,602);
+  ctx.fillStyle='#3d7080';ctx.font='21px sans-serif';
+  ctx.fillText(`👑 头号爱鱼：${fav}     🍤 累计投喂：${st.meals||0} 次`,46,646);
+  ctx.fillText(`${wx}     🎯 本周专注：${st.weekFocus||0} 分钟`,46,686);
+  ctx.fillStyle='#f8e8d0';ctx.fillRect(44,714,592,62);
+  ctx.fillStyle='#784830';ctx.font='bold 20px sans-serif';ctx.textAlign='center';
+  ctx.fillText('✨ “慢慢呼吸，听听水声，小鱼今天也在等你呀~”',340,753);
+  const a=document.createElement('a');a.href=cv.toDataURL('image/png');
+  a.download='aquarium_journal_'+dt.replaceAll('.','')+'.png';a.click();
+  m.textContent='✨ 今日鱼缸手账纪念卡已生成并开始下载！';
+}
+const SP=['金鱼','蓝倒吊','斗鱼','小丑鱼','珍珠马甲','孔雀鱼','斑点鲀','霓虹灯','神仙鱼','七彩鱼','小海马','狮子鱼','金斑豚','珊瑚豚','星水母','美西螈','小章鱼','小海龟','小木瓜','丹顶鲤','小白鲸','叶海龙'];
+async function downloadAllPhotos(){
+  const cnt=(lastSt&&lastSt.gallery)?Number(lastSt.gallery):0;
+  const m=document.getElementById('jmsg'),btn=document.getElementById('dlall');
+  if(cnt<=0){m.textContent='相册暂时还是空的，先去拍一张合影吧~';return;}
+  if(btn)btn.disabled=true;
+  let ok=0;
+  try{
+    for(let i=0;i<cnt;i++){
+      m.textContent=`📦 正在打包下载拍立得 ${i+1}/${cnt}...`;
+      const r=await fetch('/photo.bmp?slot='+i);
+      if(!r.ok)continue;
+      const blob=await r.blob();
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url;a.download=`aquarium_polaroid_${String(i+1).padStart(2,'0')}.bmp`;
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),4000);
+      ok++;
+      await new Promise(res=>setTimeout(res,360));
+    }
+    m.textContent=`✨ 已完成导出 ${ok}/${cnt} 张拍立得原图 (.bmp)！`;
+  }catch(e){m.textContent='批量下载中断，请检查Wi-Fi连接';}
+  if(btn)btn.disabled=false;
+}
+async function refreshStatus(){
+  try{
+    const r=await fetch('/status');const j=await r.json();lastSt=j;
+    const uh=(j.uh!==undefined)?Number(j.uh):15;
+    const hMap={14:[0,'星光小水母'],15:[1,'樱花美西螈'],20:[2,'微笑小白鲸'],21:[3,'冰海叶海龙']};
+    const spSel=document.getElementById('sp');
+    if(spSel){for(const o of spSel.options){const hm=hMap[Number(o.value)];if(hm){const ok=(uh&(1<<hm[0]))!==0;o.disabled=!ok;o.textContent=ok?`#${Number(o.value)+1} ${hm[1]}`:`#${Number(o.value)+1} 神秘伙伴 (?)`;}}}
+    const bm=j.bgmMask||0;
+    for(let k=0;k<3;k++){const b=document.getElementById('cb'+k);if(b)b.textContent=(bm&(1<<k))?`💿 自定义曲${k+1} ✓`:`💿 自定义曲${k+1} (空)`;}
+    const ad=document.getElementById('audel');
+    if(ad){
+      ad.innerHTML='';
+      const addDel=(sl,lb)=>{const b=document.createElement('button');b.className='pill';b.style.cursor='pointer';b.textContent='✕ 删除'+lb;b.onclick=()=>delAu(sl,lb);ad.appendChild(b);};
+      if(bm&1)addDel('bgm','自定义曲1');
+      if(bm&2)addDel('bgm2','自定义曲2');
+      if(bm&4)addDel('bgm3','自定义曲3');
+      if(j.hasAlarm)addDel('alarm','自定义闹钟');
+      if(j.hasGreet)addDel('greet','迎主语音');
+    }
+    if(j.bright!==undefined){document.getElementById('bsl').value=j.bright;document.getElementById('blv').textContent=j.bright+'%';}
+    if(j.vol!==undefined){document.getElementById('vsl').value=j.vol;document.getElementById('vlv').textContent=j.vol+'%';}
+    if(j.muted!==undefined){const mb=document.getElementById('mbtn');mb.dataset.m=j.muted?1:0;mb.textContent=j.muted?'🔇 已静音 (点此恢复)':'🔊 有声 (点此静音)';}
+    if(j.amb!==undefined)document.getElementById('ambsel').value=String(j.amb);
+    if(j.wx!==undefined&&document.getElementById('wxsel'))document.getElementById('wxsel').value=String(j.wx);
+    if(j.pm!==undefined)renderScenery(j.pm,j.cm||0,j.cu||0,j.ar?1:0);
+    document.getElementById('nc').textContent=j.notes;
+    document.getElementById('nmc').textContent=j.names;
+    document.getElementById('gc').textContent=j.gallery||0;
+    const stCode=j.stState||'UNKNOWN';
+    const stOk=(stCode==='READY');
+    const fsEl=document.getElementById('fs');
+    if(fsEl)fsEl.textContent=j.fsTot>0?`${(j.fsUsed/1024).toFixed(1)}/${(j.fsTot/1024).toFixed(1)}MB (${j.stStateZh||'未知'})`:(j.stStateZh||'未知');
+    const stw=document.getElementById('stwarn'),stwt=document.getElementById('stwtxt');
+    if(stw&&stwt){
+      stw.style.display=stOk?'none':'block';
+      if(stCode==='LOW_SPACE')stwt.textContent='⚠️ 存储空间不足：可删除不再需要的自定义音乐或拍立得照片以释放空间，无需格式化。';
+      else stwt.textContent=`⚠️ 存储状态：${j.stStateZh||stCode}（现有照片和音乐已保留，当前暂停新增和删除，绝不自动格式化）。`;
+    }
+    const wsel=document.getElementById('wakesel'),wdesc=document.getElementById('wakedesc');
+    if(wsel&&j.wakePol!==undefined){
+      wsel.value=String(j.wakePol);
+      const wd=['灵敏唤醒：息屏保持低频IMU采样，全程支持双敲与约0.35秒翻面唤醒，纯电池待机耗电高于休眠模式。','均衡模式（默认）：息屏前45秒支持双敲，45秒后进入Light Sleep省电；支持按键、触摸双击与翻面唤醒（休眠中翻面最长约8.5秒响应）。','极致省电：息屏10秒后进入Light Sleep，优先按键与触摸双击唤醒，关闭息屏双敲以最大化纯电池续航。'];
+      if(wdesc)wdesc.textContent=wd[Number(j.wakePol)]||wd[1];
+    }
+    const oSlot=document.getElementById('otaslot');
+    if(oSlot)oSlot.textContent=j.otaSlot||'-';
+    const oBat=document.getElementById('otabat');
+    if(oBat)oBat.style.display=(!j.usb&&j.batPct>=0&&j.batPct<20)?'block':'none';
+    const rbBtn=document.getElementById('rbbtn');
+    if(rbBtn){const can=Number(j.canRb)===1;rbBtn.style.display=can?'block':'none';rbBtn.disabled=!can;}
+    const lv=document.getElementById('live');lv.innerHTML='';
+    const addP=(t,cls='')=>{const s=document.createElement('span');s.className='pill '+cls;s.textContent=t;lv.appendChild(s);};
+    if(j.usb!==undefined)addP(j.usb?(j.batPct>=0&&j.batPct<100?`⚡ 充电中 ${j.batPct}%`:`⚡ USB供电 ${j.batPct>=0?j.batPct+'%':''}`):`🔋 电池 ${j.batPct}% (${(j.vbat||0).toFixed(2)}V)${j.eco?' 省电':''}`);
+    if(j.fw)addP(`💎 ${j.fw}${j.cpu?' · '+j.cpu+'MHz':''}`);
+    if(j.otaSlot)addP(`🧩 ${j.otaSlot}${Number(j.canRb)===1?' · A/B':''}`);
+    if(j.temp!==undefined&&j.temp>-90)addP(`🌡️ ${j.temp}°C`);
+    if(j.fps!==undefined){const r=j.rMs?` · ${j.rMs}ms`:'';addP(`✨ ${Number(j.fps).toFixed(1)} FPS${r}`);}
+    if(j.heap!==undefined&&j.psram!==undefined){const br=(j.fiMs>0)?` (ST:${Number(j.stMs||0).toFixed(1)} SB:${Number(j.sbMs||0).toFixed(1)} F:${Number(j.fiMs).toFixed(0)})`:'';addP(`🧠 ${j.heap}K/${(j.psram/1024).toFixed(1)}M${br}`);}
+    if(j.days!==undefined)addP(`📅 陪伴 ${j.days} 天 · 投喂 ${j.meals||0} 次`);
+    if(j.hatched!==undefined||j.blooms!==undefined)addP(`🌱 孵育 ${j.hatched||0} 苗 · 开花 ${j.blooms||0} 朵`);
+    const NEST=['水草护卵','水面泡泡巢','海葵旁护卵','石窝珍珠卵'];
+    if(j.eggOn)addP(`🥚 ${SP[j.eggSp]||('#'+j.eggSp)} ${NEST[j.eggNest]||NEST[0]} ${j.eggPct||0}%`);
+    if((j.babies||0)+(j.fry||0)>0)addP(`🐟 宝宝 ${(j.babies||0)+(j.fry||0)} 只`);
+    const w1=document.getElementById('w1'),w2=document.getElementById('w2');
+    if(w1)w1.textContent=(j.wifi&&j.wifi.length)?j.wifi:'未配置';
+    if(w2)w2.textContent=(j.wifi2&&j.wifi2.length)?j.wifi2:'无';
+    const ro=document.getElementById('roster');ro.innerHTML='';
+    if(Array.isArray(j.roster)){
+      j.roster.forEach(f=>{
+        const s=document.createElement('span');s.className='pill'+(f.st>=3?' star':'');
+        const pb=document.createElement('button');
+        pb.style.cssText='border:0;background:none;padding:0 3px 0 0;cursor:pointer;font-size:11px';
+        pb.title='切换常驻';pb.textContent=f.pin?'📌':'📍';
+        pb.onclick=()=>rosterAct('pin',f.sp);
+        s.appendChild(pb);
+        s.appendChild(document.createTextNode(`${SP[f.sp]||('#'+f.sp)} ${'★'.repeat(f.st)}${'☆'.repeat(3-f.st)} (${f.aff})`));
+        if(f.st>=3){
+          const sel=document.createElement('select');
+          sel.style.cssText='width:auto;margin:0 0 0 4px;padding:1px 4px;font-size:11px;border-radius:8px;border:1px solid #272f4e;background:#fffaf0';
+          HATS.forEach((h,hi)=>{const o=document.createElement('option');o.value=hi;o.textContent=h;if(Number(f.hat||0)===hi)o.selected=true;sel.appendChild(o);});
+          sel.onchange=()=>setHat(f.sp,sel.value);
+          s.appendChild(sel);
+        }
+        ro.appendChild(s);
+      });
+    }
+    if(j.theme!==undefined){for(let t=0;t<4;t++){const b=document.getElementById('rth'+t);if(b)b.className='chip '+(Number(j.theme)===t?'mint':'');}}
+    if(j.clk!==undefined){for(let c=0;c<4;c++){const b=document.getElementById('rck'+c);if(b)b.className='chip '+(Number(j.clk)===c?'mint':'');}}
+    const fg=document.getElementById('fish_grid');
+    if(fg&&j.inMask!==undefined){
+      fg.innerHTML='';
+      const inM=Number(j.inMask)||0,pinM=Number(j.pinMask)||0;
+      const stS=String(j.stars||''),htS=String(j.hats||'');
+      const hatIco=['👑','🎀','🏴‍☠️','🌱','🚫','🎅'];
+      const hSlot={14:0,15:1,20:2,21:3};
+      for(let i=0;i<SP.length;i++){
+        const hs=hSlot[i];const unl=(hs===undefined)||((uh&(1<<hs))!==0);
+        const on=!!(inM&(1<<i)),pin=!!(pinM&(1<<i));
+        const st=i<stS.length?Number(stS[i]):0,ht=i<htS.length?Number(htS[i]):0;
+        const wrap=document.createElement('div');
+        wrap.style.cssText='display:flex;gap:4px;align-items:center';
+        const b=document.createElement('button');
+        b.className='chip '+(on?'mint':(unl?'':'off'));
+        b.style.flex='1';
+        b.textContent=unl?`${pin?'📌':''}${SP[i]}${on?' ✓':''}`:`#${i+1} 神秘🔒`;
+        if(!unl)b.disabled=true; else b.onclick=()=>rosterAct('toggle',i);
+        wrap.appendChild(b);
+        if(unl&&st>=3){
+          const hb=document.createElement('button');
+          hb.className='chip';
+          hb.style.cssText='padding:4px 7px;flex:0 0 auto;background:#fff4cc';
+          hb.title='轻点切换 3★ 专属帽子';
+          hb.textContent=hatIco[ht%6]||'👑';
+          hb.onclick=()=>setHat(i,(ht+1)%6);
+          wrap.appendChild(hb);
+        }
+        fg.appendChild(wrap);
+      }
+    }
+    if(j.alarm){document.getElementById('altm').value=j.alarm;document.getElementById('alon').value=j.alarmOn?'1':'0';}
+    const g=document.getElementById('gal');g.innerHTML='';
+    const ge=document.getElementById('galempty'),da=document.getElementById('dlall');
+    const cnt=j.gallery||0;
+    if(ge)ge.style.display=cnt===0?'block':'none';
+    if(da)da.disabled=(cnt===0);
+    for(let i=0;i<cnt;i++){
+      const d=document.createElement('div');d.className='thumb'+(i===curSlot?' sel':'');d.dataset.s=i;
+      d.innerHTML=`<img src="/photo.bmp?slot=${i}" loading="lazy">#${i+1}`;
+      d.onclick=()=>selPhoto(i);g.appendChild(d);
+    }
+    if(cnt>0&&curSlot===-1)selPhoto(0);
+  }catch(e){}
+}
+refreshStatus();
+function rasterHex(cv,text,w,h,fs){
+  const ctx=cv.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='#000';ctx.font='bold '+fs+'px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,w/2,h/2+0.5,w-4);
+  const d=ctx.getImageData(0,0,w,h).data,stride=w/8;let hex='';
+  for(let y=0;y<h;y++){for(let bx=0;bx<stride;bx++){let b=0;for(let k=0;k<8;k++){const i=(y*w+bx*8+k)*4;if(d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11<155)b|=(1<<(7-k));}hex+=(b<16?'0':'')+b.toString(16);}}
+  return hex;
+}
+async function rem(cmd,id){
+  const m=document.getElementById('rmsg'),ex=document.getElementById('autoex').checked?1:0;
+  try{const r=await fetch('/remote',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`cmd=${cmd}&id=${id}&exit=${ex}`});m.textContent=r.ok?(ex?'✨ 已下发！鱼缸正在退屏播放...':'✨ 已加入指令队列，退出小屋即可看到'):'指令失败';}catch(e){m.textContent='连接已断开';}
+}
+async function syncTime(){
+  const d=new Date(),m=document.getElementById('tmsg');
+  const body=`y=${d.getFullYear()}&mo=${d.getMonth()+1}&d=${d.getDate()}&h=${d.getHours()}&mi=${d.getMinutes()}&s=${d.getSeconds()}`;
+  try{const r=await fetch('/sync_time',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?`✨ 已校准为 ${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'校准失败';}catch(e){m.textContent='连接已断开';}
+}
+async function saveAlarm(){
+  const m=document.getElementById('tmsg'),t=document.getElementById('altm').value||'07:30',on=document.getElementById('alon').value;
+  const parts=t.split(':');const h=parseInt(parts[0]||7,10),mi=parseInt(parts[1]||30,10);
+  try{const r=await fetch('/alarm',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`on=${on}&h=${h}&m=${mi}`});m.textContent=r.ok?(on==='1'?`🌅 日出闹钟已设为 ${String(h).padStart(2,'0')}:${String(mi).padStart(2,'0')}`:'已关闭日出闹钟'):'设置失败';}catch(e){m.textContent='连接已断开';}
+}
+async function sendNick(){
+  const t=document.getElementById('nick').value.trim(),sp=document.getElementById('sp').value,m=document.getElementById('nmsg');
+  if(!t){m.textContent='请先输入昵称哦~';return;}
+  const hex=rasterHex(document.getElementById('cvn'),t,88,14,11);
+  const ascii=t.replace(/[^\x20-\x7e]/g,'').slice(0,14);
+  const body=`sp=${sp}&w=88&h=14&bits=${hex}&ascii=${encodeURIComponent(ascii)}`;
+  try{const r=await fetch('/nickname',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?'🏷️ 昵称已保存！':'保存失败';document.getElementById('nick').value='';refreshStatus();}catch(e){m.textContent='连接已断开';}
+}
+async function clearNicks(){try{await fetch('/clear_nicks',{method:'POST'});document.getElementById('nmsg').textContent='已清空全部昵称';refreshStatus();}catch(e){}}
+async function sendNote(){
+  const t=document.getElementById('txt').value.trim(),m=document.getElementById('msg');
+  if(!t){m.textContent='请先写一句悄悄话哦~';return;}
+  const hex=rasterHex(document.getElementById('cv'),t,160,18,13);
+  const ascii=t.replace(/[^\x20-\x7e]/g,'').slice(0,24);
+  const body=`w=160&h=18&bits=${hex}&ascii=${encodeURIComponent(ascii)}`;
+  try{const r=await fetch('/note',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?'✨ 已塞进漂流瓶！退出小屋即可点开':'发送失败';document.getElementById('txt').value='';refreshStatus();}catch(e){m.textContent='连接已断开';}
+}
+async function clearNotes(){try{await fetch('/clear_notes',{method:'POST'});document.getElementById('msg').textContent='已清空全部悄悄话';refreshStatus();}catch(e){}}
+async function restoreBk(){
+  const inp=document.getElementById('bkfile'),m=document.getElementById('bmsg');
+  if(!inp.files||!inp.files[0]){m.textContent='请先选择之前导出的 .json 备份文件';return;}
+  const text=await inp.files[0].text();
+  try{const r=await fetch('/restore',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'json='+encodeURIComponent(text)});m.textContent=r.ok?'🎉 备份恢复成功！退出小屋即可看到':'备份文件无效';}catch(e){m.textContent='连接已断开';}
+}
+const IMA_IDX=[-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8];
+const IMA_STP=[7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
+function encodeAdp1(f32,loop){
+  const n=f32.length,dataLen=(n+1)>>1,out=new Uint8Array(16+dataLen),dv=new DataView(out.buffer);
+  dv.setUint32(0,0x41445031,true);dv.setUint32(4,22050,true);dv.setUint32(8,n,true);dv.setUint16(12,(loop?1:0)|2,true);dv.setUint16(14,0,true);
+  let peak=0.01;for(let i=0;i<n;i++){const a=Math.abs(f32[i]);if(a>peak)peak=a;}
+  const gain=26500/peak,fade=Math.min(4400,n>>3);
+  let pred=0,idx=0,lo=0;
+  for(let i=0;i<n;i++){
+    let env=1;if(i<fade)env=i/fade;else if(i>n-fade)env=(n-i)/fade;
+    const s=Math.max(-32768,Math.min(32767,Math.round(f32[i]*gain*env)));
+    let diff=s-pred,nib=0;if(diff<0){nib=8;diff=-diff;}
+    const st=IMA_STP[idx];let vp=st>>3;
+    if(diff>=st){nib|=4;diff-=st;vp+=st;}if(diff>=(st>>1)){nib|=2;diff-=(st>>1);vp+=(st>>1);}if(diff>=(st>>2)){nib|=1;vp+=(st>>2);}
+    pred+=(nib&8)?-vp:vp;if(pred>32767)pred=32767;else if(pred<-32768)pred=-32768;
+    idx=Math.max(0,Math.min(88,idx+IMA_IDX[nib]));
+    if((i&1)===0){lo=nib;if(i+1===n)out[16+(i>>1)]=lo;}else out[16+(i>>1)]=lo|(nib<<4);
+  }
+  return out;
+}
+async function uploadAudio(){
+  const inp=document.getElementById('aufile'),slot=document.getElementById('auslot').value,m=document.getElementById('amsg');
+  if(!inp.files||!inp.files[0]){m.textContent='请先在手机里挑一首音频文件哦~';return;}
+  m.textContent='⏳ 正在手机端无损重采样并压缩...';
+  try{
+    const arr=await inp.files[0].arrayBuffer();
+    const AC=window.AudioContext||window.webkitAudioContext;
+    const ctx=new AC();const decoded=await ctx.decodeAudioData(arr);ctx.close();
+    const maxSec=(slot==='greet')?5:42;
+    const dur=Math.min(decoded.duration,maxSec);
+    const len=Math.max(11025,Math.floor(dur*22050));
+    const off=new OfflineAudioContext(1,len,22050);
+    const src=off.createBufferSource();src.buffer=decoded;src.connect(off.destination);src.start(0);
+    const rendered=await off.startRendering();
+    const adp=encodeAdp1(rendered.getChannelData(0),slot!=='greet');
+    m.textContent=`⏳ 正在写入鱼缸存储 (${(adp.length/1024).toFixed(0)} KB)...`;
+    const fd=new FormData();fd.append('file',new Blob([adp],{type:'application/octet-stream'}),slot+'.adp');
+    const r=await fetch(`/audio_upload?slot=${encodeURIComponent(slot)}&size=${adp.length}`,{method:'POST',body:fd});
+    const rt=(await r.text()).trim();
+    if(r.status===202)m.textContent=`⚠️ ${rt||'提交结果待确认，请稍后重新检查存储（原文件与候选均已保留）'}`;
+    else if(r.ok)m.textContent=`🎉 已安全写入鱼缸存储 (${(adp.length/1024).toFixed(0)} KB)！退出小屋即可试听`;
+    else m.textContent=`❌ ${rt||'保存失败，已保留原音乐'}`;
+    refreshStatus();loadHealth();
+  }catch(e){m.textContent='解码或上传失败：'+e;}
+}
+async function sendCtrl(kv){
+  const m=document.getElementById('cmsg');
+  const body=Object.entries(kv).map(([k,v])=>`${k}=${encodeURIComponent(v)}`).join('&');
+  try{const r=await fetch('/controls',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});m.textContent=r.ok?'✨ 已同步至鱼缸！':'同步失败';refreshStatus();}catch(e){m.textContent='连接已断开';}
+}
+function toggleMute(){
+  const mb=document.getElementById('mbtn');
+  const next=(mb.dataset.m==='1')?0:1;
+  sendCtrl({muted:next});
+}
+async function delAu(slot,label){
+  const m=document.getElementById('amsg');
+  try{
+    const r=await fetch('/audio_clear?slot='+encodeURIComponent(slot),{method:'POST'});
+    const rt=(await r.text()).trim();
+    if(r.status===202)m.textContent=`⚠️ ${rt||'删除结果待确认，请稍后重新检查存储'}`;
+    else if(r.ok)m.textContent=`✨ 已删除${label}并恢复内置音轨！`;
+    else m.textContent=`❌ ${rt||'删除失败'}`;
+    refreshStatus();loadHealth();
+  }catch(e){m.textContent='连接已断开，正在重新查询设备状态...';refreshStatus();loadHealth();}
+}
+async function clearAudio(){
+  const slot=document.getElementById('auslot').value,m=document.getElementById('amsg');
+  try{
+    const r=await fetch('/audio_clear?slot='+encodeURIComponent(slot),{method:'POST'});
+    const rt=(await r.text()).trim();
+    if(r.status===202)m.textContent=`⚠️ ${rt||'删除结果待确认，请稍后重新检查存储'}`;
+    else if(r.ok)m.textContent='✨ 已恢复内置高音质默认音轨！';
+    else m.textContent=`❌ ${rt||'操作失败'}`;
+    refreshStatus();loadHealth();
+  }catch(e){m.textContent='连接已断开，正在重新查询设备状态...';refreshStatus();loadHealth();}
+}
+let storageBusy=false;
+function gotoStorageCard(){
+  const el=document.getElementById('storage_card');
+  if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+  loadHealth();
+}
+function gotoHealthCard(){
+  const el=document.getElementById('health_card');
+  if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+  loadHealth();
+}
+function setStorageBusy(busy,label){
+  storageBusy=busy;
+  ['st_top_retry','st_retry_btn','st_check_btn','st_init_btn','hd_ref_btn'].forEach(id=>{
+    const el=document.getElementById(id);if(el)el.disabled=busy;
+  });
+  const sm=document.getElementById('stmsg'),hm=document.getElementById('hmsg');
+  if(busy&&label){if(sm)sm.textContent=label;if(hm)hm.textContent=label;}
+}
+async function fetchWithTimeout(url,opts,ms){
+  const ctrl=typeof AbortController!=='undefined'?new AbortController():null;
+  const tid=ctrl?setTimeout(()=>ctrl.abort(),ms):null;
+  try{
+    const o=Object.assign({},opts||{});
+    if(ctrl)o.signal=ctrl.signal;
+    return await fetch(url,o);
+  }finally{if(tid)clearTimeout(tid);}
+}
+async function runStorageAction(kind){
+  if(storageBusy)return;
+  const isRetry=(kind==='retry');
+  const url=isRetry?'/storage_retry':'/storage_check';
+  setStorageBusy(true,isRetry?'⏳ 正在非破坏性重新挂载存储，请稍候...':'⏳ 正在重新检查相册与音频状态，请稍候...');
+  const sm=document.getElementById('stmsg'),hm=document.getElementById('hmsg');
+  try{
+    const r=await fetchWithTimeout(url,{method:'POST'},8000);
+    const t=(await r.text()).trim();
+    const out=r.ok?`✅ ${t||'检查完成'}`:`⚠️ 服务端拒绝或未恢复 (HTTP ${r.status})：${t||'请查看下方诊断信息'}`;
+    if(sm)sm.textContent=out;
+    if(hm)hm.textContent=out;
+  }catch(e){
+    const msg='⚠️ 请求超时或连接中断，正在重新查询设备真实状态...';
+    if(sm)sm.textContent=msg;
+    if(hm)hm.textContent=msg;
+  }finally{
+    setStorageBusy(false,'');
+    await refreshStatus();
+    await loadHealth();
+  }
+}
+async function initStorageConfirm(){
+  if(storageBusy)return;
+  if(!confirm('⚠️ 高危操作提示：\n仅用于全新未初始化的存储分区。若原分区完好，设备会自动保留原数据；若分区损坏，强行初始化会清空所有拍立得照片与自定义音乐且无法撤销。\n\n确认继续吗？'))return;
+  const typed=prompt('请输入 CONFIRM_FORMAT_FFAT 以确认初始化空白存储：','');
+  if(typed!=='CONFIRM_FORMAT_FFAT')return;
+  setStorageBusy(true,'⏳ 正在执行受保护的空白存储初始化，请稍候...');
+  const sm=document.getElementById('stmsg'),hm=document.getElementById('hmsg');
+  try{
+    const r=await fetchWithTimeout('/storage_init',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'confirm='+encodeURIComponent(typed)},12000);
+    const t=(await r.text()).trim();
+    const out=r.ok?`✅ ${t||'初始化流程已结束'}`:`❌ 服务端拒绝或失败 (HTTP ${r.status})：${t||'未执行格式化'}`;
+    if(sm)sm.textContent=out;
+    if(hm)hm.textContent=out;
+  }catch(e){
+    const msg='⚠️ 初始化请求超时或连接中断，正在重新查询设备状态...';
+    if(sm)sm.textContent=msg;
+    if(hm)hm.textContent=msg;
+  }finally{
+    setStorageBusy(false,'');
+    await refreshStatus();
+    await loadHealth();
+  }
+}
+function renderStorageCard(h){
+  const title=document.getElementById('st_title'),banner=document.getElementById('st_banner');
+  const kv=document.getElementById('st_kv'),acts=document.getElementById('st_actions'),dng=document.getElementById('st_danger');
+  if(!kv||!acts)return;
+  const fs=h&&h.fs?h.fs:null,gal=h&&h.gallery?h.gallery:null,au=h&&h.audio?h.audio:null;
+  const stCode=fs&&fs.state?fs.state:'UNKNOWN';
+  const galCode=gal&&gal.state?gal.state:'UNKNOWN';
+  const indet=(gal&&gal.indet!=null)?Number(gal.indet):null;
+  const orphan=(gal&&gal.orphan!=null)?Number(gal.orphan):null;
+  const corrupt=(gal&&gal.corrupt!=null)?Number(gal.corrupt):null;
+  const readFails=(gal&&gal.read_fails!=null)?Number(gal.read_fails):null;
+  const transFails=(gal&&gal.transient_fails!=null)?Number(gal.transient_fails):null;
+  const auPend=(au&&au.pending!=null)?Number(au.pending):null;
+  const auClean=(au&&au.pending_cleanup!=null)?Number(au.pending_cleanup):null;
+  const auIo=!!(au&&au.io_err);
+  const galFail=gal&&gal.fail_reason?gal.fail_reason:'NONE';
+  const bgmCnt=au?((au.bgm1?1:0)+(au.bgm2?1:0)+(au.bgm3?1:0)):null;
+  const isLow=(stCode==='LOW_SPACE');
+  const hasOrphan=(orphan!=null&&orphan>0);
+  const isHealthy=(stCode==='READY'&&(galCode==='READY'||galCode==='EMPTY')&&!hasOrphan&&indet===0&&auPend===0&&(auClean===0||auClean===null)&&!auIo);
+  const fmtMb=kb=>(kb!=null&&Number.isFinite(Number(kb)))?`${(Number(kb)/1024).toFixed(1)} MB`:'未知';
+  const fmtBool=(v,t,f)=>(v===true)?t:(v===false?f:'未知');
+  const pendingTotal=(auPend!=null&&orphan!=null&&indet!=null)?(auPend+orphan+indet):null;
+  renderRecoveryCard(gal);
+  if(title)title.textContent=isHealthy?'💾 设备存储':(hasOrphan?'🛡️ 检测到待恢复照片':(isLow?'⚠️ 存储空间不足':'🛡️ 存储需要恢复'));
+  if(banner){
+    if(isHealthy){banner.style.display='none';banner.className='';banner.textContent='';}
+    else if(hasOrphan||galFail==='NO_SAFE_SLOT'){
+      banner.style.display='block';banner.className='warn';
+      banner.textContent=`检测到 ${orphan!=null?orphan:'若干'} 张待恢复照片 · 现有照片已保留，已暂停拍照避免覆盖历史照片，请点击「查看待恢复照片」处理。`;
+    }else if(isLow){
+      banner.style.display='block';banner.className='note-amber';
+      banner.textContent=(galCode==='DELETE_ONLY')
+        ?'剩余空间较低，已暂停新增拍照与上传；当前支持直接删除旧照片或自定义音乐安全释放空间（空间恢复后自动解除限制，无需格式化）。'
+        :'剩余空间较低，已暂停新增拍照与上传。请删除不再需要的自定义音乐以安全释放空间（无需格式化）。';
+    }else{
+      banner.style.display='block';banner.className='warn';
+      banner.textContent='现有照片和音乐已保留，当前暂停新增和删除操作（绝不自动格式化）。请先尝试非破坏性恢复检查。';
+    }
+  }
+  const rows=[
+    ['挂载状态',fs&&fs.state_zh?`${fs.state_zh} (${stCode})`:'未知'],
+    ['读写权限',fs?`${fmtBool(fs.readable,'可读','不可读')} / ${fmtBool(fs.writable,'可写','禁止新增')} / ${fmtBool(fs.can_del,'可删','禁删')}`:'未知'],
+    ['总容量',fmtMb(fs?fs.total_kb:null)],
+    ['已使用',fmtMb(fs?fs.used_kb:null)],
+    ['剩余空间',fmtMb(fs?fs.free_kb:null)],
+    ['相册状态',gal&&gal.state_zh?`${gal.state_zh} (${gal.index_zh||'未知'})`:'未知'],
+    ['正常照片',gal&&gal.valid!=null?`${gal.valid} / 12 张`:'未知'],
+    ['损坏照片',corrupt!=null?`${corrupt} 张`:'未知'],
+    ['待恢复照片',orphan!=null?`${orphan} 张`:'未知'],
+    ['临时/累计读取失败',(transFails!=null&&readFails!=null)?`${transFails} 次 / ${readFails} 次`:'未知'],
+    ['待确认事务',indet!=null?String(indet):'未知'],
+    ['自定义音乐',bgmCnt!=null?`${bgmCnt} / 3`+(au.alarm?' +闹钟':'')+(au.greet?' +语音':''):'未知'],
+    ['音频恢复状态',au?(auIo?'读取异常(已保护)':(auPend>0?`待恢复 ${auPend} 槽`:(auClean>0?`待清理 ${auClean} 槽`:(au.corrupt_mask?'存在异常文件':'正常')))):'未知'],
+    ['待恢复项目',pendingTotal!=null?String(pendingTotal):'未知'],
+    ['待清理文件',auClean!=null?String(auClean):'未知'],
+    ['最近存储错误',fs&&fs.last_err?(fs.last_err==='NONE'?'无':fs.last_err):'未知'],
+    ['上次恢复结果',fs&&fs.last_rec_zh?fs.last_rec_zh:'未知']
+  ];
+  kv.innerHTML='';
+  rows.forEach(([k,v])=>{
+    const dk=document.createElement('span');dk.className='k';dk.textContent=k;
+    const dv=document.createElement('span');dv.className='v';dv.textContent=v;
+    kv.appendChild(dk);kv.appendChild(dv);
+  });
+  acts.innerHTML='';
+  const addBtn=(id,cls,txt,fn)=>{
+    const b=document.createElement('button');b.id=id;b.className=cls;b.textContent=txt;b.disabled=storageBusy;b.onclick=fn;acts.appendChild(b);
+  };
+  if(hasOrphan){
+    addBtn('st_open_rec_btn','btn sky','🔎 查看待恢复照片',()=>{openRecoveryPanel(true);});
+  }
+  if(isHealthy){
+    addBtn('st_check_btn','btn sub','🔄 重新检查存储',()=>runStorageAction('check'));
+  }else if(isLow){
+    addBtn('st_go_au','btn gold','🎵 前往管理/删除自定义音乐',()=>{const el=document.getElementById('audel');if(el)el.scrollIntoView({behavior:'smooth',block:'center'});});
+    addBtn('st_check_btn','btn sky','🔄 重新检查存储空间',()=>runStorageAction('check'));
+  }else{
+    addBtn('st_retry_btn','btn sky','🔄 重新尝试挂载',()=>runStorageAction('retry'));
+    addBtn('st_check_btn','btn mint','🔎 重新检查相册与音频',()=>runStorageAction('check'));
+    addBtn('st_diag_btn','btn sub','🩺 查看诊断信息',gotoHealthCard);
+  }
+  if(dng)dng.style.display=(stCode==='MOUNT_FAIL')?'block':'none';
+}
+let recoveryBusy=false,recoveryPanelOpen=false;
+function renderRecoveryCard(gal){
+  const card=document.getElementById('gal_rec_card'),kv=document.getElementById('gal_rec_kv');
+  if(!card||!kv)return;
+  const orphan=(gal&&gal.orphan!=null)?Number(gal.orphan):0;
+  const corrupt=(gal&&gal.corrupt!=null)?Number(gal.corrupt):0;
+  const valid=(gal&&gal.valid!=null)?Number(gal.valid):null;
+  const show=(orphan>0||(gal&&(gal.state==='DEGRADED'||gal.state==='RECOVERY'||gal.state==='CORRUPT')&&gal.fail_reason==='NO_SAFE_SLOT'));
+  card.style.display=show?'block':'none';
+  if(!show){
+    const pan=document.getElementById('gal_rec_panel');
+    if(pan&&!recoveryBusy){pan.style.display='none';recoveryPanelOpen=false;}
+    return;
+  }
+  kv.innerHTML='';
+  [['正常照片',valid!=null?`${valid} 张`:'未知'],['待恢复照片',`${orphan} 张`],['损坏照片',`${corrupt} 张`]].forEach(([k,v])=>{
+    const dk=document.createElement('span');dk.className='k';dk.textContent=k;
+    const dv=document.createElement('span');dv.className='v';dv.textContent=v;
+    kv.appendChild(dk);kv.appendChild(dv);
+  });
+}
+async function openRecoveryPanel(scrollToCard){
+  const card=document.getElementById('gal_rec_card'),pan=document.getElementById('gal_rec_panel'),msg=document.getElementById('gal_rec_msg');
+  if(!pan)return;
+  if(card)card.style.display='block';
+  pan.style.display='block';
+  recoveryPanelOpen=true;
+  if(scrollToCard&&card)card.scrollIntoView({behavior:'smooth',block:'start'});
+  if(msg)msg.textContent='⏳ 正在读取待恢复照片列表...';
+  try{
+    const r=await fetchWithTimeout('/gallery_recovery',{},8000);
+    if(!r.ok){
+      const t=(await r.text()).trim();
+      pan.innerHTML='';
+      if(msg)msg.textContent=`⚠️ 读取待恢复照片失败 (HTTP ${r.status})：${t||'请稍后重试'}`;
+      return;
+    }
+    const inv=await r.json();
+    renderRecoveryPanel(inv);
+    if(msg)msg.textContent=inv.items&&inv.items.length?`共发现 ${inv.items.length} 项待检查照片`:'当前没有待恢复照片';
+  }catch(e){
+    if(msg)msg.textContent='⚠️ 获取待恢复照片超时，请重新检查相册状态';
+    await loadHealth();
+  }
+}
+function renderRecoveryPanel(inv){
+  const pan=document.getElementById('gal_rec_panel');
+  if(!pan)return;
+  pan.innerHTML='';
+  if(!inv||!inv.items||inv.items.length===0){
+    const d=document.createElement('p');d.textContent='当前没有待恢复照片，可正常使用相册。';pan.appendChild(d);return;
+  }
+  if(inv.has_uncertainty){
+    const w=document.createElement('div');w.className='warn';w.style.display='block';
+    w.textContent='⚠️ 当前存储存在临时读取异常或待确认事务：仅可预览与导出，暂停恢复写入以免影响原数据，请先点击「重新检查相册」。';
+    pan.appendChild(w);
+  }
+  if(inv.album_full){
+    const fbox=document.createElement('div');fbox.className='note-amber';
+    fbox.textContent=inv.can_free_slot
+      ?'⚠️ 正式相册已满（12/12）：不会静默覆盖任何照片。可先导出下方待恢复照片，或从下方明确选择 1 张已有照片腾出空位后再恢复。'
+      :'⚠️ 正式相册已满（12/12）：当前可预览与导出待恢复照片，暂不可自动覆盖已有照片。';
+    pan.appendChild(fbox);
+    if(inv.can_free_slot&&inv.formal&&inv.formal.length){
+      const row=document.createElement('div');row.style.margin='6px 0 10px';
+      const sel=document.createElement('select');sel.id='rec_free_sel';
+      inv.formal.forEach(fp=>{
+        const opt=document.createElement('option');opt.value=String(fp.idx);
+        opt.textContent=`第 ${fp.idx+1} 张 (${fp.shot} · ${fp.date})`;sel.appendChild(opt);
+      });
+      const fb=document.createElement('button');fb.className='btn peach';fb.textContent='🗑️ 删除所选 1 张已有照片腾出恢复空位';
+      fb.disabled=recoveryBusy;
+      fb.onclick=()=>freeFormalSlotForRecovery();
+      row.appendChild(sel);row.appendChild(fb);pan.appendChild(row);
+    }
+  }
+  inv.items.forEach(it=>{
+    const box=document.createElement('div');
+    box.style.cssText='border:2px solid #272f4e;border-radius:12px;padding:10px;margin-top:8px;background:#fff';
+    const h=document.createElement('div');h.style.cssText='font-weight:700;font-size:13px;margin-bottom:6px';
+    h.textContent=`待恢复照片 · 槽位 #${it.slot}`;box.appendChild(h);
+    if(it.readable){
+      const img=document.createElement('img');
+      img.src=`/gallery_recovery_preview?slot=${encodeURIComponent(it.slot)}&token=${encodeURIComponent(it.token)}&t=${Date.now()}`;
+      img.alt='待恢复照片预览';box.appendChild(img);
+    }
+    const mkv=document.createElement('div');mkv.className='kv';
+    [
+      ['拍摄日期',it.date||'未知'],
+      ['原始编号',it.shot||'未知'],
+      ['照片大小',it.size_kib!=null?`${it.size_kib} KiB`:'未知'],
+      ['状态',it.status_zh||'未知']
+    ].forEach(([k,v])=>{
+      const dk=document.createElement('span');dk.className='k';dk.textContent=k;
+      const dv=document.createElement('span');dv.className='v';dv.textContent=v;
+      mkv.appendChild(dk);mkv.appendChild(dv);
+    });
+    box.appendChild(mkv);
+    if(it.readable){
+      const g2=document.createElement('div');g2.className='grid2';
+      const ex=document.createElement('a');ex.className='btn gold';ex.style.marginTop='0';
+      ex.href=`/gallery_recovery_export?slot=${encodeURIComponent(it.slot)}&token=${encodeURIComponent(it.token)}`;
+      ex.download=`recovery_s${it.slot}.bmp`;ex.textContent='💾 导出照片';
+      const rb=document.createElement('button');rb.className='btn';rb.style.marginTop='0';
+      rb.textContent=inv.album_full?'相册已满(先腾位)':'✅ 恢复至相册';
+      rb.disabled=recoveryBusy||!it.restorable;
+      rb.onclick=()=>restoreOrphanSlot(it.slot,it.token);
+      g2.appendChild(ex);g2.appendChild(rb);box.appendChild(g2);
+    }
+    pan.appendChild(box);
+  });
+}
+async function restoreOrphanSlot(slot,token){
+  if(recoveryBusy)return;
+  recoveryBusy=true;
+  const msg=document.getElementById('gal_rec_msg');
+  if(msg)msg.textContent='⏳ 正在校验并恢复照片至正式相册，请勿断电...';
+  try{
+    const r=await fetchWithTimeout('/gallery_recovery_restore',{
+      method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:`slot=${encodeURIComponent(slot)}&token=${encodeURIComponent(token)}`
+    },12000);
+    const t=(await r.text()).trim();
+    if(r.status===200){if(msg)msg.textContent=`✅ ${t||'已成功恢复至正式相册！'}`;}
+    else if(r.status===202){if(msg)msg.textContent=`⏳ ${t||'恢复结果待确认，请稍后重新检查相册'}`;}
+    else{if(msg)msg.textContent=`⚠️ 恢复未完成 (HTTP ${r.status})：${t||'请刷新状态后重试'}`;}
+  }catch(e){
+    if(msg)msg.textContent='⚠️ 恢复请求超时或连接中断，正在重新查询相册真实状态...';
+  }finally{
+    recoveryBusy=false;
+    await refreshStatus();
+    await loadHealth();
+    if(recoveryPanelOpen)await openRecoveryPanel(false);
+  }
+}
+async function freeFormalSlotForRecovery(){
+  if(recoveryBusy)return;
+  const sel=document.getElementById('rec_free_sel');
+  if(!sel)return;
+  const idx=Number(sel.value);
+  if(!confirm(`确认删除所选的正式相册第 ${idx+1} 张照片，以腾出 1 个空位用于恢复待恢复照片吗？此删除不可撤销。`))return;
+  recoveryBusy=true;
+  const msg=document.getElementById('gal_rec_msg');
+  if(msg)msg.textContent='⏳ 正在安全腾出 1 个正式相册空位...';
+  try{
+    const r=await fetchWithTimeout('/gallery_recovery_free_slot',{
+      method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:`logical=${encodeURIComponent(idx)}`
+    },10000);
+    const t=(await r.text()).trim();
+    if(r.status===200){if(msg)msg.textContent=`✅ ${t||'已腾出 1 个空位，现在可以点击「恢复至相册」'}`;}
+    else if(r.status===202){if(msg)msg.textContent=`⏳ ${t||'操作结果待确认，请稍后重新检查'}`;}
+    else{if(msg)msg.textContent=`⚠️ 操作未完成 (HTTP ${r.status})：${t||'请稍后重试'}`;}
+  }catch(e){
+    if(msg)msg.textContent='⚠️ 请求超时，正在重新核对相册状态...';
+  }finally{
+    recoveryBusy=false;
+    await refreshStatus();
+    await loadHealth();
+    if(recoveryPanelOpen)await openRecoveryPanel(false);
+  }
+}
+async function loadHealth(){
+  const box=document.getElementById('hdiag'),m=document.getElementById('hdmsg');
+  if(!box)return;
+  try{
+    const r=await fetchWithTimeout('/health',{},6000);
+    if(!r.ok){if(m)m.textContent=`读取健康数据失败 (HTTP ${r.status})`;renderStorageCard(null);return;}
+    const h=await r.json();box.innerHTML='';
+    renderStorageCard(h);
+    const p=t=>{const s=document.createElement('span');s.className='pill';s.textContent=t;box.appendChild(s);};
+    const up=h.sys&&h.sys.uptime_s!=null?Number(h.sys.uptime_s):null;
+    const upStr=up!=null?(up>=3600?`${Math.floor(up/3600)}h${Math.floor((up%3600)/60)}m`:`${Math.floor(up/60)}m${up%60}s`):'未知';
+    p(`🖥️ ${h.sys?.fw||'未知'} · 运行 ${upStr} · 重启:${h.sys?.reset||'未知'}`);
+    p(h.perf?.cur!=null?`📈 FPS 当前${h.perf.cur} / 均${h.perf.avg} / 低${h.perf.min}`:'📈 FPS 未知');
+    p(h.mem?.free_sram_kb!=null?`🧠 SRAM ${h.mem.free_sram_kb}K (最低${h.mem.min_sram_kb}K) · PSRAM ${(h.mem.free_psram_kb/1024).toFixed(1)}M`:'🧠 内存未知');
+    const fsSp=(h.fs?.used_kb!=null&&h.fs?.free_kb!=null)?`用${(h.fs.used_kb/1024).toFixed(1)}/余${(h.fs.free_kb/1024).toFixed(1)}MB`:'容量未知';
+    p(`💾 存储:${h.fs?.state_zh||'未知'} · ${fsSp}`);
+    p(`📸 相册:${h.gallery?.state_zh||'未知'} · 正常${h.gallery?.valid!=null?h.gallery.valid:'未知'}张 · 损坏${h.gallery?.corrupt!=null?h.gallery.corrupt:'未知'}张 · 待恢复${h.gallery?.orphan!=null?h.gallery.orphan:'未知'}张 · 读错(临${h.gallery?.transient_fails!=null?h.gallery.transient_fails:'未知'}/累${h.gallery?.read_fails!=null?h.gallery.read_fails:'未知'})`);
+    p(`📦 存档:${h.nvs?.last_ok_s!=null?('最近成功@'+h.nvs.last_ok_s+'s'):'未知'} · 失败${h.nvs?.fails!=null?h.nvs.fails:'未知'}次`);
+    p(`🔋 电源:${h.power?.vbat!=null?(h.power.vbat+'V '+h.power.pct+'%'):'未知'} · ${h.power?.usb===true?'USB':(h.power?.usb===false?'纯电池':'未知')}`);
+    p(`💤 唤醒:${h.sleep?.policy_zh||'未知'} · 上次唤醒:${h.sleep?.last_wake||'未知'}`);
+    const ac=h.audio?((h.audio.bgm1?1:0)+(h.audio.bgm2?1:0)+(h.audio.bgm3?1:0)+(h.audio.alarm?1:0)+(h.audio.greet?1:0)):null;
+    const slotTag=Array.isArray(h.audio?.slots)?` · 槽态[${h.audio.slots.join('/')}]`:'';
+    p(`🎵 音频:自定义${ac!=null?ac:'未知'}槽 · 待恢${h.audio?.pending!=null?h.audio.pending:'未知'} · 待清${h.audio?.pending_cleanup!=null?h.audio.pending_cleanup:'未知'} · 内置包:${h.audio?(h.audio.pack?'就绪':(h.audio.baking?'生成中':'未就绪')):'未知'}${slotTag}`);
+    if(m)m.textContent='';
+  }catch(e){
+    if(m)m.textContent='诊断读取失败或超时';
+    renderStorageCard(null);
+  }
+}
+loadHealth();
+const MD5_S=[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+const MD5_K=new Int32Array(64);
+for(let i=0;i<64;i++)MD5_K[i]=Math.floor(Math.abs(Math.sin(i+1))*4294967296)|0;
+function md5Bytes(u8){
+  const len=u8.length,bitLo=(len<<3)>>>0,bitHi=Math.floor(len/536870912)>>>0;
+  const full=len>>6,rem=len&63,blk=new Uint8Array(128),m=new Int32Array(16);
+  let a0=0x67452301|0,b0=0xefcdab89|0,c0=0x98badcfe|0,d0=0x10325476|0;
+  const step=(buf,off)=>{
+    for(let i=0;i<16;i++){const j=off+(i<<2);m[i]=buf[j]|(buf[j+1]<<8)|(buf[j+2]<<16)|(buf[j+3]<<24);}
+    let a=a0,b=b0,c=c0,d=d0;
+    for(let i=0;i<64;i++){
+      let f,g;
+      if(i<16){f=(b&c)|(~b&d);g=i;}
+      else if(i<32){f=(d&b)|(~d&c);g=(5*i+1)&15;}
+      else if(i<48){f=b^c^d;g=(3*i+5)&15;}
+      else{f=c^(b|~d);g=(7*i)&15;}
+      const tmp=(a+f+MD5_K[i]+m[g])|0,s=MD5_S[i];
+      a=d;d=c;c=b;b=(b+((tmp<<s)|(tmp>>>(32-s))))|0;
+    }
+    a0=(a0+a)|0;b0=(b0+b)|0;c0=(c0+c)|0;d0=(d0+d)|0;
+  };
+  for(let b=0;b<full;b++)step(u8,b<<6);
+  for(let i=0;i<rem;i++)blk[i]=u8[(full<<6)+i];
+  blk[rem]=0x80;
+  const padBlocks=rem<56?1:2,endOff=padBlocks*64;
+  blk[endOff-8]=bitLo&255;blk[endOff-7]=(bitLo>>>8)&255;blk[endOff-6]=(bitLo>>>16)&255;blk[endOff-5]=(bitLo>>>24)&255;
+  blk[endOff-4]=bitHi&255;blk[endOff-3]=(bitHi>>>8)&255;blk[endOff-2]=(bitHi>>>16)&255;blk[endOff-1]=(bitHi>>>24)&255;
+  step(blk,0);if(padBlocks===2)step(blk,64);
+  const hex=v=>{let s='';for(let i=0;i<4;i++)s+=((v>>>(i*8))&255).toString(16).padStart(2,'0');return s;};
+  return hex(a0)+hex(b0)+hex(c0)+hex(d0);
+}
+function checkS3Bin(u8){
+  if(!u8||u8.length<24)return'文件过短，不是有效的固件镜像';
+  if(u8[0]!==0xe9)return`镜像头魔数不符 (0x${u8[0].toString(16)} != 0xe9)，请选择 aquarium.ino.bin`;
+  const chipId=u8[12]|(u8[13]<<8);
+  if(chipId!==9)return`芯片型号不匹配 (chip_id=${chipId}，需要 ESP32-S3 = 9)`;
+  if(u8.length<65536||u8.length>3145728)return`固件体积超出范围 (${(u8.length/1024).toFixed(0)} KB，需 64KB~3MB)`;
+  return'';
+}
+async function inspectOtaFile(){
+  const inp=document.getElementById('otafile'),info=document.getElementById('otainfo'),m=document.getElementById('omsg');
+  if(!inp.files||!inp.files[0]){info.textContent='';return;}
+  const f=inp.files[0];
+  try{
+    const head=new Uint8Array(await f.slice(0,24).arrayBuffer());
+    if(head.length<24||head[0]!==0xe9||(head[12]|(head[13]<<8))!==9||f.size<65536||f.size>3145728){
+      const err=head.length<24?'文件过短':head[0]!==0xe9?`魔数 0x${head[0].toString(16)} 错误`:(head[12]|(head[13]<<8))!==9?`非 ESP32-S3 (chip=${head[12]|(head[13]<<8)})`:`体积 ${(f.size/1024).toFixed(0)}KB 越界`;
+      info.textContent='❌ '+err;m.textContent='';
+    }else{
+      info.textContent=`✅ 已识别 ESP32-S3 合法固件 · ${(f.size/1024).toFixed(1)} KB (${f.size} B)`;m.textContent='';
+    }
+  }catch(e){info.textContent='读取文件失败';}
+}
+async function startOta(){
+  const inp=document.getElementById('otafile'),m=document.getElementById('omsg'),btn=document.getElementById('otabtn');
+  const pw=document.getElementById('otapw'),pb=document.getElementById('otapb'),pt=document.getElementById('otapt');
+  if(lastSt&&!lastSt.usb&&lastSt.batPct>=0&&lastSt.batPct<20){
+    m.textContent='⚠️ 当前电量低于 20% 且未插 USB，请插上电源后再升级！';return;
+  }
+  if(!inp.files||!inp.files[0]){m.textContent='请先选择要升级的 aquarium.ino.bin 固件文件';return;}
+  const file=inp.files[0];
+  btn.disabled=true;
+  m.textContent='⏳ 正在校验 ESP32-S3 固件头并计算 MD5...';
+  try{
+    const u8=new Uint8Array(await file.arrayBuffer());
+    const err=checkS3Bin(u8);
+    if(err){m.textContent='❌ '+err;btn.disabled=false;return;}
+    const md5=md5Bytes(u8);
+    pw.style.display='block';pb.style.width='0%';pb.style.background='#6ad4b2';pt.textContent='0%';
+    m.textContent=`📡 校验通过 (MD5 ${md5.slice(0,8)}...)，开始写入备用分区...`;
+    const fd=new FormData();
+    fd.append('firmware',file,file.name||'aquarium.ino.bin');
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST',`/ota?size=${file.size}&md5=${md5}`);
+    xhr.upload.onprogress=e=>{
+      if(e.lengthComputable&&e.total>0){
+        const pct=Math.min(100,Math.round(e.loaded*100/e.total));
+        pb.style.width=pct+'%';pt.textContent=pct+'%';
+        m.textContent=pct>=100?'⏳ 传输完毕，鱼缸正在校验 MD5 并切换新分区...':`📡 正在无线升级 ${pct}% (${(e.loaded/1024).toFixed(0)}/${(e.total/1024).toFixed(0)} KB)...`;
+      }
+    };
+    xhr.onload=()=>{
+      const resp=(xhr.responseText||'').trim();
+      if(xhr.status===200&&resp.includes('OTA_OK')){
+        pb.style.width='100%';pb.style.background='#52c88a';pt.textContent='100%';
+        m.textContent='🎉 升级成功！鱼缸正在自动重启进入新版本（若启动异常将自动回退）~';
+      }else{
+        pb.style.background='#e87466';
+        const map={LOW_BAT:'电量低于 20%，请插上 USB 电源后重试',BAD_HEADER:'固件头校验失败（非 ESP32-S3 固件）',MD5_FAIL:'MD5 校验不匹配，请重试',WRITE_ERR:'闪存写入失败，原固件完好无损',STORAGE_BUSY:'后台存储任务正忙，请稍后重试'};
+        m.textContent='❌ 升级中止：'+(map[resp]||resp||('HTTP '+xhr.status));
+        btn.disabled=false;
+      }
+    };
+    xhr.onerror=()=>{pb.style.background='#e87466';m.textContent='❌ Wi-Fi 传输中断（原系统未受影响，请重试）';btn.disabled=false;};
+    xhr.send(fd);
+  }catch(e){m.textContent='升级出错：'+e;btn.disabled=false;}
+}
+async function doRollback(){
+  if(!lastSt||Number(lastSt.canRb)!==1)return;
+  if(!confirm('确定要回退到备用分区中的上一版本固件吗？鱼缸将自动重启，全部存档与相册完整保留。'))return;
+  const m=document.getElementById('omsg'),rb=document.getElementById('rbbtn');
+  if(rb)rb.disabled=true;
+  m.textContent='⏳ 正在切换回上一版本分区...';
+  try{
+    const r=await fetch('/ota_rollback',{method:'POST'});
+    const t=(await r.text()).trim();
+    if(r.ok&&t.includes('ROLLBACK_OK')){m.textContent='✅ 已切换至上一版本，鱼缸正在重启！';}
+    else{m.textContent='❌ 无法回退：'+(t==='NO_BACKUP'?'备用分区暂无可启动固件':t);if(rb)rb.disabled=false;}
+  }catch(e){m.textContent='连接已断开';if(rb)rb.disabled=false;}
+}
+</script></body></html>

@@ -1,3 +1,5 @@
+#include "park.h"
+#include "park_font.h"
 #ifdef ARDUINO
 #pragma GCC optimize("O2")
 #include <esp_attr.h>
@@ -28,5 +30,7 @@ namespace aquarium {
 #include "scene_interact.hpp"
 #include "scene_step.hpp"
 #include "scene_world.hpp"
+namespace park { static void label(uint16_t*,int,int,const char*,uint16_t); }
 #include "scene_ui.hpp"
+#include "park_ui.hpp"
 }

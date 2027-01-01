@@ -5,6 +5,7 @@
 #include "touch_input.h"
 #include "power_logic.h"
 #include "polaroid_store.h"
+#include "time_utils.h"
 
 namespace aquarium {
 class FishGuide {
@@ -24,10 +25,11 @@ public:
         VolumeSlide, VolumeSlideEnd,
         GuidePoke, GuideInvite, GuidePin, GuideCycleHat, GuideNextInTank, SelectCharm, ReplayWonder,
         OpenAlbum, AlbumPrev, AlbumNext, AlbumDelete, AlbumClose,
-        InstantSnap, AlbumToggleSlideshow, OpenDiagnostics, NextJukeTrack,
+        InstantSnap, OpenPark, AlbumToggleSlideshow, OpenDiagnostics, NextJukeTrack,
         SleepScreen, TouchShutdown,
         ToggleSceneryProp, RandomizeScenery, ToggleDailyScenery, ToggleAllScenery,
-        CycleWeatherMode
+        CycleWeatherMode,
+        CycleWakePolicy
     };
 
     bool opened() const { return open; }
@@ -171,10 +173,10 @@ public:
     bool stirringWater() const { return held && waterPress && waterStir && !pinchSent; }
     // Subtle contracting golden gathering ring shown while holding still 110ms..340ms for pinch-sprinkle!
     float pinchChargeProgress() const {
-        if (!held || !waterPress || waterStir || pinchSent || lastSampleMs < startedMs) return 0.0f;
-        const uint32_t elapsed = lastSampleMs - startedMs;
-        if (elapsed < 110) return 0.0f;
-        const float t = float(elapsed - 110) / float(340 - 110);
+        if (!held || !waterPress || waterStir || pinchSent) return 0.0f;
+        const uint32_t elapsed = diffMs(lastSampleMs, startedMs);
+        if (elapsed < 110u || elapsed > 5000u) return 0.0f;
+        const float t = float(elapsed - 110u) / float(340u - 110u);
         return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
     }
     bool pinchSprinkling() const { return held && waterPress && pinchSent; }
@@ -375,7 +377,7 @@ public:
                     std::abs(dx) > 22 || std::abs(dy) > 20) {
                     resetTouchShutdown();
                 } else {
-                    const uint32_t heldMs = nowMs >= startedMs ? (nowMs - startedMs) : 0u;
+                    const uint32_t heldMs = diffMs(nowMs, startedMs);
                     shutdownHoldFrac = std::min(1.0f, float(heldMs) / float(TouchShutdownHoldMs));
                     if (heldMs >= TouchShutdownHoldMs) {
                         shutdownSent = true;
@@ -404,7 +406,8 @@ public:
                         previewYawRad = wrapYawPi(spinStartYaw - float(dx) * 0.030f);
                         previewPitchRad = std::max(-0.52f, std::min(0.52f, spinStartPitch + float(dy) * 0.0095f));
                         const int ddx = point->x - lastSpinX;
-                        const uint32_t dtMs = (nowMs > lastSpinMs) ? (nowMs - lastSpinMs) : 16u;
+                        const uint32_t dtSpin = diffMs(nowMs, lastSpinMs);
+                        const uint32_t dtMs = (dtSpin > 0u && dtSpin < 2000u) ? dtSpin : 16u;
                         if (ddx != 0) {
                             const float dtDrag = std::max(0.012f, std::min(0.12f, float(dtMs) * 0.001f));
                             const float instVel = std::max(-9.5f, std::min(9.5f, (-float(ddx) * 0.030f) / dtDrag));
@@ -412,7 +415,7 @@ public:
                             lastSpinX = point->x;
                             lastSpinMs = nowMs;
                             lastSpinMoveMs = nowMs;
-                        } else if (nowMs > lastSpinMoveMs && (nowMs - lastSpinMoveMs) > 65u) {
+                        } else if (diffMs(nowMs, lastSpinMoveMs) > 65u) {
                             previewYawVel *= 0.5f;
                         }
                         const int8_t sec = yawQuadrant(previewYawRad);
@@ -658,6 +661,7 @@ private:
         lastSpinMs = 0;
         lastSpinMoveMs = 0;
         lastGuidePokeMs = 0;
+        hasLastGuidePoke = false;
         lastTickSector = 0;
         previewSpinPress = false;
         previewSpinActive = false;
@@ -669,6 +673,7 @@ private:
     float previewYawRad = 0.0f, previewYawVel = 0.0f, previewPitchRad = 0.0f, spinStartYaw = 0.0f, spinStartPitch = 0.0f;
     int lastSpinX = 0;
     uint32_t lastSpinMs = 0, lastSpinMoveMs = 0, lastGuidePokeMs = 0;
+    bool hasLastGuidePoke = false;
     int8_t lastTickSector = 0;
     bool previewSpinPress = false, previewSpinActive = false, previewResetActive = false, turntableTickPending = false;
     bool dragging = false, moved = false;
@@ -725,14 +730,14 @@ private:
             previewSpinPress = false;
             previewSpinActive = false;
             if (wasSpinning) {
-                if (lastSampleMs > lastSpinMoveMs && (lastSampleMs - lastSpinMoveMs) > 90u) {
+                if (diffMs(lastSampleMs, lastSpinMoveMs) > 90u) {
                     previewYawVel = 0.0f;
                 }
                 return Action::None;
             }
             if (!moved && std::abs(dx) < 10 && std::abs(dy) < 10 && selected < TotalSpeciesCount) {
-                const bool didReset = (lastGuidePokeMs != 0u && lastSampleMs >= lastGuidePokeMs &&
-                                       (lastSampleMs - lastGuidePokeMs) <= 420u &&
+                const bool didReset = (hasLastGuidePoke &&
+                                       diffMs(lastSampleMs, lastGuidePokeMs) <= 420u &&
                                        (std::fabs(previewYawRad) > 0.25f || std::fabs(previewPitchRad) > 0.12f));
                 if (didReset) {
                     previewResetActive = true;
@@ -742,6 +747,7 @@ private:
                     previewReact = previewReactDurationFor(selected);
                 }
                 lastGuidePokeMs = lastSampleMs;
+                hasLastGuidePoke = true;
                 return Action::GuidePoke;
             }
             return Action::None;
@@ -871,14 +877,20 @@ private:
         if (!settingsOpen) return Action::None;
         if (moved || std::abs(end.x - start.x) >= 12 || std::abs(end.y - start.y) >= 12) return Action::None;
         if (start.x < 54 && start.y < 49) { settingsOpen = false; resetClearCacheConfirm(); return Action::None; }
-        // 3-Tab header pills: [鱼缸声画] (58..137), [时间电源] (143..222), [更多管理] (228..308)
+        // Settings tabs and park launcher
         if (start.y < 38) {
-            if (start.x >= 56 && start.x <= 139) { tab = 0; resetClearCacheConfirm(); return Action::None; }
-            if (start.x >= 141 && start.x <= 224) { tab = 1; resetClearCacheConfirm(); return Action::None; }
-            if (start.x >= 226 && start.x <= 310) { tab = 2; resetClearCacheConfirm(); return Action::None; }
+            if (start.x >= 56 && start.x <= 123) { tab = 0; resetClearCacheConfirm(); return Action::None; }
+            if (start.x >= 124 && start.x <= 193) { tab = 1; resetClearCacheConfirm(); return Action::None; }
+            if (start.x >= 194 && start.x <= 271) { tab = 2; resetClearCacheConfirm(); return Action::None; }
+            if (start.x >= 272) { resetClearCacheConfirm(); return Action::OpenPark; }
             return Action::None;
         }
         if (tab == 0) {
+            // v43.9 (B05): Compact Wake Policy pill right under battery gauge (x=242..306, y=66..85)!
+            if (start.y >= 66 && start.y <= 85 && start.x >= 242 && start.x <= 306) {
+                resetClearCacheConfirm();
+                return Action::CycleWakePolicy;
+            }
             // Tab 0 Card 1 Power Action: Short-tap [息屏] right under battery gauge (x=191..235, y=86..120)
             if (start.y >= 86 && start.y <= 120 && start.x >= 191 && start.x <= 235) {
                 settingsOpen = false;
@@ -993,7 +1005,7 @@ void drawBootProgressScreen(uint16_t *pixels, float progress, uint8_t stage, con
 void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &power,
                       uint8_t tab = 0, int editClockMin = -1,
                       uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f,
-                      float shutdownHold = 0.0f);
+                      float shutdownHold = 0.0f, uint8_t wakePolicy = 1);
 uint8_t pickShutdownSpecies(const Scene *scene, uint32_t seed = 0u);
 void drawShutdownAnimation(uint16_t *pixels, float progress, float time, const Scene *scene = nullptr,
                            int8_t overrideSpecies = -1);

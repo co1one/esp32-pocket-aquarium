@@ -1,5 +1,75 @@
 // Pocket Crayon Aquarium — SWAR IRAM primitives, sprites, fish, wonders, big clock & tank renderer
 #include "asset_inflate.h"
+
+static const uint32_t *inflatePlanarU32Slab(const uint8_t *zdata, size_t zsize, size_t totalPixels,
+                                            const uint32_t *&slabOut, uint32_t *hostBuf) {
+    if (slabOut) return slabOut;
+    const size_t rawBytes = totalPixels * sizeof(uint32_t);
+#ifdef ARDUINO
+    (void)hostBuf;
+    uint32_t *dst = static_cast<uint32_t *>(heap_caps_malloc(rawBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!dst) dst = static_cast<uint32_t *>(malloc(rawBytes));
+    uint8_t *planar = static_cast<uint8_t *>(heap_caps_malloc(rawBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!planar) planar = static_cast<uint8_t *>(malloc(rawBytes));
+#else
+    uint32_t *dst = hostBuf;
+    uint8_t *planar = new uint8_t[rawBytes];
+#endif
+    if (!dst || !planar) {
+#ifdef ARDUINO
+        if (planar) heap_caps_free(planar);
+        if (dst) heap_caps_free(dst);
+#else
+        delete[] planar;
+#endif
+        return nullptr;
+    }
+    if (inflateRawDeflate(zdata, zsize, planar, rawBytes)) {
+        const uint8_t *p0 = planar;
+        const uint8_t *p1 = planar + totalPixels;
+        const uint8_t *p2 = planar + totalPixels * 2u;
+        const uint8_t *p3 = planar + totalPixels * 3u;
+        for (size_t i = 0; i < totalPixels; ++i) {
+            dst[i] = uint32_t(p0[i]) | (uint32_t(p1[i]) << 8) |
+                     (uint32_t(p2[i]) << 16) | (uint32_t(p3[i]) << 24);
+        }
+        slabOut = dst;
+    } else {
+#ifdef ARDUINO
+        heap_caps_free(dst);
+#endif
+    }
+#ifdef ARDUINO
+    heap_caps_free(planar);
+#else
+    delete[] planar;
+#endif
+    return slabOut;
+}
+
+namespace prop_sprites {
+const uint32_t *gPropSlab = nullptr;
+const uint32_t *ensurePropSpritesSlab() {
+#ifdef ARDUINO
+    return inflatePlanarU32Slab(zdata, zsize, TotalPixels, gPropSlab, nullptr);
+#else
+    static uint32_t sHostBuf[TotalPixels];
+    return inflatePlanarU32Slab(zdata, zsize, TotalPixels, gPropSlab, sHostBuf);
+#endif
+}
+} // namespace prop_sprites
+
+namespace v4_sprites {
+const uint32_t *gV4Slab = nullptr;
+const uint32_t *ensureV4SpritesSlab() {
+#ifdef ARDUINO
+    return inflatePlanarU32Slab(zdata, zsize, TotalPixels, gV4Slab, nullptr);
+#else
+    static uint32_t sHostBuf[TotalPixels];
+    return inflatePlanarU32Slab(zdata, zsize, TotalPixels, gV4Slab, sHostBuf);
+#endif
+}
+} // namespace v4_sprites
 static void span(uint16_t *pixels, int y, int left, int right, uint16_t color) {
     if (y < 0 || y >= H) return;
     left = std::max(0, left);
@@ -588,6 +658,8 @@ static AQ_IRAM void drawPropSprite(uint16_t *p, const prop_sprites::PropSprite &
                            float wavePhase = 0.0f,
                            const PropLit3D *lit3D = nullptr) {
     if (!p) return;
+    const uint32_t *srcPixels = sprite.pixels;
+    if (!srcPixels) return;
     const int w = sprite.width, h = sprite.height;
     const int top = bottomY - h;
     const int baseLeft = cx - w / 2;
@@ -607,7 +679,7 @@ static AQ_IRAM void drawPropSprite(uint16_t *p, const prop_sprites::PropSprite &
         const int dx0 = std::max(0, -rowLeft);
         const int dx1 = std::min(w, W - rowLeft);
         if (dx0 >= dx1) continue;
-        const uint32_t *rowPixels = sprite.pixels + dy * w;
+        const uint32_t *rowPixels = srcPixels + dy * w;
         uint16_t *dstRow = p + sy * W + rowLeft;
         const int step = flipX ? -1 : 1;
         int srcX = flipX ? (w - 1 - dx0) : dx0;
@@ -6962,6 +7034,10 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
     }();
     if (dp) { const uint32_t t = dp->nowUs(); dp->subMidCaveUs = t - mT0; dp->midPropsUs = t - dpT0; }
 
+    // True-3D Bubble-Cat Easter Egg (mid-tank depth layer z=0.52: background fish behind, foreground fish in front!)
+    if (bubbleCat.active) {
+        drawBubbleCat(p, night);
+    }
     // PASS 1 (3D Mid Layer): mid-depth fish (0.34 <= z < ForegroundFishZCutoff) + cave/grass transitions
     // drawn IN FRONT of ribbon kelp & cave, and BEHIND foreground seagrass clumps! (MysteryVisitor now renders inside Pass 0/1/2!)
     drawFishPass(1);
@@ -9751,6 +9827,186 @@ void Scene::drawHearts(uint16_t *p) const {
                 blendPixel(p[sy * W + sx + 1], starCol, subAlpha);
                 blendPixel(p[(sy - 1) * W + sx], starCol, subAlpha);
                 blendPixel(p[(sy + 1) * W + sx], starCol, subAlpha);
+            }
+        }
+    }
+}
+
+void __attribute__((noinline)) Scene::drawBubbleCat(uint16_t *p, float night) const {
+    if (!p || !bubbleCat.active) return;
+    const auto &c = bubbleCat;
+    float pxOff = 0.0f, pyOff = 0.0f;
+    fishParallaxOffset(0.52f, pxOff, pyOff);
+    const float cx = c.x + c.recoilX + pxOff;
+    const float cy = c.y + c.recoilY + pyOff;
+
+    if (cx > -70.0f && cx < float(W) + 70.0f) {
+        fish3d::cat3d::Pose pose{};
+        pose.bodyYaw     = c.bodyYaw;
+        pose.bodyPitch   = c.bodyPitch;
+        pose.bodyRoll    = c.bodyRoll;
+        pose.headYaw     = c.headYaw;
+        pose.headPitch   = c.headPitch;
+        pose.headRoll    = c.headRoll;
+        pose.eyeOpen     = c.eyeOpen;
+        pose.gazeX       = c.gazeX;
+        pose.gazeY       = c.gazeY;
+        pose.mouthOpen   = c.mouthOpen;
+        pose.earTwitchL  = c.earTwitchL;
+        pose.earTwitchR  = c.earTwitchR;
+        pose.earPin      = c.earPin;
+        pose.pawLiftL    = c.pawLiftL;
+        pose.pawLiftR    = c.pawLiftR;
+        pose.pawReachL   = c.pawReachL;
+        pose.pawReachR   = c.pawReachR;
+        pose.pawSpread   = c.pawSpread;
+        pose.scrunch     = c.scrunch;
+        pose.swimStretch = c.swimStretch;
+        pose.swimPhase   = c.swimPhase;
+        pose.tailWag     = c.tailWag;
+        pose.tailCurl    = c.tailCurl;
+        pose.breath      = c.breath;
+
+        fish3d::cat3d::drawBubbleCat3D(p, 26, H - 18, cx, cy, 41.0f, pose,
+                                       !c.popped, c.wobble, c.bubbleTension, c.bubbleScale, c.t, night);
+
+        // Cute anime sweat-drop when nervously bracing at 2/3 pokes or violent shake!
+        if (!c.popped && c.sweatAlpha > 0.05f) {
+            static constexpr const char *kSw[8] = {"...O...","..OBO..","..OBO..",".OBHBO.",".OBBBO.",".OBBBO.","..OBO..","...O..."};
+            const int scx = int(cx + 21.0f), scy = int(cy - 22.0f + fmodf(c.t * 2.2f, 1.0f) * 3.5f);
+            const unsigned aO = static_cast<unsigned>(clampf(c.sweatAlpha * 14.0f, 1.0f, 15.0f));
+            const unsigned aB = static_cast<unsigned>(clampf(c.sweatAlpha * 15.0f, 1.0f, 16.0f));
+            const uint16_t cO = rgb(58, 112, 172), cH = rgb(255, 255, 255), cB = rgb(132, 218, 255);
+            for (int r = 0; r < 8; ++r) {
+                for (int col = 0; col < 7; ++col) {
+                    const char ch = kSw[r][col];
+                    if (ch == '.') continue;
+                    const int x = scx + col - 3, y = scy + r - 4;
+                    if (x < 1 || x >= W - 1 || y < 26 || y >= H - 1) continue;
+                    if (ch == 'O') blendPixel(p[y * W + x], cO, aO);
+                    else if (ch == 'H') blendPixel(p[y * W + x], cH, aB);
+                    else blendPixel(p[y * W + x], cB, aB);
+                }
+            }
+        }
+        // Crisp startled '!' comic badge right after bubble bursts!
+        if (c.popped && c.panicTimer > 0.0f) {
+            const float pa = clampf(c.panicTimer * 4.0f, 0.0f, 1.0f) * clampf((1.25f - c.panicTimer) * 10.0f, 0.0f, 1.0f);
+            const unsigned aRim = static_cast<unsigned>(pa * 14.0f);
+            const unsigned aBg  = static_cast<unsigned>(pa * 15.5f);
+            const unsigned aFg  = static_cast<unsigned>(pa * 16.0f);
+            if (aFg > 0u) {
+                const int bcx = int(cx + (c.fleeLeft ? -16.0f : 16.0f));
+                const int bcy = int(cy - 34.0f - fabsf(fastSin(c.t * 14.0f)) * 4.0f);
+                const uint16_t rimC = rgb(118, 72, 62), bgC = rgb(255, 250, 240), fgC = rgb(238, 74, 66);
+                for (int dy = -9; dy <= 9; ++dy) {
+                    for (int dx = -9; dx <= 9; ++dx) {
+                        const int d2 = dx * dx + dy * dy;
+                        if (d2 > 81) continue;
+                        const int x = bcx + dx, y = bcy + dy;
+                        if (x < 1 || x >= W - 1 || y < 26 || y >= H - 1) continue;
+                        blendPixel(p[y * W + x], d2 >= 62 ? rimC : bgC, d2 >= 62 ? aRim : aBg);
+                    }
+                }
+                for (int dy = -5; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        if (bcx + dx >= 1 && bcx + dx < W - 1 && bcy + dy >= 26 && bcy + dy < H - 1)
+                            blendPixel(p[(bcy + dy) * W + (bcx + dx)], fgC, aFg);
+                for (int dy = 4; dy <= 5; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        if (bcx + dx >= 1 && bcx + dx < W - 1 && bcy + dy >= 26 && bcy + dy < H - 1)
+                            blendPixel(p[(bcy + dy) * W + (bcx + dx)], fgC, aFg);
+            }
+        }
+    }
+
+    // Expanding pop shockwave ring
+    if (c.popRingAge >= 0.0f) {
+        const float prog = clampf(c.popRingAge * (1.0f / 0.46f), 0.0f, 1.0f);
+        const float r = 38.0f + prog * 32.0f;
+        const float a = (1.0f - prog) * (1.0f - prog);
+        const unsigned a1 = static_cast<unsigned>(a * 14.0f);
+        const unsigned a2 = static_cast<unsigned>(a * 7.0f);
+        const uint16_t c1 = rgb(255, 252, 255), c2 = rgb(210, 245, 255);
+        for (int deg = 0; deg < 64; ++deg) {
+            const float ang = float(deg) * (6.2831853f / 64.0f);
+            const int px = int(c.popX + pxOff + fastCos(ang) * r + 0.5f);
+            const int py = int(c.popY + pyOff + fastSin(ang) * r * 0.94f + 0.5f);
+            if (px >= 1 && px < W - 2 && py >= 26 && py < H - 1) {
+                blendPixel(p[py * W + px], c1, a1);
+                blendPixel(p[py * W + px + 1], c2, a2);
+            }
+        }
+    }
+
+    // Bubble-Cat particle FX (bubbles, pop stars, pink hearts, tap ripple rings, moonlit sleep z's)
+    for (int i = 0; i < BubbleCatState::FxCap; ++i) {
+        const auto &pt = c.fx[i];
+        if (!pt.active) continue;
+        const float prog = clampf(pt.life / std::max(0.05f, pt.maxLife), 0.0f, 1.0f);
+        const float a = (prog < 0.15f) ? (prog * (1.0f / 0.15f)) : (1.0f - (prog - 0.15f) * (1.0f / 0.85f));
+        const int ix = int(pt.x + pxOff + 0.5f), iy = int(pt.y + pyOff + 0.5f);
+        if (pt.kind == 0u) {
+            const int rad = std::max(1, int(pt.r + 0.5f));
+            const unsigned aHi = static_cast<unsigned>(a * 15.0f);
+            const unsigned aRm = static_cast<unsigned>(a * 11.5f);
+            const unsigned aIn = static_cast<unsigned>(a * 3.0f);
+            const uint16_t hiC = rgb(255, 255, 255), rmC = rgb(226, 248, 255), inC = rgb(210, 244, 255);
+            for (int dy = -rad; dy <= rad; ++dy) {
+                for (int dx = -rad; dx <= rad; ++dx) {
+                    const int d2 = dx * dx + dy * dy;
+                    if (d2 > rad * rad) continue;
+                    const int x = ix + dx, y = iy + dy;
+                    if (x < 1 || x >= W - 1 || y < 26 || y >= H - 1) continue;
+                    if (dx == -rad / 2 && dy == -rad / 2) blendPixel(p[y * W + x], hiC, aHi);
+                    else if (d2 >= (rad - 1) * (rad - 1)) blendPixel(p[y * W + x], rmC, aRm);
+                    else if (aIn > 0u) blendPixel(p[y * W + x], inC, aIn);
+                }
+            }
+        } else if (pt.kind == 1u) {
+            const int len = int(pt.r) + 1;
+            const uint16_t cH = rgb(255, 244, 198), cV = rgb(255, 232, 246);
+            for (int k = -len; k <= len; ++k) {
+                const unsigned fa = static_cast<unsigned>(a * (1.0f - fabsf(float(k)) / float(len + 1)) * 16.0f);
+                if (fa == 0u) continue;
+                if (ix + k >= 1 && ix + k < W - 1 && iy >= 26 && iy < H - 1) blendPixel(p[iy * W + ix + k], cH, fa);
+                if (ix >= 1 && ix < W - 1 && iy + k >= 26 && iy + k < H - 1) blendPixel(p[(iy + k) * W + ix], cV, fa);
+            }
+        } else if (pt.kind == 2u) {
+            static constexpr const char *kHt[6] = {".XX.XX.","XXXXXXX","XXXXXXX",".XXXXX.","..XXX..","...X..."};
+            const unsigned ha = static_cast<unsigned>(a * 15.0f);
+            const uint16_t hHi = rgb(255, 215, 230), hBd = rgb(254, 114, 156);
+            for (int r = 0; r < 6; ++r) {
+                for (int col = 0; col < 7; ++col) {
+                    if (kHt[r][col] != 'X') continue;
+                    const uint16_t hc = (r == 1 && (col == 1 || col == 2)) ? hHi : hBd;
+                    for (int oy = 0; oy < 2; ++oy) {
+                        for (int ox = 0; ox < 2; ++ox) {
+                            const int x = ix + (col - 3) * 2 + ox, y = iy + (r - 3) * 2 + oy;
+                            if (x >= 1 && x < W - 1 && y >= 26 && y < H - 1) blendPixel(p[y * W + x], hc, ha);
+                        }
+                    }
+                }
+            }
+        } else if (pt.kind == 3u) {
+            const unsigned ra = static_cast<unsigned>((1.0f - prog) * 14.0f);
+            const uint16_t rC = rgb(255, 255, 255);
+            for (int deg = 0; deg < 40; ++deg) {
+                const float ang = float(deg) * (6.2831853f / 40.0f);
+                const int px = int(pt.x + fastCos(ang) * pt.r + 0.5f);
+                const int py = int(pt.y + fastSin(ang) * pt.r + 0.5f);
+                if (px >= 1 && px < W - 1 && py >= 26 && py < H - 1) blendPixel(p[py * W + px], rC, ra);
+            }
+        } else if (pt.kind == 4u) {
+            static constexpr const char *kZ[5] = {"XXXXX","...X.","..X..",".X...","XXXXX"};
+            const unsigned za = static_cast<unsigned>(a * 14.0f);
+            const uint16_t zC = rgb(228, 240, 255);
+            for (int r = 0; r < 5; ++r) {
+                for (int col = 0; col < 5; ++col) {
+                    if (kZ[r][col] != 'X') continue;
+                    const int x = ix + col - 2, y = iy + r - 2;
+                    if (x >= 1 && x < W - 1 && y >= 26 && y < H - 1) blendPixel(p[y * W + x], zC, za);
+                }
             }
         }
     }

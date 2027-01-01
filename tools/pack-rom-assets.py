@@ -17,7 +17,25 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BG_PATH = os.path.join(ROOT, "src", "background_sprite_data.h")
 WONDER_PATH = os.path.join(ROOT, "src", "wonder_sprite_data.h")
+PROP_PATH = os.path.join(ROOT, "src", "prop_sprite_data.h")
+V4_PATH = os.path.join(ROOT, "src", "v4_sprite_data.h")
 PHONE_STUDIO_PATH = os.path.join(ROOT, "src", "phone_studio.h")
+
+
+def planar_pack_u32(raw_le: bytes) -> bytes:
+    assert len(raw_le) % 4 == 0
+    return raw_le[0::4] + raw_le[1::4] + raw_le[2::4] + raw_le[3::4]
+
+
+def planar_unpack_u32(planar: bytes) -> bytes:
+    assert len(planar) % 4 == 0
+    n = len(planar) // 4
+    out = bytearray(len(planar))
+    out[0::4] = planar[0:n]
+    out[1::4] = planar[n:2 * n]
+    out[2::4] = planar[2 * n:3 * n]
+    out[3::4] = planar[3 * n:4 * n]
+    return bytes(out)
 
 
 def raw_deflate(data: bytes) -> bytes:
@@ -212,8 +230,127 @@ def pack_phone_studio_html(verify_only: bool) -> None:
     print(f"[phone_studio] Packed: {len(raw)} B -> {len(comp)} B (-{len(raw) - len(comp)} B / {100.0*(1-len(comp)/len(raw)):.1f}%)")
 
 
+def pack_planar_u32_sprite_header(
+    tag: str,
+    path: str,
+    ns: str,
+    struct_name: str,
+    slab_var: str,
+    ensure_fn: str,
+    header_comment: str,
+    verify_only: bool,
+) -> None:
+    text = open(path, "r", encoding="utf-8").read()
+    if "constexpr uint8_t zdata[]" in text:
+        mz = re.search(r"constexpr\s+uint8_t\s+zdata\[\]\s*=\s*\{(.*?)\};", text, re.S)
+        mt = re.search(r"constexpr\s+size_t\s+TotalPixels\s*=\s*(\d+)u?;", text)
+        mc = re.search(r"constexpr\s+uint32_t\s+ExpectedRawCrc32\s*=\s*0x([0-9a-fA-F]+)u?;", text)
+        assert mz and mt and mc, f"[{tag}] Missing packed metadata"
+        zbytes = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]+)", mz.group(1)))
+        total_px = int(mt.group(1))
+        expected_crc = int(mc.group(1), 16)
+        planar = zlib.decompress(zbytes, -15)
+        assert len(planar) == total_px * 4, f"[{tag}] Unexpected planar len {len(planar)} != {total_px * 4}"
+        raw = planar_unpack_u32(planar)
+        got_crc = zlib.crc32(raw) & 0xFFFFFFFF
+        assert got_crc == expected_crc, f"[{tag}] CRC32 mismatch 0x{got_crc:08x} != 0x{expected_crc:08x}"
+        print(f"[{tag}] Already packed & verified: {len(zbytes)} B -> {len(raw)} B raw (CRC32 0x{got_crc:08x})")
+        return
+
+    if verify_only:
+        raise RuntimeError(f"{os.path.basename(path)} is not packed yet")
+
+    sprite_decls = re.findall(
+        rf"constexpr\s+{struct_name}\s+(\w+)\{{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\w+)\s*\}};",
+        text,
+    )
+    assert sprite_decls, f"[{tag}] No {struct_name} declarations found"
+
+    arrays = {}
+    for sym, body in re.findall(r"constexpr\s+uint32_t\s+(\w+)\[\]\s*=\s*\{(.*?)\};", text, re.S):
+        arrays[sym] = [int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]+)", body)]
+
+    raw = bytearray()
+    entries = []
+    offset_px = 0
+    for name, w_s, h_s, arr_name in sprite_decls:
+        w, h = int(w_s), int(h_s)
+        vals = arrays[arr_name]
+        assert len(vals) == w * h, f"[{tag}] {name}: expected {w * h} px, got {len(vals)}"
+        raw.extend(struct.pack(f"<{len(vals)}I", *vals))
+        entries.append((name, w, h, offset_px))
+        offset_px += len(vals)
+
+    raw_bytes = bytes(raw)
+    expected_crc = zlib.crc32(raw_bytes) & 0xFFFFFFFF
+    planar = planar_pack_u32(raw_bytes)
+    comp = raw_deflate(planar)
+    assert planar_unpack_u32(zlib.decompress(comp, -15)) == raw_bytes
+
+    out = [
+        f"// {header_comment}",
+        "// ROM-deflate planar-packed by tools/pack-rom-assets.py; decoded once into OPI PSRAM",
+        "// via ESP32-S3 Mask ROM tinfl_decompress (+0 B Flash decoder, 100% bit-exact lossless!).",
+        "#pragma once",
+        "#include <stddef.h>",
+        "#include <stdint.h>",
+        f"namespace {ns} {{",
+        f"extern const uint32_t *{slab_var};",
+        f"const uint32_t *{ensure_fn}();",
+        "struct PixelRef {",
+        "    const uint32_t *direct = nullptr;",
+        "    uint32_t offset = 0u;",
+        "    constexpr PixelRef() = default;",
+        "    constexpr PixelRef(const uint32_t *p) : direct(p), offset(0u) {}",
+        "    constexpr PixelRef(const uint32_t *p, uint32_t off) : direct(p), offset(off) {}",
+        "    static constexpr PixelRef atOffset(uint32_t off) { return PixelRef(nullptr, off); }",
+        "    inline const uint32_t *get() const {",
+        "        if (direct) return direct;",
+        f"        const uint32_t *slab = {slab_var};",
+        f"        if (__builtin_expect(!slab, 0)) slab = {ensure_fn}();",
+        "        return slab ? (slab + offset) : nullptr;",
+        "    }",
+        "    inline operator const uint32_t *() const { return get(); }",
+        "};",
+        f"struct {struct_name} {{ uint8_t width, height; PixelRef pixels; }};",
+        f"constexpr size_t TotalPixels = {offset_px}u;",
+        "constexpr size_t RawBytes = TotalPixels * sizeof(uint32_t);",
+        f"constexpr uint32_t ExpectedRawCrc32 = 0x{expected_crc:08x}u;",
+        format_byte_array("zdata", comp),
+        "constexpr size_t zsize = sizeof(zdata);",
+    ]
+    for name, w, h, off in entries:
+        out.append(f"constexpr {struct_name} {name}{{{w}, {h}, PixelRef::atOffset({off}u)}};")
+    out.append("}")
+    out.append("")
+
+    open(path, "w", encoding="utf-8").write("\n".join(out))
+    saved = len(raw_bytes) - len(comp)
+    print(f"[{tag}] Packed {len(entries)} sprites: {len(raw_bytes)} B -> {len(comp)} B (-{saved} B / {100.0 * saved / len(raw_bytes):.1f}%, CRC32 0x{expected_crc:08x})")
+
+
 if __name__ == "__main__":
     verify = "--verify" in sys.argv
     pack_background(verify)
     pack_wonders(verify)
+    pack_planar_u32_sprite_header(
+        "prop_sprites",
+        PROP_PATH,
+        "aquarium::prop_sprites",
+        "PropSprite",
+        "gPropSlab",
+        "ensurePropSpritesSlab",
+        "Vivid storybook graded prop sprites with packed 12-bit 2D-SDF 3D Normal/Thickness maps (v34.0).",
+        verify,
+    )
+    pack_planar_u32_sprite_header(
+        "v4_sprites",
+        V4_PATH,
+        "aquarium::v4_sprites",
+        "Sprite",
+        "gV4Slab",
+        "ensureV4SpritesSlab",
+        "Generated unified storybook crayon sprites (v4/v5/v6/v7/v8); RGB565 + 4-bit alpha.",
+        verify,
+    )
     pack_phone_studio_html(verify)

@@ -7081,5 +7081,6 @@ static bool drawSeaTurtle3D(uint16_t *p, int cx, int cy, float scale,
 }
 
 #include "fish_3d_special.hpp"
+#include "bubble_cat_3d.hpp"
 
 } // namespace fish3d

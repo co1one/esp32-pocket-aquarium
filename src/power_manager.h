@@ -42,23 +42,22 @@ public:
     PowerEvent update(uint32_t nowMs) {
         const bool pressed = (digitalRead(power_hw::PinKeyBat) == LOW);
         const PowerEvent ev = key.update(pressed, nowMs, mode);
-        if (nowMs - lastAdcMs >= 1000) {
+        if (elapsedMs(nowMs, lastAdcMs, 1000u)) {
             lastAdcMs = nowMs;
-            sampleBatteryNow(nowMs);
+            sampleBatteryAt(nowMs);
         }
         return ev;
     }
 
     void noteLoadBurst(uint32_t nowMs, uint32_t durationMs = 4000UL) {
-        const uint32_t until = nowMs + durationMs;
-        if (!loadBurstArmed || int32_t(until - loadBurstUntilMs) > 0) {
-            loadBurstUntilMs = until;
-            loadBurstArmed = true;
-        }
+        loadBurstDeadline.armAfter(nowMs, durationMs);
     }
 
-    void sampleBatteryNow(uint32_t nowMs = 0) {
-        if (nowMs == 0) nowMs = millis();
+    void sampleBatteryNow() {
+        sampleBatteryAt(millis());
+    }
+
+    void sampleBatteryAt(uint32_t nowMs) {
         // 8-sample trimmed mean (drop min & max) using ESP32-S3 factory eFuse ADC calibration.
         uint32_t samples[8];
         for (int i = 0; i < 8; ++i) samples[i] = analogReadMilliVolts(power_hw::PinBatAdc);
@@ -67,8 +66,7 @@ public:
         for (int i = 1; i < 7; ++i) sum += samples[i];
         const float avgMv = sum / 6.0f;
         const float rawV = BatteryEstimator::voltageFromAdcMilliVolts(avgMv);
-        const bool burstActive = loadBurstArmed && int32_t(loadBurstUntilMs - nowMs) > 0;
-        if (loadBurstArmed && !burstActive) loadBurstArmed = false;
+        const bool burstActive = loadBurstDeadline.isActive(nowMs);
         const bool usbNow = usbDetector.update(usb_serial_jtag_is_connected(), bootedWithKey, rawV, burstActive);
         battery.update(avgMv, usbNow);
     }
@@ -132,8 +130,7 @@ private:
     UsbPowerDetector usbDetector;
     PowerMode mode = PowerMode::Active;
     uint32_t lastAdcMs = 0;
-    uint32_t loadBurstUntilMs = 0;
-    bool loadBurstArmed = false;
+    ArmedDeadlineMs loadBurstDeadline{};
     bool bootedWithKey = false;
     bool latched = false;
 };

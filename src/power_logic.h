@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
+#include "time_utils.h"
 
 namespace aquarium {
 
@@ -456,13 +457,14 @@ public:
 
     void reset() {
         wasPressed = false;
+        hasTap1 = false;
         tap1Ms = 0;
         tap1X = tap1Y = 0;
     }
 
     // True while actively awaiting the 2nd tap within the 460ms double-tap window (used for adaptive I2C poll cadence!).
     bool waitingSecondTap(uint32_t nowMs) const {
-        return tap1Ms != 0 && (nowMs - tap1Ms) <= MaxGapMs;
+        return hasTap1 && diffMs(nowMs, tap1Ms) <= MaxGapMs;
     }
 
     bool update(bool pressed, int x, int y, uint32_t nowMs, bool armed, bool faceDown) {
@@ -473,12 +475,13 @@ public:
         const bool inSafeZone = pressed && (x >= 16 && x < 304 && y >= 14 && y < 226);
         const bool rising = inSafeZone && !wasPressed;
         wasPressed = pressed;
-        if (tap1Ms != 0 && (nowMs - tap1Ms) > MaxGapMs) {
+        if (hasTap1 && diffMs(nowMs, tap1Ms) > MaxGapMs) {
+            hasTap1 = false;
             tap1Ms = 0;
         }
         if (rising) {
-            if (tap1Ms != 0) {
-                const uint32_t dt = nowMs - tap1Ms;
+            if (hasTap1) {
+                const uint32_t dt = diffMs(nowMs, tap1Ms);
                 const int dx = x - int(tap1X);
                 const int dy = y - int(tap1Y);
                 if (dt >= MinGapMs && dt <= MaxGapMs &&
@@ -488,6 +491,7 @@ public:
                     return true;
                 }
             }
+            hasTap1 = true;
             tap1Ms = nowMs;
             tap1X = static_cast<uint16_t>(x);
             tap1Y = static_cast<uint16_t>(y);
@@ -497,6 +501,7 @@ public:
 
 private:
     bool wasPressed = false;
+    bool hasTap1 = false;
     uint32_t tap1Ms = 0;
     uint16_t tap1X = 0, tap1Y = 0;
 };

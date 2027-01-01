@@ -1103,7 +1103,36 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
             const uint16_t eDot = (ek == 4 || ek == 10) ? dotGold : (ek == 7 ? dotSky : dotCoral);
             drawToast(eLbl, eDot);
         } else if (scene.snapSavedBannerActive()) {
-            drawToast(guide_text::bannerSnapSaved, dotGold);
+            const auto notice = scene.polaroidTxNotice();
+            if (notice == Scene::PolaroidTxNotice::SavedOk) {
+                drawToast(guide_text::bannerSnapSaved, dotGold);
+            } else {
+                const bool isAmber = (notice == Scene::PolaroidTxNotice::SaveIndeterminate ||
+                                      notice == Scene::PolaroidTxNotice::DeleteIndeterminate ||
+                                      notice == Scene::PolaroidTxNotice::AlbumRecovering);
+                const bool isOk = (notice == Scene::PolaroidTxNotice::DeletedOk);
+                const char *msg = notice == Scene::PolaroidTxNotice::SaveFailed          ? "SAVE FAIL - RETRY"
+                                : notice == Scene::PolaroidTxNotice::SaveIndeterminate   ? "VERIFYING ALBUM..."
+                                : notice == Scene::PolaroidTxNotice::AlbumRecovering     ? "ALBUM RECOVERING"
+                                : notice == Scene::PolaroidTxNotice::DeletedOk           ? "PHOTO DELETED"
+                                : notice == Scene::PolaroidTxNotice::DeleteIndeterminate ? "DELETE UNCERTAIN"
+                                : "DELETE FAILED";
+                const int bh = 19;
+                const int bw = std::min(W - 16, asciiTextWidth(msg, 1) + 24);
+                const int bx = bannerX(bw);
+                const int by = bannerY;
+                const uint16_t bgCol = isOk ? (darkGlass ? rgb(24, 62, 56) : rgb(224, 250, 240))
+                                     : isAmber ? (darkGlass ? rgb(74, 54, 20) : rgb(255, 244, 214))
+                                               : (darkGlass ? rgb(78, 26, 32) : rgb(255, 232, 228));
+                const uint16_t rimCol = isOk ? rgb(76, 188, 152) : isAmber ? rgb(224, 168, 56) : rgb(224, 96, 86);
+                const uint16_t txtCol = isOk ? (darkGlass ? rgb(198, 248, 230) : rgb(28, 118, 92))
+                                      : isAmber ? (darkGlass ? rgb(255, 232, 164) : rgb(148, 92, 16))
+                                                : (darkGlass ? rgb(255, 214, 206) : rgb(176, 44, 44));
+                const uint16_t dotCol = isOk ? dotMint : isAmber ? dotGold : rgb(232, 68, 68);
+                drawFrostedPill(bx, by, bw, bh, bgCol, rimCol, darkGlass ? 11u : 12u, darkGlass ? 6u : 7u);
+                ellipse(pixels, bx + 9, by + bh / 2, 2, 2, dotCol);
+                drawAsciiText(pixels, bx + 16, by + (bh - 7) / 2, msg, txtCol, 1);
+            }
         } else if (scene.breakDoneBannerActive()) {
             drawToast(guide_text::bannerBreakDone, dotMint);
         } else if (scene.focusRewardBannerActive()) {
@@ -1205,7 +1234,7 @@ static void formatCompactSsid(const char *ssid, int maxChars, char *out, size_t 
 void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
                       uint8_t tab, int editClockMin,
                       uint8_t clearConfirmStage, float clearConfirmFrac,
-                      float shutdownHold) {
+                      float shutdownHold, uint8_t wakePolicy) {
     if (!p) return;
     const uint16_t ink = rgb(39, 47, 78);
     const uint16_t bg = rgb(232, 245, 240);
@@ -1233,9 +1262,12 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         if (active) span(p, 8, tx + 6, tx + tw - 6, rgb(255, 254, 246));
         drawLabel(p, tx + (tw - lbl.w) / 2, 7 + (21 - lbl.h) / 2, lbl, active ? ink : cream);
     };
-    drawTab(58, 79, guide_text::tabBasic, tab == 0);
-    drawTab(143, 79, guide_text::tabClock, tab == 1);
-    drawTab(228, 80, guide_text::tabMore, tab == 2);
+    drawTab(56, 66, guide_text::tabBasic, tab == 0);
+    drawTab(126, 66, guide_text::tabClock, tab == 1);
+    drawTab(196, 74, guide_text::tabMore, tab == 2);
+    roundedCard(p, 274, 5, 43, 25, 8, ink);
+    roundedCard(p, 276, 7, 39, 21, 6, peach);
+    park::label(p, 295, 9, "乐园", ink);
 
     const auto drawRow = [&](int y, const guide_text::Label &name, const guide_text::Label &val, uint16_t pillCol) {
         drawLabel(p, 22, y + 1, name, ink);
@@ -1284,7 +1316,14 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
             snprintf(runText, sizeof(runText), "%s", pctText);
         }
         const int rw = asciiTextWidth(runText, 1);
-        drawAsciiText(p, gx + (gw - rw) / 2, gy + 28, runText, power.lowBattery ? coral : tealSub, 1);
+        drawAsciiText(p, 196 + std::max(0, (46 - rw) / 2), gy + 28, runText, power.lowBattery ? coral : tealSub, 1);
+        // v43.9 (B05): Compact Wake Policy pill right next to runtime readout (x=246..304, y=71..84)
+        const char *wkTxt = wakePolicy == 0 ? "WK:SEN" : (wakePolicy == 2 ? "WK:ECO" : "WK:BAL");
+        const uint16_t wkCol = wakePolicy == 0 ? rgb(255, 224, 174)
+                             : wakePolicy == 2 ? rgb(174, 236, 206) : rgb(210, 234, 250);
+        roundedCard(p, 246, 71, 58, 14, 5, ink);
+        roundedCard(p, 247, 72, 56, 12, 4, wkCol);
+        drawAsciiText(p, 247 + (56 - asciiTextWidth(wkTxt, 1)) / 2, 75, wkTxt, ink, 1);
 
         // v25.1 Direct Touch Power Controls right beneath the battery gauge:
         // Left: Short-tap [息屏] (x=194..234, y=88..115) | Right: 1.8s Hold [长按关机] with live fill bar (x=238..304, y=88..115)!
@@ -3919,31 +3958,54 @@ void drawDiagnosticsCard(uint16_t *p, const HardwareDiagView &diag, float time) 
     drawTile(12, 126, 144, 74, sky, "SENSOR / FFAT");
     snprintf(buf, sizeof(buf), "IMU:%+.1f %+.1f", double(diag.tiltX), double(diag.tiltY));
     drawAsciiText(p, 20, 151, buf, ink, 1);
-    snprintf(buf, sizeof(buf), "TP:%s ALB:%u/%d",
-             diag.touchOk ? "OK" : "ERR", unsigned(diag.albumCount), PolaroidGalleryCap);
-    drawAsciiText(p, 20, 166, buf, ink, 1);
-    if (diag.ffatTotalKb > 0) {
+    const bool galWarn = (diag.corruptPhotos > 0u || diag.indeterminateTx > 0u ||
+                          (diag.galleryStateCode[0] &&
+                           strcmp(diag.galleryStateCode, "READY") != 0 &&
+                           strcmp(diag.galleryStateCode, "EMPTY") != 0));
+    if (diag.indeterminateTx > 0u) {
+        snprintf(buf, sizeof(buf), "ALB:%u/%d CHECK?",
+                 unsigned(diag.albumCount), PolaroidGalleryCap);
+    } else if (diag.corruptPhotos > 0u) {
+        snprintf(buf, sizeof(buf), "ALB:%u/%d BAD:%u",
+                 unsigned(diag.albumCount), PolaroidGalleryCap, unsigned(diag.corruptPhotos));
+    } else if (galWarn) {
+        snprintf(buf, sizeof(buf), "ALB:%u %s",
+                 unsigned(diag.albumCount), diag.galleryStateCode);
+    } else {
+        snprintf(buf, sizeof(buf), "TP:%s ALB:%u/%d",
+                 diag.touchOk ? "OK" : "ERR", unsigned(diag.albumCount), PolaroidGalleryCap);
+    }
+    drawAsciiText(p, 20, 166, buf, galWarn ? rgb(186, 52, 48) : ink, 1);
+    if (diag.ffatTotalKb > 0 && diag.ffatReady) {
         snprintf(buf, sizeof(buf), "FS:%.1f/%.1fM A:%s",
                  double(diag.ffatUsedKb) / 1024.0, double(diag.ffatTotalKb) / 1024.0,
                  diag.audioPackReady ? "OK" : "..");
+    } else if (diag.storageStateCode[0]) {
+        snprintf(buf, sizeof(buf), "FS:%s", diag.storageStateCode);
     } else {
         snprintf(buf, sizeof(buf), "FS:N/A AUD:--");
     }
-    drawAsciiText(p, 20, 181, buf, teal, 1);
+    drawAsciiText(p, 20, 181, buf, diag.ffatReady ? teal : rgb(186, 52, 48), 1);
 
-    // Tile 4 (Bottom-Right): MCU, Firmware, Live Perf Breakdown & Wireless
+    // Tile 4 (Bottom-Right): MCU, Firmware, Live Perf Breakdown & Reliability
     drawTile(164, 126, 144, 74, gold, "SYSTEM / NET");
     snprintf(buf, sizeof(buf), "S3 %uM %s", unsigned(diag.cpuMhz ? diag.cpuMhz : 240u), FirmwareVersion);
     drawAsciiText(p, 172, 151, buf, ink, 1);
-    if (diag.fishTenthsMs > 0u) {
+    if (diag.nvsFailCount > 0u) {
+        snprintf(buf, sizeof(buf), "WK:%s NVS:E%u",
+                 diag.wakePolicyCode[0] ? diag.wakePolicyCode : "BAL",
+                 unsigned(diag.nvsFailCount % 1000u));
+    } else if (diag.fishTenthsMs > 0u) {
         snprintf(buf, sizeof(buf), "ST:%u.%u SB:%u.%u F:%u",
                  unsigned(diag.stepTenthsMs / 10u), unsigned(diag.stepTenthsMs % 10u),
                  unsigned(diag.seabedTenthsMs / 10u), unsigned(diag.seabedTenthsMs % 10u),
                  unsigned((diag.fishTenthsMs + 5u) / 10u));
     } else {
-        snprintf(buf, sizeof(buf), "FW:%s C:%u", FirmwareVersion, unsigned(diag.customAudioCount));
+        snprintf(buf, sizeof(buf), "WK:%s C:%u",
+                 diag.wakePolicyCode[0] ? diag.wakePolicyCode : "BAL",
+                 unsigned(diag.customAudioCount));
     }
-    drawAsciiText(p, 172, 166, buf, teal, 1);
+    drawAsciiText(p, 172, 166, buf, diag.nvsFailCount > 0u ? rgb(186, 52, 48) : teal, 1);
     char shortWifi[18]{};
     if (diag.wifiSsid[0]) formatCompactSsid(diag.wifiSsid, 15, shortWifi, sizeof(shortWifi));
     snprintf(buf, sizeof(buf), "WIFI:%s", shortWifi[0] ? shortWifi : "OFFLINE");

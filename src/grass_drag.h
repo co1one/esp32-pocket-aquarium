@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene.h"
+#include "time_utils.h"
 #include "touch_input.h"
 #include <cstdlib>
 
@@ -84,7 +85,15 @@ class AquariumDragGesture {
 public:
     enum class Target : uint8_t { None, Grass, Cave, WaterPlant, Clam, Anemone, Crab, Charm, Chest, AirStone, Snail };
 
-    bool sample(Scene &scene, const TouchPoint *point, bool enabled = true, uint32_t nowMs = 0) {
+    bool sample(Scene &scene, const TouchPoint *point, bool enabled = true) {
+        return sampleImpl(scene, point, enabled, false, 0u);
+    }
+    bool sample(Scene &scene, const TouchPoint *point, bool enabled, uint32_t nowMs) {
+        return sampleImpl(scene, point, enabled, true, nowMs);
+    }
+
+private:
+    bool sampleImpl(Scene &scene, const TouchPoint *point, bool enabled, bool hasNowMs, uint32_t nowMs) {
         tappedTarget = Target::None;
         clamLongPressed = false;
         caveLongPressed = false;
@@ -94,19 +103,19 @@ public:
                 emptySamples = 0;
                 const bool dragThreshold = std::abs(point->x - anchor.x) >= 6 || std::abs(point->y - anchor.y) >= 6;
                 if (!isDragging && target == Target::Clam && !clamLongSent && !dragThreshold &&
-                    nowMs > 0 && startedMs > 0 && nowMs - startedMs >= 430) {
+                    hasNowMs && hasStartMs && elapsedMs(nowMs, startedMs, 430u)) {
                     clamLongSent = true;
                     clamLongPressed = true;
                     return true;
                 }
                 if (!isDragging && target == Target::Cave && !caveLongSent && !dragThreshold &&
-                    nowMs > 0 && startedMs > 0 && nowMs - startedMs >= 520) {
+                    hasNowMs && hasStartMs && elapsedMs(nowMs, startedMs, 520u)) {
                     caveLongSent = true;
                     caveLongPressed = true;
                     return true;
                 }
                 if (!isDragging && target == Target::Crab && !crabLongSent && !dragThreshold &&
-                    nowMs > 0 && startedMs > 0 && nowMs - startedMs >= 460) {
+                    hasNowMs && hasStartMs && elapsedMs(nowMs, startedMs, 460u)) {
                     crabLongSent = true;
                     crabLongPressed = true;
                     return true;
@@ -157,6 +166,7 @@ public:
             crabLongSent = false;
             anchor = *point;
             startedMs = nowMs;
+            hasStartMs = hasNowMs;
             emptySamples = 0;
             return true;
         };
@@ -184,6 +194,8 @@ public:
         pendingIdx = static_cast<int8_t>(plant);
         return captureTapOrDrag(Target::WaterPlant);
     }
+
+public:
 
     bool dragging() const { return isDragging; }
     bool captured() const { return target != Target::None; }
@@ -244,6 +256,7 @@ private:
         clamLongSent = false;
         caveLongSent = false;
         crabLongSent = false;
+        hasStartMs = false;
     }
     uint8_t emptySamples = 0;
     Target target = Target::None;
@@ -255,6 +268,7 @@ private:
     bool caveLongPressed = false;
     bool crabLongSent = false;
     bool crabLongPressed = false;
+    bool hasStartMs = false;
     uint32_t startedMs = 0;
     TouchPoint anchor{};
     TouchPoint tapPoint{};

@@ -13,15 +13,27 @@ inline uint8_t encodeBcd(uint8_t value) {
     return static_cast<uint8_t>(((value / 10) << 4) | (value % 10));
 }
 
+// Strict BCD decoder: rejects invalid high or low nibbles (>= 0xA).
+inline int decodeBcdStrict(uint8_t bcd) {
+    const uint8_t hi = static_cast<uint8_t>((bcd >> 4) & 0x0fu);
+    const uint8_t lo = static_cast<uint8_t>(bcd & 0x0fu);
+    return (hi <= 9u && lo <= 9u) ? int(hi * 10u + lo) : -1;
+}
+
+inline uint8_t daysInGregorianMonth(uint16_t year, uint8_t month) {
+    if (month < 1u || month > 12u) return 0u;
+    static constexpr uint8_t kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month == 2u && ((year % 4u == 0u && year % 100u != 0u) || (year % 400u == 0u))) return 29u;
+    return kDays[month - 1u];
+}
+
 // PCF85063A, registers 0x04 through 0x06, in 24-hour mode.
 inline int clockMinutes(uint8_t seconds, uint8_t minutes, uint8_t hours) {
-    const auto decode = [](uint8_t bcd) {
-        return (bcd & 15) <= 9 ? 10 * (bcd >> 4) + (bcd & 15) : 100;
-    };
-    if (seconds & 0x80) return -1; // Oscillator-stop flag: time isn't trusted.
-    const int hour = decode(hours & 0x3f);
-    const int minute = decode(minutes & 0x7f);
-    if (hour > 23 || minute > 59 || decode(seconds) > 59) return -1;
+    if (seconds & 0x80u) return -1; // Oscillator-stop flag: time isn't trusted.
+    const int sec = decodeBcdStrict(seconds & 0x7fu);
+    const int minute = decodeBcdStrict(minutes & 0x7fu);
+    const int hour = decodeBcdStrict(hours & 0x3fu);
+    if (sec < 0 || sec > 59 || minute < 0 || minute > 59 || hour < 0 || hour > 23) return -1;
     return hour * 60 + minute;
 }
 
@@ -70,21 +82,56 @@ inline bool isLateNightEarCareHour(int minutes) {
 struct CalendarDate {
     uint16_t year = 0; // e.g. 2026; 0 = unset/invalid
     uint8_t month = 0; // 1..12
-    uint8_t day = 0;   // 1..31
-    bool valid() const { return year >= 2024 && year <= 2099 && month >= 1 && month <= 12 && day >= 1 && day <= 31; }
+    uint8_t day = 0;   // 1..daysInGregorianMonth(year, month)
+    bool valid() const {
+        if (year < 2024u || year > 2099u || month < 1u || month > 12u || day < 1u) return false;
+        return day <= daysInGregorianMonth(year, month);
+    }
     uint32_t code() const { return valid() ? (uint32_t(year) * 10000u + uint32_t(month) * 100u + uint32_t(day)) : 0u; }
 };
 
 // PCF85063A registers 0x07 (Days), 0x09 (Months), 0x0A (Years 00..99).
 inline CalendarDate decodeRtcDate(uint8_t dayBcd, uint8_t monthBcd, uint8_t yearBcd) {
-    const auto dec = [](uint8_t bcd) -> int {
-        return (bcd & 15) <= 9 ? 10 * (bcd >> 4) + (bcd & 15) : -1;
-    };
-    const int d = dec(dayBcd & 0x3f);
-    const int m = dec(monthBcd & 0x1f);
-    const int y = dec(yearBcd);
+    const int d = decodeBcdStrict(dayBcd & 0x3fu);
+    const int m = decodeBcdStrict(monthBcd & 0x1fu);
+    const int y = decodeBcdStrict(yearBcd);
     if (d < 1 || d > 31 || m < 1 || m > 12 || y < 24 || y > 99) return {};
-    return {static_cast<uint16_t>(2000 + y), static_cast<uint8_t>(m), static_cast<uint8_t>(d)};
+    const CalendarDate cd{static_cast<uint16_t>(2000 + y), static_cast<uint8_t>(m), static_cast<uint8_t>(d)};
+    return cd.valid() ? cd : CalendarDate{};
+}
+
+// B21: Atomic PCF85063A date+time snapshot. Valid ONLY when I2C read succeeded, Control_1 is running
+// in 24h normal mode (STOP=0, 12_24=0, EXT_TEST=0), OS=0, all 6 BCD fields are strictly valid, and
+// the decoded date is a real Gregorian calendar date in 2024..2099.
+struct RtcSnapshot {
+    bool valid = false;
+    CalendarDate date{};
+    uint8_t hour = 0;
+    uint8_t minute = 0;
+    uint8_t second = 0;
+    int minutes = -1;
+};
+
+inline RtcSnapshot decodePcf85063Snapshot(bool i2cReadOk, uint8_t control1, const uint8_t dt[7]) {
+    RtcSnapshot snap{};
+    if (!i2cReadOk || !dt) return snap;
+    // Control_1: bit7 EXT_TEST, bit5 STOP, bit1 12_24 (must all be 0 for normal running 24h mode).
+    if ((control1 & 0xA2u) != 0u) return snap;
+    // Seconds register bit7 = OS (oscillator stop / integrity compromised).
+    if ((dt[0] & 0x80u) != 0u) return snap;
+    const int sec = decodeBcdStrict(dt[0] & 0x7fu);
+    const int min = decodeBcdStrict(dt[1] & 0x7fu);
+    const int hr = decodeBcdStrict(dt[2] & 0x3fu);
+    if (sec < 0 || sec > 59 || min < 0 || min > 59 || hr < 0 || hr > 23) return snap;
+    const CalendarDate d = decodeRtcDate(dt[3], dt[5], dt[6]);
+    if (!d.valid()) return snap;
+    snap.valid = true;
+    snap.date = d;
+    snap.hour = static_cast<uint8_t>(hr);
+    snap.minute = static_cast<uint8_t>(min);
+    snap.second = static_cast<uint8_t>(sec);
+    snap.minutes = hr * 60 + min;
+    return snap;
 }
 
 // Gregorian date -> Julian Day Number (valid for all CalendarDate years 2024..2099).

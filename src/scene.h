@@ -511,6 +511,21 @@ public:
     bool tapDropInGuest(float x, float y);
     bool dropInGuestActive() const { return dropIn.active; }
     uint8_t dropInGuestSpecies() const { return dropIn.species; }
+    // True-3D Bubble-Cat Easter Egg (3-stage playful poke + shake-pop + true 3D doggy-paddle escape!)
+    bool spawnBubbleCat(int forcedDir = 0);
+    bool tapBubbleCat(float x, float y);
+    bool bubbleCatActive() const { return bubbleCat.active; }
+    bool bubbleCatPopped() const { return bubbleCat.active && bubbleCat.popped; }
+    bool bubbleCatPrePopping() const { return bubbleCat.active && bubbleCat.prePop; }
+    bool bubbleCatShaking() const { return bubbleCat.active && bubbleCat.shakePanicTimer > 0.0f; }
+    void onRepeatShake() {
+        if (!isNightlightMode() && bubbleCatShaking()) beginBubbleCatPrePop();
+    }
+    uint8_t bubbleCatPokeCount() const { return bubbleCat.pokeCount; }
+    void bubbleCatPosition(float &outX, float &outY) const {
+        outX = bubbleCat.x + bubbleCat.recoilX;
+        outY = bubbleCat.y + bubbleCat.recoilY;
+    }
     unsigned activeLeavingFish() const;
     bool discoveryBannerActive() const { return time < discoveryUntil; }
     uint8_t lastDiscoverySpecies() const { return discoverySpecies; }
@@ -913,7 +928,25 @@ public:
     bool feedAnticipationActive() const { return time < feedAnticipateUntil; }
     bool favGreetBannerActive() const { return time < favGreetBannerUntil; }
     void triggerInstantSnap();
+    enum class PolaroidTxNotice : uint8_t {
+        SavedOk = 0,
+        SaveFailed,
+        SaveIndeterminate,
+        AlbumRecovering,
+        DeletedOk,
+        DeleteFailed,
+        DeleteIndeterminate
+    };
     bool snapSavedBannerActive() const { return time < snapSavedBannerUntil; }
+    bool isSnapSaveFailed() const { return polaroidNotice != PolaroidTxNotice::SavedOk && polaroidNotice != PolaroidTxNotice::DeletedOk; }
+    PolaroidTxNotice polaroidTxNotice() const { return polaroidNotice; }
+    void setPolaroidSaveResult(bool ok) {
+        setPolaroidTxNotice(ok ? PolaroidTxNotice::SavedOk : PolaroidTxNotice::SaveFailed);
+    }
+    void setPolaroidTxNotice(PolaroidTxNotice notice) {
+        polaroidNotice = notice;
+        snapSavedBannerUntil = time + (notice == PolaroidTxNotice::SavedOk ? 3.6f : 4.4f);
+    }
     bool popSoundEventEx(SoundEvent &outEv, float &outPan);
     // v11.0 Front-Glass Gravity Sliding Dewdrops, Tappable Bubble Rings & Feeding Race Theater!
     bool spawnGlassDewdrop(float x = -1.0f, float y = 36.0f);
@@ -1069,6 +1102,16 @@ public:
     float brightnessNormalized() const;
     uint8_t brightness() const;
     void setTilt(float x, float y);
+    void resetWaterMotion() {
+        tiltX = tiltY = 0.0f;
+        gyroFeedX = gyroFeedY = 0.0f;
+        slosh = sloshVelocity = 0.0f;
+        pitchSlosh = pitchSloshVelocity = 0.0f;
+        parallaxX = parallaxY = 0.0f;
+        floaterZ = 0.58f; floaterZv = 0.0f;
+        iceFloeZ = 0.56f; iceFloeZv = 0.0f;
+        lotusZ = 0.58f; lotusZv = 0.0f;
+    }
     int grassAtTouch(int x, int y) const;
     bool caveAtTouch(int x, int y) const;
     bool beginCaveDrag(int touchX, int touchY);
@@ -1711,6 +1754,7 @@ private:
     float favGreetBannerUntil = -1.0f;
     float feedAnticipateX = 160.0f, feedAnticipateY = 80.0f, feedAnticipateUntil = -1.0f;
     float snapSavedBannerUntil = -1.0f;
+    PolaroidTxNotice polaroidNotice = PolaroidTxNotice::SavedOk;
     uint32_t v10Rng = 0x102026A5u;
     // v11.0 Caustics, Front-Glass Dewdrops & Living Theater 2.0 state (isolated v11Rng!)
     struct GlassDewdrop {
@@ -1858,6 +1902,62 @@ private:
     float fullBurpCd = 9.0f;
     uint16_t happyBurps = 0;
     uint32_t v20Rng = 0x202026A7u;
+    // True-3D Bubble-Cat Easter Egg state (isolated catRng + fixed-size VFX pool, zero heap, relative timers!)
+    struct BubbleCatFx {
+        bool active = false;
+        uint8_t kind = 0; // 0=bubble, 1=star, 2=heart, 3=tap-ring, 4=sleep-z
+        float x = 0.0f, y = 0.0f, vx = 0.0f, vy = 0.0f;
+        float life = 0.0f, maxLife = 1.0f, r = 2.0f;
+    };
+    struct BubbleCatState {
+        static constexpr int FxCap = 28;
+        static constexpr float PrePopDur = 0.22f;
+        bool active = false;
+        bool popped = false;
+        bool prePop = false;
+        bool exiting = false;
+        bool fleeLeft = false;
+        int8_t enterDir = 1; // +1 enters from left, -1 enters from right
+        uint8_t pokeCount = 0;
+        float x = -48.0f, y = 106.0f, vx = 0.0f, vy = 0.0f;
+        float cruiseX = 160.0f, cruiseY = 104.0f;
+        float recoilX = 0.0f, recoilY = 0.0f, recoilVx = 0.0f, recoilVy = 0.0f;
+        float wobble = 0.0f, wobbleVel = 0.0f;
+        float bubbleTension = 0.0f, bubbleScale = 1.0f;
+        float t = 0.0f;
+        float stayLeft = 36.0f;
+        float nextIn = 132.0f;
+        float poke1Timer = 0.0f;
+        float nervousLeft = 0.0f;
+        float shakePanicTimer = 0.0f;
+        float prePopTimer = 0.0f;
+        float popAge = 0.0f;
+        float panicTimer = 0.0f;
+        float popRingAge = -1.0f, popX = 0.0f, popY = 0.0f;
+        float pokeDirX = 1.0f, pokeDirY = 0.0f;
+        float sweatAlpha = 0.0f;
+        float trailAccum = 0.0f, leakAccum = 0.0f, sleepZAccum = 0.0f;
+        float fishCuriosityCd = 0.0f;
+        // Smoothly damped 3D articulated cat pose
+        float bodyYaw = 0.0f, bodyPitch = 0.0f, bodyRoll = 0.0f;
+        float headYaw = 0.0f, headPitch = 0.0f, headRoll = 0.0f;
+        float eyeOpen = 0.0f, gazeX = 0.0f, gazeY = 0.0f;
+        float mouthOpen = 0.0f;
+        float earTwitchL = 0.0f, earTwitchR = 0.0f, earPin = 0.0f;
+        float pawLiftL = 0.0f, pawLiftR = 0.0f, pawReachL = 0.0f, pawReachR = 0.0f;
+        float pawSpread = 0.0f, scrunch = 0.0f;
+        float swimStretch = 0.0f, swimPhase = 0.0f;
+        float tailWag = 0.0f, tailCurl = 0.90f, breath = 0.0f;
+        BubbleCatFx fx[FxCap]{};
+    } bubbleCat{};
+    uint32_t catRng = 0x3DCA7999u;
+    uint32_t catRand();
+    float catRandf();
+    void spawnBubbleCatFx(uint8_t kind, float x, float y, float vx, float vy, float maxLife, float r);
+    void beginBubbleCatPrePop();
+    void triggerBubbleCatPop();
+    void stepBubbleCat(float dt);
+    void drawBubbleCat(uint16_t *p, float night) const;
     void spawnPollenMote(float x, float y, float vx, float vy, bool isLeaf, uint8_t hue);
     void dispersePlantBloom(unsigned patch, bool byTap);
     void hatchEggClutch();

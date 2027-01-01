@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>口袋蜡笔水族馆 · 网页烧录中心</title>
+  <link rel="canonical" href="https://co1one.github.io/esp32-pocket-aquarium/">
   <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASElEQVR42mNQ1/f7TwlmABF7Xn0hCw9HA/5PyQZjFP6vD3BxZDmCBsA1IRkAUotsCMkGoLuCtgaQFQYDF43/X80jCw8iAyjBAI2nCql6+9H6AAAAAElFTkSuQmCC">
   <script>
     (function () {
@@ -18,7 +19,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=436">
+  <link rel="stylesheet" href="styles.css?v=4394-3">
 </head>
 <body>
   <div class="page-shell">
@@ -63,14 +64,46 @@
       </div>
     </header>
 
-    <!-- Browser Compatibility Banner (shown automatically if Web Serial unsupported) -->
-    <section id="compatBanner" class="banner banner-warn card hidden" role="alert">
-      <div class="banner-icon" aria-hidden="true">🧭</div>
-      <div class="banner-body">
-        <strong>当前浏览器暂不支持 Web Serial 串口直连</strong>
-        <p id="compatDetail">
-          请使用桌面端 <strong>Chrome / Edge / Arc / Opera (89+)</strong> 通过 HTTPS 或 localhost 打开本页即可一键升级；Safari、Firefox 与手机浏览器暂不支持 USB 串口烧录。你仍可在下方拖入本地 <code>.bin</code> 文件校验固件头与 MD5。
+    <!-- Always-Visible Browser Usage Notice (rendered in static HTML so even JS failure keeps guidance!) -->
+    <section id="browserNoticeCard" class="card browser-notice-card" aria-label="浏览器使用提示">
+      <div class="notice-head">
+        <span class="notice-icon" aria-hidden="true">💡</span>
+        <h2>浏览器使用提示</h2>
+      </div>
+      <p class="notice-text">
+        请使用电脑上的 <strong>Google Chrome</strong> 或 <strong>Microsoft Edge</strong> 浏览器打开本页面，并使用<strong>支持数据传输的 USB 数据线</strong>连接设备。
+      </p>
+      <p class="notice-text">
+        微信、QQ 等内置浏览器通常不支持网页串口烧录。若您正在微信中查看，请复制本页链接，在电脑端 Chrome 或 Edge 浏览器中打开。
+      </p>
+      <p class="notice-sub">网页烧录需要浏览器支持 Web Serial 功能。</p>
+      <noscript>
+        <p class="notice-noscript" role="alert">
+          当前浏览器已禁用或未能加载 JavaScript，无法启动交互式烧录。请使用电脑端 Chrome 或 Edge 浏览器并开启 JavaScript 后刷新本页。
         </p>
+      </noscript>
+    </section>
+
+    <!-- Dynamic Browser Capability & WeChat Guidance Card -->
+    <section id="compatBanner" class="card compat-status-card compat-loading" role="status" aria-live="polite">
+      <div class="compat-header">
+        <span id="compatIcon" class="banner-icon" aria-hidden="true">🧭</span>
+        <div class="compat-head-text">
+          <strong id="compatTitle">正在检测当前浏览器的网页串口能力...</strong>
+          <p id="compatDetail">
+            若页面脚本未能正常加载，请确认使用电脑端 <strong>Google Chrome</strong> 或 <strong>Microsoft Edge</strong> 并通过 HTTPS 打开本页。
+          </p>
+        </div>
+      </div>
+      <ol id="compatSteps" class="compat-steps hidden"></ol>
+      <div id="compatActions" class="compat-actions hidden">
+        <button id="btnCopyShareLink" type="button" class="btn-compat primary">📋 复制烧录链接</button>
+        <button id="btnOpenGuide" type="button" class="btn-compat secondary">📖 查看烧录教程</button>
+      </div>
+      <div id="copyLinkFeedback" class="copy-feedback hidden" role="status" aria-live="polite"></div>
+      <div id="manualCopyBox" class="manual-copy-box hidden">
+        <label for="manualCopyInput" class="manual-copy-label">请长按或全选下方烧录地址手动复制，再粘贴到电脑端 Chrome / Edge 打开：</label>
+        <input id="manualCopyInput" type="text" class="manual-copy-input" readonly aria-label="可手动复制的烧录页面链接">
       </div>
     </section>
 
@@ -129,7 +162,7 @@
             <input id="localFileInput" type="file" accept=".bin,application/octet-stream" class="sr-only">
             <div class="drop-icon" aria-hidden="true">🐟</div>
             <div class="drop-title">拖拽或点击选择 <code>aquarium.ino.bin</code></div>
-            <p class="drop-hint">支持直接拖入微信 / 电脑保存的固件，自动校验 ESP32-S3 芯片头 (0xE9 / ID=9) 与 MD5</p>
+            <p class="drop-hint">请在电脑 Chrome 或 Edge 中选择文件。自动检查 ESP32-S3 镜像结构、校验和及附带的 SHA-256 摘要。</p>
           </div>
 
           <div id="localFileInfo" class="local-result hidden"></div>
@@ -141,13 +174,21 @@
           <span id="modeSummaryBadge" class="pill mint">🛡️ 日常无损升级 (0xe000 + 0x10000)</span>
           <span id="baudSummaryBadge" class="pill">921600 bps</span>
           <span id="md5SummaryBadge" class="pill sky">MD5 硬件校验 ON</span>
-          <span id="dataSafetyBadge" class="pill star">保留相册与存档 ✓</span>
+          <span id="dataSafetyBadge" class="pill star">不写入相册与存档分区</span>
         </div>
 
-        <!-- Hero Primary Action Button -->
+        <!-- Quick 4-Step Overview -->
+        <ol class="quick-steps-strip" aria-label="烧录操作步骤">
+          <li><span class="qstep-num">①</span>USB 连接赛博鱼缸</li>
+          <li><span class="qstep-num">②</span>点击开始烧录</li>
+          <li><span class="qstep-num">③</span>选择设备串口</li>
+          <li><span class="qstep-num">④</span>等待烧录完成</li>
+        </ol>
+
+        <!-- Hero Primary Action Button (starts disabled until JS verifies Web Serial capability!) -->
         <div class="hero-cta-wrap">
-          <button id="btnFlash" type="button" class="btn-hero mint">
-            <span id="btnFlashLabel">⚡ 一键无损升级（保留全部存档与相册）</span>
+          <button id="btnFlash" type="button" class="btn-hero mint" disabled aria-disabled="true">
+            <span id="btnFlashLabel">正在检测浏览器环境与固件清单...</span>
           </button>
           <p id="flashSubHint" class="hero-hint">
             仅写入 <code>0xe000 (boot_app0)</code> + <code>0x10000 (app0)</code>，绝不触碰 <code>0x9000</code> Wi-Fi/养殖进度与 <code>0x610000</code> 拍立得相册。
@@ -161,7 +202,7 @@
             <div class="step-item" data-step="verify-chip"><span class="step-num">2</span><span>核验 S3</span></div>
             <div class="step-item" data-step="write"><span class="step-num">3</span><span>压缩写入</span></div>
             <div class="step-item" data-step="md5"><span class="step-num">4</span><span>MD5 校验</span></div>
-            <div class="step-item" data-step="reset"><span class="step-num">5</span><span>自动重启</span></div>
+            <div class="step-item" data-step="reset"><span class="step-num">5</span><span>发送复位</span></div>
           </div>
 
           <div class="progress-bar-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBarWrap">
@@ -196,9 +237,11 @@
         </div>
 
         <div class="serial-toolbar">
-          <button id="btnSerialConnect" type="button" class="btn-tool mint">🔌 连接串口 (115200)</button>
+          <button id="btnSerialConnect" type="button" class="btn-tool mint" disabled>🔌 连接串口 (115200)</button>
           <button id="btnQueryHealth" type="button" class="btn-tool peach" disabled>🩺 设备体检</button>
+          <button id="btnQueryFullHealth" type="button" class="btn-tool sky" disabled>🔬 完整健康(H)</button>
           <button id="btnSyncClock" type="button" class="btn-tool sky" disabled>🕒 一键校时</button>
+          <button id="btnCalibrateImu" type="button" class="btn-tool mint" disabled>⚖️ 水平校准(Z)</button>
           <button id="btnBenchFps" type="button" class="btn-tool gold" disabled>📊 测 FPS</button>
           <button id="btnCopyDiag" type="button" class="btn-tool cream">📋 复制报告</button>
           <button id="btnClearSerial" type="button" class="btn-tool cream">🧹 清空</button>
@@ -222,7 +265,7 @@
       </section>
 
       <!-- Bottom Friend-Friendly Guide -->
-      <section class="guide-section" aria-label="新手升级指南与故障排查">
+      <section id="guideSection" class="guide-section" tabindex="-1" aria-label="新手升级指南与故障排查">
         <div class="card guide-steps-card">
           <h2>✨ 3 步轻松升级指南（免装驱动）</h2>
           <div class="steps-grid">
@@ -238,8 +281,8 @@
             </article>
             <article class="guide-step">
               <div class="step-badge gold">3</div>
-              <h3>自动重启保留全部回忆</h3>
-              <p>写完后水族馆自动硬件复位进入新版。小鱼图鉴、陪伴天数、Wi-Fi 密码与 12 张拍立得相册全部原封不动保留！</p>
+              <h3>重启后检查设备</h3>
+              <p>网页会尝试发送复位信号。若设备未启动，请按 RESET 或重新上电。升级后请检查版本、相册和存档。</p>
             </article>
           </div>
         </div>
@@ -379,6 +422,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=436"></script>
+  <script type="module" src="app.js?v=4394-4"></script>
 </body>
 </html>

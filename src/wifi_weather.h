@@ -4,7 +4,9 @@
 #include <cstdlib>
 #include <cmath>
 #include <algorithm>
+#include <atomic>
 #include "scene.h"
+#include "time_utils.h"
 #ifdef ARDUINO
 #include <Arduino.h>
 #include <WiFi.h>
@@ -227,11 +229,11 @@ inline bool parseHttpDateToUtcEpoch(const char *dateHdr, int64_t &utcEpochOut) {
 // + real outdoor temperature & WMO weather via IP geolocation + Open-Meteo, then turns Wi-Fi OFF!
 inline NetSyncResult syncNtpAndWeather(const char *ssid, const char *pass,
                                        void (*tickCb)() = nullptr, uint32_t connectTimeoutMs = 9500,
-                                       const volatile bool *cancelFlag = nullptr,
+                                       const std::atomic<bool> *cancelFlag = nullptr,
                                        int32_t defaultTzOffsetSec = 8 * 3600) {
     NetSyncResult res{};
     res.tzOffsetSec = clampTzOffsetSec(defaultTzOffsetSec);
-    const auto cancelled = [&]() { return cancelFlag && *cancelFlag; };
+    const auto cancelled = [&]() { return cancelFlag && cancelFlag->load(std::memory_order_acquire); };
     if (!ssid || !ssid[0] || cancelled()) return res;
 
     WiFi.persistent(false);
@@ -449,7 +451,7 @@ inline NetSyncResult syncNtpAndWeather(const char *ssid, const char *pass,
 inline NetSyncResult syncNtpAndWeatherDual(const char *primarySsid, const char *primaryPass,
                                            const char *backupSsid, const char *backupPass,
                                            void (*tickCb)() = nullptr, uint32_t timeoutMs = 9500,
-                                           volatile bool *cancelFlag = nullptr, bool *usedBackupOut = nullptr,
+                                           std::atomic<bool> *cancelFlag = nullptr, bool *usedBackupOut = nullptr,
                                            int32_t defaultTzOffsetSec = 8 * 3600) {
     if (usedBackupOut) *usedBackupOut = false;
     NetSyncResult res{};
@@ -457,7 +459,7 @@ inline NetSyncResult syncNtpAndWeatherDual(const char *primarySsid, const char *
     if (primarySsid && primarySsid[0]) {
         res = syncNtpAndWeather(primarySsid, primaryPass, tickCb, timeoutMs, cancelFlag, defaultTzOffsetSec);
     }
-    const bool cancelled = (cancelFlag && *cancelFlag);
+    const bool cancelled = (cancelFlag && cancelFlag->load(std::memory_order_acquire));
     if (!res.connected && !cancelled && backupSsid && backupSsid[0] &&
         (!primarySsid || strcmp(backupSsid, primarySsid) != 0)) {
         const uint32_t bTimeout = timeoutMs > 7500 ? 7500 : timeoutMs;
@@ -598,14 +600,15 @@ inline bool runWifiConfigPortal(char *outSsid, size_t ssidCap, char *outPass, si
     server.begin();
 
     const uint32_t t0 = millis();
-    uint32_t savedAt = 0;
-    while (millis() - t0 < timeoutMs) {
+    ArmedTimestampMs savedAt{};
+    while (!elapsedMs(millis(), t0, timeoutMs)) {
         dns.processNextRequest();
         server.handleClient();
         if (tickCb) tickCb();
         if (saved) {
-            if (!savedAt) savedAt = millis();
-            else if (millis() - savedAt >= 700) break;
+            const uint32_t now = millis();
+            if (!savedAt.isArmed()) savedAt.arm(now);
+            else if (savedAt.hasElapsed(now, 700u)) break;
         } else if (cancelCb && cancelCb()) {
             break;
         }

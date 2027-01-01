@@ -46,6 +46,8 @@ Scene::Scene(uint32_t seed) : randomState(seed ? seed : 0x1d5a0be5) {
     nextMistIn = 960.0f + float(random() % 240);
     nextWonderIn = 48.0f + float(random() % 30);
     nextRainIn = 1500.0f + float(random() % 600); // ~25-35 min (~30 min avg) natural rain cadence
+    catRng = (seed ? (seed ^ 0x3DCA7999u) : 0x3DCA7999u);
+    bubbleCat.nextIn = 115.0f + float(catRand() % 60u);
     // v26.0 Free-Roaming Golden Snail starts naturally across LeftWall, Floor, or RightWall (seed-varied!)
     const uint32_t snailStart = seed % 3u;
     if (snailStart == 0u) {
@@ -154,10 +156,13 @@ void Scene::setPropSpriteCache(uint32_t *buffer, size_t capacityPixels) {
     size_t offset = 0;
     for (int i = 0; i < 7; ++i) {
         const size_t n = size_t(list[i]->width) * size_t(list[i]->height);
-        std::copy_n(list[i]->pixels, n, buffer + offset);
+        const uint32_t *src = list[i]->pixels;
+        if (!src) return;
+        std::copy_n(src, n, buffer + offset);
         propCache[i] = {list[i]->width, list[i]->height, buffer + offset};
         offset += n;
     }
+    v4_sprites::ensureV4SpritesSlab();
     propCacheReady = true;
 }
 
@@ -4938,6 +4943,7 @@ void Scene::triggerInstantSnap() {
     ++photoCalls;
     completeDailyGoal(DailyPlay);
     emitSound(SoundEvent::ShutterClick);
+    polaroidNotice = PolaroidTxNotice::SavedOk;
     snapSavedBannerUntil = time + 3.6f;
 }
 
@@ -5770,6 +5776,7 @@ bool Scene::interact(float x, float y) {
     }
     if (shootingStarActive() && wishOnShootingStar(x, y)) return true;
     if (tapLanternfish(x, y)) return true;
+    if (tapBubbleCat(x, y)) return true;
     if (tapMermaid(x, y)) return true;
     if (tapBottle(x, y)) return true;
     if (tapSubmarine(x, y)) return true;
@@ -6929,6 +6936,19 @@ void Scene::shake() {
             spawnTrailDot(wonder.x + (i - 1) * 7.0f, wonder.y - 6.0f, (i - 1) * 14.0f, -18.0f, 3);
         }
     }
+    // Startle the floating 3D Bubble-Cat: braces with airplane ears against sloshing bubble -> pops & swims away!
+    if (!isNightlightMode() && bubbleCat.active && !bubbleCat.popped && !bubbleCat.prePop) {
+        bubbleCat.exiting = false;
+        bubbleCat.poke1Timer = 0.0f;
+        bubbleCat.wobbleVel += (bubbleCat.wobble >= 0.0f ? -4.2f : 4.2f);
+        bubbleCat.fleeLeft = (bubbleCat.x <= float(W) * 0.5f);
+        if (bubbleCat.shakePanicTimer > 0.0f) {
+            // Vigorous second shake while bracing immediately snaps the bubble!
+            beginBubbleCatPrePop();
+        } else {
+            bubbleCat.shakePanicTimer = 0.95f;
+        }
+    }
     const float impulse = 105;
     sloshVelocity = sloshVelocity > 0 ? -impulse : impulse;
     startleDeepSchool(160.0f);
@@ -7852,6 +7872,169 @@ void Scene::restoreFocusWeek(uint32_t dateCode, const uint16_t mins[7]) {
     }
     focusWeekDirty = false;
     if (calDate.valid()) rollFocusWeekToDate(calDate.code());
+}
+
+uint32_t Scene::catRand() {
+    catRng = catRng * 1664525u + 1013904223u;
+    return catRng;
+}
+
+float Scene::catRandf() {
+    return float((catRand() >> 8) & 0xFFFFu) * (1.0f / 65535.0f);
+}
+
+void Scene::spawnBubbleCatFx(uint8_t kind, float x, float y, float vx, float vy, float maxLife, float r) {
+    int slot = -1;
+    float oldestProg = -1.0f;
+    for (int i = 0; i < BubbleCatState::FxCap; ++i) {
+        if (!bubbleCat.fx[i].active) { slot = i; break; }
+        const float prog = bubbleCat.fx[i].life / std::max(0.05f, bubbleCat.fx[i].maxLife);
+        if (prog > oldestProg) { oldestProg = prog; slot = i; }
+    }
+    if (slot < 0) return;
+    auto &pt = bubbleCat.fx[slot];
+    pt.active = true;
+    pt.kind = kind;
+    pt.x = x; pt.y = y;
+    pt.vx = vx; pt.vy = vy;
+    pt.life = 0.0f;
+    pt.maxLife = std::max(0.10f, maxLife);
+    pt.r = r;
+}
+
+bool Scene::spawnBubbleCat(int forcedDir) {
+    if (bubbleCat.active || pureViewMode == PureViewMode::Nightlight) return false;
+    const bool enterFromLeft = (forcedDir > 0) ? true : (forcedDir < 0 ? false : ((catRand() & 1u) == 0u));
+    const bool isNightNow = quiet || daylight < 0.35f;
+    bubbleCat = BubbleCatState{};
+    bubbleCat.active = true;
+    bubbleCat.enterDir = enterFromLeft ? 1 : -1;
+    bubbleCat.fleeLeft = !enterFromLeft;
+    bubbleCat.x = enterFromLeft ? -44.0f : float(W + 44);
+    bubbleCat.y = 98.0f + float(catRand() % 22u);
+    bubbleCat.cruiseX = enterFromLeft ? (142.0f + float(catRand() % 38u)) : (152.0f + float(catRand() % 36u));
+    bubbleCat.cruiseY = 96.0f + float(catRand() % 20u);
+    bubbleCat.stayLeft = 34.0f + float(catRand() % 11u);
+    bubbleCat.nextIn = 220.0f + float(catRand() % 140u);
+    bubbleCat.bodyYaw = isNightNow ? -0.18f : (enterFromLeft ? 0.22f : -0.22f);
+    bubbleCat.tailCurl = 0.90f;
+    bubbleCat.sleepZAccum = 0.5f;
+    bubbleCat.fishCuriosityCd = 1.6f;
+    return true;
+}
+
+void Scene::beginBubbleCatPrePop() {
+    if (!bubbleCat.active || bubbleCat.popped || bubbleCat.prePop) return;
+    bubbleCat.prePop = true;
+    bubbleCat.prePopTimer = BubbleCatState::PrePopDur;
+    bubbleCat.shakePanicTimer = 0.0f;
+    bubbleCat.wobbleVel = 3.2f;
+    const float cx = bubbleCat.x + bubbleCat.recoilX;
+    const float cy = bubbleCat.y + bubbleCat.recoilY;
+    for (int i = 0; i < 6; ++i) {
+        const float ang = catRandf() * 6.2831853f;
+        spawnBubbleCatFx(0, cx + fastCos(ang) * 36.0f, cy + fastSin(ang) * 33.0f,
+                         fastCos(ang) * 24.0f, fastSin(ang) * 20.0f - 10.0f, 0.55f, 1.4f + catRandf() * 1.2f);
+    }
+}
+
+void Scene::triggerBubbleCatPop() {
+    if (!bubbleCat.active || bubbleCat.popped) return;
+    bubbleCat.popped = true;
+    bubbleCat.prePop = false;
+    bubbleCat.exiting = false;
+    bubbleCat.shakePanicTimer = 0.0f;
+    bubbleCat.popAge = 0.0f;
+    bubbleCat.popRingAge = 0.0f;
+    bubbleCat.x += bubbleCat.recoilX;
+    bubbleCat.y += bubbleCat.recoilY;
+    bubbleCat.popX = bubbleCat.x;
+    bubbleCat.popY = bubbleCat.y;
+    bubbleCat.recoilX = bubbleCat.recoilY = bubbleCat.recoilVx = bubbleCat.recoilVy = 0.0f;
+    bubbleCat.panicTimer = 1.25f;
+    bubbleCat.sweatAlpha = 0.0f;
+    bubbleCat.vx = bubbleCat.fleeLeft ? -22.0f : 22.0f;
+    bubbleCat.vy = -34.0f;
+
+    emitSoundAt(SoundEvent::BubblePop, bubbleCat.x);
+    emitSoundAt(SoundEvent::FlipWhoosh, bubbleCat.x);
+    spawnMiniRipple(bubbleCat.x, bubbleCat.y);
+    for (int i = 0; i < 24; ++i) {
+        const float ang = (float(i) * (6.2831853f / 24.0f)) + (catRandf() - 0.5f) * 0.22f;
+        const float spd = 38.0f + catRandf() * 60.0f;
+        const uint8_t kind = (i % 4 == 0) ? 1u : 0u;
+        const float rad = (i % 3 == 0) ? (3.0f + catRandf() * 1.8f) : (1.5f + catRandf() * 1.7f);
+        spawnBubbleCatFx(kind, bubbleCat.x + fastCos(ang) * 35.0f, bubbleCat.y + fastSin(ang) * 33.0f,
+                         fastCos(ang) * spd, fastSin(ang) * spd - 12.0f, 0.85f + catRandf() * 0.80f, rad);
+    }
+    // Gently startle any nearby swimming fish for lively tank cohesion!
+    for (int i = 0; i < activeFishCount; ++i) {
+        auto &f = fish[i];
+        if (f.activity != FishActivity::Swim) continue;
+        const float dx = f.x - bubbleCat.x, dy = f.y - bubbleCat.y;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 < 72.0f * 72.0f) {
+            f.scareUntil = std::max(f.scareUntil, time + 0.9f);
+            setFishMood(f, FishMood::Surprised, 0.95f);
+            const float dist = std::max(8.0f, sqrtf(d2));
+            f.vx = clampf(f.vx + (dx / dist) * 32.0f, -72.0f, 72.0f);
+            f.vy = clampf(f.vy + (dy / dist) * 18.0f, -38.0f, 38.0f);
+        }
+    }
+}
+
+bool Scene::tapBubbleCat(float x, float y) {
+    if (isNightlightMode() || !bubbleCat.active || bubbleCat.popped || bubbleCat.prePop) return false;
+    float px = 0.0f, py = 0.0f;
+    fishParallaxOffset(0.52f, px, py);
+    const float cx = bubbleCat.x + bubbleCat.recoilX + px;
+    const float cy = bubbleCat.y + bubbleCat.recoilY + py;
+    const float dx = x - cx, dy = y - cy;
+    constexpr float hitR = 44.0f;
+    if (dx * dx + dy * dy > hitR * hitR) return false;
+
+    bubbleCat.exiting = false;
+    bubbleCat.stayLeft = std::max(bubbleCat.stayLeft, 10.0f);
+    if (bubbleCat.pokeCount < 3u) ++bubbleCat.pokeCount;
+
+    spawnBubbleCatFx(3, x, y, 0.0f, 0.0f, 0.50f, 3.5f);
+    const float dl = std::max(1.0f, hypotf(dx, dy));
+    bubbleCat.pokeDirX = clampf(dx / dl, -1.0f, 1.0f);
+    bubbleCat.pokeDirY = clampf(dy / dl, -1.0f, 1.0f);
+
+    if (bubbleCat.pokeCount >= 3u) {
+        // Flee smoothly away from tap side (or toward nearer edge if tapped dead-center)
+        if (fabsf(dx) > 6.0f) bubbleCat.fleeLeft = (dx > 0.0f);
+        else bubbleCat.fleeLeft = (bubbleCat.x < float(W) * 0.5f);
+        beginBubbleCatPrePop();
+        return true;
+    }
+
+    const float push = (bubbleCat.pokeCount == 1u) ? 58.0f : 82.0f;
+    bubbleCat.recoilVx -= bubbleCat.pokeDirX * push;
+    bubbleCat.recoilVy -= bubbleCat.pokeDirY * push * 0.65f;
+    bubbleCat.wobbleVel += (bubbleCat.pokeCount == 1u) ? 2.6f : 3.9f;
+
+    if (bubbleCat.pokeCount == 1u) {
+        bubbleCat.poke1Timer = 2.05f;
+        bubbleCat.nervousLeft = 5.0f;
+        emitSoundAt(SoundEvent::PetPurr, cx);
+        spawnBubbleCatFx(2, cx + bubbleCat.pokeDirX * 18.0f, cy - 34.0f,
+                         bubbleCat.pokeDirX * 5.0f, -15.0f, 1.55f, 1.0f);
+    } else {
+        bubbleCat.poke1Timer = 0.0f;
+        bubbleCat.nervousLeft = 6.0f;
+        emitSoundAt(SoundEvent::KeepyBoop, cx);
+    }
+
+    const int nb = (bubbleCat.pokeCount == 1u) ? 5 : 9;
+    for (int i = 0; i < nb; ++i) {
+        const float ang = catRandf() * 6.2831853f;
+        spawnBubbleCatFx(0, cx + fastCos(ang) * 32.0f, cy + fastSin(ang) * 30.0f,
+                         fastCos(ang) * (16.0f + catRandf() * 20.0f), -16.0f - catRandf() * 22.0f,
+                         0.90f + catRandf() * 0.55f, 1.5f + catRandf() * 1.8f);
+    }
+    return true;
 }
 
 

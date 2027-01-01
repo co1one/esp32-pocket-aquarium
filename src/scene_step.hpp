@@ -392,11 +392,16 @@ void Scene::step(float dt) {
     // v25.0 Dramatic glass-bowl gravity-driven waterline tilt & wave slosh + 6-axis gyro liquid inertia!
     const float targetSlosh = clampf(108.0f * tiltX + 30.0f * gyroFeedX, -68.0f, 68.0f);
     sloshVelocity += (34.0f * (targetSlosh - slosh) - 4.4f * sloshVelocity + 96.0f * gyroFeedX) * dt;
-    slosh += sloshVelocity * dt;
+    slosh = clampf(slosh + sloshVelocity * dt, -88.0f, 88.0f);
+    if (fabsf(tiltX) < 0.001f && fabsf(gyroFeedX) < 0.001f &&
+        fabsf(slosh) < 0.04f && fabsf(sloshVelocity) < 0.04f) {
+        slosh = 0.0f;
+        sloshVelocity = 0.0f;
+    }
     // v29.2 Forward/backward spring-damper liquid pitch surge (nodding top back opens 3D water plane; forward surges ceiling!)
     const float targetPitchSlosh = clampf(44.0f * tiltY + 14.0f * gyroFeedY, -18.0f, 44.0f);
     pitchSloshVelocity += (30.0f * (targetPitchSlosh - pitchSlosh) - 4.6f * pitchSloshVelocity + 52.0f * gyroFeedY) * dt;
-    pitchSlosh += pitchSloshVelocity * dt;
+    pitchSlosh = clampf(pitchSlosh + pitchSloshVelocity * dt, -26.0f, 56.0f);
     if (fabsf(tiltY) < 0.001f && fabsf(gyroFeedY) < 0.001f &&
         fabsf(pitchSlosh) < 0.04f && fabsf(pitchSloshVelocity) < 0.04f) {
         pitchSlosh = 0.0f;
@@ -517,6 +522,7 @@ void Scene::step(float dt) {
     if (photoShutterAt > 0.0f && time >= photoShutterAt) {
         photoShutterAt = -1.0f;
         photoFrameAge = 0.0f;
+        polaroidNotice = PolaroidTxNotice::SavedOk;
         snapSavedBannerUntil = time + 3.6f;
         completeDailyGoal(DailyPlay);
         emitSound(SoundEvent::ShutterClick);
@@ -2511,6 +2517,11 @@ void Scene::step(float dt) {
     }
     stepBabies(dt);
     stepLivingEcosystem(dt);
+    if (!isNightlightMode() && (bubbleCat.active || bubbleCat.nextIn <= dt)) {
+        stepBubbleCat(dt);
+    } else if (pureViewMode != PureViewMode::Nightlight) {
+        bubbleCat.nextIn -= dt;
+    }
     for (auto &heart : hearts) {
         if (!heart.active) continue;
         heart.age += dt;
@@ -6105,6 +6116,430 @@ void Scene::stepLivingEcosystem(float dt) {
         } else {
             fullBurpCd = 4.0f;
         }
+    }
+}
+
+void Scene::stepBubbleCat(float dt) {
+    auto &c = bubbleCat;
+    if (!c.active) {
+        if (pureViewMode == PureViewMode::Nightlight) return;
+        c.nextIn -= dt;
+        if (c.nextIn > 0.0f) return;
+        // Avoid cluttering the center when Mermaid or Bottle wonder is currently active
+        if (wonder.type == WonderType::Mermaid || wonder.type == WonderType::Bottle) {
+            c.nextIn = 18.0f;
+            return;
+        }
+        spawnBubbleCat(0);
+        return;
+    }
+
+    auto damp = [](float cur, float tgt, float rate, float stepDt) -> float {
+        return cur + (tgt - cur) * (1.0f - expf(-rate * stepDt));
+    };
+    auto smstep = [](float e0, float e1, float x) -> float {
+        const float u = clampf((x - e0) / (e1 - e0), 0.0f, 1.0f);
+        return u * u * (3.0f - 2.0f * u);
+    };
+
+    c.t += dt;
+    if (c.t >= 628.31853f) c.t -= 628.31853f;
+    c.panicTimer = std::max(0.0f, c.panicTimer - dt);
+    c.poke1Timer = std::max(0.0f, c.poke1Timer - dt);
+    if (c.popRingAge >= 0.0f) {
+        c.popRingAge += dt;
+        if (c.popRingAge > 0.46f) c.popRingAge = -1.0f;
+    }
+
+    if (c.shakePanicTimer > 0.0f && !c.popped && !c.prePop) {
+        c.shakePanicTimer -= dt;
+        if (c.shakePanicTimer <= 0.0f) {
+            c.shakePanicTimer = 0.0f;
+            beginBubbleCatPrePop();
+        }
+    }
+    if (c.prePop) {
+        c.prePopTimer -= dt;
+        if (c.prePopTimer <= 0.0f) {
+            triggerBubbleCatPop();
+        }
+    }
+
+    const bool isNightNow = quiet || daylight < 0.35f;
+    const bool shaking = (c.shakePanicTimer > 0.0f);
+
+    if (!c.popped) {
+        // Expire either partial sequence independently of the shorter reaction animation.
+        if (c.pokeCount > 0u && c.pokeCount < 3u && !c.prePop && !shaking) {
+            c.nervousLeft -= dt;
+            if (c.nervousLeft <= 0.0f) {
+                c.pokeCount = 0u;
+                c.nervousLeft = 0.0f;
+            }
+        }
+        // Natural graceful departure after ~34-44s if user never popped the bubble
+        if (!c.exiting && !c.prePop && !shaking && c.pokeCount == 0u && c.poke1Timer <= 0.0f) {
+            c.stayLeft -= dt;
+            if (c.stayLeft <= 0.0f) c.exiting = true;
+        }
+
+        const float targetX = c.exiting
+            ? (c.enterDir > 0 ? float(W + 64) : -64.0f)
+            : (c.cruiseX + fastSin(c.t * 0.56f) * 38.0f + clampf(slosh * 0.9f, -14.0f, 14.0f));
+        const float minY = std::max(64.0f, waterSurfaceYAt(clampf(c.x, 20.0f, float(W - 20))) + 40.0f);
+        const float targetY = clampf(c.cruiseY + fastSin(c.t * 1.02f) * 11.0f, minY, 150.0f);
+
+        const float followRate = c.exiting ? 0.95f : (c.t < 2.0f ? 2.1f : 1.85f);
+        c.x += (targetX - c.x) * std::min(1.0f, dt * followRate);
+        c.y += (targetY - c.y) * std::min(1.0f, dt * 2.0f);
+
+        // Spring-damped tap recoil
+        const float rAccX = -34.0f * c.recoilX - 6.8f * c.recoilVx;
+        const float rAccY = -34.0f * c.recoilY - 6.8f * c.recoilVy;
+        c.recoilVx += rAccX * dt;
+        c.recoilVy += rAccY * dt;
+        c.recoilX = clampf(c.recoilX + c.recoilVx * dt, -22.0f, 22.0f);
+        c.recoilY = clampf(c.recoilY + c.recoilVy * dt, -14.0f, 14.0f);
+
+        if (shaking) {
+            c.wobbleVel += fastSin(c.t * 34.0f) * 28.0f * dt;
+        } else if (c.pokeCount == 2u && !c.prePop) {
+            c.wobbleVel += fastSin(c.t * 24.0f) * 6.5f * dt;
+        }
+
+        float tgtTension = 0.0f, tgtScale = 1.0f;
+        if (c.prePop) {
+            const float u = 1.0f - clampf(c.prePopTimer / BubbleCatState::PrePopDur, 0.0f, 1.0f);
+            c.wobble = -0.08f + (0.19f + 0.08f) * smstep(0.0f, 1.0f, u);
+            c.wobbleVel = 0.0f;
+            tgtTension = 1.0f;
+            tgtScale = 1.03f + 0.065f * u;
+        } else {
+            const float acc = -64.0f * c.wobble - 4.6f * c.wobbleVel;
+            c.wobbleVel += acc * dt;
+            c.wobble = clampf(c.wobble + c.wobbleVel * dt, -0.22f, 0.22f);
+            if (shaking)            { tgtTension = 0.78f; tgtScale = 1.055f; }
+            else if (c.pokeCount==2){ tgtTension = 0.62f; tgtScale = 1.045f; }
+            else if (c.pokeCount==1){ tgtTension = 0.22f; tgtScale = 1.015f; }
+        }
+        c.bubbleTension = damp(c.bubbleTension, tgtTension, 10.0f, dt);
+        c.bubbleScale   = damp(c.bubbleScale,   tgtScale,   10.0f, dt);
+
+        // Find nearest visible swimming fish so Bubble-Cat genuinely watches real fish in the tank!
+        float fishLookX = 0.0f, fishLookY = 0.0f;
+        bool hasLookFish = false;
+        int curiousFishIdx = -1;
+        float bestD2 = 135.0f * 135.0f;
+        float bestCuriousD2 = 82.0f * 82.0f;
+        for (int i = 0; i < activeFishCount; ++i) {
+            const auto &f = fish[i];
+            if (f.activity != FishActivity::Swim) continue;
+            const float dx = f.x - c.x, dy = f.y - c.y;
+            const float d2 = dx * dx + dy * dy;
+            if (d2 < bestD2) {
+                bestD2 = d2;
+                fishLookX = clampf(dx * (1.0f / 75.0f), -1.0f, 1.0f);
+                fishLookY = clampf(-dy * (1.0f / 65.0f), -0.6f, 0.6f);
+                hasLookFish = true;
+            }
+            if (d2 < bestCuriousD2 &&
+                f.quirk == FishQuirk::None && f.mood == FishMood::None && f.scareUntil <= time) {
+                bestCuriousD2 = d2;
+                curiousFishIdx = i;
+            }
+        }
+        // Subtle living-tank cohesion: during peaceful daytime floating, a nearby curious fish
+        // briefly notices the floating Bubble-Cat with a '?' curiosity cue and tiny bubble!
+        if (c.fishCuriosityCd > 0.0f) c.fishCuriosityCd = std::max(0.0f, c.fishCuriosityCd - dt);
+        if (!isNightNow && !c.prePop && !shaking && !c.exiting &&
+            curiousFishIdx >= 0 && c.fishCuriosityCd <= 0.0f) {
+            auto &nf = fish[curiousFishIdx];
+            setFishMood(nf, FishMood::Question, 1.35f);
+            const float dx = c.x - nf.x, dy = c.y - nf.y;
+            const float dist = std::max(12.0f, hypotf(dx, dy));
+            nf.vx = clampf(nf.vx + (dx / dist) * 14.0f, -48.0f, 48.0f);
+            nf.vy = clampf(nf.vy + (dy / dist) * 7.0f, -24.0f, 24.0f);
+            spawnTrailDot(nf.x + (dx >= 0.0f ? 7.0f : -7.0f), nf.y - 5.0f, 0.0f, -15.0f, 2);
+            c.fishCuriosityCd = 5.5f;
+        }
+
+        // Compute clean target pose for V2 natural pre-pop choreography
+        float tBodyYaw = 0.0f, tBodyPitch = 0.0f, tBodyRoll = 0.0f;
+        float tHeadYaw = 0.0f, tHeadPitch = 0.0f, tHeadRoll = 0.0f;
+        float tEyeOpen = 0.0f, tGazeX = 0.0f, tGazeY = 0.0f, tMouthOpen = 0.0f;
+        float tEarTwL = 0.0f, tEarTwR = 0.0f, tEarPin = 0.0f;
+        float tPawLiftL = 0.0f, tPawLiftR = 0.0f, tPawReachL = 0.0f, tPawReachR = 0.0f;
+        float tPawSpread = 0.0f, tScrunch = 0.0f, tTailCurl = 0.90f;
+        float wantSweat = 0.0f;
+        c.breath = fastSin(c.t * 2.4f);
+        c.tailWag = c.t * 2.2f;
+
+        if (c.prePop) {
+            tBodyPitch = -0.07f; tBodyRoll = -0.06f * c.pokeDirX;
+            tHeadPitch = 0.04f;
+            tEyeOpen = 1.0f; tMouthOpen = 1.0f;
+            tEarPin = 1.0f; tScrunch = 0.92f;
+            tPawLiftL = 0.95f; tPawReachL = 0.75f;
+            tPawLiftR = 0.95f; tPawReachR = 0.75f;
+            tPawSpread = 1.0f; tTailCurl = 0.50f;
+            wantSweat = 1.0f;
+        } else if (shaking) {
+            const float shakeAxis = clampf(slosh * 0.045f + fastSin(c.t * 24.0f) * 0.55f, -1.0f, 1.0f);
+            tBodyRoll = clampf(-shakeAxis * 0.26f + fastSin(c.t * 15.0f) * 0.10f, -0.28f, 0.28f);
+            tBodyYaw  = fastSin(c.t * 10.0f) * 0.16f;
+            tBodyPitch = 0.06f;
+            tHeadRoll = -tBodyRoll * 0.55f;
+            tHeadYaw  = -tBodyYaw * 0.45f;
+            tEyeOpen = 1.0f; tGazeX = clampf(shakeAxis * 0.5f, -0.55f, 0.55f); tGazeY = 0.16f;
+            tMouthOpen = 0.42f; tEarPin = 0.78f; tScrunch = 0.25f;
+            tPawLiftL = 0.88f; tPawReachL = 0.86f;
+            tPawLiftR = 0.88f; tPawReachR = 0.86f;
+            tPawSpread = 0.92f; tTailCurl = 0.62f;
+            c.tailWag = c.t * 8.5f;
+            wantSweat = 1.0f;
+        } else if (c.pokeCount == 2u) {
+            const float sway = fastSin(c.t * 6.2f);
+            tBodyRoll = sway * 0.14f - c.recoilVx * 0.0022f;
+            tBodyYaw  = fastSin(c.t * 3.4f) * 0.12f;
+            tBodyPitch = 0.06f;
+            tHeadRoll = -sway * 0.09f;
+            tHeadYaw  = -c.pokeDirX * 0.12f + fastSin(c.t * 4.5f) * 0.08f;
+            tEyeOpen  = 0.98f;
+            tGazeX    = clampf(fastSin(c.t * 3.8f) * 0.45f, -0.5f, 0.5f);
+            tGazeY    = 0.16f;
+            tEarPin   = 0.72f;
+            tScrunch  = 0.12f;
+            tPawLiftL = 0.86f; tPawReachL = 0.82f;
+            tPawLiftR = 0.86f; tPawReachR = 0.82f;
+            tPawSpread = 0.88f; tTailCurl = 0.66f;
+            c.tailWag = c.t * 7.2f;
+            wantSweat = 1.0f;
+        } else if (c.poke1Timer > 0.0f) {
+            const float p1 = 1.0f - c.poke1Timer * (1.0f / 2.05f);
+            const float rock = fastSin(p1 * 11.5f) * expf(-p1 * 2.6f);
+            const float patEnv = smstep(0.10f, 0.28f, p1) * smstep(1.0f, 0.82f, p1);
+            const float patTap = 0.76f + 0.20f * fastSin(p1 * 14.0f);
+            const bool useRightPaw = (c.pokeDirX >= 0.0f);
+            tBodyRoll  = -c.pokeDirX * 0.24f * rock + (-c.pokeDirX * 0.08f * patEnv);
+            tBodyYaw   = c.pokeDirX * 0.16f * patEnv;
+            tBodyPitch = 0.04f * patEnv;
+            tHeadRoll  = c.pokeDirX * 0.20f * patEnv - tBodyRoll * 0.35f;
+            tHeadYaw   = c.pokeDirX * 0.22f * patEnv;
+            tHeadPitch = 0.05f * patEnv;
+            tEyeOpen   = (p1 < 0.18f) ? 0.0f : 0.88f;
+            tGazeX     = c.pokeDirX * 0.45f * patEnv;
+            tGazeY     = 0.14f;
+            tEarTwR    = (p1 > 0.12f && p1 < 0.55f) ? fastSin((p1 - 0.12f) * 14.0f) * 0.45f : 0.0f;
+            tPawLiftR  = useRightPaw ? (patEnv * patTap) : (0.12f * patEnv);
+            tPawReachR = tPawLiftR * 0.90f;
+            tPawLiftL  = !useRightPaw ? (patEnv * patTap) : (0.12f * patEnv);
+            tPawReachL = tPawLiftL * 0.90f;
+            tTailCurl  = 0.88f;
+            c.tailWag  = c.t * 3.8f;
+        } else if (isNightNow) {
+            tBodyYaw   = fastSin(c.t * 0.62f - 0.4f) * 0.34f;
+            tBodyRoll  = fastSin(c.t * 0.55f) * 0.06f;
+            tBodyPitch = fastCos(c.t * 0.70f) * 0.05f;
+            tHeadYaw   = -tBodyYaw * 0.28f;
+            tHeadPitch = -0.05f + fastSin(c.t * 1.4f) * 0.025f;
+            tHeadRoll  = 0.07f;
+            tEyeOpen   = 0.0f;
+            tTailCurl  = 0.94f;
+            c.tailWag  = c.t * 1.3f;
+            tEarTwL    = std::max(0.0f, fastSin(c.t * 2.1f) - 0.90f) * 3.5f;
+
+            c.sleepZAccum += dt;
+            if (c.sleepZAccum >= 1.25f && c.x > 24.0f && c.x < float(W - 24)) {
+                c.sleepZAccum = 0.0f;
+                spawnBubbleCatFx(4, c.x + 18.0f, c.y - 28.0f, 4.0f, -13.0f, 1.65f, 1.0f);
+            }
+        } else if (c.t < 1.65f) {
+            const float u = smstep(0.0f, 1.65f, c.t);
+            tBodyYaw  = (c.enterDir > 0 ? 0.24f : -0.24f) * (1.0f - u) + 0.04f * u;
+            tBodyRoll = fastSin(c.t * 1.2f) * 0.05f;
+            tHeadYaw  = 0.08f * float(c.enterDir);
+            tHeadRoll = 0.05f;
+            tEyeOpen  = 0.0f;
+        } else {
+            // Repeating 7.2s organic living-cat cycle (watch real fish -> plush paw-pat -> slow-blink rest -> look around)
+            const float cyc = fmodf(c.t - 1.65f, 7.2f);
+            if (cyc < 2.2f) {
+                const float u = cyc * (1.0f / 2.2f);
+                const float look = hasLookFish
+                    ? (fishLookX * 0.34f)
+                    : ((u < 0.48f) ? (-0.32f * smstep(0.0f, 0.38f, u)) : (-0.32f + 0.60f * smstep(0.48f, 0.86f, u)));
+                tBodyYaw   = look * 0.45f;
+                tBodyRoll  = -look * 0.14f;
+                tHeadYaw   = look;
+                tHeadRoll  = -look * 0.28f;
+                tHeadPitch = hasLookFish ? (fishLookY * 0.18f) : 0.05f;
+                tEyeOpen   = 0.84f;
+                tGazeX     = clampf(look * 1.7f, -0.65f, 0.65f);
+                tGazeY     = hasLookFish ? (fishLookY * 0.45f) : 0.08f;
+                tEarTwR    = (u > 0.45f && u < 0.70f) ? fastSin((u - 0.45f) * 12.5f) * 0.45f : 0.0f;
+            } else if (cyc < 3.65f) {
+                const float u = (cyc - 2.2f) * (1.0f / 1.45f);
+                const float pat1 = fastSin(clampf(u * 2.1f, 0.0f, 1.0f) * 3.1415926f);
+                const float pat2 = fastSin(clampf((u - 0.45f) * 2.0f, 0.0f, 1.0f) * 3.1415926f);
+                const float dirLook = hasLookFish ? clampf(fishLookX * 0.20f, -0.22f, 0.22f) : 0.16f;
+                tBodyYaw   = dirLook * 0.75f;
+                tBodyPitch = 0.06f;
+                tBodyRoll  = -0.05f * pat1 + 0.05f * pat2;
+                tHeadYaw   = dirLook;
+                tHeadRoll  = -0.10f * (dirLook >= 0.0f ? 1.0f : -1.0f);
+                tEyeOpen   = 0.86f;
+                tGazeX     = clampf(dirLook * 2.0f, -0.55f, 0.55f);
+                tGazeY     = 0.05f;
+                tPawLiftR  = pat1 * 0.84f; tPawReachR = pat1 * 0.82f;
+                tPawLiftL  = pat2 * 0.74f; tPawReachL = pat2 * 0.74f;
+            } else if (cyc < 5.45f) {
+                // Cozy slow-blink happy squint resting snugly
+                tBodyYaw  = fastSin(c.t * 0.6f) * 0.10f;
+                tBodyRoll = fastSin(c.t * 0.8f) * 0.04f;
+                tHeadYaw  = 0.04f;
+                tHeadRoll = 0.06f;
+                tEyeOpen  = 0.0f;
+            } else {
+                const float u = (cyc - 5.45f) * (1.0f / 1.75f);
+                const float look = fastSin(u * 3.1415926f) * (hasLookFish ? (fishLookX * 0.26f) : -0.22f);
+                tBodyYaw  = look * 0.4f;
+                tHeadYaw  = look;
+                tHeadRoll = -look * 0.22f;
+                tEyeOpen  = (u > 0.78f && u < 0.90f) ? 0.0f : 0.82f;
+                tGazeX    = clampf(look * 1.6f, -0.55f, 0.55f);
+                tEarTwL   = (u > 0.30f && u < 0.52f) ? fastSin((u - 0.30f) * 14.0f) * 0.40f : 0.0f;
+            }
+        }
+
+        c.sweatAlpha = damp(c.sweatAlpha, wantSweat, 11.0f, dt);
+
+        const float rFast = c.prePop ? 26.0f : 14.0f;
+        const float rBody = c.prePop ? 22.0f : (shaking ? 14.0f : 8.5f);
+        c.bodyYaw     = damp(c.bodyYaw,     tBodyYaw,   rBody, dt);
+        c.bodyPitch   = damp(c.bodyPitch,   tBodyPitch, rBody, dt);
+        c.bodyRoll    = damp(c.bodyRoll,    tBodyRoll,  rBody, dt);
+        c.headYaw     = damp(c.headYaw,     tHeadYaw,   rFast, dt);
+        c.headPitch   = damp(c.headPitch,   tHeadPitch, rFast, dt);
+        c.headRoll    = damp(c.headRoll,    tHeadRoll,  rFast, dt);
+        c.eyeOpen     = damp(c.eyeOpen,     tEyeOpen,   18.0f, dt);
+        c.gazeX       = damp(c.gazeX,       tGazeX,     14.0f, dt);
+        c.gazeY       = damp(c.gazeY,       tGazeY,     14.0f, dt);
+        c.mouthOpen   = damp(c.mouthOpen,   tMouthOpen, 22.0f, dt);
+        c.earTwitchL  = damp(c.earTwitchL,  tEarTwL,    18.0f, dt);
+        c.earTwitchR  = damp(c.earTwitchR,  tEarTwR,    18.0f, dt);
+        c.earPin      = damp(c.earPin,      tEarPin,    14.0f, dt);
+        c.pawLiftL    = damp(c.pawLiftL,    tPawLiftL,  13.0f, dt);
+        c.pawLiftR    = damp(c.pawLiftR,    tPawLiftR,  13.0f, dt);
+        c.pawReachL   = damp(c.pawReachL,   tPawReachL, 13.0f, dt);
+        c.pawReachR   = damp(c.pawReachR,   tPawReachR, 13.0f, dt);
+        c.pawSpread   = damp(c.pawSpread,   tPawSpread, 12.0f, dt);
+        c.scrunch     = damp(c.scrunch,     tScrunch,   18.0f, dt);
+        c.swimStretch = damp(c.swimStretch, 0.0f,       10.0f, dt);
+        c.tailCurl    = damp(c.tailCurl,    tTailCurl,   8.0f, dt);
+
+        c.trailAccum += dt;
+        if (c.trailAccum >= 0.34f && c.x > 12.0f && c.x < float(W - 12)) {
+            c.trailAccum = 0.0f;
+            spawnBubbleCatFx(0, c.x + c.recoilX + (catRandf() - 0.5f) * 38.0f,
+                             c.y + c.recoilY + 26.0f + catRandf() * 8.0f,
+                             (catRandf() - 0.5f) * 7.0f, -15.0f - catRandf() * 14.0f,
+                             1.0f + catRandf() * 0.55f, 1.3f + catRandf() * 1.4f);
+        }
+        if (c.pokeCount == 2u || shaking) {
+            c.leakAccum += dt;
+            const float interval = shaking ? 0.15f : 0.25f;
+            if (c.leakAccum >= interval) {
+                c.leakAccum = 0.0f;
+                const float ang = -2.5f + catRandf() * 2.0f;
+                spawnBubbleCatFx(0, c.x + c.recoilX + fastCos(ang) * 38.0f,
+                                 c.y + c.recoilY + fastSin(ang) * 36.0f,
+                                 fastCos(ang) * 14.0f, -22.0f - catRandf() * 14.0f,
+                                 0.75f + catRandf() * 0.45f, 1.4f + catRandf() * 1.2f);
+            }
+        }
+        // Finish graceful exit once fully off-screen
+        if (c.exiting && ((c.enterDir > 0 && c.x > float(W + 56)) || (c.enterDir < 0 && c.x < -56.0f))) {
+            c.active = false;
+            c.nextIn = 210.0f + float(catRand() % 150u);
+            return;
+        }
+    } else {
+        // Post-pop: brief startled recoil -> smooth continuous true-3D turn -> energetic 4-paw doggy-paddle escape!
+        c.popAge += dt;
+        const float turnP = smstep(0.06f, 0.36f, c.popAge);
+        const float targetYaw = c.fleeLeft ? -1.04f : 1.04f;
+        c.bodyYaw     = damp(c.bodyYaw,   targetYaw, 10.5f, dt);
+        c.bodyPitch   = damp(c.bodyPitch, -0.05f + fastSin(c.t * 16.0f) * 0.06f, 12.0f, dt);
+        c.bodyRoll    = damp(c.bodyRoll,  fastSin(c.t * 20.0f) * 0.07f, 14.0f, dt);
+        c.headYaw     = damp(c.headYaw,   c.fleeLeft ? 0.14f : -0.14f, 12.0f, dt);
+        c.headPitch   = damp(c.headPitch, 0.06f, 12.0f, dt);
+        c.headRoll    = damp(c.headRoll,  0.0f,  12.0f, dt);
+        c.swimStretch = turnP;
+        c.swimPhase  += dt * 19.5f;
+        if (c.swimPhase >= 628.31853f) c.swimPhase -= 628.31853f;
+        c.eyeOpen     = 1.0f;
+        c.mouthOpen   = 1.0f;
+        c.earPin      = damp(c.earPin,    0.58f, 12.0f, dt);
+        c.scrunch     = damp(c.scrunch,   0.0f,  16.0f, dt);
+        c.pawLiftL    = damp(c.pawLiftL,  0.0f,  14.0f, dt);
+        c.pawLiftR    = damp(c.pawLiftR,  0.0f,  14.0f, dt);
+        c.pawReachL   = damp(c.pawReachL, 0.0f,  14.0f, dt);
+        c.pawReachR   = damp(c.pawReachR, 0.0f,  14.0f, dt);
+        c.pawSpread   = damp(c.pawSpread, 0.0f,  14.0f, dt);
+        c.tailCurl    = damp(c.tailCurl,  0.05f, 10.0f, dt);
+        c.tailWag     = c.t * 14.0f;
+
+        const float accelMag = smstep(0.08f, 0.30f, c.popAge) * 145.0f;
+        c.vx = clampf(c.vx + (c.fleeLeft ? -accelMag : accelMag) * dt, -155.0f, 155.0f);
+        c.x += c.vx * dt;
+        c.y += fastSin(c.t * 15.0f) * 22.0f * dt + c.vy * dt;
+        c.vy *= std::max(0.0f, 1.0f - dt * 3.8f);
+        c.y = clampf(c.y, 64.0f, 158.0f);
+
+        c.trailAccum += dt;
+        if (c.trailAccum >= 0.050f && c.x > -60.0f && c.x < float(W + 60)) {
+            c.trailAccum = 0.0f;
+            const float tailDir = c.fleeLeft ? 1.0f : -1.0f;
+            spawnBubbleCatFx(0, c.x + tailDir * (24.0f + catRandf() * 18.0f),
+                             c.y + (catRandf() - 0.5f) * 20.0f,
+                             tailDir * (14.0f + catRandf() * 20.0f), -14.0f - catRandf() * 24.0f,
+                             0.70f + catRandf() * 0.65f, 1.5f + catRandf() * 2.1f);
+        }
+    }
+
+    // Update Bubble-Cat VFX particles
+    bool anyFxAlive = false;
+    for (int i = 0; i < BubbleCatState::FxCap; ++i) {
+        auto &pt = c.fx[i];
+        if (!pt.active) continue;
+        pt.life += dt;
+        if (pt.life >= pt.maxLife) { pt.active = false; continue; }
+        anyFxAlive = true;
+        if (pt.kind == 0u) {
+            pt.vx *= std::max(0.0f, 1.0f - dt * 2.2f);
+            pt.vy = pt.vy * std::max(0.0f, 1.0f - dt * 1.4f) - 18.0f * dt;
+            pt.x += pt.vx * dt + fastSin(pt.life * 6.0f + pt.r) * 6.0f * dt;
+            pt.y += pt.vy * dt;
+        } else if (pt.kind == 1u) {
+            pt.vx *= std::max(0.0f, 1.0f - dt * 3.0f);
+            pt.vy *= std::max(0.0f, 1.0f - dt * 3.0f);
+            pt.x += pt.vx * dt; pt.y += pt.vy * dt;
+        } else if (pt.kind == 2u) {
+            pt.x += fastSin(pt.life * 5.0f) * 8.0f * dt + pt.vx * dt;
+            pt.y += pt.vy * dt;
+        } else if (pt.kind == 3u) {
+            pt.r += 42.0f * dt;
+        } else if (pt.kind == 4u) {
+            pt.x += fastSin(pt.life * 3.5f) * 6.0f * dt + pt.vx * dt;
+            pt.y += pt.vy * dt;
+        }
+    }
+
+    // Despawn cleanly once escaped fully off-screen and trailing pop FX finished
+    if (c.popped && !anyFxAlive && c.popRingAge < 0.0f &&
+        ((c.fleeLeft && c.x < -76.0f) || (!c.fleeLeft && c.x > float(W + 76)))) {
+        c.active = false;
+        c.nextIn = 210.0f + float(catRand() % 150u);
     }
 }
 

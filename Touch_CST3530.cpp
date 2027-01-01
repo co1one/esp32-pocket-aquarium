@@ -3,6 +3,7 @@
 static CST3530_Touch touch2_data = {0};
 static uint32_t touch2_reset_low_ms = 0;
 static uint32_t touch2_reset_high_ms = 0;
+static bool touch2_reset_released = false;
 
 static bool Touch2_I2C_Probe(uint8_t driver_addr)
 {
@@ -65,6 +66,7 @@ void TOUCH2_BeginReset(void)
   digitalWrite(CST3530_RST_PIN, LOW);
   touch2_reset_low_ms = millis();
   touch2_reset_high_ms = 0;
+  touch2_reset_released = false;
 }
 
 void TOUCH2_ReleaseReset(void)
@@ -75,12 +77,13 @@ void TOUCH2_ReleaseReset(void)
   }
   digitalWrite(CST3530_RST_PIN, HIGH);
   touch2_reset_high_ms = millis();
+  touch2_reset_released = true;
 }
 
 uint8_t TOUCH2_FinishInit(void)
 {
   Wire1.begin(CST3530_SDA_PIN, CST3530_SCL_PIN, CST3530_I2C_FREQ_HZ);
-  if (touch2_reset_high_ms == 0) {
+  if (!touch2_reset_released) {
     CST3530_Touch_Reset();
   } else {
     const uint32_t highElapsed = millis() - touch2_reset_high_ms;

@@ -1,8 +1,8 @@
 {
   "name": "Pocket Crayon Aquarium",
-  "version": "V43.8",
-  "builtAt": "2026-12-29T12:30:18Z",
-  "notes": "v43.8 根治纯电池「正在充电」误判（中值滤波+稳态基准+连续确认）+ 大拇指快双拍照/慢连喂鱼无冲突优化",
+  "version": "V43.9.4",
+  "builtAt": "2027-01-01T05:35:21Z",
+  "notes": "v43.9.4 海底游乐园 8 款小游戏/48 关 + 真 3D 泡泡大橘彩蛋 + 全链路存储/相册/音频/RTC/IMU 可靠性加固 + 游乐园交互音效 + UltraEco 全关 IMU + 贴图压缩释放 64KB Flash + 网页烧录微信引导与 H/Z 诊断升级",
   "chipFamily": "ESP32-S3",
   "board": "Waveshare ESP32-S3-Touch-LCD-2.8 V2",
   "partitionScheme": "app3M_fat9M_16MB",
@@ -27,10 +27,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2596672,
-      "md5": "065ab40aa9ece6e2ac0261b033116c4a",
-      "sha256": "fd9bedbbbe2bb201378a2c290f8a92383a9a7e2748e93149f95b8b653ac40cf3",
-      "cacheHash": "fd9bedbbbe2b"
+      "size": 2728912,
+      "md5": "4e13cb9a4a41de9a27d09e9e8cca37ac",
+      "sha256": "bd1749d4a300847c4e5ed4cf09e0e98cab83308dbdf1fe46e1dc90bc8140ad9f",
+      "cacheHash": "bd1749d4a300"
     }
   ],
   "parts": [
@@ -77,10 +77,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2596672,
-      "md5": "065ab40aa9ece6e2ac0261b033116c4a",
-      "sha256": "fd9bedbbbe2bb201378a2c290f8a92383a9a7e2748e93149f95b8b653ac40cf3",
-      "cacheHash": "fd9bedbbbe2b"
+      "size": 2728912,
+      "md5": "4e13cb9a4a41de9a27d09e9e8cca37ac",
+      "sha256": "bd1749d4a300847c4e5ed4cf09e0e98cab83308dbdf1fe46e1dc90bc8140ad9f",
+      "cacheHash": "bd1749d4a300"
     }
   ]
 }

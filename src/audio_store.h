@@ -6,7 +6,10 @@
 #include <new>
 #include <algorithm>
 #ifdef ARDUINO
+#include <atomic>
 #include <FFat.h>
+#include "storage_manager.h"
+#include "ffat_file_probe.h"
 #endif
 
 namespace aquarium {
@@ -622,12 +625,34 @@ public:
         return slot == 1u ? CustomBgmPath2 : (slot == 2u ? CustomBgmPath3 : CustomBgmPath);
     }
 
-    bool begin() {
-        if (ready) return true;
-        if (!FFat.exists(DirPath)) FFat.mkdir(DirPath);
-        ready = FFat.exists(DirPath);
+    bool begin(StorageManager *storageMgr = nullptr) {
+        storage = storageMgr;
+        if (storage && !storage->isMounted()) {
+            ready = false;
+            packBaked = false;
+            for (auto &s : customBgmSlot) s = false;
+            customAlarm = false;
+            customGreet = false;
+            return false;
+        }
+        if (ready) {
+            refreshFlags();
+            return true;
+        }
+        if (probeFfatFile(storage, DirPath, true).status == FileCheckResult::NotFound) {
+            if (!storage || storage->canRecover()) FFat.mkdir(DirPath);
+        }
+        ready = (probeFfatFile(storage, DirPath, true).status == FileCheckResult::Valid);
         refreshFlags();
         return ready;
+    }
+
+    void resetState() {
+        ready = false;
+        packBaked = false;
+        for (auto &s : customBgmSlot) s = false;
+        customAlarm = false;
+        customGreet = false;
     }
 
     bool isReady() const { return ready; }
@@ -659,63 +684,137 @@ public:
         return nextCustomSlotFromMask(curIdx, customBgmMask());
     }
 
+    // B22 + B23 + Section 8.5: Validate header + exact file size via POSIX stat probe AND confirm no pending
+    // .del tombstone exists so deleted/corrupt/truncated files are NEVER flagged playable!
+    bool isValidCustomAdpOnDisk(const char *path, const char *delPath, size_t maxBytes) const {
+        if (!path) return false;
+        if (delPath && probeFfatFile(storage, delPath, false).status != FileCheckResult::NotFound) {
+            return false; // Pending or unreadable .del tombstone -> NEVER flag slot as playable!
+        }
+        const FileProbeResult pr = probeFfatFile(storage, path, false);
+        if (pr.status != FileCheckResult::Valid) return false;
+        const size_t sz = pr.size;
+        if (sz < sizeof(AdpHeader) + 64u || sz > maxBytes) return false;
+        File f = FFat.open(path, FILE_READ);
+        if (!f) return false;
+        uint8_t hb[sizeof(AdpHeader)]{};
+        const size_t rd = f.read(hb, sizeof(hb));
+        f.close();
+        if (rd != sizeof(hb)) return false;
+        auto get32 = [](const uint8_t *p) -> uint32_t {
+            return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+        };
+        auto get16 = [](const uint8_t *p) -> uint16_t {
+            return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
+        };
+        const uint32_t magic = get32(hb + 0);
+        const uint32_t sr    = get32(hb + 4);
+        const uint32_t samps = get32(hb + 8);
+        const uint16_t flags = get16(hb + 12);
+        const uint16_t resv  = get16(hb + 14);
+        if (magic != AdpMagic || sr != AdpSampleRate || resv != 0u || samps < 128u) return false;
+        if ((flags & ~uint16_t(AdpFlagLoop | AdpFlagCustom)) != 0u) return false;
+        const uint64_t expected = uint64_t(sizeof(AdpHeader)) + (uint64_t(samps) + 1ULL) / 2ULL;
+        return expected == uint64_t(sz);
+    }
+
     void refreshFlags() {
-        if (!ready) return;
-        packBaked = FFat.exists(PackStamp) && FFat.exists(builtinTrackPath(BuiltinAudioTrack::JukeUkulele));
-        customBgmSlot[0] = FFat.exists(CustomBgmPath);
-        customBgmSlot[1] = FFat.exists(CustomBgmPath2);
-        customBgmSlot[2] = FFat.exists(CustomBgmPath3);
-        customAlarm = FFat.exists(CustomAlarmPath);
-        customGreet = FFat.exists(CustomGreetPath);
+        if (!ready || (storage && !storage->canRead())) {
+            packBaked = false;
+            for (auto &s : customBgmSlot) s = false;
+            customAlarm = false;
+            customGreet = false;
+            return;
+        }
+        packBaked = (probeFfatFile(storage, PackStamp, false).status == FileCheckResult::Valid) &&
+                    (probeFfatFile(storage, builtinTrackPath(BuiltinAudioTrack::JukeUkulele), false).status == FileCheckResult::Valid);
+        customBgmSlot[0] = isValidCustomAdpOnDisk(CustomBgmPath,  "/audio/custom_bgm.del",   MaxTrackBytes);
+        customBgmSlot[1] = isValidCustomAdpOnDisk(CustomBgmPath2, "/audio/custom_bgm2.del",  MaxTrackBytes);
+        customBgmSlot[2] = isValidCustomAdpOnDisk(CustomBgmPath3, "/audio/custom_bgm3.del",  MaxTrackBytes);
+        customAlarm      = isValidCustomAdpOnDisk(CustomAlarmPath,"/audio/custom_alarm.del", MaxTrackBytes);
+        customGreet      = isValidCustomAdpOnDisk(CustomGreetPath,"/audio/custom_greet.del", MaxSfxBytes);
     }
 
     uint32_t usedKb() const {
+        if (storage) return storage->usedKb();
         return ready ? static_cast<uint32_t>(FFat.usedBytes() / 1024u) : 0u;
     }
     uint32_t totalKb() const {
+        if (storage) return storage->totalKb();
         return ready ? static_cast<uint32_t>(FFat.totalBytes() / 1024u) : 0u;
     }
 
     // Bakes all 7 built-in Hi-Fi physical-modeling tracks into FFat ONCE (~0.8s total), using caller's PSRAM scratch!
-    bool ensureBuiltinPack(uint8_t *psramScratch, size_t scratchCap, void (*yieldCb)() = nullptr) {
+    // Honors storage->canAutoGenerateAssets() (forbidden in LowSpace/ReadOnly/RecoveryRequired) & cooperative stopReq (B18).
+    bool ensureBuiltinPack(uint8_t *psramScratch, size_t scratchCap, void (*yieldCb)() = nullptr,
+                           const std::atomic<bool> *stopReq = nullptr) {
         if (!ready || !psramScratch || scratchCap < 220000u) return false;
+        if (storage && !storage->canAutoGenerateAssets()) return false;
         refreshFlags();
         if (packBaked) return true;
         for (uint8_t t = 0; t < static_cast<uint8_t>(BuiltinAudioTrack::Count); ++t) {
+            if (stopReq && stopReq->load(std::memory_order_acquire)) return false;
+            if (storage && !storage->canAutoGenerateAssets()) return false;
             const auto tr = static_cast<BuiltinAudioTrack>(t);
             const size_t bytes = bakeBuiltinAdpTrack(tr, psramScratch, scratchCap, yieldCb);
             if (bytes == 0) return false;
-            File f = FFat.open(builtinTrackPath(tr), FILE_WRITE);
+            if (stopReq && stopReq->load(std::memory_order_acquire)) return false;
+            if (FFat.freeBytes() < bytes + 32768u) return false;
+            const char *destPath = builtinTrackPath(tr);
+            static constexpr const char *TmpBakePath = "/audio/_bake.tmp";
+            if (probeFfatFile(storage, TmpBakePath, false).status == FileCheckResult::Valid) FFat.remove(TmpBakePath);
+            File f = FFat.open(TmpBakePath, FILE_WRITE);
             if (!f) return false;
             const size_t wr = f.write(psramScratch, bytes);
+            f.flush();
             f.close();
-            if (wr != bytes) return false;
+            if (wr != bytes) {
+                FFat.remove(TmpBakePath);
+                return false;
+            }
+            if (probeFfatFile(storage, destPath, false).status == FileCheckResult::Valid) FFat.remove(destPath);
+            if (!FFat.rename(TmpBakePath, destPath)) {
+                FFat.remove(TmpBakePath);
+                return false;
+            }
             if (yieldCb) yieldCb();
         }
+        if (stopReq && stopReq->load(std::memory_order_acquire)) return false;
         File ok = FFat.open(PackStamp, FILE_WRITE);
-        if (ok) {
-            const uint8_t v = 23;
-            ok.write(&v, 1);
-            ok.close();
+        if (!ok) return false;
+        const uint8_t v = 23;
+        const bool stampOk = (ok.write(&v, 1) == 1u);
+        ok.flush();
+        ok.close();
+        if (!stampOk) {
+            FFat.remove(PackStamp);
+            return false;
         }
-        if (FFat.exists(LegacyPackStamp)) FFat.remove(LegacyPackStamp);
+        if (probeFfatFile(storage, LegacyPackStamp, false).status == FileCheckResult::Valid) FFat.remove(LegacyPackStamp);
         refreshFlags();
         return packBaked;
     }
 
     size_t loadFileToBuffer(const char *path, uint8_t *dst, size_t dstCap) {
         if (!ready || !path || !dst || dstCap < sizeof(AdpHeader) + 32u) return 0;
-        if (!FFat.exists(path)) return 0;
+        if (storage && !storage->isReadable()) return 0;
+        const FileProbeResult pr = probeFfatFile(storage, path, false);
+        if (pr.status != FileCheckResult::Valid || pr.size < sizeof(AdpHeader) + 32u || pr.size > dstCap) return 0;
         File f = FFat.open(path, FILE_READ);
         if (!f) return 0;
-        const size_t sz = f.size();
-        if (sz < sizeof(AdpHeader) + 32u || sz > dstCap) {
-            f.close();
-            return 0;
-        }
+        const size_t sz = pr.size;
         const size_t rd = f.read(dst, sz);
         f.close();
-        return rd == sz ? rd : 0;
+        if (rd != sz) return 0;
+        AdpHeader hdr{};
+        std::memcpy(&hdr, dst, sizeof(hdr));
+        if (hdr.magic != AdpMagic || hdr.sampleRate != AdpSampleRate ||
+            hdr.reserved != 0u || hdr.totalSamples < 64u) {
+            return 0;
+        }
+        const uint64_t expectedBytes = uint64_t(sizeof(AdpHeader)) + (uint64_t(hdr.totalSamples) + 1ULL) / 2ULL;
+        if (expectedBytes != uint64_t(sz)) return 0;
+        return rd;
     }
 
     size_t loadJukeboxTrack(uint8_t trackIdx, uint8_t *dst, size_t dstCap, bool &outIsCustom) {
@@ -752,12 +851,15 @@ public:
 
     bool removeCustom(const char *path) {
         if (!ready || !path) return false;
-        if (FFat.exists(path)) FFat.remove(path);
+        if (storage && !storage->canDelete()) return false;
+        bool ok = true;
+        if (probeFfatFile(storage, path, false).status == FileCheckResult::Valid) ok = FFat.remove(path);
         refreshFlags();
-        return true;
+        return ok;
     }
 
 private:
+    StorageManager *storage = nullptr;
     bool ready = false;
     bool packBaked = false;
     bool customBgmSlot[CustomBgmSlots]{};

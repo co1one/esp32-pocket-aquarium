@@ -10,7 +10,7 @@
 namespace aquarium {
 
 // Single source of truth for firmware version across Diagnostics, Phone Studio & Serial telemetry.
-constexpr const char FirmwareVersion[] = "V43.8";
+constexpr const char FirmwareVersion[] = "V43.9.4";
 
 constexpr int PolaroidGalleryCap = 12;
 
@@ -64,6 +64,13 @@ struct HardwareDiagView {
     uint16_t stepTenthsMs = 0;
     uint16_t seabedTenthsMs = 0;
     uint16_t fishTenthsMs = 0;
+    // v43.9.1 Reliability & Data Integrity diagnostics
+    char storageStateCode[12]{};
+    char galleryStateCode[12]{};
+    uint8_t corruptPhotos = 0;
+    uint8_t indeterminateTx = 0;
+    char wakePolicyCode[6]{};
+    uint32_t nvsFailCount = 0;
 };
 
 #ifdef ARDUINO
@@ -93,9 +100,9 @@ public:
 
     bool begin() {
         if (ready) return true;
-        // Mount existing FAT partition, or format once cleanly if virgin flash.
-        if (!FFat.begin(true, "/ffat", 4)) return false;
-        if (!FFat.exists("/polaroids")) FFat.mkdir("/polaroids");
+        // v43.9 (B01): NEVER auto-format FFat on mount failure!
+        if (!FFat.begin(false, "/ffat", 6)) return false;
+        if (!FFat.exists("/polaroids") && !FFat.mkdir("/polaroids")) return false;
         ready = true;
         return true;
     }

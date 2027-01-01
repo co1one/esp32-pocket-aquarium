@@ -1,0 +1,228 @@
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <set>
+#include <string>
+#include "../src/storage_manager.h"
+
+using namespace aquarium;
+
+namespace {
+
+class FaultyStorageBackend : public IStorageBackend {
+public:
+    size_t totalCap = 9u * 1024u * 1024u;
+    size_t usedCap  = 512u * 1024u;
+    int failMountsRemaining = 0;
+    bool persistentMountFail = false;
+    bool failMkdir = false;
+    bool failProbeWrite = false;
+    int mountNoFormatCalls = 0;
+    int mountWithFormatCalls = 0;
+    int unmountCalls = 0;
+    uint32_t totalRetryDelayMs = 0;
+    std::set<std::string> dirs;
+    std::set<std::string> userFiles;
+
+    bool mount(bool formatOnFail) override {
+        if (formatOnFail) {
+            ++mountWithFormatCalls;
+            // Formatting wipes user files on disk!
+            userFiles.clear();
+            dirs.clear();
+            usedCap = 16u * 1024u;
+            persistentMountFail = false;
+            failMountsRemaining = 0;
+            return true;
+        }
+        ++mountNoFormatCalls;
+        if (persistentMountFail) return false;
+        if (failMountsRemaining > 0) {
+            --failMountsRemaining;
+            return false;
+        }
+        return true;
+    }
+
+    void unmount() override { ++unmountCalls; }
+    bool exists(const char *path) override {
+        if (!path) return false;
+        return dirs.count(path) > 0 || userFiles.count(path) > 0;
+    }
+    bool mkdir(const char *path) override {
+        if (failMkdir || !path) return false;
+        dirs.insert(path);
+        return true;
+    }
+    bool remove(const char *path) override {
+        if (!path) return false;
+        return userFiles.erase(path) > 0 || dirs.erase(path) > 0;
+    }
+    bool probeWritable(const char *probePath) override {
+        (void)probePath;
+        return !failProbeWrite;
+    }
+    size_t totalBytes() const override { return totalCap; }
+    size_t usedBytes() const override { return usedCap; }
+    void delayBeforeRetry(uint32_t ms) override { totalRetryDelayMs += ms; }
+};
+
+void testNormalMount() {
+    FaultyStorageBackend be;
+    be.userFiles.insert("/polaroids/s0.raw");
+    be.userFiles.insert("/audio/custom_bgm.adp");
+    StorageManager sm;
+    assert(sm.currentState() == StorageState::Uninitialized);
+    assert(sm.begin(be));
+    assert(sm.currentState() == StorageState::Ready);
+    assert(sm.isMounted() && sm.isReadable() && sm.isWritable());
+    assert(be.mountWithFormatCalls == 0);
+    assert(be.mountNoFormatCalls == 1);
+    assert(be.dirs.count("/polaroids") == 1 && be.dirs.count("/audio") == 1);
+    assert(be.userFiles.count("/polaroids/s0.raw") == 1);
+    assert(be.userFiles.count("/audio/custom_bgm.adp") == 1);
+    assert(sm.canWriteBytes(153600u));
+    // Re-calling begin() is idempotent and does not remount or format!
+    assert(sm.begin(be));
+    assert(be.mountNoFormatCalls == 1 && be.mountWithFormatCalls == 0);
+}
+
+void testTransientMountFailureAndRetryRecovery() {
+    FaultyStorageBackend be;
+    be.failMountsRemaining = 2; // Fails 2 times, succeeds on 3rd try!
+    be.userFiles.insert("/polaroids/s3.raw");
+    StorageManager sm;
+    assert(sm.begin(be, 3));
+    assert(sm.currentState() == StorageState::Ready);
+    assert(sm.lastMountAttempts() == 3);
+    assert(be.mountNoFormatCalls == 3);
+    assert(be.mountWithFormatCalls == 0); // NEVER auto-formats!
+    assert(be.totalRetryDelayMs >= 80u);
+    assert(be.userFiles.count("/polaroids/s3.raw") == 1);
+}
+
+void testPersistentMountFailureNeverFormats() {
+    FaultyStorageBackend be;
+    be.persistentMountFail = true;
+    be.userFiles.insert("/polaroids/s1.raw");
+    be.userFiles.insert("/audio/custom_alarm.adp");
+    StorageManager sm;
+    assert(!sm.begin(be, 3));
+    assert(sm.currentState() == StorageState::MountFailed);
+    assert(!sm.isMounted() && !sm.isReadable() && !sm.isWritable());
+    assert(!sm.canWriteBytes(16u));
+    assert(be.mountNoFormatCalls == 3);
+    assert(be.mountWithFormatCalls == 0); // Strictly ZERO auto-format!
+    // Existing user data untouched!
+    assert(be.userFiles.count("/polaroids/s1.raw") == 1);
+    assert(be.userFiles.count("/audio/custom_alarm.adp") == 1);
+
+    // Later hardware/partition recovers -> non-destructive retry succeeds with all user files intact!
+    be.persistentMountFail = false;
+    assert(sm.retryMount(be, 2));
+    assert(sm.currentState() == StorageState::Ready);
+    assert(be.mountWithFormatCalls == 0);
+    assert(be.userFiles.count("/polaroids/s1.raw") == 1);
+    assert(be.userFiles.count("/audio/custom_alarm.adp") == 1);
+}
+
+void testLowSpaceReadOnlyAndWriteFailures() {
+    // 1. LowSpace
+    {
+        FaultyStorageBackend be;
+        be.totalCap = 1024u * 1024u;
+        be.usedCap  = 1024u * 1024u - 100u * 1024u; // 100 KB free < 192 KB threshold
+        StorageManager sm;
+        assert(sm.begin(be));
+        assert(sm.currentState() == StorageState::LowSpace);
+        assert(sm.isReadable());
+        assert(!sm.isWritable());
+        assert(!sm.canWriteBytes(153600u));
+        // Freeing space transitions back to Ready on refreshSpace()
+        be.usedCap = 200u * 1024u;
+        sm.refreshSpace(be);
+        assert(sm.currentState() == StorageState::Ready);
+        assert(sm.isWritable());
+    }
+    // 2. ReadOnly probe failure
+    {
+        FaultyStorageBackend be;
+        be.failProbeWrite = true;
+        be.userFiles.insert("/polaroids/s0.raw");
+        StorageManager sm;
+        assert(!sm.begin(be));
+        assert(sm.currentState() == StorageState::ReadOnly);
+        assert(sm.isMounted() && sm.isReadable() && !sm.isWritable());
+        assert(be.mountWithFormatCalls == 0);
+        assert(be.userFiles.count("/polaroids/s0.raw") == 1);
+    }
+    // 3. Repeated write failures escalate to RecoveryRequired without wiping
+    {
+        FaultyStorageBackend be;
+        be.userFiles.insert("/polaroids/s0.raw");
+        StorageManager sm;
+        assert(sm.begin(be));
+        sm.markWriteFailure(be);
+        sm.markWriteFailure(be);
+        assert(sm.currentState() == StorageState::Ready);
+        sm.markWriteFailure(be);
+        assert(sm.currentState() == StorageState::RecoveryRequired);
+        assert(sm.isReadable() && !sm.isWritable());
+        assert(be.mountWithFormatCalls == 0);
+        assert(be.userFiles.count("/polaroids/s0.raw") == 1);
+    }
+    // 4. Dir creation failure degrades cleanly to RecoveryRequired without formatting
+    {
+        FaultyStorageBackend be;
+        be.failMkdir = true;
+        StorageManager sm;
+        assert(!sm.begin(be));
+        assert(sm.currentState() == StorageState::RecoveryRequired);
+        assert(be.mountWithFormatCalls == 0);
+    }
+}
+
+void testExplicitUserConfirmedFormatOnly() {
+    FaultyStorageBackend be;
+    be.persistentMountFail = true;
+    be.userFiles.insert("/polaroids/s0.raw");
+    StorageManager sm;
+    assert(!sm.begin(be, 2));
+    assert(sm.currentState() == StorageState::MountFailed);
+
+    // Wrong / empty tokens MUST be rejected with zero format calls!
+    assert(!sm.formatWithExplicitConfirmation(be, nullptr));
+    assert(!sm.formatWithExplicitConfirmation(be, ""));
+    assert(!sm.formatWithExplicitConfirmation(be, "YES"));
+    assert(!sm.formatWithExplicitConfirmation(be, "CONFIRM_FORMAT"));
+    assert(be.mountWithFormatCalls == 0);
+    assert(be.userFiles.count("/polaroids/s0.raw") == 1);
+
+    // Exact confirmation token initializes blank/unrecoverable partition cleanly!
+    assert(sm.formatWithExplicitConfirmation(be, StorageFormatConfirmToken));
+    assert(be.mountWithFormatCalls == 1);
+    assert(sm.currentState() == StorageState::Ready);
+    assert(sm.isWritable());
+    assert(be.dirs.count("/polaroids") == 1 && be.dirs.count("/audio") == 1);
+}
+
+void testStateStrings() {
+    for (uint8_t s = 0; s <= uint8_t(StorageState::RecoveryRequired); ++s) {
+        const auto st = static_cast<StorageState>(s);
+        assert(storageStateAscii(st) && std::strlen(storageStateAscii(st)) > 0);
+        assert(storageStateZh(st) && std::strlen(storageStateZh(st)) > 0);
+    }
+}
+
+} // namespace
+
+int main() {
+    testNormalMount();
+    testTransientMountFailureAndRetryRecovery();
+    testPersistentMountFailureNeverFormats();
+    testLowSpaceReadOnlyAndWriteFailures();
+    testExplicitUserConfirmedFormatOnly();
+    testStateStrings();
+    std::printf("storage_test: ALL PASS (6 test groups, 0 auto-format regressions)\n");
+    return 0;
+}
