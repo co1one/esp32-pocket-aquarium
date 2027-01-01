@@ -3394,19 +3394,23 @@ void drawPhoneStudioOverlay(uint16_t *p, float time, const char *ip, StudioNetwo
         return;
     }
 
-    center(101, 32, guide_text::studioTitle, ink);
-    roundedCard(p, 18, 49, 166, 82, 9, rgb(218, 244, 247));
-    if (mode == StudioNetwork::Hotspot) {
-        center(101, 61, guide_text::studioJoin, teal);
-        center(101, 82, guide_text::studioNetwork, ink);
-        center(46, 101, guide_text::studioPassword, ink);
-        drawAsciiText(p, 65, 94, StudioPassword, ink, 2);
-        center(101, 120, guide_text::studioStay, teal);
+    const bool hotspot = mode == StudioNetwork::Hotspot;
+    center(101, hotspot ? 25 : 32, guide_text::studioTitle, ink);
+    roundedCard(p, 18, hotspot ? 39 : 49, 166, hotspot ? 99 : 82, 9, rgb(218, 244, 247));
+    if (hotspot) {
+        center(101, 50, guide_text::studioJoin, teal);
+        center(101, 70, guide_text::studioNetwork, ink);
+        center(101, 88, guide_text::studioPassword, teal);
+        // Keep the full password centered on its own line with at least 10 px on either side.
+        const int scale = asciiTextWidth(StudioPassword, 3) <= 146 ? 3 : 2;
+        const int width = asciiTextWidth(StudioPassword, scale);
+        drawAsciiText(p, 101 - width / 2, 109 - (7 * scale) / 2, StudioPassword, ink, scale);
+        center(101, 129, guide_text::studioStay, teal);
     } else {
         center(101, 77, guide_text::studioSameWifi, teal);
         center(101, 102, guide_text::studioWifi, ink);
     }
-    center(101, 146, guide_text::studioOpen, ink);
+    center(101, 148, guide_text::studioOpen, ink);
     char url[32];
     std::snprintf(url, sizeof(url), "http://%.15s", ip);
     if (drawMiniQrCard(p, url, 194, 28, 100))

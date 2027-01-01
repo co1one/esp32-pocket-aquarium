@@ -1,7 +1,7 @@
 {
   "name": "Pocket Crayon Aquarium",
   "version": "V43.9.4",
-  "builtAt": "2027-01-01T06:23:42Z",
+  "builtAt": "2027-01-01T06:32:18Z",
   "notes": "V43.9.4",
   "chipFamily": "ESP32-S3",
   "board": "Waveshare ESP32-S3-Touch-LCD-2.8 V2",
@@ -27,10 +27,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2744080,
-      "md5": "a791610f9c6ac21278e780b569f3a251",
-      "sha256": "20a4eb56a7829852b3e6b4de372fa392c1c0f2e47e9869d3f2851420d9402ed3",
-      "cacheHash": "20a4eb56a782"
+      "size": 2744192,
+      "md5": "27c6ad937ab4b40f52a20600d76ee589",
+      "sha256": "c5ffb511063a6e1cf0d93ab0a9ebab63149c21ae06cf19433dc4e457138ac932",
+      "cacheHash": "c5ffb511063a"
     }
   ],
   "parts": [
@@ -77,10 +77,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2744080,
-      "md5": "a791610f9c6ac21278e780b569f3a251",
-      "sha256": "20a4eb56a7829852b3e6b4de372fa392c1c0f2e47e9869d3f2851420d9402ed3",
-      "cacheHash": "20a4eb56a782"
+      "size": 2744192,
+      "md5": "27c6ad937ab4b40f52a20600d76ee589",
+      "sha256": "c5ffb511063a6e1cf0d93ab0a9ebab63149c21ae06cf19433dc4e457138ac932",
+      "cacheHash": "c5ffb511063a"
     }
   ]
 }

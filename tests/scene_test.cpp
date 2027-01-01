@@ -4522,13 +4522,18 @@ static void testV110CausticsQrAndCraft() {
         checkStudio("172.20.10.2", StudioNetwork::Lan);
         checkStudio("192.168.123.234", StudioNetwork::Lan);
         checkStudio("192.168.4.1", StudioNetwork::Hotspot);
-        // Each of the eight password positions must contain visible digits.
-        for (int digit = 0; digit < 8; ++digit) {
-            int ink = 0;
-            for (int y = 94; y < 108; ++y)
-                for (int x = 65 + digit*12; x < 75 + digit*12; ++x)
-                    if (frame[y*W + x] != frame[y*W + 64]) ++ink;
-            assert(ink > 12);
+        // The enlarged 5x7 digits occupy their own 141x21 row with clear margins.
+        assert(std::strcmp(StudioPassword, "12345678") == 0);
+        const auto background = frame[99*W + 25];
+        for (int y = 99; y < 120; ++y) {
+            for (int x = 20; x < 31; ++x) assert(frame[y*W + x] == background);
+            for (int x = 172; x < 182; ++x) assert(frame[y*W + x] == background);
+            for (int digit = 0; digit < 8; ++digit) {
+                int ink = 0;
+                for (int x = 31 + digit*18; x < 46 + digit*18; ++x)
+                    if (frame[y*W + x] != background) ++ink;
+                assert(ink >= 3);
+            }
         }
         drawPhoneStudioOverlay(frame.data(), 1.2f, "192.168.4.1", StudioNetwork::Unavailable);
         for (int y = 28; y < 128; ++y)
