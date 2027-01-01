@@ -476,6 +476,15 @@ label('bannerEcoLiveBirth', '迎来新小鱼宝宝', 11);
 label('lblQuietShort', '安静', 12);
 label('lblWeatherShort', '天气', 12);
 label('critBatSleep', '电量见底啦 · 小鱼要睡觉咯', 11);
+// v43.9.4 Friendly Chinese on-device storage recovery notices & Settings Tab 2 repair card
+label('bannerStorageNeedInit', '相册未就绪 · 请到设置-更多修复', 11);
+label('bannerStorageReady', '相册存储已就绪，可以拍照啦!', 11);
+label('moreStorageTitle', '相册存储异常', 12);
+label('moreStorageBadge', '需修复', 10);
+label('moreStorageSub0', '先尝试无损恢复，不会清空已有照片', 10);
+label('moreStorageSub1', '未检测到有效相册，再点将重建空白存储', 10);
+label('btnRepairStorage0', '修复相册存储', 12);
+label('btnRepairStorage1', '确认重建空白存储 (清空旧相册)', 11);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

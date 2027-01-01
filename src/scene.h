@@ -942,10 +942,16 @@ public:
         AlbumRecovering,
         DeletedOk,
         DeleteFailed,
-        DeleteIndeterminate
+        DeleteIndeterminate,
+        StorageNotReady,
+        StorageRecovered
     };
     bool snapSavedBannerActive() const { return time < snapSavedBannerUntil; }
-    bool isSnapSaveFailed() const { return polaroidNotice != PolaroidTxNotice::SavedOk && polaroidNotice != PolaroidTxNotice::DeletedOk; }
+    bool isSnapSaveFailed() const {
+        return polaroidNotice != PolaroidTxNotice::SavedOk &&
+               polaroidNotice != PolaroidTxNotice::DeletedOk &&
+               polaroidNotice != PolaroidTxNotice::StorageRecovered;
+    }
     PolaroidTxNotice polaroidTxNotice() const { return polaroidNotice; }
     void setPolaroidSaveResult(bool ok) {
         setPolaroidTxNotice(ok ? PolaroidTxNotice::SavedOk : PolaroidTxNotice::SaveFailed);

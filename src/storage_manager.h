@@ -1,9 +1,11 @@
 #pragma once
 #include <cstdint>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #ifdef ARDUINO
 #include <FFat.h>
+#include <esp_partition.h>
 #include <sys/stat.h>
 #endif
 
@@ -106,12 +108,14 @@ struct GalleryAccessPolicy {
     bool allowCleanup = false;
 };
 
-// B19: Explicit outcome distinguishing non-destructive remount, preserving existing FS, and fresh blank init.
+// B19: Explicit outcome distinguishing non-destructive remount, preserving existing FS,
+// proven-blank auto-init (100% erased 0xFF flash), and user-confirmed blank init.
 enum class StorageInitOutcome : uint8_t {
     None = 0,
     RemountOk,
     AlreadyInitializedPreserved,
     InitializedFresh,
+    AutoInitializedBlank,
     ConfirmRequired,
     BusyTimeout,
     Failed
@@ -123,6 +127,7 @@ inline const char *storageInitOutcomeAscii(StorageInitOutcome o) {
         case StorageInitOutcome::RemountOk:                   return "REMOUNT_OK";
         case StorageInitOutcome::AlreadyInitializedPreserved: return "ALREADY_INIT_PRESERVED";
         case StorageInitOutcome::InitializedFresh:            return "INIT_FRESH";
+        case StorageInitOutcome::AutoInitializedBlank:        return "AUTO_INIT_BLANK";
         case StorageInitOutcome::ConfirmRequired:             return "CONFIRM_REQUIRED";
         case StorageInitOutcome::BusyTimeout:                 return "BUSY_TIMEOUT";
         case StorageInitOutcome::Failed:                      return "FAILED";
@@ -136,11 +141,21 @@ inline const char *storageInitOutcomeZh(StorageInitOutcome o) {
         case StorageInitOutcome::RemountOk:                   return "重新挂载成功";
         case StorageInitOutcome::AlreadyInitializedPreserved: return "检测到已有正常文件系统，已保留全部数据";
         case StorageInitOutcome::InitializedFresh:            return "空白分区初始化完成";
+        case StorageInitOutcome::AutoInitializedBlank:        return "检测到全新纯空白分区，已自动初始化";
         case StorageInitOutcome::ConfirmRequired:             return "需要明确确认口令";
         case StorageInitOutcome::BusyTimeout:                 return "存储正忙，已取消操作以保护数据";
         case StorageInitOutcome::Failed:                      return "存储操作失败";
         default:                                              return "未知";
     }
+}
+
+// Pure byte-exact NOR flash erased-state verifier: returns true ONLY if len > 0 and EVERY byte is 0xFF.
+inline bool isBufferAllErasedFF(const uint8_t *buf, size_t len) {
+    if (!buf || len == 0u) return false;
+    for (size_t i = 0u; i < len; ++i) {
+        if (buf[i] != 0xFFu) return false;
+    }
+    return true;
 }
 
 inline const char *storageStateAscii(StorageState st) {
@@ -191,6 +206,10 @@ public:
         return tot > used ? (tot - used) : 0u;
     }
     virtual void delayBeforeRetry(uint32_t ms) { (void)ms; }
+    // Read-only full-partition blank verifier: returns true ONLY when hardware proves 100% of
+    // the backing flash partition is erased 0xFF (strictly zero user data possible).
+    // Conservative default is false so corrupted or unknown partitions NEVER auto-format!
+    virtual bool isPartitionProvenBlank() { return false; }
 };
 
 class StorageManager {
@@ -217,6 +236,26 @@ public:
             if (be.mount(false)) {
                 ok = true;
                 break;
+            }
+        }
+        bool autoBlankFormatted = false;
+        if (!ok) {
+            // Safe first-boot ergonomics: ONLY if the backing flash partition is mathematically
+            // proven 100% erased (every byte == 0xFF -> zero historical user data can exist) and
+            // backend is writable, auto-initialize the fresh blank partition seamlessly!
+            // Any non-0xFF byte (corrupted FAT, leftover data, read error) strictly refuses format.
+            if (!be.isReadOnlyBackend() && be.isPartitionProvenBlank()) {
+                if (be.mount(true)) {
+                    ok = true;
+                    autoBlankFormatted = true;
+                } else {
+                    mounted = false;
+                    totalB = usedB = freeB = 0u;
+                    state = StorageState::MountFailed;
+                    lastErr = "BLANK_INIT_FAIL";
+                    lastOutcome = StorageInitOutcome::Failed;
+                    return false;
+                }
             }
         }
         if (!ok) {
@@ -264,6 +303,7 @@ public:
             }
             state = StorageState::LowSpace;
             lastErr = "LOW_SPACE";
+            if (autoBlankFormatted) lastOutcome = StorageInitOutcome::AutoInitializedBlank;
             return true;
         }
         if (!be.probeWritable("/.aq_probe")) {
@@ -273,6 +313,7 @@ public:
         }
         state = StorageState::Ready;
         lastErr = "NONE";
+        if (autoBlankFormatted) lastOutcome = StorageInitOutcome::AutoInitializedBlank;
         return true;
     }
 
@@ -522,6 +563,31 @@ public:
     size_t usedBytes() const override { return FFat.usedBytes(); }
     size_t freeBytes() const override { return FFat.freeBytes(); }
     void delayBeforeRetry(uint32_t ms) override { delay(ms); }
+    // Read-only full scan of the entire 9.9 MB "ffat" NOR flash partition (~200ms if blank, <0.1ms if non-blank).
+    // Returns true ONLY when every single byte in the partition is erased 0xFF (zero historical user data).
+    bool isPartitionProvenBlank() override {
+        const esp_partition_t *part = esp_partition_find_first(
+            ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, "ffat");
+        if (!part || part->size == 0u) return false;
+        constexpr size_t HeapChunk = 4096u;
+        uint8_t *heapBuf = static_cast<uint8_t *>(std::malloc(HeapChunk));
+        uint8_t stackFallback[512];
+        uint8_t *buf = heapBuf ? heapBuf : stackFallback;
+        const size_t chunkCap = heapBuf ? HeapChunk : sizeof(stackFallback);
+        bool allErased = true;
+        size_t off = 0u;
+        while (off < part->size) {
+            const size_t n = (part->size - off > chunkCap) ? chunkCap : (part->size - off);
+            if (esp_partition_read(part, off, buf, n) != ESP_OK || !isBufferAllErasedFF(buf, n)) {
+                allErased = false;
+                break;
+            }
+            off += n;
+            if ((off & 0x3FFFFu) == 0u) delay(1);
+        }
+        if (heapBuf) std::free(heapBuf);
+        return allErased;
+    }
 };
 #endif
 

@@ -13261,6 +13261,51 @@ static void testV438UsbFalseChargeGuardAndThumbDoubleTap() {
             assert(std::abs(camBg[ch] - batBg[ch]) <= 18);
         }
         assert(camBg[2] >= 215); // Cool frosted pale-blue-white backdrop, never warm yellow (b=147)
+
+        // (g) Friendly on-device storage repair flow & Chinese StorageNotReady / StorageRecovered notices!
+        {
+            s.setPolaroidTxNotice(Scene::PolaroidTxNotice::StorageNotReady);
+            assert(s.snapSavedBannerActive() && s.isSnapSaveFailed());
+            drawAquarium(fb.data(), s, &ps);
+            s.setPolaroidTxNotice(Scene::PolaroidTxNotice::StorageRecovered);
+            assert(s.snapSavedBannerActive() && !s.isSnapSaveFailed());
+            drawAquarium(fb.data(), s, &ps);
+
+            FishGuide fg;
+            fg.setStorageFault(true);
+            assert(fg.storageNeedsRepair() && fg.storageRepairStage() == 0);
+            auto tapFg = [&](int x, int y, uint32_t ms) {
+                TouchPoint pt{x, y};
+                fg.sample(&pt, ms);
+                fg.sample(nullptr, ms + 20);
+                fg.sample(nullptr, ms + 40);
+                return fg.sample(nullptr, ms + 60);
+            };
+            // Open Settings (Battery button at x=49, y=21) -> switch to Tab 2 (x=230, y=18)
+            assert(tapFg(49, 21, 100) == FishGuide::Action::None && fg.settingsOpened());
+            assert(tapFg(230, 18, 220) == FishGuide::Action::None && fg.settingsTab() == 2);
+            // Tap 1 on repair card -> non-destructive StorageRepairRetry (never formats on first tap!)
+            assert(tapFg(160, 195, 340) == FishGuide::Action::StorageRepairRetry);
+            assert(fg.settingsOpened() && fg.storageRepairStage() == 0);
+            drawSettingsMenu(fb.data(), s, ps, 2, -1, 0, 0.0f, 0.0f, 1, true, 0, 0.0f);
+            // Firmware arms 2nd-step confirm only if retryMount failed
+            fg.armStorageRepairConfirm();
+            assert(fg.storageRepairStage() == 1 && fg.storageRepairTimeFrac() > 0.9f);
+            drawSettingsMenu(fb.data(), s, ps, 2, -1, 0, 0.0f, 0.0f, 1, true, 1, 0.7f);
+            // Tapping outside disarms immediately
+            assert(tapFg(160, 150, 460) == FishGuide::Action::None && fg.storageRepairStage() == 0);
+            // Re-arm and confirm with 2nd tap -> returns StorageRepairFormat and closes Settings
+            fg.armStorageRepairConfirm();
+            assert(tapFg(160, 195, 580) == FishGuide::Action::StorageRepairFormat);
+            assert(!fg.settingsOpened() && fg.storageRepairStage() == 0);
+            // Timeout after 6s auto-disarms
+            fg.armStorageRepairConfirm();
+            fg.step(6.5f);
+            assert(fg.storageRepairStage() == 0);
+            // Clearing fault restores normal 3-step ClearCache flow
+            fg.setStorageFault(false);
+            assert(!fg.storageNeedsRepair());
+        }
     }
 }
 

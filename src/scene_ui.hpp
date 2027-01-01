@@ -1122,6 +1122,10 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
             const auto notice = scene.polaroidTxNotice();
             if (notice == Scene::PolaroidTxNotice::SavedOk) {
                 drawToast(guide_text::bannerSnapSaved, dotGold);
+            } else if (notice == Scene::PolaroidTxNotice::StorageNotReady) {
+                drawToast(guide_text::bannerStorageNeedInit, dotCoral);
+            } else if (notice == Scene::PolaroidTxNotice::StorageRecovered) {
+                drawToast(guide_text::bannerStorageReady, dotMint);
             } else {
                 const bool isAmber = (notice == Scene::PolaroidTxNotice::SaveIndeterminate ||
                                       notice == Scene::PolaroidTxNotice::DeleteIndeterminate ||
@@ -1250,7 +1254,9 @@ static void formatCompactSsid(const char *ssid, int maxChars, char *out, size_t 
 void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
                       uint8_t tab, int editClockMin,
                       uint8_t clearConfirmStage, float clearConfirmFrac,
-                      float shutdownHold, uint8_t wakePolicy) {
+                      float shutdownHold, uint8_t wakePolicy,
+                      bool storageFault, uint8_t storageRepairStage,
+                      float storageRepairFrac) {
     if (!p) return;
     const uint16_t ink = rgb(39, 47, 78);
     const uint16_t bg = rgb(232, 245, 240);
@@ -1651,41 +1657,71 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
         drawLabel(p, 214 + (84 - int(guide_text::btnDefaultLayout.w)) / 2,
                   88 + (25 - int(guide_text::btnDefaultLayout.h)) / 2, guide_text::btnDefaultLayout, ink);
 
-        // Card 2: Soft Cache Reset with 3-stage anti-misclick confirmation & shrinking timeout bar!
-        const bool armed1 = clearConfirmStage == 1;
-        const bool armed2 = clearConfirmStage >= 2;
-        const uint16_t cardBorder = armed2 ? rgb(212, 46, 46) : armed1 ? rgb(218, 132, 34) : ink;
-        const uint16_t cardBg = armed2 ? rgb(255, 232, 230) : armed1 ? rgb(255, 244, 220) : cream;
-        roundedCard(p, 10, 131, 300, 88, 12, cardBorder);
-        roundedCard(p, 12, 133, 296, 84, 10, cardBg);
-        if (!armed1 && !armed2) span(p, 134, 22, 298, rgb(255, 254, 246));
-        drawLabel(p, 22, 138, guide_text::moreResetTitle, armed2 ? rgb(192, 36, 42) : ink);
-        // Right tag pill: [软重置]
-        const int bw = int(guide_text::moreResetBadge.w) + 12;
-        roundedCard(p, 300 - bw, 138, bw, 17, 6, ink);
-        roundedCard(p, 301 - bw, 139, bw - 2, 15, 5, rgb(214, 240, 246));
-        drawLabel(p, 300 - bw + 6, 139 + (15 - int(guide_text::moreResetBadge.h)) / 2, guide_text::moreResetBadge, tealSub);
+        // Card 2: When storage is unmounted/degraded, surface a friendly 2-step Chinese on-device repair card;
+        // otherwise keep the normal 3-stage anti-misclick Soft Cache Reset card!
+        if (storageFault) {
+            const bool armed = storageRepairStage >= 1u;
+            const uint16_t cardBorder = armed ? rgb(212, 72, 46) : rgb(214, 140, 38);
+            const uint16_t cardBg = armed ? rgb(255, 236, 230) : rgb(255, 248, 224);
+            roundedCard(p, 10, 131, 300, 88, 12, cardBorder);
+            roundedCard(p, 12, 133, 296, 84, 10, cardBg);
+            drawLabel(p, 22, 138, guide_text::moreStorageTitle, armed ? rgb(192, 44, 38) : ink);
+            const int bw = int(guide_text::moreStorageBadge.w) + 12;
+            roundedCard(p, 300 - bw, 138, bw, 17, 6, cardBorder);
+            roundedCard(p, 301 - bw, 139, bw - 2, 15, 5, armed ? rgb(255, 214, 204) : rgb(255, 234, 174));
+            drawLabel(p, 300 - bw + 6, 139 + (15 - int(guide_text::moreStorageBadge.h)) / 2,
+                      guide_text::moreStorageBadge, armed ? rgb(186, 40, 36) : rgb(148, 86, 16));
 
-        const auto &subLbl = armed2 ? guide_text::moreResetSub2
-                           : armed1 ? guide_text::moreResetSub1 : guide_text::moreResetSub0;
-        const uint16_t subCol = armed2 ? rgb(196, 38, 44) : armed1 ? rgb(186, 102, 18) : tealSub;
-        drawLabel(p, 22, 159, subLbl, subCol);
+            const auto &subLbl = armed ? guide_text::moreStorageSub1 : guide_text::moreStorageSub0;
+            drawLabel(p, 22, 159, subLbl, armed ? rgb(186, 46, 38) : tealSub);
 
-        // 3-step progressive button (x=22..298, y=179..210)
-        const auto &btnLbl = armed2 ? guide_text::btnClearCache2
-                           : armed1 ? guide_text::btnClearCache1 : guide_text::btnClearCache0;
-        const bool pulseRed = armed2 && ((int(scene.time * 4.0f) & 1) == 0);
-        const uint16_t btnFill = armed2 ? (pulseRed ? rgb(232, 72, 72) : rgb(244, 104, 98))
-                               : armed1 ? rgb(255, 206, 112) : rgb(254, 214, 206);
-        const uint16_t btnTxt = armed2 ? rgb(255, 252, 244) : ink;
-        roundedCard(p, 22, 179, 276, 31, 9, cardBorder);
-        roundedCard(p, 24, 181, 272, 27, 7, btnFill);
-        drawLabel(p, 24 + (272 - int(btnLbl.w)) / 2,
-                  181 + (24 - int(btnLbl.h)) / 2, btnLbl, btnTxt);
-        if (clearConfirmStage > 0 && clearConfirmFrac > 0.01f) {
-            const int barW = std::max(6, int(252.0f * clampf(clearConfirmFrac, 0.0f, 1.0f) + 0.5f));
-            rect(p, 34, 204, 252, 2, armed2 ? rgb(180, 44, 48) : rgb(216, 168, 92));
-            rect(p, 34, 204, barW, 2, armed2 ? rgb(255, 242, 198) : rgb(208, 72, 62));
+            const auto &btnLbl = armed ? guide_text::btnRepairStorage1 : guide_text::btnRepairStorage0;
+            const uint16_t btnFill = armed ? rgb(255, 198, 132) : mint;
+            roundedCard(p, 22, 179, 276, 31, 9, cardBorder);
+            roundedCard(p, 24, 181, 272, 27, 7, btnFill);
+            drawLabel(p, 24 + (272 - int(btnLbl.w)) / 2,
+                      181 + (24 - int(btnLbl.h)) / 2, btnLbl, ink);
+            if (armed && storageRepairFrac > 0.01f) {
+                const int barW = std::max(6, int(252.0f * clampf(storageRepairFrac, 0.0f, 1.0f) + 0.5f));
+                rect(p, 34, 204, 252, 2, rgb(216, 168, 92));
+                rect(p, 34, 204, barW, 2, rgb(208, 72, 62));
+            }
+        } else {
+            const bool armed1 = clearConfirmStage == 1;
+            const bool armed2 = clearConfirmStage >= 2;
+            const uint16_t cardBorder = armed2 ? rgb(212, 46, 46) : armed1 ? rgb(218, 132, 34) : ink;
+            const uint16_t cardBg = armed2 ? rgb(255, 232, 230) : armed1 ? rgb(255, 244, 220) : cream;
+            roundedCard(p, 10, 131, 300, 88, 12, cardBorder);
+            roundedCard(p, 12, 133, 296, 84, 10, cardBg);
+            if (!armed1 && !armed2) span(p, 134, 22, 298, rgb(255, 254, 246));
+            drawLabel(p, 22, 138, guide_text::moreResetTitle, armed2 ? rgb(192, 36, 42) : ink);
+            // Right tag pill: [软重置]
+            const int bw = int(guide_text::moreResetBadge.w) + 12;
+            roundedCard(p, 300 - bw, 138, bw, 17, 6, ink);
+            roundedCard(p, 301 - bw, 139, bw - 2, 15, 5, rgb(214, 240, 246));
+            drawLabel(p, 300 - bw + 6, 139 + (15 - int(guide_text::moreResetBadge.h)) / 2, guide_text::moreResetBadge, tealSub);
+
+            const auto &subLbl = armed2 ? guide_text::moreResetSub2
+                               : armed1 ? guide_text::moreResetSub1 : guide_text::moreResetSub0;
+            const uint16_t subCol = armed2 ? rgb(196, 38, 44) : armed1 ? rgb(186, 102, 18) : tealSub;
+            drawLabel(p, 22, 159, subLbl, subCol);
+
+            // 3-step progressive button (x=22..298, y=179..210)
+            const auto &btnLbl = armed2 ? guide_text::btnClearCache2
+                               : armed1 ? guide_text::btnClearCache1 : guide_text::btnClearCache0;
+            const bool pulseRed = armed2 && ((int(scene.time * 4.0f) & 1) == 0);
+            const uint16_t btnFill = armed2 ? (pulseRed ? rgb(232, 72, 72) : rgb(244, 104, 98))
+                                   : armed1 ? rgb(255, 206, 112) : rgb(254, 214, 206);
+            const uint16_t btnTxt = armed2 ? rgb(255, 252, 244) : ink;
+            roundedCard(p, 22, 179, 276, 31, 9, cardBorder);
+            roundedCard(p, 24, 181, 272, 27, 7, btnFill);
+            drawLabel(p, 24 + (272 - int(btnLbl.w)) / 2,
+                      181 + (24 - int(btnLbl.h)) / 2, btnLbl, btnTxt);
+            if (clearConfirmStage > 0 && clearConfirmFrac > 0.01f) {
+                const int barW = std::max(6, int(252.0f * clampf(clearConfirmFrac, 0.0f, 1.0f) + 0.5f));
+                rect(p, 34, 204, 252, 2, armed2 ? rgb(180, 44, 48) : rgb(216, 168, 92));
+                rect(p, 34, 204, barW, 2, armed2 ? rgb(255, 242, 198) : rgb(208, 72, 62));
+            }
         }
     }
 

@@ -17,6 +17,9 @@ public:
     bool persistentMountFail = false;
     bool failMkdir = false;
     bool failProbeWrite = false;
+    bool readOnlyBackend = false;
+    bool provenBlankPartition = false;
+    int blankCheckCalls = 0;
     int mountNoFormatCalls = 0;
     int mountWithFormatCalls = 0;
     int unmountCalls = 0;
@@ -61,6 +64,11 @@ public:
     bool probeWritable(const char *probePath) override {
         (void)probePath;
         return !failProbeWrite;
+    }
+    bool isReadOnlyBackend() const override { return readOnlyBackend; }
+    bool isPartitionProvenBlank() override {
+        ++blankCheckCalls;
+        return provenBlankPartition;
     }
     size_t totalBytes() const override { return totalCap; }
     size_t usedBytes() const override { return usedCap; }
@@ -206,12 +214,73 @@ void testExplicitUserConfirmedFormatOnly() {
     assert(be.dirs.count("/polaroids") == 1 && be.dirs.count("/audio") == 1);
 }
 
+void testProvenBlankAutoInitSafety() {
+    // 1. Pure byte-exact 0xFF buffer verifier
+    {
+        uint8_t buf[64];
+        std::memset(buf, 0xFF, sizeof(buf));
+        assert(!isBufferAllErasedFF(nullptr, 64));
+        assert(!isBufferAllErasedFF(buf, 0));
+        assert(isBufferAllErasedFF(buf, sizeof(buf)));
+        buf[0] = 0xFE;
+        assert(!isBufferAllErasedFF(buf, sizeof(buf)));
+        buf[0] = 0xFF;
+        buf[31] = 0x00;
+        assert(!isBufferAllErasedFF(buf, sizeof(buf)));
+        buf[31] = 0xFF;
+        buf[63] = 0x7F;
+        assert(!isBufferAllErasedFF(buf, sizeof(buf)));
+    }
+    // 2. Brand-new 100% erased (0xFF) partition auto-initializes cleanly on first boot!
+    {
+        FaultyStorageBackend be;
+        be.persistentMountFail = true;
+        be.provenBlankPartition = true;
+        StorageManager sm;
+        assert(sm.begin(be, 3));
+        assert(sm.currentState() == StorageState::Ready);
+        assert(sm.isMounted() && sm.isWritable());
+        assert(sm.lastInitOutcome() == StorageInitOutcome::AutoInitializedBlank);
+        assert(be.mountNoFormatCalls == 3);
+        assert(be.blankCheckCalls == 1);
+        assert(be.mountWithFormatCalls == 1);
+        assert(be.dirs.count("/polaroids") == 1 && be.dirs.count("/audio") == 1);
+    }
+    // 3. Non-blank corrupted partition (even 1 non-0xFF byte) strictly refuses auto-format!
+    {
+        FaultyStorageBackend be;
+        be.persistentMountFail = true;
+        be.provenBlankPartition = false;
+        be.userFiles.insert("/polaroids/s0.raw");
+        StorageManager sm;
+        assert(!sm.begin(be, 3));
+        assert(sm.currentState() == StorageState::MountFailed);
+        assert(be.mountWithFormatCalls == 0);
+        assert(be.userFiles.count("/polaroids/s0.raw") == 1);
+    }
+    // 4. Read-only backend NEVER calls mount(true) even if blank check would return true!
+    {
+        FaultyStorageBackend be;
+        be.persistentMountFail = true;
+        be.readOnlyBackend = true;
+        be.provenBlankPartition = true;
+        StorageManager sm;
+        assert(!sm.begin(be, 2));
+        assert(sm.currentState() == StorageState::MountFailed);
+        assert(be.blankCheckCalls == 0);
+        assert(be.mountWithFormatCalls == 0);
+    }
+}
+
 void testStateStrings() {
     for (uint8_t s = 0; s <= uint8_t(StorageState::RecoveryRequired); ++s) {
         const auto st = static_cast<StorageState>(s);
         assert(storageStateAscii(st) && std::strlen(storageStateAscii(st)) > 0);
         assert(storageStateZh(st) && std::strlen(storageStateZh(st)) > 0);
     }
+    assert(std::strcmp(storageInitOutcomeAscii(StorageInitOutcome::AutoInitializedBlank), "AUTO_INIT_BLANK") == 0);
+    assert(storageInitOutcomeZh(StorageInitOutcome::AutoInitializedBlank) &&
+           std::strlen(storageInitOutcomeZh(StorageInitOutcome::AutoInitializedBlank)) > 0);
 }
 
 } // namespace
@@ -222,7 +291,8 @@ int main() {
     testPersistentMountFailureNeverFormats();
     testLowSpaceReadOnlyAndWriteFailures();
     testExplicitUserConfirmedFormatOnly();
+    testProvenBlankAutoInitSafety();
     testStateStrings();
-    std::printf("storage_test: ALL PASS (6 test groups, 0 auto-format regressions)\n");
+    std::printf("storage_test: ALL PASS (7 test groups, proven-blank auto-init + 0 corrupt auto-format regressions)\n");
     return 0;
 }

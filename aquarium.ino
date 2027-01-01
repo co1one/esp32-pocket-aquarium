@@ -1601,6 +1601,35 @@ static void pollTouch() {
     Serial.println("aquarium default seabed layout restored");
   } else if (action == Action::ClearCacheConfirmed) {
     performSoftCacheReset();
+  } else if (action == Action::StorageRepairRetry) {
+    const auto out = performCoordinatedRemount();
+    guide.setStorageFault(!storageMgr.isMounted());
+    if (storageMgr.isMounted()) {
+      guide.close();
+      scene.setPolaroidTxNotice(aquarium::Scene::PolaroidTxNotice::StorageRecovered);
+      audio.play(aquarium::SoundEvent::TapWater);
+      Serial.printf("aquarium on-device storage remount OK (outcome=%s free=%uKB)\n",
+                    aquarium::storageInitOutcomeAscii(out), unsigned(storageMgr.freeKb()));
+    } else {
+      guide.armStorageRepairConfirm();
+      audio.play(aquarium::SoundEvent::CrabShy);
+      Serial.printf("aquarium on-device storage remount failed (%s); armed 2nd-tap blank init confirm\n",
+                    aquarium::storageInitOutcomeAscii(out));
+    }
+  } else if (action == Action::StorageRepairFormat) {
+    const auto out = performCoordinatedBlankInit(aquarium::StorageFormatConfirmToken);
+    guide.setStorageFault(!storageMgr.isMounted());
+    if (storageMgr.isMounted()) {
+      scene.setPolaroidTxNotice(aquarium::Scene::PolaroidTxNotice::StorageRecovered);
+      audio.play(aquarium::SoundEvent::TapWater);
+      Serial.printf("aquarium on-device storage init OK (outcome=%s free=%uKB)\n",
+                    aquarium::storageInitOutcomeAscii(out), unsigned(storageMgr.freeKb()));
+    } else {
+      scene.setPolaroidTxNotice(aquarium::Scene::PolaroidTxNotice::StorageNotReady);
+      audio.play(aquarium::SoundEvent::CrabShy);
+      Serial.printf("aquarium on-device storage init failed (outcome=%s state=%s)\n",
+                    aquarium::storageInitOutcomeAscii(out), aquarium::storageStateAscii(storageMgr.currentState()));
+    }
   } else if (action == Action::SyncNetwork) {
     pendingNetSync = true;
     netSyncInteractive = true;
@@ -4755,12 +4784,14 @@ void setup() {
   // B17: Bind storage write-permission guards BEFORE any FFat operation!
   galleryFs.bindStorageGuard(&storageMgr);
   audioFs.bindStorageGuard(&storageMgr);
-  // v43.9.1 (B01): Unified non-destructive FFat mount — NEVER auto-formats on mount failure!
+  // v43.9.4: Non-destructive FFat mount — auto-initializes ONLY if full partition is proven 100% erased 0xFF!
   const bool ffatOk = storageMgr.begin(ffatBackend);
-  Serial.printf("aquarium storage mount ok=%d state=%s(%s) tries=%u used=%uKB/%uKB free=%uKB\n",
+  guide.setStorageFault(!storageMgr.isMounted());
+  Serial.printf("aquarium storage mount ok=%d state=%s(%s) outcome=%s tries=%u used=%uKB/%uKB free=%uKB\n",
                 ffatOk ? 1 : 0,
                 aquarium::storageStateAscii(storageMgr.currentState()),
                 aquarium::storageStateZh(storageMgr.currentState()),
+                aquarium::storageInitOutcomeAscii(storageMgr.lastInitOutcome()),
                 unsigned(storageMgr.lastMountAttempts()),
                 unsigned(storageMgr.usedKb()), unsigned(storageMgr.totalKb()), unsigned(storageMgr.freeKb()));
   if (frame) {
@@ -5871,11 +5902,16 @@ void loop() {
       scene.setPolaroidTxNotice(aquarium::Scene::PolaroidTxNotice::SaveIndeterminate);
       if (!scene.isMuted() && scene.volume() > 0) audio.play(aquarium::SoundEvent::CrabShy);
     } else {
-      const bool recovering = (!galleryIndex.canSave() && galleryIndex.galleryState() != aquarium::GalleryState::Uninitialized) ||
-                              galleryIndex.lastFailReason() == aquarium::GalleryFailReason::NoSafeSlot;
-      scene.setPolaroidTxNotice(recovering
-                                    ? aquarium::Scene::PolaroidTxNotice::AlbumRecovering
-                                    : aquarium::Scene::PolaroidTxNotice::SaveFailed);
+      guide.setStorageFault(!storageMgr.isMounted());
+      const bool unmounted = !storageMgr.isMounted();
+      const bool recovering = !unmounted &&
+                              ((!galleryIndex.canSave() && galleryIndex.galleryState() != aquarium::GalleryState::Uninitialized) ||
+                               galleryIndex.lastFailReason() == aquarium::GalleryFailReason::NoSafeSlot);
+      scene.setPolaroidTxNotice(unmounted
+                                    ? aquarium::Scene::PolaroidTxNotice::StorageNotReady
+                                    : recovering
+                                          ? aquarium::Scene::PolaroidTxNotice::AlbumRecovering
+                                          : aquarium::Scene::PolaroidTxNotice::SaveFailed);
       if (!scene.isMuted() && scene.volume() > 0) audio.play(aquarium::SoundEvent::CrabShy);
     }
   }
@@ -5935,7 +5971,8 @@ void loop() {
     aquarium::drawFishGuide(frame, guide.page(), scene.time, guide.position(), &scene, guide.previewReaction(), guide.selectedWonderSlot(), polaroidGalleryCount.load(std::memory_order_acquire), guide.guideGridOpened(), guide.sceneryTab(), guide.previewYaw(), guide.previewPitch(), guide.previewSpinning());
     if (pwr.shutdownHold > 0.01f) aquarium::drawPowerHoldOverlay(frame, pwr.shutdownHold);
   } else if (guide.settingsOpened()) {
-    aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac(), guide.touchShutdownHold(), static_cast<uint8_t>(sleepCtrl.wakePolicy()));
+    guide.setStorageFault(!storageMgr.isMounted());
+    aquarium::drawSettingsMenu(frame, scene, pwr, guide.settingsTab(), editClockMin, guide.clearCacheStage(), guide.clearCacheTimeFrac(), guide.touchShutdownHold(), static_cast<uint8_t>(sleepCtrl.wakePolicy()), guide.storageNeedsRepair(), guide.storageRepairStage(), guide.storageRepairTimeFrac());
     if (pwr.shutdownHold > 0.01f) aquarium::drawPowerHoldOverlay(frame, pwr.shutdownHold);
   } else {
     const auto tp = guide.touchPosition();

@@ -29,7 +29,8 @@ public:
         SleepScreen, TouchShutdown,
         ToggleSceneryProp, RandomizeScenery, ToggleDailyScenery, ToggleAllScenery,
         CycleWeatherMode,
-        CycleWakePolicy
+        CycleWakePolicy,
+        StorageRepairRetry, StorageRepairFormat
     };
 
     bool opened() const { return open; }
@@ -45,12 +46,27 @@ public:
     bool diagnosticsOpened() const { return diagOpen; }
     void closeDiagnostics() { diagOpen = false; }
     uint8_t settingsTab() const { return tab; }
-    void setSettingsTab(uint8_t nextTab) { tab = nextTab <= 2 ? nextTab : 0; resetClearCacheConfirm(); resetTouchShutdown(); }
+    void setSettingsTab(uint8_t nextTab) { tab = nextTab <= 2 ? nextTab : 0; resetClearCacheConfirm(); resetStorageRepairConfirm(); resetTouchShutdown(); }
     float touchShutdownHold() const { return shutdownBtnPress ? shutdownHoldFrac : 0.0f; }
     void resetTouchShutdown() { shutdownBtnPress = false; shutdownSent = false; shutdownHoldFrac = 0.0f; }
     uint8_t clearCacheStage() const { return clearConfirmStage; }
     float clearCacheTimeFrac() const { return clearConfirmStage > 0 ? std::max(0.0f, std::min(1.0f, clearConfirmTimer / 4.0f)) : 0.0f; }
     void resetClearCacheConfirm() { clearConfirmStage = 0; clearConfirmTimer = 0.0f; }
+    void setStorageFault(bool fault) {
+        storageFault = fault;
+        if (!fault) resetStorageRepairConfirm();
+    }
+    bool storageNeedsRepair() const { return storageFault; }
+    void armStorageRepairConfirm() {
+        if (!storageFault) return;
+        storageRepairArmed = true;
+        storageRepairTimer = 6.0f;
+    }
+    void resetStorageRepairConfirm() { storageRepairArmed = false; storageRepairTimer = 0.0f; }
+    uint8_t storageRepairStage() const { return (storageFault && storageRepairArmed) ? 1u : 0u; }
+    float storageRepairTimeFrac() const {
+        return (storageFault && storageRepairArmed) ? std::max(0.0f, std::min(1.0f, storageRepairTimer / 6.0f)) : 0.0f;
+    }
     static constexpr int CameraX = 79, CameraY = 21;
     Popup activePopup() const { return popup; }
     PressedBtn pressedButton() const {
@@ -75,7 +91,7 @@ public:
     uint8_t chosenSceneryProp() const { return scnPropIdx; }
     int8_t selectedWonderSlot() const { return wonderSlot; }
     void clearSelectedWonder() { wonderSlot = -1; }
-    void close() { open = false; guideGrid = false; bookBtnPress = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); resetTouchShutdown(); resetPreviewSpin(); popup = Popup::None; popupTimer = 0; visual = selected; }
+    void close() { open = false; guideGrid = false; bookBtnPress = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); resetStorageRepairConfirm(); resetTouchShutdown(); resetPreviewSpin(); popup = Popup::None; popupTimer = 0; visual = selected; }
     void closePopup() { popup = Popup::None; popupTimer = 0; }
     void openPopup(Popup p) {
         if (open || settingsOpen) return;
@@ -140,6 +156,10 @@ public:
         if (clearConfirmStage > 0 && dt > 0) {
             clearConfirmTimer -= dt;
             if (clearConfirmTimer <= 0.0f) resetClearCacheConfirm();
+        }
+        if (storageRepairArmed && dt > 0) {
+            storageRepairTimer -= dt;
+            if (storageRepairTimer <= 0.0f) resetStorageRepairConfirm();
         }
         if (popup != Popup::None && dt > 0) {
             if (popupAnim < 1.0f) popupAnim = std::min(1.0f, popupAnim + dt / 0.115f);
@@ -630,6 +650,8 @@ private:
     uint8_t tab = 0;
     uint8_t clearConfirmStage = 0;
     float clearConfirmTimer = 0.0f;
+    bool storageFault = false, storageRepairArmed = false;
+    float storageRepairTimer = 0.0f;
     bool shutdownBtnPress = false, shutdownSent = false;
     float shutdownHoldFrac = 0.0f;
     uint8_t charmSlot = 0;
@@ -884,13 +906,13 @@ private:
     Action finishSettings() {
         if (!settingsOpen) return Action::None;
         if (moved || std::abs(end.x - start.x) >= 12 || std::abs(end.y - start.y) >= 12) return Action::None;
-        if (start.x < 54 && start.y < 49) { settingsOpen = false; resetClearCacheConfirm(); return Action::None; }
+        if (start.x < 54 && start.y < 49) { settingsOpen = false; resetClearCacheConfirm(); resetStorageRepairConfirm(); return Action::None; }
         // Settings tabs and park launcher
         if (start.y < 38) {
-            if (start.x >= 56 && start.x <= 123) { tab = 0; resetClearCacheConfirm(); return Action::None; }
-            if (start.x >= 124 && start.x <= 193) { tab = 1; resetClearCacheConfirm(); return Action::None; }
-            if (start.x >= 194 && start.x <= 271) { tab = 2; resetClearCacheConfirm(); return Action::None; }
-            if (start.x >= 272) { resetClearCacheConfirm(); return Action::OpenPark; }
+            if (start.x >= 56 && start.x <= 123) { tab = 0; resetClearCacheConfirm(); resetStorageRepairConfirm(); return Action::None; }
+            if (start.x >= 124 && start.x <= 193) { tab = 1; resetClearCacheConfirm(); resetStorageRepairConfirm(); return Action::None; }
+            if (start.x >= 194 && start.x <= 271) { tab = 2; resetClearCacheConfirm(); resetStorageRepairConfirm(); return Action::None; }
+            if (start.x >= 272) { resetClearCacheConfirm(); resetStorageRepairConfirm(); return Action::OpenPark; }
             return Action::None;
         }
         if (tab == 0) {
@@ -956,27 +978,39 @@ private:
             // Tab 2 (更多管理): Card 1 = Randomize Tank + Default Layout + Diagnostics + Phone Studio; Card 2 = 3-Step Soft Cache Reset!
             if (start.y >= 44 && start.y <= 78 && start.x >= 132 && start.x <= 207) {
                 resetClearCacheConfirm();
+                resetStorageRepairConfirm();
                 diagOpen = true;
                 return Action::OpenDiagnostics;
             }
             if (start.y >= 44 && start.y <= 78 && start.x >= 208 && start.x <= 306) {
                 resetClearCacheConfirm();
+                resetStorageRepairConfirm();
                 settingsOpen = false;
                 return Action::StartPhoneStudio;
             }
             if (start.y >= 84 && start.y <= 120) {
                 if (start.x >= 18 && start.x <= 208) {
                     resetClearCacheConfirm();
+                    resetStorageRepairConfirm();
                     settingsOpen = false;
                     return Action::RandomizeTank;
                 }
                 if (start.x >= 210 && start.x <= 304) {
                     resetClearCacheConfirm();
+                    resetStorageRepairConfirm();
                     settingsOpen = false;
                     return Action::ResetDefaultLayout;
                 }
             }
             if (start.y >= 176 && start.y <= 214 && start.x >= 20 && start.x <= 300) {
+                if (storageFault) {
+                    if (!storageRepairArmed) {
+                        return Action::StorageRepairRetry;
+                    }
+                    resetStorageRepairConfirm();
+                    settingsOpen = false;
+                    return Action::StorageRepairFormat;
+                }
                 if (clearConfirmStage == 0) {
                     clearConfirmStage = 1;
                     clearConfirmTimer = 4.0f;
@@ -991,8 +1025,9 @@ private:
                 settingsOpen = false;
                 return Action::ClearCacheConfirmed;
             }
-            // Any tap outside the danger button immediately disarms confirmation!
+            // Any tap outside the action button immediately disarms confirmation!
             resetClearCacheConfirm();
+            resetStorageRepairConfirm();
         }
         return Action::None;
     }
@@ -1013,7 +1048,9 @@ void drawBootProgressScreen(uint16_t *pixels, float progress, uint8_t stage, con
 void drawSettingsMenu(uint16_t *pixels, const Scene &scene, const PowerStatus &power,
                       uint8_t tab = 0, int editClockMin = -1,
                       uint8_t clearConfirmStage = 0, float clearConfirmFrac = 0.0f,
-                      float shutdownHold = 0.0f, uint8_t wakePolicy = 1);
+                      float shutdownHold = 0.0f, uint8_t wakePolicy = 1,
+                      bool storageFault = false, uint8_t storageRepairStage = 0,
+                      float storageRepairFrac = 0.0f);
 uint8_t pickShutdownSpecies(const Scene *scene, uint32_t seed = 0u);
 void drawShutdownAnimation(uint16_t *pixels, float progress, float time, const Scene *scene = nullptr,
                            int8_t overrideSpecies = -1);

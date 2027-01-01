@@ -277,8 +277,8 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="btn sky" id="st_check_btn" onclick="runStorageAction('check')">🔄 重新检查存储</button>
 </div>
 <div id="st_danger" class="danger-box">
-<div>⚠️ <b>仅限全新未初始化分区：</b>若当前分区已存有正常文件系统，执行初始化将优先保留原数据而不会清空；仅在确认无法挂载时才执行首次空白初始化，损坏分区强行初始化存在数据丢失风险。</div>
-<button class="btn peach" id="st_init_btn" style="margin-top:6px" onclick="initStorageConfirm()">⚠️ 初始化空白存储分区</button>
+<div>⚠️ <b>重建相册存储：</b>若当前分区完好，系统会优先保留原照片和音乐；仅在无法挂载时才重建空白存储（损坏的旧照片将清空）。</div>
+<button class="btn peach" id="st_init_btn" style="margin-top:6px" onclick="initStorageConfirm()">🛠️ 修复 / 重建相册存储</button>
 </div>
 <div class="msg" id="stmsg"></div>
 </div>
@@ -758,13 +758,12 @@ async function runStorageAction(kind){
 }
 async function initStorageConfirm(){
   if(storageBusy)return;
-  if(!confirm('⚠️ 高危操作提示：\n仅用于全新未初始化的存储分区。若原分区完好，设备会自动保留原数据；若分区损坏，强行初始化会清空所有拍立得照片与自定义音乐且无法撤销。\n\n确认继续吗？'))return;
-  const typed=prompt('请输入 CONFIRM_FORMAT_FFAT 以确认初始化空白存储：','');
-  if(typed!=='CONFIRM_FORMAT_FFAT')return;
-  setStorageBusy(true,'⏳ 正在执行受保护的空白存储初始化，请稍候...');
+  if(!confirm('⚠️ 确认修复 / 重建相册存储？\n\n如果原存储完好，系统会自动保留全部照片与音乐；\n只有分区空白或损坏无法挂载时才会重建空白存储（损坏的旧照片无法找回）。'))return;
+  if(!confirm('请再次确认：立即执行存储修复/重建吗？'))return;
+  setStorageBusy(true,'⏳ 正在安全修复并初始化相册存储，请稍候...');
   const sm=document.getElementById('stmsg'),hm=document.getElementById('hmsg');
   try{
-    const r=await fetchWithTimeout('/storage_init',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'confirm='+encodeURIComponent(typed)},12000);
+    const r=await fetchWithTimeout('/storage_init',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'confirm=CONFIRM_FORMAT_FFAT'},12000);
     const t=(await r.text()).trim();
     const out=r.ok?`✅ ${t||'初始化流程已结束'}`:`❌ 服务端拒绝或失败 (HTTP ${r.status})：${t||'未执行格式化'}`;
     if(sm)sm.textContent=out;
