@@ -249,4 +249,35 @@ function makeMockPort({
   delete globalThis.window;
 }
 
+// 8. Failure banner replug guidance: shown ONLY for USB/serial/connect failures, never for cancel or network errors
+{
+  const { classifyFlashError } = await import("../docs/compat.mjs");
+  for (const [err, ctx] of [
+    [new Error("Failed to connect with the device"), { stage: "connect", canFlash: true }],
+    [Object.assign(new Error("The device has been lost."), { name: "NetworkError" }), { stage: "write", canFlash: true, deviceLost: true }],
+    [Object.assign(new Error("Failed to open serial port."), { name: "NetworkError" }), { stage: "connect", canFlash: true }],
+    [new Error("Flash MD5 mismatch"), { stage: "md5", canFlash: true }],
+    [new Error("unexpected serial error"), { stage: "write", canFlash: true }],
+  ]) {
+    const res = classifyFlashError(err, ctx);
+    assert.equal(res.suggestReplug, true, `Expected suggestReplug=true for ${res.category}`);
+    assert.match(res.quickTip, /重新插/);
+  }
+  for (const [err, ctx] of [
+    [Object.assign(new Error("No port selected by the user."), { name: "NotFoundError" }), { stage: "request-port", canFlash: true }],
+    [new TypeError("Failed to fetch"), { stage: "firmware", canFlash: true }],
+    [new Error("固件 SHA-256 摘要不匹配，请重新下载。"), { stage: "firmware", canFlash: true }],
+    [new Error("安全拦截：检测到连接的芯片是「ESP32-C3」，并非 ESP32-S3！"), { stage: "verify-chip", canFlash: true }],
+    [new Error("设备当前无法执行所选的硬件 MD5 校验，已在写入前停止。"), { stage: "verify-chip", canFlash: true }],
+  ]) {
+    const res = classifyFlashError(err, ctx);
+    assert.equal(res.suggestReplug, false, `Expected suggestReplug=false for ${res.category}`);
+    assert.equal(res.quickTip, "");
+  }
+  const css = read("styles.css").toString();
+  assert.match(css, /\.result-quick-tip\b/);
+  const html = read("index.html").toString();
+  assert.match(html, /重新插上/);
+}
+
 console.log("PASS round 11 post-flash auto RTC time sync (seconds precision, retries, non-fatal fallback)");

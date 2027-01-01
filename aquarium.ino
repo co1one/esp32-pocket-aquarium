@@ -4784,8 +4784,10 @@ void setup() {
   // B17: Bind storage write-permission guards BEFORE any FFat operation!
   galleryFs.bindStorageGuard(&storageMgr);
   audioFs.bindStorageGuard(&storageMgr);
-  // v43.9.4: Non-destructive FFat mount — auto-initializes ONLY if full partition is proven 100% erased 0xFF!
-  const bool ffatOk = storageMgr.begin(ffatBackend);
+  // v43.9.4: Try 3x non-destructive FFat mounts first (preserves 100% of healthy Polaroids & audio);
+  // ONLY if all 3 fail on a writable flash partition (e.g., blank, WL-only tail, factory demo residue,
+  // or unmountable FAT), auto-initialize cleanly on boot so Polaroids & audio work out of the box!
+  const bool ffatOk = storageMgr.begin(ffatBackend, aquarium::StorageManager::DefaultMaxRetries, true);
   guide.setStorageFault(!storageMgr.isMounted());
   Serial.printf("aquarium storage mount ok=%d state=%s(%s) outcome=%s tries=%u used=%uKB/%uKB free=%uKB\n",
                 ffatOk ? 1 : 0,

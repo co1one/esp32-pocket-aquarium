@@ -116,6 +116,7 @@ enum class StorageInitOutcome : uint8_t {
     AlreadyInitializedPreserved,
     InitializedFresh,
     AutoInitializedBlank,
+    AutoRecoveredFormat,
     ConfirmRequired,
     BusyTimeout,
     Failed
@@ -128,6 +129,7 @@ inline const char *storageInitOutcomeAscii(StorageInitOutcome o) {
         case StorageInitOutcome::AlreadyInitializedPreserved: return "ALREADY_INIT_PRESERVED";
         case StorageInitOutcome::InitializedFresh:            return "INIT_FRESH";
         case StorageInitOutcome::AutoInitializedBlank:        return "AUTO_INIT_BLANK";
+        case StorageInitOutcome::AutoRecoveredFormat:         return "AUTO_RECOVER_FORMAT";
         case StorageInitOutcome::ConfirmRequired:             return "CONFIRM_REQUIRED";
         case StorageInitOutcome::BusyTimeout:                 return "BUSY_TIMEOUT";
         case StorageInitOutcome::Failed:                      return "FAILED";
@@ -142,6 +144,7 @@ inline const char *storageInitOutcomeZh(StorageInitOutcome o) {
         case StorageInitOutcome::AlreadyInitializedPreserved: return "检测到已有正常文件系统，已保留全部数据";
         case StorageInitOutcome::InitializedFresh:            return "空白分区初始化完成";
         case StorageInitOutcome::AutoInitializedBlank:        return "检测到全新纯空白分区，已自动初始化";
+        case StorageInitOutcome::AutoRecoveredFormat:         return "存储无法挂载，已自动重建空白文件系统";
         case StorageInitOutcome::ConfirmRequired:             return "需要明确确认口令";
         case StorageInitOutcome::BusyTimeout:                 return "存储正忙，已取消操作以保护数据";
         case StorageInitOutcome::Failed:                      return "存储操作失败";
@@ -219,8 +222,13 @@ public:
     static constexpr size_t MetadataReserveBytes   = 4096u;   // 4 KB minimum headroom for metadata-only delete commit
     static constexpr uint8_t DefaultMaxRetries     = 3u;
 
-    // Non-destructive mount entry point: NEVER passes formatOnFail=true!
-    bool begin(IStorageBackend &be, uint8_t maxRetries = DefaultMaxRetries) {
+    // Non-destructive mount entry point by default (autoFormatOnPersistentFail = false).
+    // When autoFormatOnPersistentFail = true (consumer cold-boot UX), still attempts maxRetries
+    // non-destructive mount(false) calls FIRST to preserve 100% of healthy data, and ONLY if ALL
+    // retries fail on a writable backend does it automatically initialize/format the unmountable
+    // partition so photos & audio work immediately without requiring manual Settings repair.
+    bool begin(IStorageBackend &be, uint8_t maxRetries = DefaultMaxRetries,
+               bool autoFormatOnPersistentFail = false) {
         if (mounted && (state == StorageState::Ready || state == StorageState::LowSpace)) {
             refreshSpace(be);
             return true;
@@ -229,6 +237,14 @@ public:
         mountAttempts = 0;
         lastErr = "NONE";
         const uint8_t tries = maxRetries == 0u ? 1u : maxRetries;
+        // Check pure-blank 0xFF BEFORE mount(false) when strict blank-only mode is active:
+        // ESP-IDF's esp_vfs_fat_spiflash_mount_rw_wl() calls wl_mount() before FAT mount and
+        // writes Wear-Levelling metadata sectors into the tail of a blank partition even when
+        // format_if_mount_failed=false!
+        bool provenBlankBeforeMount = false;
+        if (!autoFormatOnPersistentFail && !be.isReadOnlyBackend()) {
+            provenBlankBeforeMount = be.isPartitionProvenBlank();
+        }
         bool ok = false;
         for (uint8_t i = 0; i < tries; ++i) {
             ++mountAttempts;
@@ -238,21 +254,19 @@ public:
                 break;
             }
         }
-        bool autoBlankFormatted = false;
-        if (!ok) {
-            // Safe first-boot ergonomics: ONLY if the backing flash partition is mathematically
-            // proven 100% erased (every byte == 0xFF -> zero historical user data can exist) and
-            // backend is writable, auto-initialize the fresh blank partition seamlessly!
-            // Any non-0xFF byte (corrupted FAT, leftover data, read error) strictly refuses format.
-            if (!be.isReadOnlyBackend() && be.isPartitionProvenBlank()) {
+        StorageInitOutcome autoOutcome = StorageInitOutcome::None;
+        if (!ok && !be.isReadOnlyBackend()) {
+            if (autoFormatOnPersistentFail || provenBlankBeforeMount) {
                 if (be.mount(true)) {
                     ok = true;
-                    autoBlankFormatted = true;
+                    autoOutcome = provenBlankBeforeMount
+                        ? StorageInitOutcome::AutoInitializedBlank
+                        : StorageInitOutcome::AutoRecoveredFormat;
                 } else {
                     mounted = false;
                     totalB = usedB = freeB = 0u;
                     state = StorageState::MountFailed;
-                    lastErr = "BLANK_INIT_FAIL";
+                    lastErr = autoFormatOnPersistentFail ? "AUTO_FMT_FAIL" : "BLANK_INIT_FAIL";
                     lastOutcome = StorageInitOutcome::Failed;
                     return false;
                 }
@@ -303,7 +317,7 @@ public:
             }
             state = StorageState::LowSpace;
             lastErr = "LOW_SPACE";
-            if (autoBlankFormatted) lastOutcome = StorageInitOutcome::AutoInitializedBlank;
+            if (autoOutcome != StorageInitOutcome::None) lastOutcome = autoOutcome;
             return true;
         }
         if (!be.probeWritable("/.aq_probe")) {
@@ -313,7 +327,7 @@ public:
         }
         state = StorageState::Ready;
         lastErr = "NONE";
-        if (autoBlankFormatted) lastOutcome = StorageInitOutcome::AutoInitializedBlank;
+        if (autoOutcome != StorageInitOutcome::None) lastOutcome = autoOutcome;
         return true;
     }
 
@@ -527,7 +541,43 @@ private:
 class FfatStorageBackend : public IStorageBackend {
 public:
     bool mount(bool formatOnFail) override {
-        return FFat.begin(formatOnFail, "/ffat", 6);
+        if (FFat.begin(formatOnFail, "/ffat", 6)) return true;
+        if (!formatOnFail) return false;
+        // Fallback 1: quick logical FAT wipe via FFat.format(false) in case corrupt boot sector
+        // returned an error other than FR_NO_FILESYSTEM.
+        FFat.end();
+        if (FFat.format(false) && FFat.begin(true, "/ffat", 6)) return true;
+        // Fallback 2: erase head 64 KB + tail 256 KB (covers all ESP-IDF Wear-Levelling cfg/state
+        // sectors on a 10 MB ffat partition + FAT boot/table head) in case foreign factory firmware
+        // left incompatible non-WL bytes that prevent wl_mount() from initializing.
+        FFat.end();
+        const esp_partition_t *part = esp_partition_find_first(
+            ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, "ffat");
+        if (part && part->size >= 65536u) {
+            constexpr size_t SectorSize = 4096u;
+            constexpr size_t ChunkSize  = 65536u;
+            constexpr size_t HeadWipe   = 65536u;
+            constexpr size_t TailWipe   = 262144u; // 256 KB > ~96 KB WL state1+state2+cfg+temp+dummy
+            const size_t partAligned = part->size & ~(SectorSize - 1u);
+            const size_t headLen = (partAligned < HeadWipe) ? partAligned : HeadWipe;
+            for (size_t off = 0u; off < headLen; off += ChunkSize) {
+                const size_t len = (headLen - off > ChunkSize) ? ChunkSize : (headLen - off);
+                if (esp_partition_erase_range(part, off, len) != ESP_OK) return false;
+                delay(1);
+            }
+            if (partAligned > headLen) {
+                const size_t tailWant = (partAligned - headLen < TailWipe) ? (partAligned - headLen) : TailWipe;
+                const size_t tailLen  = tailWant & ~(SectorSize - 1u);
+                const size_t tailStart = (partAligned - tailLen) & ~(SectorSize - 1u);
+                for (size_t off = tailStart; off < partAligned; off += ChunkSize) {
+                    const size_t len = (partAligned - off > ChunkSize) ? ChunkSize : (partAligned - off);
+                    if (esp_partition_erase_range(part, off, len) != ESP_OK) return false;
+                    delay(1);
+                }
+            }
+            return FFat.begin(true, "/ffat", 6);
+        }
+        return false;
     }
     void unmount() override {
         FFat.end();

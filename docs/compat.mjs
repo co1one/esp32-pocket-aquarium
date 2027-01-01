@@ -314,6 +314,8 @@ export function classifyFlashError(err, ctx = {}) {
     return {
       category: "unsupported",
       cancelled: false,
+      suggestReplug: false,
+      quickTip: "",
       title: "当前浏览器不支持网页烧录",
       text: "当前浏览器不支持网页烧录，请使用电脑端 Chrome 或 Edge 浏览器。",
       techDetail,
@@ -329,8 +331,10 @@ export function classifyFlashError(err, ctx = {}) {
     return {
       category: "disconnected",
       cancelled: false,
+      suggestReplug: true,
+      quickTip: "🔌 建议先试：拔掉 USB 数据线，等 2 秒重新插紧（优先插电脑自带 USB 口），再点上方按钮重试。",
       title: "烧录过程中设备断开",
-      text: "设备连接已断开，请检查 USB 连接后重新操作。",
+      text: "设备连接已断开，请重新插紧 USB 数据线后再试。",
       techDetail,
     };
   }
@@ -343,6 +347,8 @@ export function classifyFlashError(err, ctx = {}) {
     return {
       category: "cancelled",
       cancelled: true,
+      suggestReplug: false,
+      quickTip: "",
       title: "已取消选择设备",
       text: "已取消选择设备，您可以重新点击烧录按钮。",
       techDetail,
@@ -358,6 +364,8 @@ export function classifyFlashError(err, ctx = {}) {
     return {
       category: "permission",
       cancelled: false,
+      suggestReplug: false,
+      quickTip: "",
       title: "浏览器限制了串口权限",
       text: "浏览器未允许本页面访问串口，请检查网站权限或使用支持网页烧录的浏览器重新打开。",
       techDetail,
@@ -371,6 +379,8 @@ export function classifyFlashError(err, ctx = {}) {
     return {
       category: "unsupported_device",
       cancelled: false,
+      suggestReplug: false,
+      quickTip: "",
       title: "无法确认目标设备型号",
       text: "无法确认目标设备型号，请检查设备型号及固件版本。为保护设备安全，本次未写入任何数据。",
       techDetail,
@@ -381,13 +391,18 @@ export function classifyFlashError(err, ctx = {}) {
   if (
     /无法执行所选的硬件\s*MD5|md5.*mismatch|flash\s*md5|hash\s+of\s+data\s+mismatch|硬件\s*MD5\s*校验/i.test(msg)
   ) {
+    const unsupportedMd5 = /无法执行所选的硬件\s*MD5/i.test(msg);
     return {
       category: "verify_failed",
       cancelled: false,
+      suggestReplug: !unsupportedMd5,
+      quickTip: unsupportedMd5
+        ? ""
+        : "🔌 建议先试：拔掉 USB 数据线重新插上（或换一根更短的数据线），再点上方按钮重试。",
       title: "硬件 MD5 校验未通过",
-      text: /无法执行所选的硬件\s*MD5/i.test(msg)
+      text: unsupportedMd5
         ? "设备当前无法执行所选的硬件 MD5 校验，已在写入前安全停止，未修改闪存数据。"
-        : "写入后的硬件 Flash MD5 校验未通过，请更换更短的 USB-C 数据线或降低波特率后重试。",
+        : "写入后的硬件 Flash MD5 校验未通过，请重新插拔或更换更短的 USB-C 数据线后重试。",
       techDetail,
     };
   }
@@ -401,6 +416,8 @@ export function classifyFlashError(err, ctx = {}) {
     return {
       category: "firmware_invalid",
       cancelled: false,
+      suggestReplug: false,
+      quickTip: "",
       title: "固件文件校验未通过",
       text: "固件文件损坏、结构不完整或摘要校验未通过，请重新下载或重新选择有效的 ESP32-S3 固件文件。",
       techDetail,
@@ -415,6 +432,8 @@ export function classifyFlashError(err, ctx = {}) {
     return {
       category: "firmware_load",
       cancelled: false,
+      suggestReplug: false,
+      quickTip: "",
       title: "固件文件加载失败",
       text: "固件加载失败，请检查网络连接后重试。",
       techDetail,
@@ -430,6 +449,8 @@ export function classifyFlashError(err, ctx = {}) {
     return {
       category: "port_busy",
       cancelled: false,
+      suggestReplug: true,
+      quickTip: "🔌 建议先试：关闭其他可能连着鱼缸的网页或软件；如果找不到占用程序，拔掉 USB 数据线等 2 秒重新插上通常也能恢复。",
       title: "串口可能被其他程序占用",
       text: "设备串口可能被其他程序占用，请关闭串口助手、Arduino 串口监视器或其他烧录网页后重试。",
       techDetail,
@@ -444,13 +465,15 @@ export function classifyFlashError(err, ctx = {}) {
   ) {
     const extra =
       ctx.softBootSent && !ctx.clearedDownloadLatch
-        ? "（提示：设备可能已处于黑屏下载模式，可直接再次点击烧录按钮，或短按开发板 RST 键恢复画面。）"
-        : "（若多次握手失败，请先按住开发板 BOOT 键再点按 RST 键进入下载模式后重试。）";
+        ? "设备可能已进入黑屏下载模式，可直接再次点击升级，或拔掉 USB 数据线重新插上后重试。"
+        : "若重新插拔后仍多次失败，可展开下方「升级失败或无法开机怎么办」按步骤进入恢复模式。";
     return {
       category: "connect_failed",
       cancelled: false,
+      suggestReplug: true,
+      quickTip: "🔌 建议先试：拔掉 USB 数据线，等 2 秒重新插上，再点上方按钮重试（大多数连接失败重新插拔一次即可成功）。",
       title: "无法建立设备连接",
-      text: `请检查设备是否连接正确，并确认使用的是支持数据传输的 USB 数据线。${extra}`,
+      text: `请确认使用的是支持数据传输的 USB 数据线。${extra}`,
       techDetail,
     };
   }
@@ -459,8 +482,10 @@ export function classifyFlashError(err, ctx = {}) {
   return {
     category: "unknown",
     cancelled: false,
+    suggestReplug: true,
+    quickTip: "🔌 建议先试：拔掉 USB 数据线，等 2 秒重新插上，再点上方按钮重试一次。",
     title: "烧录未能完成",
-    text: "烧录过程中遇到异常，请检查 USB 连接和浏览器环境后重试，或展开下方技术详情排查。",
+    text: "烧录过程中遇到异常，多数情况下重新插拔 USB 数据线后再试即可恢复，也可展开下方技术详情排查。",
     techDetail,
   };
 }

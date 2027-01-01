@@ -1,7 +1,7 @@
 {
   "name": "赛博鱼缸",
   "version": "V43.9.4",
-  "builtAt": "2027-01-01T07:52:35Z",
+  "builtAt": "2027-01-01T08:26:45Z",
   "notes": "V43.9.4",
   "chipFamily": "ESP32-S3",
   "board": "Waveshare ESP32-S3-Touch-LCD-2.8 V2",
@@ -27,10 +27,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2748752,
-      "md5": "b59eaf2f044fcbc0623d32ae9d89384c",
-      "sha256": "641d1689f0b27d9dc6d59ebe122c156fb4c8c375d675b4f51f9693370427e777",
-      "cacheHash": "641d1689f0b2"
+      "size": 2749296,
+      "md5": "5fef3bcf86aa1db7ed5b39bc444cc0be",
+      "sha256": "67b446cd4bb8fffa0da9cf5c1681fe23f3e59d284a8a731c477481bbbb60cad2",
+      "cacheHash": "67b446cd4bb8"
     }
   ],
   "parts": [
@@ -77,10 +77,10 @@
       "path": "firmware/aquarium.ino.bin",
       "offset": 65536,
       "offsetHex": "0x10000",
-      "size": 2748752,
-      "md5": "b59eaf2f044fcbc0623d32ae9d89384c",
-      "sha256": "641d1689f0b27d9dc6d59ebe122c156fb4c8c375d675b4f51f9693370427e777",
-      "cacheHash": "641d1689f0b2"
+      "size": 2749296,
+      "md5": "5fef3bcf86aa1db7ed5b39bc444cc0be",
+      "sha256": "67b446cd4bb8fffa0da9cf5c1681fe23f3e59d284a8a731c477481bbbb60cad2",
+      "cacheHash": "67b446cd4bb8"
     }
   ]
 }

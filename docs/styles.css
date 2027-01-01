@@ -559,6 +559,23 @@ summary:focus-visible,
   background: var(--sky-soft);
 }
 
+.result-banner > div {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.result-quick-tip {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-inset);
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
 .tech-error-details {
   margin-top: 8px;
   font-size: 0.78rem;

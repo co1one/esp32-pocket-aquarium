@@ -11,7 +11,7 @@ import {
   copyFlasherLink,
   classifyFlashError,
   compareFirmwareVersions,
-} from "./compat.mjs?v=4394-3";
+} from "./compat.mjs?v=4394-4";
 
 const THEME_STORAGE_KEY = "aquarium_flasher_theme";
 const ESP_IMAGE_MAGIC = 0xe9;
@@ -744,7 +744,7 @@ function appendFlashLog(line) {
   el.flashLogOutput.scrollTop = el.flashLogOutput.scrollHeight;
 }
 
-function showFlashResult(ok, title, detail, offerClockShortcut = false, techDetail = "", neutral = false) {
+function showFlashResult(ok, title, detail, offerClockShortcut = false, techDetail = "", neutral = false, quickTip = "") {
   const kindClass = neutral ? "neutral" : (ok ? "success" : "error");
   el.flashResultBanner.className = `result-banner ${kindClass}`;
   el.flashResultBanner.setAttribute("role", ok || neutral ? "status" : "alert");
@@ -757,6 +757,13 @@ function showFlashResult(ok, title, detail, offerClockShortcut = false, techDeta
   p.className = "small-muted";
   p.textContent = detail;
   left.append(strong, p);
+
+  if (!ok && !neutral && quickTip) {
+    const tip = document.createElement("div");
+    tip.className = "result-quick-tip";
+    tip.textContent = quickTip;
+    left.append(tip);
+  }
 
   if (!ok && !neutral && techDetail) {
     const det = document.createElement("details");
@@ -1589,9 +1596,15 @@ async function runFlashPipeline(job) {
         translated.text,
         false,
         techLines.join("\n"),
-        false
+        false,
+        translated.quickTip || ""
       );
-      setProgress(Number(el.progressBarWrap.getAttribute("aria-valuenow")) || 0, "升级已中断，请检查连接后重试");
+      setProgress(
+        Number(el.progressBarWrap.getAttribute("aria-valuenow")) || 0,
+        translated.suggestReplug
+          ? "升级未完成，建议重新插拔 USB 数据线后重试"
+          : "升级已中断，请检查提示后重试"
+      );
     }
   } finally {
     // Always cleanly hard-reset once (if not already reset) and disconnect transport so port is NEVER left locked!

@@ -15,6 +15,7 @@ public:
     size_t usedCap  = 512u * 1024u;
     int failMountsRemaining = 0;
     bool persistentMountFail = false;
+    bool failFormatMount = false;
     bool failMkdir = false;
     bool failProbeWrite = false;
     bool readOnlyBackend = false;
@@ -30,6 +31,7 @@ public:
     bool mount(bool formatOnFail) override {
         if (formatOnFail) {
             ++mountWithFormatCalls;
+            if (failFormatMount) return false;
             // Formatting wipes user files on disk!
             userFiles.clear();
             dirs.clear();
@@ -39,6 +41,9 @@ public:
             return true;
         }
         ++mountNoFormatCalls;
+        // Model ESP-IDF wl_mount() side effect: calling mount(false) on a blank flash writes
+        // Wear-Levelling metadata sectors to the tail, so a post-mount blank scan sees non-0xFF!
+        provenBlankPartition = false;
         if (persistentMountFail) return false;
         if (failMountsRemaining > 0) {
             --failMountsRemaining;
@@ -272,6 +277,59 @@ void testProvenBlankAutoInitSafety() {
     }
 }
 
+void testAutoFormatOnPersistentFailPolicy() {
+    // 1. Healthy existing partition (even with transient retry failures): NEVER formats, preserves 100% data!
+    {
+        FaultyStorageBackend be;
+        be.failMountsRemaining = 2;
+        be.userFiles.insert("/polaroids/s0.raw");
+        be.userFiles.insert("/audio/custom_bgm.adp");
+        StorageManager sm;
+        assert(sm.begin(be, 3, /*autoFormatOnPersistentFail=*/true));
+        assert(sm.currentState() == StorageState::Ready);
+        assert(be.mountNoFormatCalls == 3);
+        assert(be.mountWithFormatCalls == 0);
+        assert(be.userFiles.count("/polaroids/s0.raw") == 1);
+        assert(be.userFiles.count("/audio/custom_bgm.adp") == 1);
+    }
+    // 2. Unmountable non-blank partition (e.g., WL-only tail or factory demo residue): auto-recovers cleanly!
+    {
+        FaultyStorageBackend be;
+        be.persistentMountFail = true;
+        be.provenBlankPartition = false;
+        StorageManager sm;
+        assert(sm.begin(be, 3, /*autoFormatOnPersistentFail=*/true));
+        assert(sm.currentState() == StorageState::Ready);
+        assert(sm.isMounted() && sm.isWritable());
+        assert(sm.lastInitOutcome() == StorageInitOutcome::AutoRecoveredFormat);
+        assert(be.mountNoFormatCalls == 3);
+        assert(be.mountWithFormatCalls == 1);
+        assert(be.dirs.count("/polaroids") == 1 && be.dirs.count("/audio") == 1);
+    }
+    // 3. Read-only backend NEVER auto-formats even when autoFormatOnPersistentFail=true!
+    {
+        FaultyStorageBackend be;
+        be.persistentMountFail = true;
+        be.readOnlyBackend = true;
+        StorageManager sm;
+        assert(!sm.begin(be, 2, /*autoFormatOnPersistentFail=*/true));
+        assert(sm.currentState() == StorageState::MountFailed);
+        assert(be.mountWithFormatCalls == 0);
+    }
+    // 4. Hardware format failure degrades cleanly to MountFailed without looping or crashing!
+    {
+        FaultyStorageBackend be;
+        be.persistentMountFail = true;
+        be.failFormatMount = true;
+        StorageManager sm;
+        assert(!sm.begin(be, 2, /*autoFormatOnPersistentFail=*/true));
+        assert(sm.currentState() == StorageState::MountFailed);
+        assert(std::strcmp(sm.lastErrorCode(), "AUTO_FMT_FAIL") == 0);
+        assert(sm.lastInitOutcome() == StorageInitOutcome::Failed);
+        assert(be.mountWithFormatCalls == 1);
+    }
+}
+
 void testStateStrings() {
     for (uint8_t s = 0; s <= uint8_t(StorageState::RecoveryRequired); ++s) {
         const auto st = static_cast<StorageState>(s);
@@ -281,6 +339,9 @@ void testStateStrings() {
     assert(std::strcmp(storageInitOutcomeAscii(StorageInitOutcome::AutoInitializedBlank), "AUTO_INIT_BLANK") == 0);
     assert(storageInitOutcomeZh(StorageInitOutcome::AutoInitializedBlank) &&
            std::strlen(storageInitOutcomeZh(StorageInitOutcome::AutoInitializedBlank)) > 0);
+    assert(std::strcmp(storageInitOutcomeAscii(StorageInitOutcome::AutoRecoveredFormat), "AUTO_RECOVER_FORMAT") == 0);
+    assert(storageInitOutcomeZh(StorageInitOutcome::AutoRecoveredFormat) &&
+           std::strlen(storageInitOutcomeZh(StorageInitOutcome::AutoRecoveredFormat)) > 0);
 }
 
 } // namespace
@@ -292,7 +353,8 @@ int main() {
     testLowSpaceReadOnlyAndWriteFailures();
     testExplicitUserConfirmedFormatOnly();
     testProvenBlankAutoInitSafety();
+    testAutoFormatOnPersistentFailPolicy();
     testStateStrings();
-    std::printf("storage_test: ALL PASS (7 test groups, proven-blank auto-init + 0 corrupt auto-format regressions)\n");
+    std::printf("storage_test: ALL PASS (8 test groups, WL-safe blank check + cold-boot auto-recovery)\n");
     return 0;
 }
