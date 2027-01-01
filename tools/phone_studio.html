@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>口袋蜡笔鱼缸 · 手机小屋 7.2</title>
+<title>赛博鱼缸 · 手机小屋</title>
 <style>
 body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef8f8;color:#272f4e}
 .card{max-width:420px;margin:0 auto 12px;background:#fffaf0;border:2px solid #272f4e;border-radius:16px;padding:13px;box-shadow:0 3px 0 #c6e2e4}
@@ -31,7 +31,7 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12px;margin:6px 0;padding:8px 10px;border-radius:10px;border:1.5px solid #98b8c2;background:#f4fbfb}.kv .k{color:#4a6674;font-weight:700}.kv .v{text-align:right;font-weight:700;color:#272f4e}.note-amber{margin:6px 0;padding:8px 10px;border-radius:10px;border:2px solid #d4963a;background:#fff4d8;color:#784a12;font-size:12px;font-weight:700;line-height:1.45}.danger-box{display:none;margin-top:8px;padding:8px 10px;border-radius:10px;border:1.5px dashed #d45a4a;background:#fff1ee;font-size:11.5px;color:#8e2a20;line-height:1.45}
 </style></head><body>
 <div class="card">
-<h1>🐟 口袋蜡笔鱼缸 · 手机小屋 7.2</h1>
+<h1>🐟 赛博鱼缸 · 手机小屋</h1>
 <p>拍立得相册：<b id="gc">0</b>/12 张 · 漂流信：<b id="nc">0</b>/4 · 昵称：<b id="nmc">0</b>/8 · 存储：<b id="fs">-</b></p>
 <div class="pills" id="live"></div>
 <div class="pills" id="roster"></div>
@@ -404,7 +404,7 @@ function makeJournalCard(){
   ctx.fillStyle='#fffaf0';ctx.fillRect(0,0,680,820);
   ctx.strokeStyle='#272f4e';ctx.lineWidth=8;ctx.strokeRect(16,16,648,788);
   ctx.fillStyle='#272f4e';ctx.font='bold 28px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.textAlign='center';ctx.fillText('🐠 口袋蜡笔水族箱 · 今日手账',340,68);
+  ctx.textAlign='center';ctx.fillText('🐠 赛博鱼缸 · 今日手账',340,68);
   ctx.fillStyle='#eaf7f8';ctx.fillRect(38,94,604,458);
   ctx.imageSmoothingEnabled=false;ctx.drawImage(img,42,98,596,450);
   ctx.strokeStyle='#272f4e';ctx.lineWidth=4;ctx.strokeRect(42,98,596,450);
@@ -422,7 +422,7 @@ function makeJournalCard(){
   ctx.fillText('✨ “慢慢呼吸，听听水声，小鱼今天也在等你呀~”',340,753);
   const a=document.createElement('a');a.href=cv.toDataURL('image/png');
   a.download='aquarium_journal_'+dt.replaceAll('.','')+'.png';a.click();
-  m.textContent='✨ 今日鱼缸手账纪念卡已生成并开始下载！';
+  m.textContent='✨ 赛博鱼缸今日手账卡已生成并开始下载！';
 }
 const SP=['金鱼','蓝倒吊','斗鱼','小丑鱼','珍珠马甲','孔雀鱼','斑点鲀','霓虹灯','神仙鱼','七彩鱼','小海马','狮子鱼','金斑豚','珊瑚豚','星水母','美西螈','小章鱼','小海龟','小木瓜','丹顶鲤','小白鲸','叶海龙'];
 async function downloadAllPhotos(){

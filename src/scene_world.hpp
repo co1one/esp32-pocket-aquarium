@@ -4241,7 +4241,7 @@ static void drawHermitCrab(uint16_t *p, int cx, int cy, int dir, uint8_t shellSt
 // continuous smooth yawing head with zero 180-deg flip snap, blinking eyes, 'o' plankton nibble & sculpted burrow!).
 __attribute__((noinline))
 static void drawGardenEel3D(uint16_t *p, int bx, int by, int visibleH, uint8_t style,
-                            float lookAmt, float tiltX, float phase, bool nibbling, float nibAmt,
+                            float lookAmt, float fluidSway, float phase, bool nibbling, float nibAmt,
                             float time, float night, float lightDirX,
                             const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
                             uint16_t fogCol, unsigned fogA16) {
@@ -4255,7 +4255,7 @@ static void drawGardenEel3D(uint16_t *p, int bx, int by, int visibleH, uint8_t s
     if (visibleH < 3) return;
 
     const float hF = clampf(float(visibleH), 3.0f, 30.0f);
-    const float swayTip = lookAmt * 3.8f + tiltX * 4.2f;
+    const float swayTip = clampf(lookAmt * 3.8f + fluidSway, -8.5f, 8.5f);
     const float Lx = clampf(lightDirX, -0.68f, 0.68f);
     const float Ly = -0.72f, Lz = 0.56f;
     const uint16_t inkBot = applyTint(mixRgb565(rgb(82, 68, 62), rgb(44, 58, 86), eelNB16), rMap, gMap, bMap);
@@ -6769,7 +6769,8 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
             ? clampf(stirVx * 0.16f * stirEnergy * (1.0f - stirDist / 60.0f), -12.0f, 12.0f) : 0.0f;
         const float nourWave = plantNourish[plant] > 0.01f
             ? fastSin(time * 9.0f + plant * 1.5f) * 5.5f * plantNourish[plant] : 0.0f;
-        const float swayTip = tiltX * 22.0f + slosh * 0.24f + localStir + nourWave + waterPlantFishBrush[plant] + windyGust;
+        const float swayTip = clampf(plantFluidSway(18.0f, 1.0f) + localStir + nourWave + waterPlantFishBrush[plant] + windyGust,
+                                     -28.0f, 28.0f);
         const float phase = ambientTime * ((plant ? 1.15f : 0.92f) * (liveWeather == WeatherKind::Windy ? 1.45f : 1.0f)) + plant * 2.1f;
         const PropLit3D wpLit = makePropLit(rootX, rootY - 36, wpGroundY, false, true);
         drawHotOrProp(3, prop_sprites::waterweed, rootX, rootY + 4,
@@ -6821,7 +6822,7 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
                          batteryEcoActive ? nullptr : &lmLit);
         } else {
             // Sunlit shallow reef: swaying hand-painted pink-peach staghorn sea coral with warm sunlit / moonlit tip rim!
-            const float cSway = fastSin(ambientTime * 1.4f) * 1.6f + tiltX * 2.5f;
+            const float cSway = fastSin(ambientTime * 1.4f) * 1.6f + plantFluidSway(1.5f, 0.12f);
             PropLit3D lmLit = makePropLit(lmX, lmBotY - 14, lmGroundY, false, true);
             lmLit.fresnelStr = 2u;
             drawV4SpriteAnchored(p, v4_sprites::theme_coral, lmX, lmBotY, false, pRed, pGreen, pBlue, cSway, 0.5f, ambientTime * 2.0f, H, 0,
@@ -7283,7 +7284,8 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
                     const float stirDist = fabsf(stirX - grassX[i]);
                     const float localStir = (stirEnergy > 0.08f && stirDist < 65.0f)
                         ? clampf(stirVx * 0.12f * stirEnergy * (1.0f - stirDist / 65.0f), -8.0f, 8.0f) : 0.0f;
-                    const float swayTip = tiltX * (i ? 9.0f : 7.0f) + slosh * 0.14f + localStir + grassFishBrush[i] + windyGust * 0.55f;
+                    const float swayTip = clampf(plantFluidSway(i ? 9.5f : 7.5f, i ? 0.56f : 0.46f) + localStir + grassFishBrush[i] + windyGust * 0.55f,
+                                                 -16.0f, 16.0f);
                     const float phase = ambientTime * (i ? .82f : 1.02f) + i * 1.9f;
                     const int trimSink = plantEco[i].growth < 0.28f ? 3 : 0;
                     const PropLit3D gLit = makePropLit(patchX, root - 22, groundRefY, false, true);
@@ -7606,7 +7608,7 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
                         const uint16_t anGlow = tankTheme == TankTheme::Aurora ? rgb(196, 236, 255) : rgb(248, 198, 224);
                         drawRadialWatercolorGlow(p, ax, ay - 14, 19, 13, anGlow, 2.4f + (night - 0.35f) * 2.2f);
                     }
-                    const float swayTip = tiltX * 4.5f + bounce + anemoneFishBrush * 0.85f;
+                    const float swayTip = clampf(plantFluidSway(4.0f, 0.26f) + bounce + anemoneFishBrush * 0.85f, -10.0f, 10.0f);
                     PropLit3D anLit = makePropLit(ax, ay - 12, aGroundY, false, true);
                     anLit.fresnelStr = 2u;
                     drawV4SpriteAnchored(p, v4_sprites::anemone, ax, ay + 4, false, pRed, pGreen, pBlue,
@@ -7757,7 +7759,7 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
                     const float lookAmt = nibbling ? clampf(e.nibbleDir * (1.0f + nibAmt * 0.45f), -1.15f, 1.15f)
                                                    : clampf(e.look, -1.0f, 1.0f);
                     const unsigned eelFog = (eelGroundY <= 206.0f) ? 2u : ((eelGroundY <= 214.0f) ? 1u : 0u);
-                    drawGardenEel3D(p, bx, by, h + 4, e.style, lookAmt, tiltX, e.phase,
+                    drawGardenEel3D(p, bx, by, h + 4, e.style, lookAmt, plantFluidSway(3.8f, 0.14f), e.phase,
                                     nibbling, nibAmt, time, night, lightDirX3D,
                                     pRed, pGreen, pBlue, fogCol3D, eelFog);
                     break;
@@ -8624,7 +8626,7 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
         const uint16_t fgLeafA = mixRgb565(sceneColor(48, 124, 114), rgb(24, 58, 72), fgNB16);
         const uint16_t fgLeafB = mixRgb565(sceneColor(72, 162, 134), rgb(34, 78, 92), fgNB16);
         const uint16_t fgStone = mixRgb565(sceneColor(98, 108, 128), rgb(34, 48, 74), fgNB16);
-        const float fgSway = fastSin(ambientTime * 1.45f) * 2.5f + tiltX * 4.0f;
+        const float fgSway = fastSin(ambientTime * 1.45f) * 2.5f + plantFluidSway(4.0f, 0.28f);
         // Bottom-left & bottom-right tiny tucked-in front-glass corner silhouettes (never block gameplay!)
         const int lx = 4 + ultraFgPx;
         const int rx = W - 5 + ultraFgPx;

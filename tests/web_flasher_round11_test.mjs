@@ -8,7 +8,7 @@ const base = new URL("../docs/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, base));
 const src =
   read("app.js").toString().replaceAll('from "./', 'from "' + base.href) +
-  "\nexport { state, el, formatNowClockCommand, autoSyncTimeAfterFlash, runFlashPipeline, snapshotFlashJob, setStepState };";
+  "\nexport { state, el, formatNowClockCommand, autoSyncTimeAfterFlash, runFlashPipeline, snapshotFlashJob, setStepState, updateBrowserCompatBanner, updateActionUI };";
 const api = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 
 // Helper to create a realistic mock Web Serial port for post-flash clock sync tests
@@ -171,11 +171,82 @@ function makeMockPort({
   assert.ok(port.stats().writes.length >= 1);
 }
 
-// 7. Step 5 label & hidden developer notes check in docs/index.html
+// 7. Step 5 label, hidden developer notes, and streamlined end-user UI checks
 {
   const html = read("index.html").toString();
   assert.match(html, /data-step="reset"[^>]*>.*重启校时/);
   assert.match(html, /id="manifestNotes"[^>]*class="[^"]*\bhidden\b/);
+  assert.match(html, /id="modeSummaryBar"[^>]*class="[^"]*\bhidden\b/);
+  assert.match(html, /id="compatBanner"[^>]*class="[^"]*\bhidden\b/);
+  assert.match(html, /赛博鱼缸/);
+  assert.doesNotMatch(html, /口袋蜡笔|引导槽位/);
+
+  // Verify supported browser hides both redundant browser cards, while WeChat shows only #compatBanner
+  const makeEl = () => {
+    const classes = new Set();
+    return {
+      textContent: "",
+      innerHTML: "",
+      className: "",
+      disabled: false,
+      inert: false,
+      attributes: {},
+      appendChild() {},
+      setAttribute(k, v) { this.attributes[k] = v; },
+      classList: {
+        add(...xs) { for (const x of xs) classes.add(x); },
+        remove(...xs) { for (const x of xs) classes.delete(x); },
+        toggle(x, force) {
+          if (force === undefined) classes.has(x) ? classes.delete(x) : classes.add(x);
+          else if (force) classes.add(x);
+          else classes.delete(x);
+        },
+        contains(x) { return classes.has(x); },
+      },
+    };
+  };
+  const docEl = makeEl();
+  globalThis.document = { documentElement: docEl, createElement: makeEl, querySelectorAll: () => [] };
+  for (const m of html.matchAll(/id="([^"]+)"/g)) api.el[m[1]] = makeEl();
+
+  // Desktop Chrome with Web Serial -> zero redundant banners, default mode summary stays hidden, zero hex addresses in hint
+  globalThis.window = {
+    isSecureContext: true,
+    navigator: {
+      userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+      serial: { requestPort: async () => {} },
+    },
+    location: { href: "https://co1one.github.io/esp32-pocket-aquarium/", protocol: "https:", hostname: "co1one.github.io" },
+  };
+  api.updateBrowserCompatBanner();
+  assert.equal(api.el.browserNoticeCard.classList.contains("hidden"), true);
+  assert.match(api.el.compatBanner.className, /\bhidden\b/);
+
+  api.state.source = "online";
+  api.state.manifestLoaded = true;
+  api.state.settings = { mode: "upgrade", baudrate: 921600, md5Verify: true };
+  api.updateActionUI();
+  assert.equal(api.el.modeSummaryBar.classList.contains("hidden"), true);
+  assert.doesNotMatch(api.el.flashSubHint.textContent, /0x[0-9a-f]+/i);
+
+  // Switching to danger wipe mode surfaces the mode summary bar clearly
+  api.state.settings = { mode: "wipe", baudrate: 921600, md5Verify: true };
+  api.updateActionUI();
+  assert.equal(api.el.modeSummaryBar.classList.contains("hidden"), false);
+
+  // WeChat browser -> static fallback stays hidden, single tailored #compatBanner is shown
+  globalThis.window = {
+    isSecureContext: true,
+    navigator: {
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) Mobile MicroMessenger/8.0.50",
+    },
+    location: { href: "https://co1one.github.io/esp32-pocket-aquarium/", protocol: "https:", hostname: "co1one.github.io" },
+  };
+  api.updateBrowserCompatBanner();
+  assert.equal(api.el.browserNoticeCard.classList.contains("hidden"), true);
+  assert.doesNotMatch(api.el.compatBanner.className, /\bhidden\b/);
+  assert.match(api.el.compatBanner.className, /\bcompat-wechat\b/);
+  delete globalThis.window;
 }
 
 console.log("PASS round 11 post-flash auto RTC time sync (seconds precision, retries, non-fatal fallback)");

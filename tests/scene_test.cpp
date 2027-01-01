@@ -13245,6 +13245,22 @@ static void testV438UsbFalseChargeGuardAndThumbDoubleTap() {
         advance(s, 0.18f);
         assert(s.tapWater(160.0f, 90.0f));
         assert(!s.polaroidSnapReady());
+
+        // (f) Top-bar Polaroid camera icon uses the same frosted pale-blue badge backdrop as Battery/Brightness/Mute (not yellow!)
+        std::vector<uint16_t> fb(W * H, 0);
+        PowerStatus ps{3.96f, 80, true, false, false, false, 0.0f};
+        drawAquarium(fb.data(), s, &ps);
+        const auto unpackRgb = [](uint16_t c) {
+            return std::array<int, 3>{int(((c >> 11) & 31) * 255 / 31),
+                                      int(((c >> 5) & 63) * 255 / 63),
+                                      int((c & 31) * 255 / 31)};
+        };
+        const auto batBg = unpackRgb(fb[(FishGuide::CameraY - 8) * W + 49]);
+        const auto camBg = unpackRgb(fb[(FishGuide::CameraY - 8) * W + FishGuide::CameraX]);
+        for (int ch = 0; ch < 3; ++ch) {
+            assert(std::abs(camBg[ch] - batBg[ch]) <= 18);
+        }
+        assert(camBg[2] >= 215); // Cool frosted pale-blue-white backdrop, never warm yellow (b=147)
     }
 }
 
@@ -13410,6 +13426,38 @@ static void testMotionUprightHorizonAndGyroDeadlockFixes() {
         s.setTilt(0.0f, 0.0f);
         for (int k = 0; k < 100; ++k) s.step(0.05f);
         assert(s.surfaceTiltSlosh() == 0.0f);
+        assert(s.underwaterCurrentX() == 0.0f);
+
+        // 7b. Buoyancy + Slosh-Current Seaweed & Rising-Bubble Physics:
+        //  (1) During brisk rightward surge -> underwater current whips seaweed RIGHT (+x) with the wave!
+        //  (2) As water bounces off the right wall and rebounds left -> current flips negative in phase!
+        //  (3) Once settled tilted right-side-down (tiltX > 0, sloshVelocity -> 0) -> buoyant seaweed leans LEFT (-x),
+        //      standing upright perpendicular to the horizontal water surface instead of drooping downhill!
+        Scene sw(4395u);
+        sw.setTilt(0.55f, 0.0f);
+        sw.setGyroSlosh(0.85f, 0.0f);
+        float peakSurgeSway = -999.0f;
+        for (int k = 0; k < 8; ++k) {
+            sw.step(0.03f);
+            peakSurgeSway = std::max(peakSurgeSway, sw.plantFluidSway(18.0f, 1.0f));
+        }
+        assert(peakSurgeSway > 6.0f && sw.underwaterCurrentX() > 10.0f);
+
+        // Release gyro impulse while holding right tilt -> wave overshoots right wall then rebounds left!
+        sw.setGyroSlosh(0.0f, 0.0f);
+        float minReboundCurrent = 999.0f;
+        for (int k = 0; k < 35; ++k) {
+            sw.step(0.03f);
+            minReboundCurrent = std::min(minReboundCurrent, sw.underwaterCurrentX());
+        }
+        assert(minReboundCurrent < -1.0f);
+
+        // Hold static right tilt until settled -> current decays to 0, buoyant foliage floats upright perpendicular (-x)!
+        for (int k = 0; k < 180; ++k) sw.step(0.03f);
+        assert(std::fabs(sw.underwaterCurrentX()) < 0.05f);
+        assert(sw.waterSurfaceYAt(0.0f) > sw.waterSurfaceYAt(319.0f) + 40.0f);
+        assert(sw.plantFluidSway(18.0f, 1.0f) < -8.0f);
+        assert(sw.plantFluidSway(9.5f, 0.56f) < -4.0f);
     }
 
     // 8. Face-down boot/wake antipodal singularity & forward-lean boot/hold poisoning regressions!

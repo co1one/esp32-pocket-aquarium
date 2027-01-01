@@ -400,6 +400,21 @@ static void drawBatteryButton(uint16_t *p, const PowerStatus *power, float time)
     }
 }
 
+static void drawCameraButton(uint16_t *p, bool active) {
+    // Unified 25x25 (r=12) frosted storybook camera pebble badge at x=79, y=21 (matches Brightness/Battery/Mute).
+    const int cx = FishGuide::CameraX, cy = FishGuide::CameraY;
+    const auto outline = rgb(44, 58, 92);
+    const auto bg = active ? rgb(206, 246, 238) : rgb(255, 250, 232);
+    drawFrostedCircleBadge(p, cx, cy, 12, outline, bg, 13u, false);
+    // Crisp mini Polaroid camera glyph centered inside the frosted badge.
+    rect(p, cx - 3, cy - 6, 7, 2, outline);
+    roundedCard(p, cx - 7, cy - 4, 15, 11, 2, outline);
+    ellipse(p, cx, cy + 1, 4, 4, rgb(153, 226, 241));
+    ellipse(p, cx, cy + 1, 2, 2, outline);
+    rect(p, cx - 2, cy - 1, 2, 2, rgb(255, 255, 246));
+    rect(p, cx + 4, cy - 2, 2, 2, bg);
+}
+
 static void drawWeatherIcon(uint16_t *p, int cx, int cy, WeatherKind wk, bool night, uint16_t bgCol) {
     if (wk == WeatherKind::Unknown || cx < 5 || cx >= W - 5 || cy < 5 || cy >= H - 5) return;
     const uint16_t ink = rgb(39, 47, 78);
@@ -926,17 +941,7 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         drawBrightnessButton(pixels, scene.isQuiet(),
                              activePopup == FishGuide::Popup::Brightness || pressedBtn == FishGuide::PressedBtn::Bright);
         drawBatteryButton(pixels, power, scene.time);
-        const int cx = FishGuide::CameraX, cy = FishGuide::CameraY;
-        const auto cameraInk = rgb(39, 47, 78);
-        const auto cameraFill = scene.polaroidFrameActive() ? rgb(163, 235, 221) : rgb(255, 224, 147);
-        roundedCard(pixels, cx - 12, cy - 12, 25, 25, 9, cameraInk);
-        roundedCard(pixels, cx - 10, cy - 10, 21, 21, 7, cameraFill);
-        rect(pixels, cx - 3, cy - 7, 7, 3, cameraInk);
-        roundedCard(pixels, cx - 8, cy - 5, 17, 12, 3, cameraInk);
-        ellipse(pixels, cx, cy + 1, 4, 4, rgb(153, 226, 241));
-        ellipse(pixels, cx, cy + 1, 2, 2, cameraInk);
-        rect(pixels, cx - 2, cy - 1, 2, 2, rgb(255, 255, 246));
-        rect(pixels, cx + 5, cy - 3, 2, 2, cameraFill);
+        drawCameraButton(pixels, scene.polaroidFrameActive());
         if (pressedBtn == FishGuide::PressedBtn::Battery) blendEllipse(pixels, 49, 21, 11, 11, rgb(255, 240, 172), 6);
         drawGuideButton(pixels, scene.hasUnreadDiscovery(), scene.time);
         if (pressedBtn == FishGuide::PressedBtn::Guide) blendEllipse(pixels, 301, 21, 11, 11, rgb(255, 246, 206), 6);

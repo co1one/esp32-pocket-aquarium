@@ -395,6 +395,13 @@ void Scene::step(float dt) {
         slosh = 0.0f;
         sloshVelocity = 0.0f;
     }
+    // Smooth underwater drag current driven by waterline slosh velocity so seaweed/bubbles whip with waves
+    // and rebound immediately when water bounces off the glass walls.
+    const float targetCurrent = clampf(sloshVelocity * 0.16f, -26.0f, 26.0f);
+    waterCurrentX += (targetCurrent - waterCurrentX) * std::min(1.0f, dt * 11.0f);
+    if (fabsf(sloshVelocity) < 0.05f && fabsf(waterCurrentX) < 0.02f) {
+        waterCurrentX = 0.0f;
+    }
     // v29.2 Forward/backward spring-damper liquid pitch surge (nodding top back opens 3D water plane; forward surges ceiling!)
     const float targetPitchSlosh = clampf(44.0f * tiltY + 14.0f * gyroFeedY, -18.0f, 44.0f);
     pitchSloshVelocity += (30.0f * (targetPitchSlosh - pitchSlosh) - 4.6f * pitchSloshVelocity + 52.0f * gyroFeedY) * dt;
@@ -646,7 +653,7 @@ void Scene::step(float dt) {
             }
             continue;
         }
-        b.x = clampf(b.x + (fastSin(b.phase) * 9.0f + tiltX * 28.0f + sloshVelocity * 0.08f) * dt, 14, W - 14);
+        b.x = clampf(b.x + (fastSin(b.phase) * 9.0f - tiltX * 18.0f + waterCurrentX * 1.15f) * dt, 14, W - 14);
         b.y -= b.vy * dt * (1.0f - 0.45f * quietBlend) * clampf(1.0f - tiltY * 0.25f, 0.72f, 1.32f);
         // v29.5 Pop cleanly right at the real tilted waterline (never float out into empty air!)
         const float bSurfY = waterSurfaceYAt(b.x);
@@ -666,7 +673,7 @@ void Scene::step(float dt) {
     for (auto &dot : trail) {
         if (!dot.active) continue;
         dot.age += dt;
-        dot.x += (dot.vx + tiltX * 22.0f) * dt;
+        dot.x += (dot.vx - tiltX * 10.0f + waterCurrentX * 0.90f) * dt;
         dot.y += (dot.vy - 10.0f + tiltY * 6.0f) * dt;
         dot.vx *= std::max(0.0f, 1.0f - dt * 2.5f);
         if (dot.age >= TrailLifetime) dot.active = false;
@@ -864,7 +871,7 @@ void Scene::step(float dt) {
     }
     for (auto &b : airBubbles) {
         if (!b.active) continue;
-        b.x += (b.vx + tiltX * 26.0f + fastSin(time * 4.2f + b.y * 0.08f) * 6.0f) * dt;
+        b.x += (b.vx - tiltX * 18.0f + waterCurrentX * 1.15f + fastSin(time * 4.2f + b.y * 0.08f) * 6.0f) * dt;
         b.y += b.vy * dt;
         const float aSurfY = waterSurfaceYAt(b.x);
         const float aPopY = std::max(24.0f, aSurfY + 2.0f);

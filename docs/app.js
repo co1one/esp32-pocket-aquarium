@@ -279,18 +279,32 @@ function getShareableFlasherUrl() {
 
 function updateBrowserCompatBanner() {
   const env = refreshEnvironment();
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.classList.toggle("serial-ready", Boolean(env.canFlash));
+  }
+  // Once JS is running, hide the static fallback notice so we never show two stacked browser cards.
+  if (el.browserNoticeCard) {
+    el.browserNoticeCard.classList.add("hidden");
+  }
   if (!el.compatBanner) return;
 
-  const sevClass = env.severity === "ok"
-    ? "compat-ok"
-    : env.severity === "wechat"
-      ? "compat-wechat"
-      : env.severity === "danger"
-        ? "compat-danger"
-        : "compat-warn";
+  // On supported desktop Chrome/Edge, keep the top clean instead of showing a redundant "browser supported" banner.
+  if (env.canFlash) {
+    el.compatBanner.className = "card compat-status-card compat-ok hidden";
+    el.compatBanner.setAttribute("role", "status");
+    if (el.copyLinkFeedback) el.copyLinkFeedback.classList.add("hidden");
+    if (el.manualCopyBox) el.manualCopyBox.classList.add("hidden");
+    return;
+  }
+
+  const sevClass = env.severity === "wechat"
+    ? "compat-wechat"
+    : env.severity === "danger"
+      ? "compat-danger"
+      : "compat-warn";
 
   el.compatBanner.className = `card compat-status-card ${sevClass}`;
-  el.compatBanner.setAttribute("role", env.canFlash ? "status" : "alert");
+  el.compatBanner.setAttribute("role", "alert");
 
   if (el.compatIcon) {
     // Avoid duplicating leading ⚠️ / ✓ symbols already included in env.title
@@ -330,7 +344,7 @@ function updateBrowserCompatBanner() {
     el.compatActions.classList.toggle("hidden", !showAnyAction);
     if (el.btnCopyShareLink) {
       el.btnCopyShareLink.classList.toggle("hidden", !env.showCopyLink);
-      el.btnCopyShareLink.textContent = env.state === "wechat" ? "📋 复制烧录链接" : "📋 复制链接";
+      el.btnCopyShareLink.textContent = env.state === "wechat" ? "📋 复制更新链接" : "📋 复制链接";
     }
     if (el.btnOpenGuide) {
       el.btnOpenGuide.classList.toggle("hidden", !env.showTutorialBtn);
@@ -347,7 +361,7 @@ let copySequence = 0;
 async function handleCopyShareLinkClick() {
   const seq = ++copySequence;
   clearTimeout(state.copyResetTimer);
-  const label = state.env?.state === "wechat" ? "📋 复制烧录链接" : "📋 复制链接";
+  const label = state.env?.state === "wechat" ? "📋 复制更新链接" : "📋 复制链接";
   el.btnCopyShareLink.textContent = label;
   el.copyLinkFeedback.classList.add("hidden");
   const shareUrl = getShareableFlasherUrl();
@@ -385,6 +399,9 @@ async function handleCopyShareLinkClick() {
 }
 
 function scrollToFlasherGuide() {
+  if (el.helpTutorial) {
+    el.helpTutorial.open = true;
+  }
   if (!el.guideSection) return;
   try {
     el.guideSection.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -414,22 +431,24 @@ function setSource(source) {
 
 function renderManifest(manifest) {
   el.manifestVersion.textContent = manifest.version || "V--";
-  el.manifestChip.textContent = manifest.chipFamily || "ESP32-S3";
-  el.manifestBuiltAt.textContent = `构建时间：${formatDateTime(manifest.builtAt)}`;
+  if (el.manifestChip) el.manifestChip.textContent = manifest.chipFamily || "ESP32-S3";
+  el.manifestBuiltAt.textContent = `更新于 ${formatDateTime(manifest.builtAt)}`;
   if (el.manifestNotes) {
     el.manifestNotes.textContent = "";
     el.manifestNotes.classList.add("hidden");
   }
 
-  el.manifestFileBadges.textContent = "";
-  const list = Array.isArray(manifest.parts) ? manifest.parts : [];
-  for (const part of list) {
-    const pill = document.createElement("span");
-    const isCore = part.id === "app0" || part.id === "otadata";
-    pill.className = isCore ? "pill mint" : "pill";
-    pill.textContent = `${part.file} @ ${part.offsetHex} (${formatBytes(part.size)})`;
-    pill.title = `MD5: ${part.md5 || "--"}`;
-    el.manifestFileBadges.appendChild(pill);
+  if (el.manifestFileBadges) {
+    el.manifestFileBadges.textContent = "";
+    const list = Array.isArray(manifest.parts) ? manifest.parts : [];
+    for (const part of list) {
+      const pill = document.createElement("span");
+      const isCore = part.id === "app0" || part.id === "otadata";
+      pill.className = isCore ? "pill mint" : "pill";
+      pill.textContent = `${part.file} @ ${part.offsetHex} (${formatBytes(part.size)})`;
+      pill.title = `MD5: ${part.md5 || "--"}`;
+      el.manifestFileBadges.appendChild(pill);
+    }
   }
 }
 
@@ -477,7 +496,7 @@ async function loadManifest({ autoFallbackToLocal = false } = {}, request) {
     state.manifestLoaded = false;
     el.manifestLoading.classList.add("hidden");
     el.manifestError.classList.remove("hidden");
-    el.manifestErrorDetail.textContent = `读取 firmware/manifest.json 失败 (${err.message})。可直接切换「本地 .bin 文件」拖入固件烧录。`;
+    el.manifestErrorDetail.textContent = "请检查网络连接后重试，或点击改用本地固件文件。";
     if (autoFallbackToLocal) {
       setSource("local");
     }
@@ -620,52 +639,56 @@ async function loadLocalFile(file, request) {
 /* ==================== Settings & Action UI ==================== */
 
 function updateActionUI() {
-  for (const control of [el.btnOpenSettings, el.btnSaveSettings, el.btnResetSettings,
-    el.tabOnline, el.tabLocal, el.localFileInput, el.btnRefreshManifest, el.btnRetryManifest,
+  for (const control of [el.btnOpenSettings, el.btnSaveSettings, el.btnResetSettings, el.btnResetModeQuick,
+    el.tabOnline, el.tabLocal, el.btnBackOnline, el.localFileInput, el.btnRefreshManifest, el.btnRetryManifest,
     el.btnSwitchToLocal, el.baudSelect, el.chkMd5Verify, ...document.querySelectorAll('input[name="flashMode"]')]) {
-    control.disabled = state.isFlashing;
+    if (control) control.disabled = state.isFlashing;
   }
-  el.dropZone.inert = state.isFlashing;
+  if (el.dropZone) el.dropZone.inert = state.isFlashing;
   const { mode, baudrate, md5Verify } = state.settings;
+  const isCustomAdvanced = mode !== "upgrade" || baudrate !== 921600 || !md5Verify;
+  if (el.modeSummaryBar) {
+    el.modeSummaryBar.classList.toggle("hidden", !isCustomAdvanced);
+  }
 
-  // Mode summary badges
+  // Mode summary badges (shown only when user switched away from default safe mode)
   el.baudSummaryBadge.textContent = `${baudrate} bps`;
-  el.md5SummaryBadge.textContent = md5Verify ? "MD5 硬件校验 ON" : "MD5 硬件校验 OFF";
+  el.md5SummaryBadge.textContent = md5Verify ? "完整校验 ON" : "完整校验 OFF";
   el.md5SummaryBadge.className = md5Verify ? "pill sky" : "pill peach";
 
   if (mode === "upgrade") {
-    el.modeSummaryBadge.textContent = "🛡️ 日常无损升级 (0xe000 + 0x10000)";
+    el.modeSummaryBadge.textContent = "🛡️ 日常无损升级";
     el.modeSummaryBadge.className = "pill mint";
-    el.dataSafetyBadge.textContent = "不写入相册与存档分区";
+    el.dataSafetyBadge.textContent = "保留相册与存档";
     el.dataSafetyBadge.className = "pill star";
     el.btnFlash.className = "btn-hero mint";
     el.btnFlashLabel.textContent = state.isFlashing
-      ? "⏳ 正在无损升级中，请勿拔线..."
-      : "⚡ 一键升级（仅写入引导槽位和应用）";
-    el.flashSubHint.innerHTML =
-      "仅写入 <code>0xe000 (boot_app0)</code> + <code>0x10000 (app0)</code>，绝不触碰 <code>0x9000</code> Wi-Fi/养殖进度与 <code>0x610000</code> 拍立得相册。";
+      ? "⏳ 正在升级，请勿拔掉数据线..."
+      : "⚡ 一键无损升级";
+    el.flashSubHint.textContent =
+      "不会清除拍立得相册、小鱼记录与 Wi-Fi 设置，升级完成后自动同步时间。";
   } else if (mode === "init4") {
-    el.modeSummaryBadge.textContent = "🧩 全新板 4 分区初始化 (0x0~0x10000)";
+    el.modeSummaryBadge.textContent = "🧩 全新板 4 分区初始化";
     el.modeSummaryBadge.className = "pill sky";
-    el.dataSafetyBadge.textContent = "不写入 NVS / FFat";
+    el.dataSafetyBadge.textContent = "保留相册与存档";
     el.dataSafetyBadge.className = "pill star";
     el.btnFlash.className = "btn-hero sky";
     el.btnFlashLabel.textContent = state.isFlashing
-      ? "⏳ 正在烧录 4 分区，请勿拔线..."
-      : "🧩 首次 4 分区初始化烧录";
-    el.flashSubHint.innerHTML =
-      "写入 <code>0x0</code> + <code>0x8000</code> + <code>0xe000</code> + <code>0x10000</code>（<code>eraseAll: false</code>），保留个人相册与存档分区。";
+      ? "⏳ 正在初始化写入，请勿拔线..."
+      : "🧩 全新板首次初始化";
+    el.flashSubHint.textContent =
+      "高级模式：将写入完整系统引导与主程序，个人相册与养鱼记录仍会保留。";
   } else {
-    el.modeSummaryBadge.textContent = "⚠️ 彻底擦除并重刷 (eraseFlash + 4 分区)";
+    el.modeSummaryBadge.textContent = "⚠️ 彻底清空并重装";
     el.modeSummaryBadge.className = "pill coral";
     el.dataSafetyBadge.textContent = "将清空全部照片与存档";
     el.dataSafetyBadge.className = "pill coral";
     el.btnFlash.className = "btn-hero coral";
     el.btnFlashLabel.textContent = state.isFlashing
-      ? "⏳ 正在擦除并重刷，请勿拔线..."
-      : "🔥 彻底擦除并重刷（将清空全部数据）";
-    el.flashSubHint.innerHTML =
-      "危险模式：将先调用 <code>eraseFlash()</code> 清空整片 16MB 闪存，再重新写入 4 分区（点击后需二次输入确认）。";
+      ? "⏳ 正在清空并重装，请勿拔线..."
+      : "🔥 清空数据并重装（慎选）";
+    el.flashSubHint.textContent =
+      "⚠️ 危险模式：将永久清空全部照片、养鱼记录与 Wi-Fi 设置（点击后需二次确认）。";
   }
 
   const hasFirmware =
@@ -689,7 +712,7 @@ function resetProgressUI() {
   el.progressPanel.classList.remove("hidden");
   el.flashResultBanner.classList.add("hidden");
   el.progressBarFill.classList.toggle("danger", state.settings.mode === "wipe");
-  setProgress(0, "等待在浏览器弹窗中选择 ESP32-S3 串口...");
+  setProgress(0, "请在浏览器弹窗中选择鱼缸设备...");
   setStepState("connect", "active");
   for (const key of ["verify-chip", "write", "md5", "reset"]) {
     setStepState(key, "");
@@ -700,7 +723,7 @@ function setStepState(stepName, status) {
   const node = el.stepTrack.querySelector(`[data-step="${stepName}"]`);
   if (!node) return;
   node.classList.remove("active", "done", "error", "skipped");
-  if (stepName === "md5") node.lastElementChild.textContent = status === "skipped" ? "已跳过 MD5" : "MD5 校验";
+  if (stepName === "md5") node.lastElementChild.textContent = status === "skipped" ? "已跳过校验" : "校验完整";
   if (status) node.classList.add(status);
 }
 
@@ -752,7 +775,7 @@ function showFlashResult(ok, title, detail, offerClockShortcut = false, techDeta
     const shortcutBtn = document.createElement("button");
     shortcutBtn.type = "button";
     shortcutBtn.className = "btn-pill sky";
-    shortcutBtn.textContent = "🕒 打开串口顺手校时";
+    shortcutBtn.textContent = "🕒 手动同步时间";
     shortcutBtn.addEventListener("click", () => {
       openSerialDrawer(true);
     });
@@ -1280,7 +1303,7 @@ async function runFlashPipeline(job) {
 
     // 2. Fetch / validate all firmware binaries before touching the chip
     currentStage = "firmware";
-    setProgress(4, "正在下载并预校验固件文件...");
+    setProgress(4, "正在准备固件文件...");
     const parts = await prepareFlashParts(job);
     validateTaskParts(job, parts);
     const totalUncompressed = parts.reduce((sum, p) => sum + p.data.length, 0);
@@ -1288,7 +1311,7 @@ async function runFlashPipeline(job) {
 
     // 3. Connect & run ESP32-S3 RAM stub (with automatic port-reopen self-heal on first-open stream stall!)
     currentStage = "connect";
-    setProgress(10, "正在唤醒芯片并加载 ESP32-S3 RAM 烧录 Stub...");
+    setProgress(10, "正在连接鱼缸设备...");
     const effectiveBaudrate = isNativeJtag ? 115200 : job.settings.baudrate;
     if (isNativeJtag && job.settings.baudrate !== 115200) {
       appendFlashLog("[串口] 原生 ESP32-S3 USB-JTAG 走全速 USB 通道，自动跳过串口重开改波特率以防断连。");
@@ -1384,7 +1407,7 @@ async function runFlashPipeline(job) {
     setStepState("connect", "done");
     currentStage = "verify-chip";
     setStepState("verify-chip", "active");
-    setProgress(18, "正在核验芯片型号是否为 ESP32-S3...");
+    setProgress(18, "正在确认鱼缸设备型号...");
 
     // 4. Strict ESP32-S3 chip safety check BEFORE erasing or writing a single byte!
     const detectedName = String(esploader.chip?.CHIP_NAME || chipDesc || "").trim();
@@ -1405,7 +1428,7 @@ async function runFlashPipeline(job) {
       const ESP32S3_RTC_CNTL_OPTION1_REG = 0x6000812c;
       await esploader.writeReg(ESP32S3_RTC_CNTL_OPTION1_REG, 0x0, 0x00000001);
       clearedDownloadLatch = true;
-      appendFlashLog("[芯片] 已清除 RTC 强制下载锁存位 (0x6000812C[0]=0)，确保复位后直接启动水族馆。");
+      appendFlashLog("[芯片] 已清除 RTC 强制下载锁存位 (0x6000812C[0]=0)，确保复位后直接启动赛博鱼缸。");
     } catch (regErr) {
       appendFlashLog(`[芯片警告] 清除 0x6000812C 失败（若通过手动 BOOT+RST 进入则无影响）: ${regErr?.message || regErr}`);
     }
@@ -1415,7 +1438,7 @@ async function runFlashPipeline(job) {
     currentStage = "write";
     setStepState("write", "active");
     if (job.settings.mode === "wipe") {
-      setProgress(22, "正在全片擦除 16MB Flash (eraseFlash)...");
+      setProgress(22, "正在清空设备原有数据，请勿拔线...");
       appendFlashLog("[擦除] 正在执行全片擦除 eraseFlash()，请耐心等待约 8~15 秒...");
       await esploader.eraseFlash();
       appendFlashLog("[擦除] 全片 Flash 擦除完成。");
@@ -1456,12 +1479,12 @@ async function runFlashPipeline(job) {
         const cur = parts[fileIndex];
         setProgress(
           pct,
-          `正在压缩写入 ${cur.label} @ ${cur.offsetHex} (${Math.round(frac * 100)}%)...`
+          `正在写入新固件 (${Math.round(overallFrac * 100)}%)，请勿拔线...`
         );
         if (frac >= 1 && job.settings.md5Verify) {
           currentStage = "md5";
           setStepState("md5", "active");
-          setProgress(Math.min(95, pct), `正在执行 ${cur.label} 硬件 Flash MD5 校验...`);
+          setProgress(Math.min(95, pct), "正在校验固件完整性...");
         } else {
           currentStage = "write";
         }
@@ -1477,7 +1500,7 @@ async function runFlashPipeline(job) {
     setStepState("md5", job.settings.md5Verify ? "done" : "skipped");
     currentStage = "reset";
     setStepState("reset", "active");
-    setProgress(96, "写入完成，正在发送复位信号…");
+    setProgress(96, "写入完成，正在重启鱼缸...");
     resetAttempted = true;
     const resetSent = await hardResetSerialPort(port);
 
@@ -1497,7 +1520,7 @@ async function runFlashPipeline(job) {
           if (port && (port.readable || port.writable)) await port.close();
         } catch (_) {}
       }
-      setProgress(98, "设备重启中，自动同步电脑时间…");
+      setProgress(98, "鱼缸重启中，正在自动同步时间...");
       try {
         clockSyncRes = await autoSyncTimeAfterFlash(port);
       } catch (syncErr) {
@@ -1508,20 +1531,20 @@ async function runFlashPipeline(job) {
 
     const elapsedSec = ((performance.now() - startedAt) / 1000).toFixed(1);
     const title = resetSent
-      ? (clockSyncRes.synced ? "写入完成，已自动同步时间" : "写入完成，已发送复位信号")
-      : "写入完成，请手动重启";
-    const verification = job.settings.md5Verify ? "硬件 MD5 校验通过" : "已跳过硬件 MD5 校验";
+      ? (clockSyncRes.synced ? "🎉 升级完成，时间已自动同步" : "🎉 升级完成，鱼缸正在重启")
+      : "升级完成，请手动重启鱼缸";
+    const verifyNote = job.settings.md5Verify ? "" : "（已按高级设置跳过完整性校验）";
     setProgress(100, `${title}（${elapsedSec} 秒）`);
-    appendFlashLog(`[完成] ${title}，${verification}。`);
+    appendFlashLog(`[完成] ${title}，${job.settings.md5Verify ? "硬件 MD5 校验通过" : "已跳过硬件 MD5 校验"}。`);
     const safetyNote = job.settings.mode === "wipe"
       ? (clockSyncRes.synced
-          ? `设备时间已自动同步为 ${clockSyncRes.display}，启动后请重新配置 Wi-Fi。`
-          : "启动后请重新配置 Wi-Fi 与时间。")
+          ? `设备时间已同步为 ${clockSyncRes.display}，重启后请重新连接 Wi-Fi。`
+          : "重启后请重新连接 Wi-Fi 并同步时间。")
       : (clockSyncRes.synced
-          ? `设备时间已自动同步为 ${clockSyncRes.display}，鱼缸存档和相册已完好保留。`
-          : "启动后请检查鱼缸存档和设置（如需校时可在「串口诊断与校时」一键同步）。");
-    const next = resetSent ? "" : "自动复位失败，请按 RESET 键或重新上电。";
-    showFlashResult(true, title, `${verification}。${next}${safetyNote}`, resetSent, "", !resetSent);
+          ? `设备时间已同步为 ${clockSyncRes.display}，拍立得相册与小鱼记录已完好保留。`
+          : "拍立得相册与小鱼记录已完好保留。如时间未同步，可点击右侧按钮手动同步。");
+    const next = resetSent ? "" : "请按一下设备侧面的重启键，或重新插拔电源即可启动。";
+    showFlashResult(true, title, `${next}${safetyNote}${verifyNote}`, resetSent && !clockSyncRes.synced, "", !resetSent);
   } catch (err) {
     const translated = translateWebSerialError(err, {
       stage: currentStage,
@@ -1557,19 +1580,18 @@ async function runFlashPipeline(job) {
       };
       const errStep = stageToStep[currentStage];
       if (errStep) setStepState(errStep, "error");
-      el.flashLogDetails.open = true;
       const techLines = [translated.techDetail];
       if (lastSyncErr) techLines.push(`lastSyncErr: ${lastSyncErr}`);
       if (signalError) techLines.push(`signalError: ${signalError?.name || "Error"}: ${signalError?.message || signalError}`);
       showFlashResult(
         false,
-        translated.title || "烧录未能完成",
+        translated.title || "升级未能完成",
         translated.text,
         false,
         techLines.join("\n"),
         false
       );
-      setProgress(Number(el.progressBarWrap.getAttribute("aria-valuenow")) || 0, "烧录中断，已安全释放串口");
+      setProgress(Number(el.progressBarWrap.getAttribute("aria-valuenow")) || 0, "升级已中断，请检查连接后重试");
     }
   } finally {
     // Always cleanly hard-reset once (if not already reset) and disconnect transport so port is NEVER left locked!
@@ -1621,7 +1643,8 @@ function showSerialToast(text, isError = false) {
 
 function updateSerialButtons() {
   const conn = state.serial.connected;
-  el.consoleStatusDot.classList.toggle("connected", conn);
+  if (el.consoleStatusDot) el.consoleStatusDot.classList.toggle("connected", conn);
+  if (el.btnConsoleLive) el.btnConsoleLive.classList.toggle("hidden", !conn);
   el.btnSerialConnect.textContent = conn ? "⏏️ 断开串口" : "🔌 连接串口 (115200)";
   el.btnSerialConnect.className = conn ? "btn-tool peach" : "btn-tool mint";
   el.btnSerialConnect.disabled = !isWebSerialSupported() || state.isFlashing;
@@ -1896,7 +1919,7 @@ async function handleSyncClock() {
   const { cmd, display } = formatNowClockCommand();
   const ok = await sendSerialText(cmd, `${cmd.trim()} (电脑本地时间校时)`);
   if (ok) {
-    showSerialToast(`🕒 已向水族馆发送校时指令：${display}（等待硬件 PCF85063A RTC 确认回显）`);
+    showSerialToast(`🕒 已向赛博鱼缸发送校时指令：${display}（等待硬件 PCF85063A RTC 确认回显）`);
   }
 }
 
@@ -1988,16 +2011,16 @@ function closeWipeConfirmModal() {
 
 function bindElements() {
   const ids = [
-    "btnToggleConsole", "consoleStatusDot", "btnOpenSettings", "btnThemeToggle", "themeIcon",
+    "btnToggleConsole", "btnConsoleLive", "consoleStatusDot", "btnOpenSettings", "btnThemeToggle", "themeIcon",
     "browserNoticeCard", "compatBanner", "compatIcon", "compatTitle", "compatDetail",
     "compatSteps", "compatActions", "btnCopyShareLink", "btnOpenGuide",
-    "copyLinkFeedback", "manualCopyBox", "manualCopyInput", "guideSection",
-    "tabOnline", "tabLocal", "panelOnline", "panelLocal",
+    "copyLinkFeedback", "manualCopyBox", "manualCopyInput", "guideSection", "helpTutorial",
+    "tabOnline", "tabLocal", "btnBackOnline", "panelOnline", "panelLocal",
     "manifestLoading", "manifestLoaded", "manifestVersion", "manifestChip", "manifestBuiltAt",
     "manifestNotes", "manifestFileBadges", "btnRefreshManifest",
     "manifestError", "manifestErrorDetail", "btnRetryManifest", "btnSwitchToLocal",
     "dropZone", "localFileInput", "localFileInfo", "localBootAppBadge",
-    "modeSummaryBadge", "baudSummaryBadge", "md5SummaryBadge", "dataSafetyBadge",
+    "modeSummaryBar", "modeSummaryBadge", "baudSummaryBadge", "md5SummaryBadge", "dataSafetyBadge", "btnResetModeQuick",
     "btnFlash", "btnFlashLabel", "flashSubHint",
     "progressPanel", "stepTrack", "progressBarWrap", "progressBarFill",
     "progressStatusText", "progressPercentText", "flashResultBanner",
@@ -2034,8 +2057,24 @@ function initEvents() {
     });
   }
 
-  el.tabOnline.addEventListener("click", () => setSource("online"));
-  el.tabLocal.addEventListener("click", () => setSource("local"));
+  el.tabOnline.addEventListener("click", () => {
+    setSource("online");
+    closeSettingsModal();
+  });
+  el.tabLocal.addEventListener("click", () => {
+    setSource("local");
+    closeSettingsModal();
+  });
+  if (el.btnBackOnline) {
+    el.btnBackOnline.addEventListener("click", () => setSource("online"));
+  }
+  if (el.btnResetModeQuick) {
+    el.btnResetModeQuick.addEventListener("click", () => {
+      if (state.isFlashing) return;
+      state.settings = { mode: "upgrade", baudrate: 921600, md5Verify: true };
+      updateActionUI();
+    });
+  }
 
   el.btnRefreshManifest.addEventListener("click", () => fetchManifest());
   el.btnRetryManifest.addEventListener("click", () => fetchManifest());
@@ -2140,14 +2179,24 @@ function initEvents() {
     }
   });
 
-  // Web Serial Console Drawer
+  // Web Serial Console Drawer (opened from Advanced Tools modal or live status pill)
   el.btnToggleConsole.addEventListener("click", () => {
+    closeSettingsModal();
     if (el.serialDrawer.classList.contains("hidden")) {
       openSerialDrawer(true);
     } else {
       closeSerialDrawer();
     }
   });
+  if (el.btnConsoleLive) {
+    el.btnConsoleLive.addEventListener("click", () => {
+      if (el.serialDrawer.classList.contains("hidden")) {
+        openSerialDrawer(true);
+      } else {
+        closeSerialDrawer();
+      }
+    });
+  }
   el.btnCloseConsole.addEventListener("click", closeSerialDrawer);
   el.btnSerialConnect.addEventListener("click", connectSerialConsole);
   el.btnQueryHealth.addEventListener("click", handleQueryHealth);
@@ -2166,7 +2215,7 @@ function initEvents() {
   el.btnCopyDiag.addEventListener("click", async () => {
     const m = state.serial.metrics;
     const report = [
-      "=== Pocket Crayon Aquarium 诊断报告 ===",
+      "=== 赛博鱼缸 诊断报告 ===",
       `时间: ${new Date().toISOString()}`,
       `在线固件版本: ${state.manifest?.version || "N/A"} · 设备当前固件: ${m.fw || "--"}${state.serial.versionVerdict ? ` (${state.serial.versionVerdict})` : ""}`,
       `指标: FPS=${m.fps || "--"}, 单帧=${m.renderUs || "--"}, Heap=${m.heap || "--"}, CPU=${m.cpu || "--"}, 电源=${m.bat || "--"}`,

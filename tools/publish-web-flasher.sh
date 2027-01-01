@@ -224,7 +224,7 @@ for spec in part_specs:
 built_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 resolved_notes = notes.strip() or version
 manifest = {
-    "name": "Pocket Crayon Aquarium",
+    "name": "赛博鱼缸",
     "version": version,
     "builtAt": built_at,
     "notes": resolved_notes,
@@ -241,7 +241,7 @@ with open(manifest_path, "w", encoding="utf-8") as mf:
     json.dump(manifest, mf, ensure_ascii=False, indent=2)
     mf.write("\n")
 
-print(f"Published Pocket Crayon Aquarium {version} ({built_at})")
+print(f"Published 赛博鱼缸 {version} ({built_at})")
 print(f"Notes: {notes}")
 for item in parts_out:
     tag = "[upgrade+full]" if item["id"] in ("otadata", "app0") else "[full-only]   "

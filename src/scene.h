@@ -448,6 +448,12 @@ public:
     unsigned crownedFishCount() const;
     float surfaceTiltSlosh() const { return slosh; }
     float surfacePitchSlosh() const { return pitchSlosh; }
+    float underwaterCurrentX() const { return waterCurrentX; }
+    // Buoyant underwater foliage floats upright perpendicular to the horizontal water surface (-tiltX)
+    // while bending smoothly in phase with the dynamic slosh current (+waterCurrentX).
+    float plantFluidSway(float buoyancyGain, float currentGain) const {
+        return -tiltX * buoyancyGain + waterCurrentX * currentGain;
+    }
     float waterSurfaceYAt(float x) const {
         auto cl = [](float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); };
         const float absSlosh = slosh < 0.0f ? -slosh : slosh;
@@ -1107,6 +1113,7 @@ public:
         tiltX = tiltY = 0.0f;
         gyroFeedX = gyroFeedY = 0.0f;
         slosh = sloshVelocity = 0.0f;
+        waterCurrentX = 0.0f;
         pitchSlosh = pitchSloshVelocity = 0.0f;
         parallaxX = parallaxY = 0.0f;
         floaterZ = 0.58f; floaterZv = 0.0f;
@@ -1519,6 +1526,7 @@ private:
     float tiltX = 0, tiltY = 0, disturbance = 0;
     float parallaxX = 0.0f, parallaxY = 0.0f; // Smooth IMU 3D parallax window offset in [-1..+1]
     float slosh = 0, sloshVelocity = 0;
+    float waterCurrentX = 0.0f;
     float pitchSlosh = 0, pitchSloshVelocity = 0;
     float waterLapCd = 0.0f;
     float floaterZ = 0.58f, floaterZv = 0.0f;
