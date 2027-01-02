@@ -1440,7 +1440,7 @@ static bool drawSakuraAxolotl3D(uint16_t *p, int cx, int cy, float scale,
                                 const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
                                 const FishLighting *lit,
                                 int *outHatX, int *outHatY, bool *outHatBehind, bool isBaby,
-                                float napPose = 0.0f) {
+                                float napPose = 0.0f, float bellyPlump = 0.0f) {
     ensureNzLut();
     BodySkinCache *cache = getSkinCache();
     if (!cache) return false;
@@ -1471,8 +1471,11 @@ static bool drawSakuraAxolotl3D(uint16_t *p, int cx, int cy, float scale,
     // Sculpted 2-part salamander proportions (+12% wider plumper marshmallow head + chubby compact torso!)
     const float headOffX =  4.5f * scEff, headOffY = -0.6f * scEff;
     const float axH = 8.4f * scEff, byH = 7.6f * scEff * (1.0f + breathW), czH = 9.5f * scEff;
+    const float bpA = clampf(bellyPlump, -1.0f, 1.0f);
     const float torOffX  = -3.8f * scEff, torOffY  =  1.6f * scEff;
-    const float axT = 8.0f * scEff, byT = 5.7f * scEff * (1.0f + breathW), czT = 6.2f * scEff;
+    const float axT = 8.0f * scEff * (1.0f + bpA * 0.02f);
+    const float byT = 5.7f * scEff * (1.0f + bpA * 0.11f) * (1.0f + breathW);
+    const float czT = 6.2f * scEff * (1.0f + bpA * 0.12f);
     const float invRef = 1.0f / std::max(4.0f, 11.2f * scEff);
 
     MicroZBuf zBuf{};
@@ -2088,7 +2091,7 @@ static bool drawSeahorse3D(uint16_t *p, int cx, int cy, float scale,
                            const uint8_t *rMap, const uint8_t *gMap, const uint8_t *bMap,
                            const FishLighting *lit,
                            int *outHatX, int *outHatY, bool *outHatBehind, bool isBaby,
-                           float napPose = 0.0f) {
+                           float napPose = 0.0f, float bellyPlump = 0.0f) {
     ensureNzLut();
     BodySkinCache *cache = getSkinCache();
     if (!cache) return false;
@@ -2119,8 +2122,11 @@ static bool drawSeahorse3D(uint16_t *p, int cx, int cy, float scale,
 
     const float headX =  1.6f * scEff, headY = -8.9f * scEff;
     const float axH = 4.65f * scEff, byH = 4.45f * scEff, czH = 4.45f * scEff;
+    const float bpSh = clampf(bellyPlump, -1.0f, 1.0f);
     const float torX  =  0.2f * scEff, torY  =  0.5f * scEff;
-    const float axT = 5.45f * scEff, byT = 6.95f * scEff * (1.0f + breathW), czT = 4.75f * scEff;
+    const float axT = 5.45f * scEff * (1.0f + bpSh * 0.12f);
+    const float byT = 6.95f * scEff * (1.0f + bpSh * 0.04f) * (1.0f + breathW);
+    const float czT = 4.75f * scEff * (1.0f + bpSh * 0.11f);
     const float invRef = 1.0f / std::max(3.5f, 8.8f * scEff);
 
     MicroZBuf zBuf{};
@@ -4095,14 +4101,15 @@ inline bool drawSpecial3D(uint16_t *p, unsigned id, int cx, int cy, float scale,
                           const FishLighting *lit,
                           int *outHatX = nullptr, int *outHatY = nullptr,
                           bool *outHatBehind = nullptr, bool isBaby = false,
-                          float napPose = 0.0f, float camoAmt = 0.0f, float turnWhip = 0.0f) {
+                          float napPose = 0.0f, float camoAmt = 0.0f, float turnWhip = 0.0f,
+                          float bellyPlump = 0.0f) {
     if (!p) return false;
     if (napPose > 0.65f && eyeExpr == EyeExpr::Normal) eyeExpr = EyeExpr::Sleepy;
     if (id == 10u) {
         return special3d_detail::drawSeahorse3D(
             p, cx, cy, scale, yawRad, pitchRad, rollRad, phase, breathePhase, hop, reaction,
             eyeExpr, gazeX, gazeY, rosyBlush, eatOpen, chewRem, glassPeek,
-            rMap, gMap, bMap, lit, outHatX, outHatY, outHatBehind, isBaby, napPose);
+            rMap, gMap, bMap, lit, outHatX, outHatY, outHatBehind, isBaby, napPose, bellyPlump);
     }
     if (id == 14u) {
         return special3d_detail::drawStarlightJellyfish3D(
@@ -4114,7 +4121,7 @@ inline bool drawSpecial3D(uint16_t *p, unsigned id, int cx, int cy, float scale,
         return special3d_detail::drawSakuraAxolotl3D(
             p, cx, cy, scale, yawRad, pitchRad, rollRad, phase, breathePhase, hop, reaction,
             eyeExpr, gazeX, gazeY, rosyBlush, eatOpen, chewRem, glassPeek,
-            rMap, gMap, bMap, lit, outHatX, outHatY, outHatBehind, isBaby, napPose);
+            rMap, gMap, bMap, lit, outHatX, outHatY, outHatBehind, isBaby, napPose, bellyPlump);
     }
     if (id == 16u) {
         return special3d_detail::drawCoralOctopus3D(

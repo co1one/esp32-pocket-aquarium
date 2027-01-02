@@ -1112,15 +1112,16 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
         } else if (scene.ecoBannerActive() &&
                    (scene.ecoBannerType() == 3 || scene.ecoBannerType() == 4 || scene.ecoBannerType() == 5 ||
                     scene.ecoBannerType() == 7 || scene.ecoBannerType() == 8 || scene.ecoBannerType() == 9 ||
-                    scene.ecoBannerType() == 10)) {
+                    scene.ecoBannerType() == 10 || scene.ecoBannerType() == 11)) {
             const uint8_t ek = scene.ecoBannerType();
-            const auto &eLbl = ek == 7  ? guide_text::bannerEcoBubbleNest
+            const auto &eLbl = ek == 11 ? guide_text::bannerFishGrew
+                             : ek == 7  ? guide_text::bannerEcoBubbleNest
                              : ek == 8  ? guide_text::bannerEcoAnemoneEgg
                              : ek == 9  ? guide_text::bannerEcoCaveEgg
                              : ek == 10 ? guide_text::bannerEcoLiveBirth
                              : ek == 3  ? guide_text::bannerEcoEggLay
                              : ek == 4  ? guide_text::bannerEcoEggHatch : guide_text::bannerEcoFryGrad;
-            const uint16_t eDot = (ek == 4 || ek == 10) ? dotGold : (ek == 7 ? dotSky : dotCoral);
+            const uint16_t eDot = (ek == 4 || ek == 10 || ek == 11) ? dotGold : (ek == 7 ? dotSky : dotCoral);
             drawToast(eLbl, eDot);
         } else if (scene.snapSavedBannerActive()) {
             const auto notice = scene.polaroidTxNotice();
@@ -2336,7 +2337,8 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
              facingPrev, eyePrev, 0, 0, 0.0f, false, swimEffortPrev,
              effPitch, 0.0f, eatOpenPrev, 0.0f, 0.0f, 0.0f, time * 1.4f, 0.0f, 0.0f,
              false, exoticRollPrev, 0.0f, 0.0f, blushPrev, 0.0f,
-             &studioLit, perspPrev, turnSidePrev, effYaw, &hatX, &hatY, &hatBehind);
+             &studioLit, perspPrev, turnSidePrev, effYaw, &hatX, &hatY, &hatBehind, false, false,
+             scene ? scene->speciesBellyPlump(page) : 0.0f);
     if (stars >= 3 && scene && !hatBehind) {
         const float hatTilt = exoticRollPrev + clampf(effPitch, -0.32f, 0.32f) * facingPrev;
         const float hatSc = clampf(prevScale * 0.85f, 0.92f, 1.18f);
@@ -2671,6 +2673,46 @@ static void drawGuideCard(uint16_t *p, unsigned page, float time, int x,
     roundedCard(p, x + 12, 142, 296, 58, 9, paper);
     drawLabel(p, x + 24, 142, card[2], ink);
     drawLabel(p, x + 24, 161, card[3], ink);
+    // Bottom-left compact Dual-Track Growth Stage + Belly Condition pills (y=184..197, cleanly clear of right mood pill!)
+    if (scene) {
+        const auto gs = scene->speciesGrowthStage(page);
+        const auto &gLbl = gs == Scene::GrowthStage::Elder ? guide_text::stageElder
+                         : gs == Scene::GrowthStage::Adult ? guide_text::stageAdult
+                         : gs == Scene::GrowthStage::Young ? guide_text::stageYoung : guide_text::stageJuvenile;
+        const uint16_t gBg = gs == Scene::GrowthStage::Elder ? rgb(255, 232, 168)
+                           : gs == Scene::GrowthStage::Adult ? rgb(210, 244, 224)
+                           : gs == Scene::GrowthStage::Young ? rgb(214, 240, 250) : rgb(228, 248, 212);
+        const uint16_t gBar = gs == Scene::GrowthStage::Elder ? rgb(232, 152, 42)
+                            : gs == Scene::GrowthStage::Adult ? rgb(66, 178, 128)
+                            : gs == Scene::GrowthStage::Young ? rgb(74, 166, 198) : rgb(118, 188, 92);
+        const bool isElder = (gs == Scene::GrowthStage::Elder);
+        const int barSlotW = isElder ? 10 : 20;
+        const int gw = int(gLbl.w) + 10 + barSlotW;
+        const int gx = x + 20;
+        roundedCard(p, gx, 184, gw, 14, 5, gBg);
+        drawLabel(p, gx + 5, 184 + (14 - int(gLbl.h)) / 2, gLbl, ink);
+        if (isElder) {
+            drawStarBadge(p, gx + int(gLbl.w) + 11, 191, true);
+        } else {
+            const int bx0 = gx + int(gLbl.w) + 8;
+            rect(p, bx0, 189, 16, 4, rgb(206, 222, 226));
+            const int fillW = std::max(1, std::min(16, int(scene->speciesStageProgress(page) * 16.0f + 0.5f)));
+            rect(p, bx0, 189, fillW, 4, gBar);
+        }
+        const auto bc = scene->speciesBodyCondition(page);
+        const auto &bLbl = bc == Scene::BodyCondition::Chubby ? guide_text::bodyChubby
+                         : bc == Scene::BodyCondition::Slim ? guide_text::bodySlim : guide_text::bodyBalanced;
+        const uint16_t bBg = bc == Scene::BodyCondition::Chubby ? rgb(255, 226, 214)
+                           : bc == Scene::BodyCondition::Slim ? rgb(228, 232, 248) : rgb(224, 244, 238);
+        const uint16_t bCol = bc == Scene::BodyCondition::Chubby ? rgb(186, 86, 56)
+                            : bc == Scene::BodyCondition::Slim ? rgb(86, 98, 152) : tealSub;
+        const int bw = int(bLbl.w) + 10;
+        const int bpx = gx + gw + 5;
+        if (bpx + bw <= x + 206) {
+            roundedCard(p, bpx, 184, bw, 14, 5, bBg);
+            drawLabel(p, bpx + 5, 184 + (14 - int(bLbl.h)) / 2, bLbl, bCol);
+        }
+    }
     if (inTank && scene) {
         const uint8_t mc = scene->speciesMoodCode(page);
         const auto &mLbl = mc == 8 ? guide_text::moodChill

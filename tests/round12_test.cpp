@@ -1,6 +1,8 @@
 #include "../src/fish_guide.h"
 #include "../src/guide_text.h"
 #include "../src/park.h"
+#include "../src/phone_studio.h"
+#include "../src/progress_state.h"
 #include "../src/scene.h"
 #include "../src/wifi_weather.h"
 
@@ -618,6 +620,199 @@ static void testPlainHttpHelpers() {
     assert(!hasChunkedHttpTerminator("4\r\ntest\r\n", 9u));
 }
 
+static void testDualTrackGrowthPlumpnessAndJuvenileSchooling() {
+    // 1. Fresh defaults: Juvenile (growth=0, scale=0.82) + Balanced (plump=50, bellyPlump=0.0)
+    Scene s(0x20270102u);
+    const uint8_t sp0 = s.fish[0].species;
+    assert(s.speciesGrowthValue(sp0) == 0u);
+    assert(s.speciesPlumpValue(sp0) == 50u);
+    assert(s.speciesGrowthStage(sp0) == Scene::GrowthStage::Juvenile);
+    assert(s.speciesBodyCondition(sp0) == Scene::BodyCondition::Balanced);
+    assert(std::fabs(s.speciesGrowthScale(sp0) - 0.92f) < 0.01f);
+    assert(std::fabs(s.speciesBellyPlump(sp0)) < 0.01f);
+
+    // 2. Feeding advances BOTH permanent growth & reversible plumpness; crossing stages triggers celebration!
+    s.fish[0].hunger = 0.75f;
+    s.fish[0].x = 160.0f;
+    s.fish[0].y = 110.0f;
+    assert(s.feed(160.0f, 110.0f));
+    for (int k = 0; k < 20; ++k) s.step(0.05f);
+    assert(s.speciesGrowthValue(sp0) >= 4u);
+    assert(s.speciesPlumpValue(sp0) > 55u);
+    assert(s.growthDirty);
+
+    // Crossing Juvenile -> Young -> Adult -> Elder fires ecoBannerKind == 11 ("小鱼长大啦!")
+    s.setSpeciesGrowthState(sp0, 18u, 50u);
+    assert(s.addSpeciesGrowthAndPlump(sp0, 4u, 10.0f, 0));
+    assert(s.speciesGrowthStage(sp0) == Scene::GrowthStage::Young);
+    assert(s.ecoBannerActive() && s.ecoBannerType() == 11u);
+
+    s.setSpeciesGrowthState(sp0, 48u, 60u);
+    assert(s.addSpeciesGrowthAndPlump(sp0, 4u, 12.0f, 0));
+    assert(s.speciesGrowthStage(sp0) == Scene::GrowthStage::Adult);
+    assert(s.speciesBodyCondition(sp0) == Scene::BodyCondition::Chubby);
+    assert(s.speciesBellyPlump(sp0) > 0.35f);
+
+    s.setSpeciesGrowthState(sp0, 82u, 90u);
+    assert(s.addSpeciesGrowthAndPlump(sp0, 5u, 10.0f, 0));
+    assert(s.speciesGrowthStage(sp0) == Scene::GrowthStage::Elder);
+    assert(s.speciesBodyScale(sp0) <= 1.22f && s.speciesBodyScale(sp0) > 1.16f);
+
+    // 3. Hunger + offline digestion + multi-day neglect shrink plumpness to Slim, NEVER shrinking permanent growth!
+    const uint8_t lockedGrowth = s.speciesGrowthValue(sp0);
+    s.fish[0].activity = FishActivity::Swim;
+    s.fish[0].nextRest = s.time + 9999.0f;
+    s.fish[0].hunger = 0.85f;
+    for (int k = 0; k < 1200; ++k) s.step(0.1f); // 2 min active hungry swim
+    assert(s.speciesGrowthValue(sp0) == lockedGrowth);
+    assert(s.speciesPlumpValue(sp0) <= 97u);
+
+    s.setDigestStamp(20270102u, 8 * 60);
+    s.setLastFedDate(20270102u);
+    s.applyCalendarDate({2027, 1, 5}); // 3 unfed days later!
+    s.applyClockMinutes(8 * 60, false);
+    assert(s.speciesGrowthValue(sp0) == lockedGrowth); // Permanent growth NEVER regresses!
+    assert(s.speciesBodyCondition(sp0) == Scene::BodyCondition::Slim);
+    assert(s.speciesBellyPlump(sp0) < -0.3f);
+
+    // 4. Targeted spot-feeding ("偏心开小灶") & Elder yielding to Slim/Juvenile fish
+    Scene feedScene(0x7777u);
+    feedScene.activeFishCount = 2;
+    feedScene.fish[0].species = 0; // Elder chubby goldfish
+    feedScene.fish[1].species = 3; // Slim juvenile clownfish
+    feedScene.fish[0].activity = feedScene.fish[1].activity = FishActivity::Swim;
+    feedScene.fish[0].x = 135.0f; feedScene.fish[0].y = 110.0f; feedScene.fish[0].hunger = 0.50f;
+    feedScene.fish[1].x = 162.0f; feedScene.fish[1].y = 110.0f; feedScene.fish[1].hunger = 0.55f;
+    feedScene.setSpeciesGrowthState(0, 90u, 85u);
+    feedScene.setSpeciesGrowthState(3, 5u, 20u);
+    const uint8_t prevJuvG = feedScene.speciesGrowthValue(3);
+    assert(feedScene.feed(158.0f, 110.0f));
+    for (int k = 0; k < 45; ++k) feedScene.step(0.05f);
+    assert(feedScene.speciesGrowthValue(3) > prevJuvG); // Slim juvenile got the spot-fed bite!
+
+    // 5. Juvenile Follow-the-Leader Schooling ("幼鱼跟大鱼排队")
+    Scene schoolScene(0x8888u);
+    schoolScene.activeFishCount = 4;
+    for (int i = 0; i < 4; ++i) {
+        schoolScene.fish[i].species = uint8_t(i);
+        schoolScene.fish[i].activity = FishActivity::Swim;
+        schoolScene.fish[i].quirk = FishQuirk::None;
+        schoolScene.fish[i].hunger = 0.30f;
+        schoolScene.fish[i].x = 80.0f + float(i) * 35.0f;
+        schoolScene.fish[i].y = 110.0f;
+    }
+    schoolScene.setSpeciesGrowthState(0, 10u, 50u); // Juvenile
+    schoolScene.setSpeciesGrowthState(1, 90u, 70u); // Elder leader!
+    schoolScene.setSpeciesGrowthState(2, 6u,  45u); // Juvenile
+    schoolScene.setSpeciesGrowthState(3, 30u, 55u); // Young
+    assert(schoolScene.triggerJuvenileSchooling());
+    assert(schoolScene.fish[1].quirk == FishQuirk::DiscusParade); // Elder leads!
+    assert(schoolScene.fish[3].quirk == FishQuirk::TrainFollow && schoolScene.fish[3].buddyIndex == 1);
+    assert(schoolScene.fish[0].quirk == FishQuirk::TrainFollow && schoolScene.fish[0].buddyIndex == 3);
+    assert(schoolScene.fish[2].quirk == FishQuirk::TrainFollow && schoolScene.fish[2].buddyIndex == 0);
+    for (int k = 0; k < 25; ++k) schoolScene.step(0.05f);
+
+    // 6. GrowthRecord + Phone Studio Backup JSON persistence & corruption rejection
+    GrowthRecord gr{};
+    encodeGrowth(schoolScene, gr);
+    assert(isValidGrowth(gr));
+    Scene loaded(0x9999u);
+    assert(restoreGrowth(loaded, gr));
+    assert(loaded.speciesGrowthValue(1) == 90u && loaded.speciesPlumpValue(1) == 70u);
+    assert(loaded.speciesGrowthValue(2) == 6u && loaded.speciesPlumpValue(2) == 45u);
+    gr[1] ^= 0xFFu; // Corrupt checksum
+    assert(!isValidGrowth(gr));
+    assert(!restoreGrowth(loaded, gr));
+
+    char backupJson[4096]{};
+    const size_t blen = encodeBackupJson(schoolScene, backupJson, sizeof(backupJson));
+    assert(blen > 200u && std::strstr(backupJson, "\"gr\":\"") != nullptr);
+    Scene restoredBackup(0x5555u);
+    assert(restoreBackupJson(restoredBackup, backupJson));
+    assert(restoredBackup.speciesGrowthValue(1) == 90u && restoredBackup.speciesPlumpValue(1) == 70u);
+
+    // 6b. Legacy backup JSON (no "gr" field) MUST reset stale growth/plump before seeding from affection!
+    char legacyBk[640]{};
+    Scene legacySrc(0x4444u);
+    legacySrc.affection[0] = 0u;
+    legacySrc.affection[1] = 80u;
+    const size_t legLen = encodeBackupJson(legacySrc, legacyBk, sizeof(legacyBk));
+    assert(legLen > 400u && legLen < sizeof(legacyBk) && std::strstr(legacyBk, "\"gr\"") == nullptr);
+    Scene dirtyDst(0x3333u);
+    dirtyDst.setSpeciesGrowthState(0, 95u, 92u);
+    dirtyDst.setSpeciesGrowthState(1, 10u, 15u);
+    assert(restoreBackupJson(dirtyDst, legacyBk));
+    assert(dirtyDst.speciesGrowthValue(0) == 0u && dirtyDst.speciesPlumpValue(0) == 50u);
+    assert(dirtyDst.speciesGrowthValue(1) >= 65u && dirtyDst.speciesPlumpValue(1) == 50u);
+
+    // 6c. Strictly monotonic offline slimming: 12h > 24h > 2d > 3d > 4d across fast & slow metabolism!
+    auto simOfflinePlump = [](uint8_t sp, uint32_t targetDate, int targetMin) -> uint8_t {
+        Scene t(0x2222u);
+        t.fish[0].species = sp;
+        t.setSpeciesGrowthState(sp, 88u, 95u);
+        t.setDigestStamp(20270102u, 8 * 60);
+        t.setLastFedDate(20270102u);
+        t.applyCalendarDate({uint16_t(targetDate / 10000u), uint8_t((targetDate / 100u) % 100u), uint8_t(targetDate % 100u)});
+        t.applyClockMinutes(targetMin, false);
+        assert(t.speciesGrowthValue(sp) == 88u); // Permanent growth NEVER regresses!
+        return t.speciesPlumpValue(sp);
+    };
+    for (uint8_t sp : {uint8_t(0u), uint8_t(7u)}) { // Goldfish (1.25x foodie) & Neon Tetra (0.82x tiny)
+        const uint8_t p12h = simOfflinePlump(sp, 20270102u, 20 * 60);
+        const uint8_t p24h = simOfflinePlump(sp, 20270103u, 8 * 60);
+        const uint8_t p2d  = simOfflinePlump(sp, 20270104u, 8 * 60);
+        const uint8_t p3d  = simOfflinePlump(sp, 20270105u, 8 * 60);
+        const uint8_t p4d  = simOfflinePlump(sp, 20270106u, 8 * 60);
+        assert(95u > p12h && p12h > p24h && p24h > p2d && p2d > p3d && p3d > p4d && p4d >= 8u);
+    }
+    // Cold-boot order guard: applyCalendarDate (multi-day drop) followed by applyClockMinutes must NOT double-drop,
+    // while a subsequent same-day 12h clock advance DOES resume normal short-interval digestion.
+    {
+        Scene bootOrder(0x2223u);
+        bootOrder.fish[0].species = 0u;
+        bootOrder.setSpeciesGrowthState(0u, 88u, 95u);
+        bootOrder.setLastFedDate(20270102u);
+        bootOrder.setDigestStamp(20270103u, 20 * 60);
+        bootOrder.applyCalendarDate({2027u, 1u, 4u});
+        bootOrder.applyClockMinutes(8 * 60, false);
+        assert(bootOrder.speciesPlumpValue(0u) == 53u); // Exact 2-day drop only, no +12h double-drop!
+        bootOrder.applyClockMinutes(20 * 60, false);
+        assert(bootOrder.speciesPlumpValue(0u) < 53u && bootOrder.speciesPlumpValue(0u) >= 30u);
+    }
+
+    // 6d. Elder touch hitbox expands in sync with speciesBodyScale (1.22x)!
+    {
+        Scene hb(0x1111u);
+        hb.activeFishCount = 1;
+        hb.fish[0].species = 0;
+        hb.fish[0].activity = FishActivity::Swim;
+        hb.fish[0].x = 160.0f; hb.fish[0].y = 110.0f; hb.fish[0].z = 0.90f;
+        hb.fish[0].yaw3D = 0.0f; hb.fish[0].facing = 1.0f;
+        hb.setSpeciesGrowthState(0, 100u, 100u);
+        assert(hb.foregroundFishAtTouch(160.0f, 110.0f));
+    }
+
+    // 7. 3D rendering safety across Juvenile-Slim vs Elder-Chubby & Guide Card pills (incl. special 3D species)
+    std::vector<uint16_t> fb(W * H, 0u);
+    schoolScene.setSpeciesGrowthState(0, 0u, 10u);
+    schoolScene.setSpeciesGrowthState(1, 100u, 100u);
+    schoolScene.fish[2].species = 15; // Sakura Axolotl
+    schoolScene.fish[3].species = 10; // Seahorse
+    schoolScene.setSpeciesGrowthState(15, 95u, 95u);
+    schoolScene.setSpeciesGrowthState(10, 88u, 92u);
+    schoolScene.draw(fb.data());
+    for (unsigned sp : {0u, 1u, 10u, 15u, 17u, 20u}) {
+        drawFishGuide(fb.data(), sp, 1.5f, float(sp), &schoolScene);
+    }
+    const guide_text::Label *newLbls[] = {
+        &guide_text::stageJuvenile, &guide_text::stageYoung, &guide_text::stageAdult, &guide_text::stageElder,
+        &guide_text::bodySlim, &guide_text::bodyBalanced, &guide_text::bodyChubby, &guide_text::bannerFishGrew,
+    };
+    for (const auto *lbl : newLbls) {
+        assert(lbl->w > 0 && lbl->h > 0 && lbl->rows > 0);
+    }
+}
+
 int main() {
     testFeedQuickTapNoAimYankAndTouchClamp();
     testCoinsRespawnAndGuardProgressionAndShieldBlock();
@@ -626,6 +821,7 @@ int main() {
     testAlbumGuardsAndDeleteConfirmTimeout();
     testBackgroundTimersAndChinesePolaroidToasts();
     testPlainHttpHelpers();
-    std::puts("PASS round 12 Park/Album/Shop/Pairs/Guard fixes, trimmed guide_text, plain HTTP helpers & SWAR blend");
+    testDualTrackGrowthPlumpnessAndJuvenileSchooling();
+    std::puts("PASS round 12 Park/Album/Shop/Pairs/Guard fixes, trimmed guide_text, plain HTTP helpers, SWAR blend & dual-track growth");
     return 0;
 }

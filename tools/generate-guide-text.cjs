@@ -525,6 +525,15 @@ label('moreStorageSub0', '先尝试无损恢复，不会清空已有照片', 10)
 label('moreStorageSub1', '未检测到有效相册，再点将重建空白存储', 10);
 label('btnRepairStorage0', '修复相册存储', 12);
 label('btnRepairStorage1', '确认重建空白存储 (清空旧相册)', 11);
+// Dual-track feeding growth stages & belly plumpness badges + growth milestone banner
+label('stageJuvenile', '幼鱼', 10);
+label('stageYoung', '少年', 10);
+label('stageAdult', '成年', 10);
+label('stageElder', '大鱼', 10);
+label('bodySlim', '偏瘦', 10);
+label('bodyBalanced', '匀称', 10);
+label('bodyChubby', '圆滚滚', 10);
+label('bannerFishGrew', '小鱼长大啦!', 11);
 mysteryHints.forEach((m, i) => m.forEach((text, j) => label('mystery' + i + '_' + j, text, [22, 13, 14, 14][j])));
 output.push('constexpr Label mysteryCards[][4] = {');
 mysteryHints.forEach((_, i) => output.push('    {' + [0, 1, 2, 3].map(j => 'mystery' + i + '_' + j).join(', ') + '},'));

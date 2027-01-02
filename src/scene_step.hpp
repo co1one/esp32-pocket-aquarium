@@ -2394,6 +2394,7 @@ void Scene::step(float dt) {
         socialCooldown -= dt;
         dramaCooldown -= dt;
         pufferBumpCooldown -= dt;
+        if (juvenileFollowCooldown > 0.0f) juvenileFollowCooldown = std::max(0.0f, juvenileFollowCooldown - dt);
     } else {
         stepSocialTheater(dt);
     }
@@ -2519,11 +2520,21 @@ void Scene::step(float dt) {
                 if (targets[i] || f.activity != FishActivity::Swim ||
                     time < f.fedUntil || time < f.fullUntil) continue;
                 const float dx = pellet.x - f.x, dy = pellet.y - f.y;
+                const float d2 = dx * dx + dy * dy;
                 const auto &profile = species[f.species];
-                if (dx * dx + dy * dy > 30 * 30 &&
+                const bool isYoungOrSlim = (speciesGrowth[f.species] < 20u) || (speciesPlumpF[f.species] <= 34.0f);
+                const bool closeSpotFeed = (d2 < 32.0f * 32.0f && isYoungOrSlim);
+                if (!closeSpotFeed && d2 > 30 * 30 &&
                     time - pellet.readyAt < profile.hesitation * (1 - .65f * f.hunger)) continue;
                 const float politePenalty = f.hunger < 0.22f ? 9000.0f : 0.0f;
-                // v17.0 3-star proud parents gently yield nearby pellets so their little baby/hatchling gets first nibble!
+                // Targeted spot-feeding ("偏心开小灶") + natural bully/slim foraging contrast!
+                const float spotFeedBonus = (d2 < 46.0f * 46.0f)
+                    ? (isYoungOrSlim ? -4600.0f : -1400.0f) : 0.0f;
+                const float conditionDrive = (speciesPlumpF[f.species] <= 32.0f) ? -1800.0f
+                    : (speciesPlumpF[f.species] >= 68.0f && profile.hesitation <= 0.25f && f.hunger >= 0.35f) ? -900.0f
+                    : 0.0f;
+                // v17.0 3-star proud parents gently yield nearby pellets to babies/fry,
+                // and grown Adult/Elder fish politely yield to nearby Juvenile or Slim tankmates!
                 float sharePenalty = 0.0f;
                 if (affectionStars(f.species) >= 3 && f.hunger < 0.72f) {
                     bool babyNearPellet = false;
@@ -2544,10 +2555,27 @@ void Scene::step(float dt) {
                         if (fish[i].mood == FishMood::None) setFishMood(fish[i], FishMood::Heart, 1.4f);
                     }
                 }
+                if (sharePenalty == 0.0f && speciesGrowth[f.species] >= 50u && f.hunger < 0.65f) {
+                    for (int j = 0; j < activeFishCount; ++j) {
+                        if (j == i || targets[j]) continue;
+                        const auto &small = fish[j];
+                        if (small.activity != FishActivity::Swim || time < small.fedUntil || time < small.fullUntil) continue;
+                        if (speciesGrowth[small.species] >= 20u && speciesPlumpF[small.species] > 32.0f) continue;
+                        if (small.hunger + 0.12f < f.hunger) continue;
+                        const float sdx = pellet.x - small.x, sdy = pellet.y - small.y;
+                        if (sdx * sdx + sdy * sdy <= 58.0f * 58.0f) {
+                            sharePenalty = 10500.0f;
+                            if (fish[i].mood == FishMood::None && (random() % 4u) == 0u) {
+                                setFishMood(fish[i], FishMood::Heart, 1.2f);
+                            }
+                            break;
+                        }
+                    }
+                }
                 // v43.1 Bottom-forager personality: Sakura Axolotl (#15) & Goldfish (#0) politely vacuum settled bottom crumbs!
                 const float bottomBonus = (pellet.settledAt >= 0.0f)
                     ? (f.species == 15 ? -6500.0f : (f.species == 0 ? -3600.0f : 0.0f)) : 0.0f;
-                const float distance = dx * dx + dy * dy - f.hunger * 2200 + politePenalty + sharePenalty + bottomBonus;
+                const float distance = d2 - f.hunger * 2200 + politePenalty + sharePenalty + bottomBonus + spotFeedBonus + conditionDrive;
                 if (distance < best) { best = distance; pellet.owner = i; }
             }
             if (pellet.owner >= 0) targets[pellet.owner] = &pellet;
@@ -2602,6 +2630,7 @@ void Scene::step(float dt) {
                                   (wonder.type == WonderType::RainRainbow && wonder.stage == 0) ||
                                   lantern.active || time < clamOpenUntil || hydratePrompt ||
                                   (begAttentionIdx >= 0 && time < begAttentionUntil) || glassMistActive();
+    uint32_t plumpDecayedMask = 0u;
     for (int i = 0; i < activeFishCount; ++i) {
         auto &f = fish[i];
         // Smooth edge slide-in animation (visibly glides from off-screen while keeping logical x in [18, 302]!).
@@ -2829,6 +2858,21 @@ void Scene::step(float dt) {
         }
         // Playful fast-snackable metabolism tuned per species (~28-43 min full -> visibly hungry).
         f.hunger = clampf(f.hunger + dt * 0.00034f * profile.digestRate, 0, 1);
+        // Reversible short-term belly plumpness: trims slowly when hungry, settles gently if over-stuffed; permanent growth never shrinks!
+        if (f.species < TotalSpeciesCount && (plumpDecayedMask & (1u << f.species)) == 0u) {
+            plumpDecayedMask |= (1u << f.species);
+            const float prevPlump = speciesPlumpF[f.species];
+            float nextPlump = prevPlump;
+            if (f.hunger >= 0.78f) {
+                nextPlump = std::max(4.0f, prevPlump - dt * 0.045f * profile.digestRate);
+            } else if (f.hunger >= 0.45f) {
+                nextPlump = std::max(14.0f, prevPlump - dt * 0.022f * profile.digestRate);
+            } else if (prevPlump > 76.0f) {
+                nextPlump = std::max(76.0f, prevPlump - dt * 0.008f * profile.digestRate);
+            }
+            if (int(nextPlump) != int(prevPlump)) growthDirty = true;
+            speciesPlumpF[f.species] = nextPlump;
+        }
         // Gentle crown-protection grace: prolonged extreme hunger (>=0.94) for 10 min -> -2 affection (floor 20 = 1 star).
         if (f.hunger >= 0.94f && !foodAvailable) {
             f.starveTimer += dt;
@@ -2850,6 +2894,10 @@ void Scene::step(float dt) {
             f.zTarget = clampf(f.zTarget - tiltY * 0.10f * dt, 0.16f, 0.90f);
         }
         float targetY = profile.preferredDepth + 13 * fastSin(time * .16f + i) + tiltY * 42;
+        if (speciesPlumpF[f.species] <= 32.0f && f.hunger >= 0.58f && !quiet) {
+            // Slim hungry fish eagerly cruise a bit higher near the surface awaiting snacks!
+            targetY = std::max(48.0f, targetY - 10.0f);
+        }
         Food *target = targets[i];
         // v24.0 Staggered Morning Wake-Up Yawn & Stretch Ritual (zero text, pure pet charm!)
         if (f.morningYawnAt > 0.0f && time >= f.morningYawnAt) {
@@ -2861,7 +2909,9 @@ void Scene::step(float dt) {
                 spawnTrailDot(f.x + (f.facing >= 0.0f ? 9.0f : -9.0f), f.y - 5.0f, 0.0f, -15.0f, 2);
             }
         }
-        float cruise = (14 + i) * profile.speed * (1 - .36f * quietBlend)
+        const float bodySpeedScale = (speciesGrowth[f.species] < 20u) ? 1.08f
+                                   : (speciesPlumpF[f.species] >= 68.0f) ? 0.93f : 1.0f;
+        float cruise = (14 + i) * profile.speed * bodySpeedScale * (1 - .36f * quietBlend)
                      * (1 - .38f * f.puff);
         if (time < f.fullUntil) cruise *= 0.68f; // Happy stuffed food-coma leisurely glide!
         if (time < f.chewUntil && !target) cruise *= 0.66f; // Briefly slow to savor each yummy bite!
@@ -3131,6 +3181,14 @@ void Scene::step(float dt) {
                 const float fillAmt = profile.pelletFill * (isStar ? 1.55f : 1.0f);
                 f.hunger = clampf(f.hunger - fillAmt, 0, 1);
                 f.starveTimer = 0.0f;
+                // Dual-track feeding growth (permanent lifetime growth + reversible belly plumpness!)
+                const uint8_t growthAdd = isFairy ? 12u
+                    : isStar ? (prevHunger < 0.22f ? 3u : 8u)
+                    : (prevHunger >= 0.65f ? 5u : prevHunger >= 0.22f ? 4u : 1u);
+                const float plumpAdd = isFairy ? 24.0f
+                    : isStar ? 16.0f
+                    : (speciesPlumpF[f.species] >= 85.0f ? 6.0f : 11.0f);
+                addSpeciesGrowthAndPlump(f.species, growthAdd, plumpAdd, i);
                 if (isPuffer(f.species) && prevHunger <= 0.42f && f.puffHold <= 0.0f) {
                     // v43.1 Puffers (#6/#12/#13) satisfied mini-puff + round happy burp bubble!
                     f.puff = std::max(f.puff, 0.44f);
@@ -3316,7 +3374,9 @@ void Scene::step(float dt) {
                                            f.species == 19 || f.species == 20);
                     const bool chaseSpec = (f.species == 0 || f.species == 5 || f.species == 15 || f.species == 18);
                     const bool bubbleSpec = (f.species == 0 || f.species == 3 || f.species == 10 || isPuffer(f.species));
-                    if (bellySpec && (time < f.fullUntil || f.hunger < 0.28f) && trickRoll < 22) {
+                    const bool chubbyNow = speciesPlumpF[f.species] >= 72.0f;
+                    if (bellySpec && (time < f.fullUntil || f.hunger < 0.28f || chubbyNow) &&
+                        trickRoll < (chubbyNow ? 28u : 22u)) {
                         triggerFishTrick(FishQuirk::BellyFloat, i);
                     } else if (stars >= 1 && !foodAvailable && trickRoll >= 92 && time >= f.glassPeekUntil) {
                         // v37.0 Autonomous Curious Front-Glass Inspection (1 fish at a time gently glides to z=0.92 & faces user!)
@@ -4098,10 +4158,11 @@ void Scene::step(float dt) {
                 targetY = clampf(f.quirkAnchorY + fastSin(time * 4.5f) * 2.0f, 42.0f, 184.0f);
             } else if (f.quirk == FishQuirk::TrainFollow && f.buddyIndex >= 0 && f.buddyIndex < activeFishCount &&
                        fish[f.buddyIndex].activity == FishActivity::Swim) {
-                // Conga-line follow-the-leader: smoothly tails 34px behind the car ahead!
+                // Conga-line follow-the-leader: juveniles tuck slightly closer (26px) behind the big fish's tail!
                 const auto &ahead = fish[f.buddyIndex];
                 const float aDir = ahead.facing >= 0.0f ? 1.0f : -1.0f;
-                const float tx = clampf(ahead.x - aDir * 34.0f, 22.0f, float(W - 22));
+                const float followGap = (speciesGrowth[f.species] < 20u) ? 26.0f : 34.0f;
+                const float tx = clampf(ahead.x - aDir * followGap, 22.0f, float(W - 22));
                 const float ty = clampf(ahead.y + fastSin(time * 3.4f + i) * 4.5f, 40.0f, 184.0f);
                 desired = clampf((tx - f.x) * 2.2f + ahead.vx * 0.45f, -44.0f, 44.0f);
                 targetY = ty;
@@ -5331,6 +5392,7 @@ void Scene::stepWonder(float dt) {
 void Scene::stepSocialTheater(float dt) {
     if (socialCooldown > 0.0f) socialCooldown = std::max(0.0f, socialCooldown - dt);
     if (dramaCooldown > 0.0f) dramaCooldown = std::max(0.0f, dramaCooldown - dt);
+    if (juvenileFollowCooldown > 0.0f) juvenileFollowCooldown = std::max(0.0f, juvenileFollowCooldown - dt);
     if (pufferBumpCooldown > 0.0f) pufferBumpCooldown = std::max(0.0f, pufferBumpCooldown - dt);
     if (disturbance > 0.1f) return;
 
@@ -5440,6 +5502,10 @@ void Scene::stepSocialTheater(float dt) {
             }
         }
         if (!busy) {
+            if (juvenileFollowCooldown <= 0.0f && triggerJuvenileSchooling()) {
+                juvenileFollowCooldown = 28.0f + float(random() % 16);
+                dramaCooldown = std::max(dramaCooldown, 14.0f);
+            } else {
             const uint32_t roll = random() % 5;
             if (roll == 0) {
                 triggerSocialDrama(0); // Conga-line train
@@ -5481,6 +5547,7 @@ void Scene::stepSocialTheater(float dt) {
                 triggerSocialDrama(5); // Water-plant weave
             }
             dramaCooldown = 22.0f + float(random() % 14);
+            }
         }
     }
 }
@@ -5545,6 +5612,7 @@ void Scene::stepLivingEcosystem(float dt) {
                 const float dx = f.x - tx, dy = f.y - (ty + 12.0f);
                 if (dx * dx + dy * dy <= 34.0f * 34.0f) {
                     f.hunger = std::max(0.0f, f.hunger - 0.08f);
+                    addSpeciesGrowthAndPlump(f.species, 1u, 3.0f, i);
                     f.chewUntil = time + 0.8f;
                     addAffection(f.species, 2);
                     setFishMood(f, FishMood::Note, 1.5f);
@@ -5610,6 +5678,7 @@ void Scene::stepLivingEcosystem(float dt) {
             const float dx = f.x - pm.x, dy = f.y - pm.y;
             if (dx * dx + dy * dy <= 18.0f * 18.0f) {
                 f.hunger = std::max(0.0f, f.hunger - 0.07f);
+                addSpeciesGrowthAndPlump(f.species, 1u, 3.0f, i);
                 f.chewUntil = time + 0.65f;
                 f.chompPulse = 0.22f;
                 addAffection(f.species, 3);

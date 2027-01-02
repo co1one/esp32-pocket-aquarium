@@ -14,6 +14,7 @@ using WonderRecord = uint8_t[3 + WonderKindCount];                    // v3 (9 w
 using StatsRecord = uint8_t[23];  // v1: companionDays + lastDateCode + lifetime counters
 using LayoutRecord = uint8_t[17]; // v1: 8 draggable scenery X positions (int16_t LE)
 using EcoRecord = uint8_t[12];    // v1: plant growth/bloom + egg clutch progress + hatched/bloom totals
+using GrowthRecord = uint8_t[2 + TotalSpeciesCount * 2]; // v1: version + checksum + per-species growth[22] + plump[22]
 
 inline void encodeLayout(const Scene &scene, LayoutRecord &r) {
     const auto put16 = [](uint8_t *dst, int16_t v) {
@@ -307,6 +308,40 @@ inline bool restoreFocusWeek(Scene &scene, const FocusWeekRecord &r) {
     }
     scene.restoreFocusWeek(dc, mins);
     scene.focusWeekDirty = false;
+    return true;
+}
+
+inline uint8_t growthRecordChecksum(const GrowthRecord &r) {
+    uint8_t sum = 0x5Au;
+    for (size_t i = 2; i < sizeof(r); ++i) {
+        sum = static_cast<uint8_t>((sum * 33u) ^ r[i]);
+    }
+    return sum;
+}
+
+inline bool isValidGrowth(const GrowthRecord &r) {
+    if (r[0] != 1u || r[1] != growthRecordChecksum(r)) return false;
+    for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+        if (r[2 + sp] > 100u || r[2 + TotalSpeciesCount + sp] > 100u) return false;
+    }
+    return true;
+}
+
+inline void encodeGrowth(const Scene &scene, GrowthRecord &r) {
+    r[0] = 1u;
+    for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+        r[2 + sp] = scene.speciesGrowthValue(sp);
+        r[2 + TotalSpeciesCount + sp] = scene.speciesPlumpValue(sp);
+    }
+    r[1] = growthRecordChecksum(r);
+}
+
+inline bool restoreGrowth(Scene &scene, const GrowthRecord &r) {
+    if (!isValidGrowth(r)) return false;
+    for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+        scene.setSpeciesGrowthState(sp, r[2 + sp], r[2 + TotalSpeciesCount + sp]);
+    }
+    scene.growthDirty = false;
     return true;
 }
 

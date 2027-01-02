@@ -8,6 +8,10 @@ uint32_t Scene::random() {
 }
 
 Scene::Scene(uint32_t seed) : randomState(seed ? seed : 0x1d5a0be5) {
+    for (int sp = 0; sp < TotalSpeciesCount; ++sp) {
+        speciesGrowth[sp] = 0u;
+        speciesPlumpF[sp] = 50.0f;
+    }
     uint8_t pool[SpeciesCount];
     int pIdx = 0;
     for (int id = 0; id < TotalSpeciesCount; ++id) {
@@ -1647,8 +1651,15 @@ bool Scene::triggerSocialDrama(uint8_t kind) {
         }
     }
     if (kind == 0) {
-        // 0: Conga-Line Follow Train (3-4 fish snaking smoothly nose-to-tail!)
+        // 0: Conga-Line Follow Train (largest/elder fish leads at the front, smaller/juveniles tail nose-to-tail!)
         if (swimCount < 3) return false;
+        for (int a = 0; a < swimCount; ++a) {
+            for (int b = a + 1; b < swimCount; ++b) {
+                if (speciesGrowth[fish[swimIdx[b]].species] > speciesGrowth[fish[swimIdx[a]].species]) {
+                    std::swap(swimIdx[a], swimIdx[b]);
+                }
+            }
+        }
         const int leader = swimIdx[0];
         fish[leader].quirk = FishQuirk::DiscusParade;
         fish[leader].quirkUntil = time + 5.4f;
@@ -1863,6 +1874,173 @@ bool Scene::tapAnemone(float x, float y) {
     return true;
 }
 
+uint8_t Scene::speciesGrowthValue(unsigned id) const {
+    return id < TotalSpeciesCount ? speciesGrowth[id] : 0u;
+}
+
+uint8_t Scene::speciesPlumpValue(unsigned id) const {
+    if (id >= TotalSpeciesCount) return 50u;
+    const int v = int(speciesPlumpF[id] + 0.5f);
+    return static_cast<uint8_t>(v < 0 ? 0 : (v > 100 ? 100 : v));
+}
+
+Scene::GrowthStage Scene::speciesGrowthStage(unsigned id) const {
+    const uint8_t g = speciesGrowthValue(id);
+    if (g >= 85u) return GrowthStage::Elder;
+    if (g >= 50u) return GrowthStage::Adult;
+    if (g >= 20u) return GrowthStage::Young;
+    return GrowthStage::Juvenile;
+}
+
+Scene::BodyCondition Scene::speciesBodyCondition(unsigned id) const {
+    const uint8_t p = speciesPlumpValue(id);
+    if (p <= 32u) return BodyCondition::Slim;
+    if (p >= 68u) return BodyCondition::Chubby;
+    return BodyCondition::Balanced;
+}
+
+float Scene::speciesGrowthScale(unsigned id) const {
+    const float g = float(speciesGrowthValue(id));
+    if (g <= 20.0f) return 0.92f + (g / 20.0f) * 0.06f;            // 0.92 -> 0.98 (Juvenile)
+    if (g <= 50.0f) return 0.98f + ((g - 20.0f) / 30.0f) * 0.07f;  // 0.98 -> 1.05 (Young)
+    if (g <= 85.0f) return 1.05f + ((g - 50.0f) / 35.0f) * 0.07f;  // 1.05 -> 1.12 (Adult)
+    return 1.12f + ((g - 85.0f) / 15.0f) * 0.05f;                  // 1.12 -> 1.17 (Elder)
+}
+
+float Scene::speciesPlumpScale(unsigned id) const {
+    const float pf = (id < TotalSpeciesCount) ? clampf(speciesPlumpF[id], 0.0f, 100.0f) : 50.0f;
+    return 0.93f + 0.14f * (pf * 0.01f); // 0.93x (slim) .. 1.00x (balanced) .. 1.07x (chubby)
+}
+
+float Scene::speciesBodyScale(unsigned id) const {
+    return clampf(speciesGrowthScale(id) * speciesPlumpScale(id), 0.84f, 1.22f);
+}
+
+float Scene::speciesBellyPlump(unsigned id) const {
+    const float pf = (id < TotalSpeciesCount) ? clampf(speciesPlumpF[id], 0.0f, 100.0f) : 50.0f;
+    return clampf((pf - 50.0f) * 0.02f, -1.0f, 1.0f);
+}
+
+float Scene::speciesStageProgress(unsigned id) const {
+    const uint8_t g = speciesGrowthValue(id);
+    if (g >= 85u) return 1.0f;
+    if (g >= 50u) return float(g - 50u) / 35.0f;
+    if (g >= 20u) return float(g - 20u) / 30.0f;
+    return float(g) / 20.0f;
+}
+
+void Scene::setSpeciesGrowthState(unsigned id, uint8_t growth, uint8_t plump) {
+    if (id >= TotalSpeciesCount) return;
+    speciesGrowth[id] = growth > 100u ? 100u : growth;
+    speciesPlumpF[id] = float(plump > 100u ? 100u : plump);
+}
+
+void Scene::seedGrowthFromLegacyAffection() {
+    // Seamless upgrade from pre-growth saves: seed species that already earned affection/stars
+    // so long-time companions start at a fitting stage instead of shrinking to tiny juveniles!
+    for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+        if (speciesGrowth[sp] == 0u && affection[sp] >= 12u) {
+            const unsigned est = (unsigned(affection[sp]) * 88u) / 100u;
+            speciesGrowth[sp] = static_cast<uint8_t>(est > 90u ? 90u : est);
+        }
+    }
+    growthDirty = true;
+}
+
+bool Scene::addSpeciesGrowthAndPlump(unsigned id, uint8_t growthAdd, float plumpAdd, int fishIdx) {
+    if (id >= TotalSpeciesCount) return false;
+    const GrowthStage prevStage = speciesGrowthStage(id);
+    const uint8_t prevG = speciesGrowth[id];
+    const float prevP = speciesPlumpF[id];
+    const unsigned nextG = std::min<unsigned>(100u, unsigned(prevG) + unsigned(growthAdd));
+    const float nextP = clampf(prevP + plumpAdd, 0.0f, 100.0f);
+    speciesGrowth[id] = static_cast<uint8_t>(nextG);
+    speciesPlumpF[id] = nextP;
+    if (speciesGrowth[id] != prevG || int(nextP) != int(prevP)) growthDirty = true;
+    const GrowthStage nextStage = speciesGrowthStage(id);
+    if (nextStage > prevStage) {
+        int idx = fishIdx;
+        if (idx < 0 || idx >= activeFishCount || fish[idx].species != id) {
+            idx = -1;
+            for (int k = 0; k < activeFishCount; ++k) {
+                if (fish[k].species == id) { idx = k; break; }
+            }
+        }
+        if (idx >= 0) {
+            auto &f = fish[idx];
+            f.reactionUntil = std::max(f.reactionUntil, time + 2.6f);
+            setFishMood(f, FishMood::Heart, 2.6f);
+            spawnShockWave(f.x, f.y, 40.0f, 0.78f, 3);
+            spawnHeart(f.x - 8.0f, f.y - 16.0f);
+            spawnHeart(f.x + 8.0f, f.y - 20.0f);
+            for (int b = 0; b < 4; ++b) {
+                spawnTrailDot(f.x + float(b - 1) * 5.0f, f.y - 4.0f - float(b) * 2.0f,
+                              float(b - 1) * 5.0f, -18.0f - float(b) * 2.0f, 3 - (b & 1));
+            }
+            emitSoundAt(nextStage == GrowthStage::Elder ? SoundEvent::ChimeBell : SoundEvent::FishHappy, f.x);
+        }
+        ecoBannerKind = 11u;
+        ecoBannerUntil = time + 3.2f;
+        return true;
+    }
+    return false;
+}
+
+bool Scene::triggerJuvenileSchooling() {
+    // Find the largest swimming Adult/Elder fish as the protective leader!
+    int leader = -1;
+    uint8_t leaderGrowth = 0u;
+    for (int i = 0; i < activeFishCount; ++i) {
+        const auto &f = fish[i];
+        if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None ||
+            f.puffHold > 0.0f || f.hunger >= 0.76f) continue;
+        const uint8_t g = speciesGrowth[f.species];
+        if (g >= 50u && g > leaderGrowth) {
+            leaderGrowth = g;
+            leader = i;
+        }
+    }
+    if (leader < 0) return false;
+    // Gather 1..3 younger/smaller swimming fish (Juvenile or Young, >=20 pts smaller than leader) to trail behind!
+    int followers[3]{};
+    int fCount = 0;
+    for (int i = 0; i < activeFishCount && fCount < 3; ++i) {
+        if (i == leader) continue;
+        const auto &f = fish[i];
+        if (f.activity != FishActivity::Swim || f.quirk != FishQuirk::None ||
+            f.puffHold > 0.0f || f.hunger >= 0.72f) continue;
+        const uint8_t g = speciesGrowth[f.species];
+        if (g < 45u && unsigned(g) + 20u <= unsigned(leaderGrowth)) {
+            followers[fCount++] = i;
+        }
+    }
+    if (fCount == 0) return false;
+    // Sort followers by growth descending so the train tapers naturally big -> medium -> tiny!
+    for (int a = 0; a < fCount; ++a) {
+        for (int b = a + 1; b < fCount; ++b) {
+            if (speciesGrowth[fish[followers[b]].species] > speciesGrowth[fish[followers[a]].species]) {
+                std::swap(followers[a], followers[b]);
+            }
+        }
+    }
+    auto &lead = fish[leader];
+    lead.quirk = FishQuirk::DiscusParade;
+    lead.quirkUntil = time + 5.8f;
+    lead.vx = (lead.x > float(W / 2)) ? -24.0f : 24.0f;
+    setFishMood(lead, FishMood::Heart, 2.0f);
+    int prevIdx = leader;
+    for (int c = 0; c < fCount; ++c) {
+        auto &car = fish[followers[c]];
+        car.quirk = FishQuirk::TrainFollow;
+        car.quirkUntil = time + 5.8f;
+        car.buddyIndex = static_cast<int8_t>(prevIdx);
+        setFishMood(car, FishMood::Note, 2.0f);
+        prevIdx = followers[c];
+    }
+    ++socialMoments;
+    return true;
+}
+
 static uint32_t dateCodeToJulianDay(uint32_t code) {
     const int y = int(code / 10000u);
     const int m = int((code / 100u) % 100u);
@@ -1874,7 +2052,7 @@ static uint32_t dateCodeToJulianDay(uint32_t code) {
     return uint32_t(d + (153 * mm + 2) / 5 + 365 * yy + yy / 4 - yy / 100 + yy / 400 - 32045);
 }
 
-void Scene::syncOfflineDigestion() {
+void Scene::syncOfflineDigestion(bool skipPlumpDrop) {
     if (!calDate.valid() || clockMin < 0) return;
     const uint32_t code = calDate.code();
     if (lastDigestDateCode == 0 || lastDigestMin < 0) {
@@ -1892,11 +2070,26 @@ void Scene::syncOfflineDigestion() {
         // Gentle resting metabolism while powered off or screen-sleeping (45% of awake rate, capped at 0.86
         // so fish greet you eagerly hungry without ever stripping crowns during same-day breaks!).
         const float baseOffline = float(deltaMin) * 60.0f * 0.00034f * 0.45f;
+        const bool applyShortPlumpDrop = !skipPlumpDrop && plumpDropSettledDate != code && deltaMin <= 1440;
+        const float basePlumpDrop = applyShortPlumpDrop ? (float(deltaMin) * 0.020f) : 0.0f;
+        uint32_t plumpUpdatedMask = 0u;
         for (int i = 0; i < activeFishCount; ++i) {
-            const float add = baseOffline * species[fish[i].species].digestRate;
+            const uint8_t sp = fish[i].species;
+            const float add = baseOffline * species[sp].digestRate;
             fish[i].hunger = std::max(fish[i].hunger, std::min(0.86f, fish[i].hunger + add));
+            if (applyShortPlumpDrop && sp < TotalSpeciesCount && (plumpUpdatedMask & (1u << sp)) == 0u) {
+                plumpUpdatedMask |= (1u << sp);
+                const float prevP = speciesPlumpF[sp];
+                const float dropP = std::min(36.0f, basePlumpDrop * species[sp].digestRate);
+                const float nextP = std::max(12.0f, prevP - dropP);
+                if (int(nextP) != int(prevP)) growthDirty = true;
+                speciesPlumpF[sp] = nextP;
+            }
         }
         applyOfflineEcoElapsed(deltaMin);
+    }
+    if (plumpDropSettledDate == code) {
+        plumpDropSettledDate = 0;
     }
     // v38.0 Ignore pre-date-rollover midnight wrap (deltaMin <= -720, e.g. 23:59 -> 00:00 before date advances)
     // so applyCalendarDate(tomorrow) sees +1 min instead of a false +1440 min starvation spike!
@@ -1934,6 +2127,7 @@ void Scene::applyCalendarDate(const CalendarDate &date) {
     }
     // Gentle multi-day neglect check: if 2+ real calendar days passed without feeding,
     // crowned besties softly lose some affection (down to 1-star floor 20) & swim eagerly to glass!
+    bool appliedMultiDayPlumpDrop = false;
     if (lastFedDateCode == 0) {
         lastFedDateCode = code;
         lastFedDirty = true;
@@ -1943,9 +2137,17 @@ void Scene::applyCalendarDate(const CalendarDate &date) {
         if (j0 > 0 && j1 > j0 + 1) {
             const uint32_t gapDays = j1 - j0;
             const uint8_t penalty = static_cast<uint8_t>(std::min<uint32_t>(55u, (gapDays - 1u) * 8u));
+            // Strictly monotonic multi-day slimming: 2d -> -42, 3d -> -72, 4d+ -> -88 (permanent growth NEVER shrinks!)
+            const float plumpDrop = float(std::min<uint32_t>(88u, 12u + (gapDays - 1u) * 30u));
             for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
                 if (affection[sp] > 20) decayAffection(sp, penalty, 20);
+                // Reversible short-term plumpness slims down when unfed for days, while permanent speciesGrowth NEVER shrinks!
+                const float nextP = std::max(8.0f, speciesPlumpF[sp] - plumpDrop);
+                if (int(nextP) != int(speciesPlumpF[sp])) growthDirty = true;
+                speciesPlumpF[sp] = nextP;
             }
+            appliedMultiDayPlumpDrop = true;
+            plumpDropSettledDate = code;
             for (int i = 0; i < activeFishCount; ++i) {
                 fish[i].hunger = std::max(fish[i].hunger, 0.84f);
             }
@@ -1961,7 +2163,7 @@ void Scene::applyCalendarDate(const CalendarDate &date) {
     } else if (dailyGoalDateCode == 0) {
         dailyGoalDateCode = code;
     }
-    syncOfflineDigestion();
+    syncOfflineDigestion(appliedMultiDayPlumpDrop);
 }
 
 bool Scene::isPinned(unsigned id) const {
@@ -3325,7 +3527,8 @@ bool Scene::interactFish(float x, float y) {
         const bool atCave = inCave(f.activity) && f.x > caveX - 30 && fabsf(f.y - caveY) < 14;
         const bool isPeek = (f.activity == FishActivity::Swim && time < f.glassPeekUntil);
         const float dScale = f.activity == FishActivity::Swim ? (fishDepthScale(f.z) + (isPeek ? 0.07f : 0.0f)) : 1.0f;
-        const float scale = (atCave ? clampf((caveX - f.x) / 25, .24f, 1) : dScale)
+        const float bodySc = clampf(dScale * speciesBodyScale(f.species), 0.72f, 1.24f);
+        const float scale = (atCave ? clampf((caveX - f.x) / 25, .24f, 1) : bodySc)
                           * (isPuffer(f.species) ? 1.0f + 0.78f * f.puff : 1.0f);
         float fPx = 0.0f, fPy = 0.0f;
         if (f.activity == FishActivity::Swim) fishParallaxOffset(f.z, fPx, fPy);
@@ -5774,7 +5977,9 @@ bool Scene::foregroundFishAtTouch(float x, float y) const {
         const bool isPeek = (time < f.glassPeekUntil);
         if (f.z < ForegroundFishZCutoff - 0.10f && !isPeek) continue;
         const auto &sprite = fish_sprites::sprites[f.species];
-        const float scale = (fishDepthScale(f.z) + (isPeek ? 0.07f : 0.0f)) * (isPuffer(f.species) ? 1.0f + 0.78f * f.puff : 1.0f);
+        const float dScale = fishDepthScale(f.z) + (isPeek ? 0.07f : 0.0f);
+        const float scale = clampf(dScale * speciesBodyScale(f.species), 0.72f, 1.24f)
+                          * (isPuffer(f.species) ? 1.0f + 0.78f * f.puff : 1.0f);
         float fPx = 0.0f, fPy = 0.0f;
         fishParallaxOffset(f.z, fPx, fPy);
         const float rx = f.x + fPx;

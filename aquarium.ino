@@ -2137,6 +2137,12 @@ static bool loadProgress() {
       progressStore.getBytes("eco_v1", ecoRec, sizeof(ecoRec)) == sizeof(ecoRec)) {
     aquarium::restoreEco(scene, ecoRec);
   }
+  aquarium::GrowthRecord grRec{};
+  bool loadedGrowth = false;
+  if (progressStore.getBytesLength("growth_v1") == sizeof(grRec) &&
+      progressStore.getBytes("growth_v1", grRec, sizeof(grRec)) == sizeof(grRec)) {
+    loadedGrowth = aquarium::restoreGrowth(scene, grRec);
+  }
   aquarium::SceneryStateRecord scnRec{};
   if (progressStore.getBytesLength("scenery") == sizeof(scnRec) &&
       progressStore.getBytes("scenery", scnRec, sizeof(scnRec)) == sizeof(scnRec)) {
@@ -2152,6 +2158,9 @@ static bool loadProgress() {
     aquarium::LegacyProgressRecord legacy{};
     okProg = size == sizeof(legacy) && progressStore.getBytes("progress", legacy, size) == size
           && aquarium::restoreProgress(scene, legacy);
+  }
+  if (!loadedGrowth && okProg) {
+    scene.seedGrowthFromLegacyAffection();
   }
   prevUnlockedHidden = scene.unlockedHidden;
   pendingDiscoverySpecies = -1;
@@ -2263,7 +2272,7 @@ static bool saveProgressIfDue(uint32_t now, bool force = false, bool criticalShu
                            scene.bottleNotesDirty || scene.nicknamesDirty || scene.badgesDirty || scene.ecoDirty ||
                            scene.nightlightToneDirty || scene.focusWeekDirty ||
                            (scene.collectionDirty && (scene.unlockedHidden != prevUnlockedHidden || scene.customRoster));
-  if (!progressReady || (!urgentDirty && !scene.collectionDirty)) return true;
+  if (!progressReady || (!urgentDirty && !scene.collectionDirty && !scene.growthDirty)) return true;
   if (!force && nvsTracker.isInBackoff(now)) return false;
   // Purely passive background affection ticks debounce to 60s (eliminates 10s NVS Flash write stalls while still flushing immediately on shutdown/sleep/unlock!).
   const uint32_t minInterval = urgentDirty ? 10000UL : 60000UL;
@@ -2407,6 +2416,13 @@ static bool saveProgressIfDue(uint32_t now, bool force = false, bool criticalShu
     const bool ok = progressStore.putBytes("eco_v1", erec, sizeof(erec)) == sizeof(erec);
     noteRec(ok, "eco_v1");
     if (ok) scene.ecoDirty = false;
+  }
+  if (scene.growthDirty && hasBudget()) {
+    aquarium::GrowthRecord grec{};
+    aquarium::encodeGrowth(scene, grec);
+    const bool ok = progressStore.putBytes("growth_v1", grec, sizeof(grec)) == sizeof(grec);
+    noteRec(ok, "growth_v1");
+    if (ok) scene.growthDirty = false;
   }
   if (scene.nightlightToneDirty && hasBudget()) {
     const bool ok = progressStore.putUChar("nl_tone", scene.nightlightColorTone()) == 1u;
@@ -4298,6 +4314,7 @@ static void performSoftCacheReset() {
     progressStore.remove("badges_m");
     progressStore.remove("wishes_c");
     progressStore.remove("eco_v1");
+    progressStore.remove("growth_v1");
     progressStore.remove("focus_7d");
     progressStore.remove("scenery");
     progressStore.remove("eco_preset");
@@ -4337,6 +4354,7 @@ static void performSoftCacheReset() {
   scene.nicknamesDirty = false;
   scene.badgesDirty = false;
   scene.ecoDirty = false;
+  scene.growthDirty = false;
   scene.nightlightToneDirty = false;
   scene.focusWeekDirty = false;
   park.sync(scene); // Soft tank reset preserves independently earned park rewards.
@@ -4775,6 +4793,7 @@ static bool flushAllStateNow(bool criticalBattery) {
   scene.hatsDirty = true;
   scene.badgesDirty = true;
   scene.ecoDirty = true;
+  scene.growthDirty = true;
   scene.nightlightToneDirty = true;
   scene.focusWeekDirty = true;
   scene.sceneryDirty = true;

@@ -333,6 +333,18 @@ public:
     uint8_t activeFishCount = N;
     bool customRoster = false;
     bool collectionDirty = false;
+    bool growthDirty = false;
+    enum class GrowthStage : uint8_t {
+        Juvenile = 0, // 0..19   幼鱼
+        Young    = 1, // 20..49  少年
+        Adult    = 2, // 50..84  成年
+        Elder    = 3, // 85..100 大鱼
+    };
+    enum class BodyCondition : uint8_t {
+        Slim     = 0, // 0..32   偏瘦
+        Balanced = 1, // 33..67  匀称
+        Chubby   = 2, // 68..100 圆滚滚
+    };
     uint8_t wonderCounts[WonderKindCount]{};
     uint8_t unlockedCharms = 0; // bit 0..3 -> Starfish, Shell, Clover, MiniBottle
     uint8_t equippedCharmsMask = 0; // v27.0 4-bit mask: place 0..4 unlocked charms simultaneously!
@@ -428,6 +440,19 @@ public:
     int16_t digestMinutes() const { return lastDigestMin; }
     bool digestStampDirty = false;
     float speciesHunger(unsigned id) const;
+    uint8_t speciesGrowthValue(unsigned id) const;
+    uint8_t speciesPlumpValue(unsigned id) const;
+    GrowthStage speciesGrowthStage(unsigned id) const;
+    BodyCondition speciesBodyCondition(unsigned id) const;
+    float speciesGrowthScale(unsigned id) const;
+    float speciesPlumpScale(unsigned id) const;
+    float speciesBodyScale(unsigned id) const;
+    float speciesBellyPlump(unsigned id) const;
+    float speciesStageProgress(unsigned id) const;
+    void setSpeciesGrowthState(unsigned id, uint8_t growth, uint8_t plump);
+    void seedGrowthFromLegacyAffection();
+    bool addSpeciesGrowthAndPlump(unsigned id, uint8_t growthAdd, float plumpAdd, int fishIdx = -1);
+    bool triggerJuvenileSchooling();
     uint32_t lastPearlDate() const { return lastPearlDateCode; }
     void setLastPearlDate(uint32_t dateCode) { lastPearlDateCode = dateCode; }
     bool lastPearlDirty = false;
@@ -1606,8 +1631,9 @@ private:
     int8_t begAttentionIdx = -1;
     uint32_t lastFedDateCode = 0;
     uint32_t lastDigestDateCode = 0;
+    uint32_t plumpDropSettledDate = 0;
     int16_t lastDigestMin = -1;
-    void syncOfflineDigestion();
+    void syncOfflineDigestion(bool skipPlumpDrop = false);
     float lateNightYawnTimer = 6.0f;
     float crownGiftCooldown = 18.0f;
     uint8_t nightBubblePops = 0;
@@ -1854,7 +1880,10 @@ private:
     uint16_t hatchedCount = 0;
     uint16_t bloomsCount = 0;
     float ecoBannerUntil = -1.0f;
-    uint8_t ecoBannerKind = 0; // 0=none, 1=bloom, 2=trim, 3=eggLay, 4=eggHatch, 5=fryGraduate, 6=eggCare
+    uint8_t ecoBannerKind = 0; // 0=none, 1=bloom, 2=trim, 3=eggLay, 4=eggHatch, 5=fryGraduate, 6=eggCare, 7..10=breed, 11=fishGrew
+    uint8_t speciesGrowth[TotalSpeciesCount]{};
+    float speciesPlumpF[TotalSpeciesCount]{};
+    float juvenileFollowCooldown = 22.0f;
     int8_t pendingFfatSfx = -1;
     uint32_t v15Rng = 0x152026F3u;
     // v16.0 Jukebox title toast, Gyro liquid feedforward, Daily high/low forecast & PC companion messenger

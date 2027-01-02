@@ -2406,7 +2406,8 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                      const FishLighting *lit = nullptr,
                      float perspTilt = 0.0f, int8_t turnSide = 1,
                      float yaw3D = 99.0f, int *outHatX = nullptr, int *outHatY = nullptr,
-                     bool *outHatBehind = nullptr, bool sulky = false, bool isBaby = false) {
+                     bool *outHatBehind = nullptr, bool sulky = false, bool isBaby = false,
+                     float bellyPlump = 0.0f) {
     (void)cachedPixels;
     (void)cachedW;
     (void)cachedH;
@@ -2460,7 +2461,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                       : giggleAmp3 > 0.01f ? int(fabsf(giggleWave3) * -1.6f) : 0;
         const fish3d::Fish3DKinematics kin3D{
             swimEffort, turnWhip, finDrag, stretchAmt, sipRem, napPose,
-            sulky || (quirk == FishQuirk::SulkyPout), isBaby
+            sulky || (quirk == FishQuirk::SulkyPout), isBaby, bellyPlump
         };
         fish3d::drawCute3DBody(p, id, x + jx3, y + jy3, size, resolvedYaw, pitch3D, roll3D,
                                phase, puffAmt, breathePhase, chompPulse, cStart, hop, stuffed, reaction,
@@ -2488,7 +2489,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                                 phase, breathePhase, hop, quirk == FishQuirk::TurtleTuck, reaction,
                                 resolvedEyeT, gazeX, gazeY, rosyBlush, glassPeek,
                                 rMap, gMap, bMap, effLit, outHatX, outHatY, napPose,
-                                eatOpen, chewRem, outHatBehind, isBaby);
+                                eatOpen, chewRem, outHatBehind, isBaby, bellyPlump);
         return;
     }
     // v37.0/v43.7 Complete Special 3D Cast (#10 Seahorse, #14 Jellyfish, #15 Axolotl, #16 Octopus, #20 V1 Baby Beluga, #21 Ice Seadragon)
@@ -2510,7 +2511,7 @@ static void drawFish(uint16_t *p, unsigned id, int x, int y, int direction,
                               phase, breathePhase, hop, reaction,
                               resolvedEyeS, gazeX, gazeY, rosyBlush,
                               eatOpen, chewRem, glassPeek,
-                              rMap, gMap, bMap, effLit, outHatX, outHatY, outHatBehind, isBaby, napPose, camoAmt, turnWhip);
+                              rMap, gMap, bMap, effLit, outHatX, outHatY, outHatBehind, isBaby, napPose, camoAmt, turnWhip, bellyPlump);
     }
 }
 
@@ -6280,7 +6281,8 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
             const bool atCave = inCave(f.activity) && f.x > caveX - 30 && fabsf(f.y - caveY) < 14;
             const bool isGlassPeek = (f.activity == FishActivity::Swim && time < f.glassPeekUntil);
             const float dScale = (f.activity == FishActivity::Swim) ? (fishDepthScale(f.z) + (isGlassPeek ? 0.07f : 0.0f)) : 1.0f;
-            const float size = atCave ? clampf((caveX - f.x) / 25, .24f, 1) : dScale;
+            const float bodyScale = speciesBodyScale(f.species);
+            const float size = atCave ? clampf((caveX - f.x) / 25, .24f, 1) : clampf(dScale * bodyScale, 0.72f, 1.24f);
             const float reactionRem = std::max(0.0f, f.reactionUntil - time);
             const float fedRem = std::max(0.0f, f.fedUntil - time);
             const float hop = reactionRem > 2.2f ? (2.6f - reactionRem) / 0.4f
@@ -6295,7 +6297,7 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
                     }
                 }
             }
-            const bool showMood = f.activity == FishActivity::Swim && f.mood != FishMood::None && time < f.moodUntil && size > 0.72f;
+            const bool showMood = f.activity == FishActivity::Swim && f.mood != FishMood::None && time < f.moodUntil && !atCave && size > 0.56f;
             const float chewRem = std::max(0.0f, f.chewUntil - time);
             const bool clownAnemonePeek = (f.species == 3 && f.quirk == FishQuirk::AnemoneSnuggle);
             const bool blinking = (clownAnemonePeek && fmodf(time * 2.1f, 1.35f) < 0.22f) ||
@@ -6303,7 +6305,7 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
             int8_t gazeX = 0, gazeY = 0;
             bool foodNearby = false;
             bool starSighting = false;
-            if (f.activity == FishActivity::Swim && size > 0.76f) {
+            if (f.activity == FishActivity::Swim && !atCave && size > 0.56f) {
                 if (stirring && fabsf(stirX - f.x) < 115.0f && fabsf(stirY - f.y) < 88.0f) {
                     const float gdx = stirX - f.x, gdy = stirY - f.y;
                     if (fabsf(gdx) > 8.0f) gazeX = gdx > 0 ? 1 : -1;
@@ -6440,7 +6442,8 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
                      f.swimEffort, f.smoothPitch, f.turnWhip, f.eatOpen, f.chompPulse,
                      f.finDrag, f.cStartTimer, f.breathePhase, f.napPose, sipRem, isGlassPeek,
                      f.rollAngle + smoothBank, giggleRem, camoAmt, rosyBlush, stretchAmt, &fishLit,
-                     fishPerspTilt, f.turnSide, f.yaw3D, &hat3DX, &hat3DY, &hat3DBehind, isSulky, false);
+                     fishPerspTilt, f.turnSide, f.yaw3D, &hat3DX, &hat3DY, &hat3DBehind, isSulky, false,
+                     speciesBellyPlump(f.species));
             // v37.0 All 22/22 species render true normal-gated 3D water caustics directly in fish_3d.hpp / fish_3d_special.hpp!
             if (f.activity == FishActivity::Swim && f.quirk == FishQuirk::ChaseOwnBubble) {
                 drawBubble(p, int(f.quirkAnchorX) + fPx, int(f.quirkAnchorY) + fPy, 4, night);
@@ -6453,7 +6456,7 @@ void Scene::draw(uint16_t *p, bool includeHearts, bool cleanSnapshot) const {
             const unsigned hatAlpha16 = (f.hiding || atCave || camoAmt >= 0.80f || hat3DBehind)
                 ? 0u
                 : (camoAmt > 0.02f ? static_cast<unsigned>(clampf((1.0f - camoAmt * 1.25f) * 16.0f, 0.0f, 16.0f)) : 16u);
-            if (hatAlpha16 > 0u && f.activity == FishActivity::Swim && affectionStars(f.species) >= 3 && size > 0.72f) {
+            if (hatAlpha16 > 0u && f.activity == FishActivity::Swim && affectionStars(f.species) >= 3 && !atCave && size > 0.56f) {
                 const uint8_t hatStyle = speciesHat(f.species);
                 const float effFace = fabsf(f.facing) > 0.001f ? f.facing : (f.vx >= 0 ? 1.0f : -1.0f);
                 const float yawCosH = fastCos(f.yaw3D);

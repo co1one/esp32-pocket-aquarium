@@ -91,6 +91,7 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
     LayoutRecord lay{}; encodeLayout(scene, lay);
     EcoRecord eco{}; encodeEco(scene, eco);
     FocusWeekRecord fw{}; encodeFocusWeek(scene, fw);
+    GrowthRecord gr{}; encodeGrowth(scene, gr);
     uint8_t cxBuf[SeabedCharmCount * 2]{};
     for (unsigned i = 0; i < SeabedCharmCount; ++i) {
         const uint16_t u = static_cast<uint16_t>(static_cast<int16_t>(scene.charmItemX(i) + 0.5f));
@@ -184,6 +185,17 @@ inline size_t encodeBackupJson(const Scene &scene, char *out, size_t outCap) {
         out[pos] = '\0';
         return true;
     };
+    // Optional V43.9.4 dual-track fish growth + belly plumpness record (fits cleanly in >=1 KB buffers,
+    // while keeping strict <640 B compatibility for legacy compact callers!)
+    {
+        const size_t mark = pos;
+        char hGr[sizeof(gr) * 2 + 1];
+        encodeBytesToHex(gr, sizeof(gr), hGr);
+        if (!(appendStr(",\"gr\":\"") && appendStr(hGr) && appendStr("\""))) {
+            pos = mark;
+            out[pos] = '\0';
+        }
+    }
     // Optional V43.5 custom fish nicknames array (fits automatically when caller provides >= 4KB buffer)
     if (scene.customFishNameCount() > 0u) {
         const size_t mark = pos;
@@ -319,6 +331,15 @@ inline bool restoreBackupJson(Scene &scene, const char *json) {
     if (findHex("\"eco\"", eco, sizeof(eco))) restoreEco(scene, eco);
     FocusWeekRecord fw{};
     if (findHex("\"fw\"", fw, sizeof(fw))) restoreFocusWeek(scene, fw);
+    GrowthRecord gr{};
+    if (findHex("\"gr\"", gr, sizeof(gr))) {
+        restoreGrowth(scene, gr);
+    } else {
+        for (unsigned sp = 0; sp < TotalSpeciesCount; ++sp) {
+            scene.setSpeciesGrowthState(sp, 0u, 50u);
+        }
+        scene.seedGrowthFromLegacyAffection();
+    }
     unsigned long dgd = 0, dgm = 0;
     if (findUlong("\"dgd\"", dgd) && findUlong("\"dgm\"", dgm)) scene.restoreDailyGoals(uint32_t(dgd), uint8_t(dgm));
     unsigned long bdg = 0, wish = 0;

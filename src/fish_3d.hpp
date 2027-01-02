@@ -187,6 +187,7 @@ struct Fish3DKinematics {
     float napPose = 0.0f;
     bool sulky = false;
     bool isBaby = false;
+    float bellyPlump = 0.0f; // [-1..+1]: slim (-1) .. balanced (0) .. chubby round belly (+1)
 };
 
 struct TriVert3D {
@@ -4159,10 +4160,14 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
     const float croll = fastCos(rollRad), sroll = fastSin(rollRad);
 
     const float guppyGrace = (id == 5) ? 1.08f : 1.0f;
+    const float bp = kin ? clampf(kin->bellyPlump, -1.0f, 1.0f) : 0.0f;
+    const float plumpAx = 1.0f + bp * 0.015f;
+    const float plumpBy = 1.0f + bp * 0.095f;
+    const float plumpCz = 1.0f + bp * 0.115f;
     const float scEff = scale * puffGrow * guppyGrace;
-    const float ax = std::min(30.0f, std::max(4.5f, (inflatedPuffer ? 10.8f : fs.axBase) * scEff * (stuffed ? 1.03f : 1.0f) * (2.0f - puffBounce) * chompX * cStartX * stretchX));
-    const float by = std::min(29.0f, std::max(4.0f, (inflatedPuffer ? 10.8f : fs.byBase) * scEff * (stuffed ? 1.05f : 1.0f) * puffBounce * chompY * cStartY * stretchY * (1.0f + breathW)));
-    const float cz = std::min(29.0f, std::max(4.0f, (inflatedPuffer ? 10.8f : fs.czBase) * scEff * (stuffed ? 1.04f : 1.0f) * (2.0f - puffBounce)));
+    const float ax = std::min(30.0f, std::max(4.5f, (inflatedPuffer ? 10.8f : fs.axBase) * scEff * plumpAx * (stuffed ? 1.03f : 1.0f) * (2.0f - puffBounce) * chompX * cStartX * stretchX));
+    const float by = std::min(29.0f, std::max(4.0f, (inflatedPuffer ? 10.8f : fs.byBase) * scEff * plumpBy * (stuffed ? 1.05f : 1.0f) * puffBounce * chompY * cStartY * stretchY * (1.0f + breathW)));
+    const float cz = std::min(29.0f, std::max(4.0f, (inflatedPuffer ? 10.8f : fs.czBase) * scEff * plumpCz * (stuffed ? 1.04f : 1.0f) * (2.0f - puffBounce)));
 
     const float rx = sqrtf(ax * ax * cyaw * cyaw + cz * cz * syaw * syaw);
     const float ry = by;
@@ -5765,7 +5770,8 @@ static bool drawSeaTurtle3D(uint16_t *p, int cx, int cy, float scale,
                             int *outHatX = nullptr, int *outHatY = nullptr,
                             float napPose = 0.0f,
                             float eatOpen = 0.0f, float chewRem = 0.0f,
-                            bool *outHatBehind = nullptr, bool isBaby = false) {
+                            bool *outHatBehind = nullptr, bool isBaby = false,
+                            float bellyPlump = 0.0f) {
     if (!p) return false;
     ensureTurtleShell();
     BodySkinCache *cache = getSkinCache();
@@ -5788,9 +5794,10 @@ static bool drawSeaTurtle3D(uint16_t *p, int cx, int cy, float scale,
     const float glideBob = -tk.bodyLift * 2.2f * scale;
     const int drawY = cy - int(hopLift * 12.0f) + int(glideBob);
 
-    const float ax = std::min(28.0f, std::max(6.5f, 15.4f * scale * tuckScale));
-    const float by = std::min(23.0f, std::max(5.0f, 11.0f * scale * tuckScale * (1.0f + breathW)));
-    const float cz = std::min(24.0f, std::max(6.0f, 12.2f * scale * tuckScale));
+    const float bpT = clampf(bellyPlump, -1.0f, 1.0f);
+    const float ax = std::min(28.0f, std::max(6.5f, 15.4f * scale * tuckScale * (1.0f + bpT * 0.015f)));
+    const float by = std::min(23.0f, std::max(5.0f, 11.0f * scale * tuckScale * (1.0f + bpT * 0.075f) * (1.0f + breathW)));
+    const float cz = std::min(24.0f, std::max(6.0f, 12.2f * scale * tuckScale * (1.0f + bpT * 0.085f)));
     const float rx = sqrtf(ax * ax * cyaw * cyaw + cz * cz * syaw * syaw);
     const float ry = by;
     const float invRx = 1.0f / std::max(1.0f, rx);
