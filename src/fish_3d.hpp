@@ -37,7 +37,6 @@ enum class FrontFinKind : uint8_t {
     TallAngel,      // Majestic tall Angelfish dorsal & anal sails
     DiscusRim,      // Circular turquoise-coral rimmed dorsal/ventral arc
     LionSpikes,     // Dramatic radiating Lionfish spiky plumes
-    BelugaNone,     // Smooth porcelain Beluga dome (no dorsal fin) + horizontal fluke
     PufferBall,     // Plump mochi Puffer (14 orbiting 3D spines when inflated!)
 };
 
@@ -108,7 +107,7 @@ static constexpr FrontSpec FrontSpecs[TotalSpeciesCount] = {
     // 19: Tancho Kohaku Koi — sleeker sinuous porcelain koi + lacquer crimson saddles + billowing double-lobe veil tail
     {true, 14.8f,  8.2f,  7.6f, 0.30f, 0.0f, 0.29f, 0.96f, 0.22f, 0.84f, 0.64f, -0.10f, 0.58f, 2.30f, 6.2f, 3.2f, 15.2f, FrontFinKind::VeilSilk,    f3Rgb(255, 248, 236), f3Rgb(255, 176, 138), 0.36f, -0.96f},
     // 20: Smiling Baby Beluga (routed to bespoke V1 Pixar 3D SDF Engine drawBabyBeluga3D in fish_3d_special.hpp!)
-    {false, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, FrontFinKind::BelugaNone, 0, 0, 0.0f, 0.0f},
+    {false, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, FrontFinKind::Normal, 0, 0, 0.0f, 0.0f},
     // 21: Ice Leafy Seadragon
     {false, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, FrontFinKind::Normal, 0, 0, 0.0f, 0.0f},
 };
@@ -142,7 +141,7 @@ static inline bool isDarkOutline(uint16_t c) {
 
 static inline int skinSlot(unsigned id) {
     static constexpr int8_t map[TotalSpeciesCount] = {
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 10, 11, 12, -1, -1, -1, -1, 13, 14, 15, -1
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 10, 11, 12, -1, -1, -1, -1, 13, 14, -1, -1
     };
     return id < TotalSpeciesCount ? int(map[id]) : -1;
 }
@@ -177,7 +176,7 @@ constexpr int ShellDim = 96;
 constexpr int ShellMipDim = 48;
 constexpr int ZBufMaxW = 104;
 constexpr int ZBufMaxH = 84;
-constexpr int SkinSlotCount = 16;
+constexpr int SkinSlotCount = 15;
 
 struct Fish3DKinematics {
     float swimEffort = 0.35f;
@@ -227,7 +226,7 @@ struct BodySkinCache {
     int8_t turtleBevel[ShellDim * ShellDim];             // Pre-baked scute bevel relief
     uint16_t turtleShellMip[ShellMipDim * ShellMipDim];  // 48x48 1x live-tank turtle shell mipmap
     int8_t turtleBevelMip[ShellMipDim * ShellMipDim];    // 48x48 1x live-tank turtle bevel mipmap
-    int16_t zBuf[ZBufMaxW * ZBufMaxH];                   // PSRAM fallback Micro Z-Buffer (17.5 KB) when external SRAM ZBuf released
+    alignas(4) int16_t zBuf[ZBufMaxW * ZBufMaxH];        // PSRAM fallback Micro Z-Buffer (17.5 KB) when external SRAM ZBuf released
     union {
         TriVert3D cone[2][8];
         TriVert3D cols[2][8];
@@ -321,11 +320,10 @@ struct MicroZBuf {
         w = hw * 2;
         h = hh * 2;
         if (!data) return;
-        // Fast 32-bit word clear (w is always even; int16_t(-32000) == 0x8300!)
+        // Fast 32-bit word clear (w is always even; int16_t(-32000) == 0x8300; memcpy avoids aliasing/alignment UB!)
         const int pairs = (w * h) >> 1;
-        uint32_t *d32 = reinterpret_cast<uint32_t *>(data);
         constexpr uint32_t kClearPair = 0x83008300u;
-        for (int i = 0; i < pairs; ++i) d32[i] = kClearPair;
+        for (int i = 0; i < pairs; ++i) std::memcpy(data + (i << 1), &kClearPair, 4);
     }
 
     AQ_INLINE bool test(int sx, int sy, int16_t zQ, int16_t bias = 0) const {
@@ -443,8 +441,7 @@ static inline Shade3DCtx makeShade3DCtx(const FishLighting *lit,
 enum class TriShaderKind : uint8_t {
     TexFin = 0,   // Sampled tail/dorsal/anal RGBA565A4 + pre-baked pleat normal (bits 21..28)
     Peduncle,     // Smooth top-to-bottom lerp (caudal peduncle / turtle neck)
-    BelugaFluke,  // Double-sided pillowy Beluga twin heart-fluke
-    Pectoral,     // Paired 3D pectoral fan / Beluga paddle flipper
+    Pectoral,     // Paired 3D pectoral fan / Lionfish feather fan
     TurtleWing,   // Spotted emerald/cream sea-turtle scythe wing blade
     TurtleHind,   // Spotted sea-turtle hind hydrofoil rudder
     TurtleTail,   // Cute pointed sea-turtle tail
@@ -837,17 +834,13 @@ void rasterTri3DFastGeom(uint16_t *p, const TriVert3D &aIn, const TriVert3D &bIn
                                 keep = true;
                             }
                         } else {
-                            const bool isBelugaP = (sh.flags & 2u) != 0u;
-                            const float tipU = isBelugaP ? (u > 0.48f ? ((u - 0.48f) * (1.0f / 0.52f)) : 0.0f)
-                                                         : (u > 0.52f ? ((u - 0.52f) * (1.0f / 0.48f)) : 0.0f);
+                            const float tipU = (u > 0.52f) ? ((u - 0.52f) * (1.0f / 0.48f)) : 0.0f;
                             const float edgeR = v * v + tipU * tipU;
-                            if (edgeR <= (isBelugaP ? 1.02f : 1.04f)) {
-                                alpha16 = isBelugaP ? 16u : (isSilk ? 12u : 15u);
-                                if (u > (isBelugaP ? 0.08f : 0.14f) && (edgeR > 0.76f || fabsf(v) > (isBelugaP ? 0.84f : 0.82f))) {
-                                    if (isBelugaP) { baseCol = sh.colC; alpha16 = (edgeR > 0.90f) ? 10u : 13u; }
-                                    else { outlineA = (sh.flags & 8u) ? 12u : (isSilk ? 7u : 10u); alpha16 = std::min(alpha16, outlineA); }
-                                } else if (isBelugaP) {
-                                    baseCol = backFace ? sh.colA : lerp565Fast(sh.colA, sh.colB, static_cast<unsigned>(clampf((v + 1.0f) * 6.5f + 3.0f, 0.0f, 16.0f)));
+                            if (edgeR <= 1.04f) {
+                                alpha16 = isSilk ? 12u : 15u;
+                                if (u > 0.14f && (edgeR > 0.76f || fabsf(v) > 0.82f)) {
+                                    outlineA = (sh.flags & 8u) ? 12u : (isSilk ? 7u : 10u);
+                                    alpha16 = std::min(alpha16, outlineA);
                                 } else {
                                     baseCol = lerp565Fast(sh.colA, sh.colB, static_cast<unsigned>(clampf(u * 14.0f + (v > 0.0f ? 3.0f : 0.0f), 0.0f, 16.0f)));
                                 }
@@ -910,7 +903,7 @@ void rasterTri3DFastGeom(uint16_t *p, const TriVert3D &aIn, const TriVert3D &bIn
     }
 }
 
-// 3. Zero-IRAM Fast Collapsed Rasterizer for 1x Live-Tank BelugaFluke, TurtleWing & TurtleHind!
+// 3. Zero-IRAM Fast Collapsed Rasterizer for 1x Live-Tank TurtleWing, TurtleHind & Special Parts!
 __attribute__((noinline))
 static void rasterTri3DFastSpecial(uint16_t *p, const TriVert3D &aIn, const TriVert3D &bIn, const TriVert3D &cIn,
                                    const Shade3DCtx &sc, const TriShaderParams &sh,
@@ -993,24 +986,6 @@ static void rasterTri3DFastSpecial(uint16_t *p, const TriVert3D &aIn, const TriV
                     unsigned alpha16 = 16u, outlineA = 0u;
                     bool keep = false;
                     switch (kind) {
-                        case TriShaderKind::BelugaFluke: {
-                            const float av = fabsf(v), av2 = av * av, av4 = av2 * av2;
-                            const float petal = fastSin(clampf(av * 2.55f, 0.0f, 3.1415926f));
-                            const float uLim = (0.60f + 0.40f * petal) * (1.0f - 0.12f * av4);
-                            const float uMin = 0.06f * av2;
-                            if (u >= uMin && u <= uLim && av <= 0.98f) {
-                                const float edgeDist = uLim - u;
-                                if (u > 0.10f && (edgeDist < 0.060f || av > 0.93f || (av > 0.36f && (u - uMin) < 0.050f))) {
-                                    outlineA = (edgeDist < 0.032f || av > 0.95f) ? 8u : 10u; alpha16 = outlineA;
-                                } else if (backFace) {
-                                    baseCol = lerp565Fast(sh.colC, sh.colA, static_cast<unsigned>(clampf(u * 4.5f + 12.0f, 0.0f, 16.0f)));
-                                } else {
-                                    baseCol = lerp565Fast(sh.colB, sh.colA, static_cast<unsigned>(clampf(u * 5.0f + av * 2.2f + 11.2f, 0.0f, 16.0f)));
-                                }
-                                keep = true;
-                            }
-                            break;
-                        }
                         case TriShaderKind::TurtleWing:
                         case TriShaderKind::TurtleHind: {
                             const bool isTWing = (kind == TriShaderKind::TurtleWing);
@@ -1454,39 +1429,7 @@ static void rasterTri3DGeneral(uint16_t *p, const TriVert3D &aIn, const TriVert3
                             keep = true;
                             break;
                         }
-                        case TriShaderKind::BelugaFluke: {
-                            const float av = fabsf(v);
-                            const float av2 = av * av;
-                            const float av4 = av2 * av2;
-                            // Plump, chubby, smoothly rounded beluga.png snowy heart-fluke lobes:
-                            // Soft central heart cleft (u=0.60 at v=0), full broad rounded petals across av~0.25..0.85,
-                            // pillowy rounded outer tips with crisp 1px crayon contour (ZERO skinny Y-prongs or bunny ears!)
-                            const float petal = fastSin(clampf(av * 2.55f, 0.0f, 3.1415926f));
-                            const float uLim = (0.60f + 0.40f * petal) * (1.0f - 0.12f * av4);
-                            const float uMin = 0.06f * av2;
-                            if (u >= uMin && u <= uLim && av <= 0.98f) {
-                                specMul = 0.54f;
-                                sssAmt = backFace ? 0.22f : 0.14f;
-                                const float edgeDist = uLim - u;
-                                const float leadDist = u - uMin;
-                                const bool outerRim = (u > 0.10f) && (edgeDist < 0.060f || av > 0.93f || (av > 0.36f && leadDist < 0.050f));
-                                if (outerRim) {
-                                    baseCol = sh.colD;
-                                    outlineA = (edgeDist < 0.032f || av > 0.95f) ? 8u : 10u;
-                                    alpha16 = outlineA;
-                                } else if (backFace) {
-                                    // Warm luminous snow-white matching Beluga's rump seamlessly (gentle baby-sky underside near root!)
-                                    baseCol = lerp565Fast(sh.colC, sh.colA, static_cast<unsigned>(clampf(u * 4.5f + 12.0f, 0.0f, 16.0f)));
-                                } else {
-                                    // Bright creamy snow-white top lobes flowing cleanly from curved whale tail stock!
-                                    baseCol = lerp565Fast(sh.colB, sh.colA, static_cast<unsigned>(clampf(u * 5.0f + av * 2.2f + 11.2f, 0.0f, 16.0f)));
-                                }
-                                keep = true;
-                            }
-                            break;
-                        }
                         case TriShaderKind::Pectoral: {
-                            const bool isBeluga = (sh.flags & 2u) != 0u;
                             const bool isLionFan = (sh.flags & 32u) != 0u;
                             const bool silkPec = (sh.flags & 1u) != 0u;
                             if (isLionFan) {
@@ -1521,26 +1464,15 @@ static void rasterTri3DGeneral(uint16_t *p, const TriVert3D &aIn, const TriVert3
                                 }
                                 break;
                             }
-                            const float tipU = isBeluga ? std::max(0.0f, (u - 0.48f) * (1.0f / 0.52f))
-                                                        : std::max(0.0f, (u - 0.52f) * (1.0f / 0.48f));
+                            const float tipU = std::max(0.0f, (u - 0.52f) * (1.0f / 0.48f));
                             const float edgeR = v * v + tipU * tipU;
-                            if (edgeR <= (isBeluga ? 1.02f : 1.04f)) {
-                                alpha16 = isBeluga ? 16u : (silkPec ? 12u : 15u);
-                                specMul = isBeluga ? 0.55f : 0.65f;
-                                sssAmt = isBeluga ? 0.10f : (backFace ? 0.42f : 0.32f);
-                                if (u > (isBeluga ? 0.08f : 0.14f) &&
-                                    (edgeR > (isBeluga ? 0.76f : 0.76f) || fabsf(v) > (isBeluga ? 0.84f : 0.82f))) {
-                                    if (isBeluga) {
-                                        baseCol = sh.colC;
-                                        alpha16 = (edgeR > 0.90f) ? 10u : 13u;
-                                    } else {
-                                        outlineA = (sh.flags & 8u) ? 12u : (silkPec ? 7u : 10u);
-                                        baseCol = sh.colA;
-                                    }
-                                } else if (isBeluga) {
-                                    baseCol = backFace
-                                        ? sh.colA
-                                        : lerp565Fast(sh.colA, sh.colB, static_cast<unsigned>(clampf((v + 1.0f) * 6.5f + 3.0f, 0.0f, 16.0f)));
+                            if (edgeR <= 1.04f) {
+                                alpha16 = silkPec ? 12u : 15u;
+                                specMul = 0.65f;
+                                sssAmt = backFace ? 0.42f : 0.32f;
+                                if (u > 0.14f && (edgeR > 0.76f || fabsf(v) > 0.82f)) {
+                                    outlineA = (sh.flags & 8u) ? 12u : (silkPec ? 7u : 10u);
+                                    baseCol = sh.colA;
                                 } else {
                                     const unsigned t16 = static_cast<unsigned>(clampf(u * 14.0f + (v > 0.0f ? 3.0f : 0.0f), 0.0f, 16.0f));
                                     baseCol = lerp565Fast(sh.colA, sh.colB, t16);
@@ -1765,7 +1697,7 @@ static AQ_INLINE void rasterTri3D(uint16_t *p, const TriVert3D &aIn, const TriVe
                (sh.kind == TriShaderKind::Solid) ||
                (sh.kind == TriShaderKind::OctoArm)) {
         rasterTri3DFastGeom(p, aIn, bIn, cIn, sc, sh, zBuf, writeZ, zBias, silInkThresh);
-    } else if ((sh.kind == TriShaderKind::BelugaFluke || sh.kind == TriShaderKind::TurtleWing ||
+    } else if ((sh.kind == TriShaderKind::TurtleWing ||
                 sh.kind == TriShaderKind::TurtleHind || sh.kind == TriShaderKind::JellyTent ||
                 sh.kind == TriShaderKind::AxoGill || sh.kind == TriShaderKind::AxoLeg ||
                 sh.kind == TriShaderKind::AxoTail || sh.kind == TriShaderKind::SeahorsePart ||
@@ -2392,23 +2324,7 @@ static void ensureBodySkin(unsigned id) {
         for (int tx = 0; tx < SkinW; ++tx) {
             const float uf = (float(tx) + 0.5f) / float(SkinW);
             uint16_t col = fallback;
-            if (id == 20) {
-                // Pure warm milk-ivory crown & dreamy pastel baby-sky-blue belly matching beluga.png!
-                const uint16_t ivoryTop  = f3Rgb(255, 253, 244);
-                const uint16_t snowMid   = f3Rgb(248, 252, 255);
-                const uint16_t iceBelly  = f3Rgb(186, 224, 246);
-                const uint16_t iceDeep   = f3Rgb(162, 206, 238);
-                if (vf < 0.58f) {
-                    const float t = clampf((vf / 0.58f) * (1.0f - 0.34f * uf), 0.0f, 1.0f);
-                    col = lerp565Fast(ivoryTop, snowMid, static_cast<unsigned>(t * 16.0f + 0.5f));
-                } else if (vf < 0.84f) {
-                    const float t = clampf((vf - 0.58f) / 0.26f, 0.0f, 1.0f);
-                    col = lerp565Fast(snowMid, iceBelly, static_cast<unsigned>(t * 16.0f + 0.5f));
-                } else {
-                    const float t = clampf((vf - 0.84f) / 0.16f, 0.0f, 1.0f);
-                    col = lerp565Fast(iceBelly, iceDeep, static_cast<unsigned>(t * 16.0f + 0.5f));
-                }
-            } else if (id == 0) {
+            if (id == 0) {
                 // #0 Goldfish: luminous deep tangerine -> marigold gold -> warm honey-cream belly + crisp curved scale crescents!
                 const uint16_t tangTop  = f3Rgb(252, 102, 24);
                 const uint16_t goldMid  = f3Rgb(255, 146, 38);
@@ -2817,10 +2733,7 @@ static void ensureBodySkin(unsigned id) {
     // 2. Pure Procedural HD 64x64 UV Tail Textures (bilinear AA + dilateFinBorderColors -> 0 halos!)
     // ===============================================================================================
     uint32_t *dstTail = cache->tail[slot];
-    if (id == 20) {
-        cache->tailTopPx[slot] = 9.2f;
-        cache->tailBotPx[slot] = 9.2f;
-    } else {
+    {
         const float tSpan = (id == 2) ? 17.8f
                           : (id == 5) ? 14.2f
                           : (id == 19) ? 12.8f
@@ -4187,186 +4100,6 @@ static __attribute__((noinline)) void drawBoxyBody1x(uint16_t *p, const Boxy1xPa
     }
 }
 
-// Single-source-of-truth 2D-faithful Baby Beluga (#20) body sculpt (shared by 1x live-tank & HD showcase!):
-// Plump forward-leaning melon forehead + distinct gentle smiling beak/snout step + sleek sweeping whale waist
-// flowing smoothly into the tail stock; vanishes smoothly as absCy -> 0 so +90/-90 stay pure round marshmallow domes!
-static inline void warpBelugaBodyCoords(float &nx, float &ny, float uxApprox, float ca, float absCy) {
-    if (absCy <= 0.01f) return;
-    // 1) Plump rounded balloon melon forehead cresting warmly over the front (overhangs smile softly like beluga.png!)
-    const float upT = clampf((0.28f - ny) * (1.0f / 1.28f), 0.0f, 1.0f);
-    const float upS = upT * upT * (3.0f - 2.0f * upT);
-    const float domeShift = 0.24f * upS * absCy;
-    if (ny < 0.06f && uxApprox > -0.05f) {
-        const float foreT = std::min(1.0f, (uxApprox + 0.05f) * (1.0f / 0.85f));
-        const float foreS = foreT * foreT * (3.0f - 2.0f * foreT);
-        ny *= (1.0f - 0.095f * foreS * absCy);
-    }
-    // 2) Graceful monotonic teardrop cetacean waist sweeping gently into upturned tail wrist (ZERO bulbous step!)
-    if (uxApprox < 0.20f) {
-        const float t = std::min(1.25f, (0.20f - uxApprox) * (1.0f / 1.20f));
-        const float t2 = t * t;
-        const float omt = std::max(0.0f, 1.0f - t);
-        ny -= (0.20f * t * omt * omt - 0.28f * t2 * t) * absCy;
-        const float e = std::min(0.54f, 0.48f * t2 * absCy);
-        if (ny < 0.0f) {
-            const float sD = t2 * std::max(0.0f, 1.0f - 0.30f * t);
-            ny *= (1.0f + 0.32f * sD * absCy);
-        }
-        const float yScale = 1.0f - e;
-        float invY = 1.0f + e * (1.0f + e * (1.0f + e));
-        invY *= (2.0f - yScale * invY);
-        ny *= invY;
-    }
-    // 3) Forward melon shift + soft gentle beluga smile lip cushion (blunt storybook beluga, NEVER pointy dolphin beak!)
-    nx -= ca * domeShift;
-    if (uxApprox > 0.14f) {
-        const float rxF = clampf((uxApprox - 0.14f) * (1.0f / 0.68f), 0.0f, 1.0f);
-        const float rxS = rxF * rxF * (3.0f - 2.0f * rxF);
-        // Very gentle melon-to-lip dimple around ny = +0.02
-        const float dBridge = (ny - 0.02f) * (1.0f / 0.22f);
-        const float brRaw = (fabsf(dBridge) < 1.0f) ? (1.0f - dBridge * dBridge) : 0.0f;
-        // Soft broad blunt rounded beluga smiling pillow centered at ny = +0.26
-        const float dLip = (ny - 0.26f) * (1.0f / 0.34f);
-        const float lRaw = (fabsf(dLip) < 1.0f) ? (1.0f - dLip * dLip) : 0.0f;
-        const float lPad = lRaw * (1.75f - 0.75f * lRaw);
-        nx *= (1.0f + (0.042f * brRaw - 0.095f * lPad) * rxS * absCy);
-    }
-}
-
-// Lean Zero-Spill 1x Live-Tank Baby Beluga (#20) C-Curved Body using 48x48 skinMip (4x less PSRAM traffic!)
-static __attribute__((noinline)) void drawBelugaBody1x(uint16_t *p, const Body1xParams &bp, float cyaw, MicroZBuf &zBuf) {
-    const uint16_t *const skinTex = bp.skinTex;
-    const uint8_t *const rMap = bp.rMap, *const gMap = bp.gMap, *const bMap = bp.bMap;
-    const unsigned fogA16 = bp.fogA16;
-    const uint32_t inkTopFog = (fogA16 > 0u)
-        ? (((bp.inkTopPack * (16u - fogA16) + bp.fogPack * fogA16 + 0x01004008u) >> 4) & 0x07E0F81Fu)
-        : bp.inkTopPack;
-    const uint32_t inkBotFog = (fogA16 > 0u)
-        ? (((bp.inkBotPack * (16u - fogA16) + bp.fogPack * fogA16 + 0x01004008u) >> 4) & 0x07E0F81Fu)
-        : bp.inkBotPack;
-    const uint16_t inkTopOut = uint16_t(inkTopFog | (inkTopFog >> 16));
-    const uint16_t inkBotOut = uint16_t(inkBotFog | (inkBotFog >> 16));
-    static constexpr float kBay[4] = {0.125f, 0.625f, 0.875f, 0.375f};
-
-    const int cx = bp.cx, drawY = bp.drawY;
-    const int dyStart = std::max(-bp.iBoundY, 26 - drawY);
-    const int dyEnd   = std::min( bp.iBoundY, H - 1 - drawY);
-    const bool hasTilt = bp.hasTilt, hasSpineFlex = bp.hasSpineFlex;
-    const float absCy = fabsf(cyaw);
-    const float keyK = bp.keyGain * (0.62f * 5.8f);
-    const float shadeK = bp.shadeGain * (0.82f * 8.4f);
-    const float bounceK = bp.bounceGain * (1.42f * 6.5f);
-    const bool hasBounce = (bp.bounceGain > 0.02f);
-    const float zMulNx64 = bp.zMulNx * 64.0f;
-    const float zMulNz64 = bp.zMulNz * 64.0f;
-    const float rxApprox = fastRecip(bp.invRx);
-    const float dLxDx = hasTilt ? bp.cTilt : 1.0f;
-    const float dLyDx = hasTilt ? -bp.sTilt : 0.0f;
-    const int zOx = zBuf.data ? zBuf.ox : 0, zOy = zBuf.data ? zBuf.oy : 0;
-    const int zW = zBuf.data ? zBuf.w : 0, zH = zBuf.data ? zBuf.h : 0;
-    int16_t *const zData = zBuf.data;
-
-    for (int dy = dyStart; dy <= dyEnd; ++dy) {
-        const int sy = drawY + dy;
-        const float fDy = float(dy);
-        int rowLimX = bp.iBoundX;
-        if (!hasTilt && !hasSpineFlex) {
-            const float nyEst = fDy * bp.invRy;
-            const float nyLow = std::max(0.0f, fabsf(nyEst) - 0.30f * absCy) * 0.88f;
-            const float nyL2 = nyLow * nyLow;
-            if (nyL2 > 1.09f) continue;
-            const float remX = std::max(0.0f, 1.09f - nyL2);
-            const float sqrtRem = (remX >= 1.0f) ? 1.045f : gNzLut[std::min(256, int((1.0f - remX) * 256.0f))];
-            const float maxNx = (sqrtRem + 0.28f * absCy) * 1.12f;
-            rowLimX = std::min(bp.iBoundX, fastCeilI(maxNx * rxApprox) + 2);
-        }
-        const int dxStart = std::max(-rowLimX, -cx);
-        const int dxEnd   = std::min( rowLimX, W - 1 - cx);
-        if (dxStart > dxEnd) continue;
-        uint16_t *const dstRow = p + sy * W;
-        const int zLy = sy - zOy;
-        int16_t *const zRow = (zData && unsigned(zLy) < unsigned(zH)) ? (zData + zLy * zW - zOx) : nullptr;
-        const int bRow = (sy & 1) << 1;
-        float lxScr = hasTilt ? (float(dxStart) * bp.cTilt + fDy * bp.sTilt) : float(dxStart);
-        float lyScr = hasTilt ? (-float(dxStart) * bp.sTilt + fDy * bp.cTilt) : fDy;
-        for (int dx = dxStart; dx <= dxEnd; ++dx, lxScr += dLxDx, lyScr += dLyDx) {
-            float lxEval = lxScr, lyEval = lyScr, wzFlex = 0.0f, nFlexTilt = 0.0f;
-            if (hasSpineFlex) {
-                const float uxPre = (lxScr * bp.invRx) * bp.ca;
-                if (uxPre < 0.0f) {
-                    const float tF = std::min(1.0f, -uxPre);
-                    const float fC = tF * tF;
-                    lxEval -= bp.flexScrX * fC;
-                    lyEval -= bp.flexScrY * fC;
-                    wzFlex = bp.flexWz * fC;
-                    nFlexTilt = bp.flexSlopeN * tF;
-                }
-            }
-            float nx = lxEval * bp.invRx;
-            if (nx * nx > 1.60f) continue;
-            float ny = lyEval * bp.invRy;
-            const float uxApprox = nx * bp.ca;
-            warpBelugaBodyCoords(nx, ny, uxApprox, bp.ca, absCy);
-            const float ny2 = ny * ny;
-            if (ny2 > 1.12f) continue;
-            const float rShape = nx * nx + ny2;
-            if (rShape > 1.08f) continue;
-
-            const int sx = cx + dx;
-            const bool zInX = (zRow != nullptr && unsigned(sx - zOx) < unsigned(zW));
-            if (rShape > 0.87f) {
-                if (zInX && rShape <= 0.99f) {
-                    const int16_t zSil = static_cast<int16_t>(clampf(nx * zMulNx64 + wzFlex * 64.0f, -31000.0f, 31000.0f));
-                    if (zSil > zRow[sx]) zRow[sx] = zSil;
-                }
-                const bool topEdge = (ny < -0.18f);
-                const float cov = clampf((1.08f - rShape) * (1.0f / 0.13f), 0.0f, 1.0f);
-                const unsigned edgeA = static_cast<unsigned>(cov * (topEdge ? 9.5f : 11.0f) + 0.5f);
-                if (edgeA > 0u) blendPixel(dstRow[sx], topEdge ? inkTopOut : inkBotOut, edgeA);
-                continue;
-            }
-            const float nz = gNzLut[std::min(256, int(rShape * 256.0f))];
-            if (zInX) {
-                const int16_t zPx = static_cast<int16_t>(clampf(nx * zMulNx64 + nz * zMulNz64 + wzFlex * 64.0f, -31000.0f, 31000.0f));
-                if (zPx > zRow[sx]) zRow[sx] = zPx;
-            }
-            const float ux = nx * bp.ca + nz * bp.sa;
-            const float uxLoc = ux * bp.cFP - ny * bp.sFP;
-            const float uyLoc = ux * bp.sFP + ny * bp.cFP;
-            if (nFlexTilt != 0.0f) nx = clampf(nx + nFlexTilt * 0.45f, -1.0f, 1.0f);
-
-            const int u0 = std::min(SkinMipW - 1, std::max(0, int(24.0f + 22.56f * uxLoc)));
-            const int v0 = std::min(SkinMipH - 1, std::max(0, int(24.0f + 22.56f * uyLoc)));
-            uint16_t col = skinTex[v0 * SkinMipW + u0];
-            if (rMap) col = uint16_t((rMap[(col >> 11) & 31u] << 11) | (gMap[(col >> 5) & 63u] << 5) | bMap[col & 31u]);
-            uint32_t s = packRgb565(col);
-
-            const float bd = kBay[bRow | (sx & 1)];
-            const float ndotl = nx * bp.Lx + ny * bp.Ly + nz * bp.Lz;
-            if (ndotl > 0.12f) {
-                const unsigned da = std::min(6u, static_cast<unsigned>(clampf((ndotl - 0.12f) * keyK, 0.0f, 5.8f) + bd));
-                if (da > 0u) s = ((s * (16u - da) + bp.rimPack * da + 0x01004008u) >> 4) & 0x07E0F81Fu;
-            } else {
-                const unsigned saQ = std::min(8u, static_cast<unsigned>(clampf((0.12f - ndotl) * shadeK, 0.0f, 7.4f) + bd));
-                if (saQ > 0u) s = ((s * (16u - saQ) + bp.shadePack * saQ + 0x01004008u) >> 4) & 0x07E0F81Fu;
-            }
-            if (hasBounce && ny > 0.28f) {
-                const unsigned ba = std::min(6u, static_cast<unsigned>((ny - 0.28f) * bounceK + bd));
-                if (ba > 0u) s = ((s * (16u - ba) + bp.bouncePack * ba + 0x01004008u) >> 4) & 0x07E0F81Fu;
-            }
-            if (rShape > 0.82f) {
-                const unsigned irA = std::min(4u, static_cast<unsigned>((rShape - 0.82f) * (4.0f / 0.05f) + 0.5f));
-                if (irA > 0u) {
-                    const uint32_t ip = (ny < -0.18f) ? bp.inkTopPack : bp.inkBotPack;
-                    s = ((s * (16u - irA) + ip * irA + 0x01004008u) >> 4) & 0x07E0F81Fu;
-                }
-            }
-            if (fogA16 > 0u) s = ((s * (16u - fogA16) + bp.fogPack * fogA16 + 0x01004008u) >> 4) & 0x07E0F81Fu;
-            dstRow[sx] = uint16_t(s | (s >> 16));
-        }
-    }
-}
-
 // ===================================================================================================
 // v35.1 UNIFIED 0..360-DEGREE HD-UV TRI-AXIAL 3D FISH RENDERER + PER-FISH MICRO Z-BUFFER!
 // Single-pass per-pixel Z-buffering: ZERO front/back teleport pops, ZERO tail folds, ZERO eye snaps!
@@ -4466,24 +4199,15 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
     }
 
     // Organic 3D swimming & turning spine C-curve flex for streamlined swimmers (0 flex on rigid Boxfish/Puffers/Discs!)
-    const bool hasSpineFlex = !inflatedPuffer && (id == 1 || id == 2 || id == 4 || id == 5 || id == 7 || id == 19 || id == 20);
+    const bool hasSpineFlex = !inflatedPuffer && (id == 1 || id == 2 || id == 4 || id == 5 || id == 7 || id == 19);
     const float flexGain = !hasSpineFlex ? 0.0f
         : (id == 5 || id == 7) ? 0.34f
         : (id == 2 || id == 19) ? 0.30f
-        : (id == 20) ? 0.24f
         : 0.22f;
     const float flexEff = (0.65f + 0.55f * swimEffort) * (1.0f - 0.72f * napPose);
-    const BelugaSwimKinematics belKin = (id == 20 && !inflatedPuffer)
-        ? computeBelugaSwimKinematics(phase, (swimEffort > 0.75f ? 0.5f : 0.0f), napPose)
-        : BelugaSwimKinematics{};
-    // Baby Beluga (#20) is a cetacean: ZERO fish left-right tail wiggle during cruise (only gentle turnWhip curve!),
-    // paired with pure phase-locked dorsoventral spineFlexY!
     const float spineFlexZ = !hasSpineFlex ? 0.0f
-        : (id == 20) ? (turnWhip * 2.8f * flexGain * scEff)
         : ((turnWhip * 4.8f + fastSin(phase * ((id == 5) ? 1.75f : 1.55f) + 0.65f) * 2.1f * flexEff) * flexGain * scEff);
-    const float spineFlexY = (id == 20 && !inflatedPuffer)
-        ? (belKin.spineY * 1.90f * scEff * fabsf(cyaw))
-        : 0.0f;
+    constexpr float spineFlexY = 0.0f;
 
     const auto rotBodyPx = [&](float lx, float ly, float lz, float &wxPx, float &wyPx, float &wzPx) {
         const float bx = lx * ax, by0 = ly * by, bz = lz * cz;
@@ -4519,7 +4243,6 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
                                  : (id == 13) ? f3Rgb(124, 58, 76)
                                  : (id == 18) ? f3Rgb(116, 70, 36)
                                  : (id == 19) ? f3Rgb(118, 76, 64)
-                                 : (id == 20) ? f3Rgb(76, 112, 152)
                                  : f3Rgb(44, 54, 86);
     Shade3DCtx scBody = makeShade3DCtx(lit, rMap, gMap, bMap, rawSpeciesInk, 1.0f);
     if (id == 0 || id == 3) {
@@ -4528,9 +4251,6 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
     } else if (id == 6 || id == 9) {
         const uint16_t coolTopInk = applyTint(id == 6 ? f3Rgb(62, 122, 82) : f3Rgb(62, 122, 142), rMap, gMap, bMap);
         scBody.inkTopPack = packRgb565((scBody.fogA16 > 0u) ? lerp565Fast(coolTopInk, scBody.fogCol, std::min(5u, scBody.fogA16)) : coolTopInk);
-    } else if (id == 20) {
-        const uint16_t belTopInk = applyTint(f3Rgb(104, 146, 184), rMap, gMap, bMap);
-        scBody.inkTopPack = packRgb565((scBody.fogA16 > 0u) ? lerp565Fast(belTopInk, scBody.fogCol, std::min(5u, scBody.fogA16)) : belTopInk);
     } else if (id == 18) {
         const uint16_t boxTopInk = applyTint(f3Rgb(148, 92, 44), rMap, gMap, bMap);
         scBody.inkTopPack = packRgb565((scBody.fogA16 > 0u) ? lerp565Fast(boxTopInk, scBody.fogCol, std::min(5u, scBody.fogA16)) : boxTopInk);
@@ -4553,10 +4273,6 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
         // Warm porcelain-ivory shadow bias so Tancho Koi's white belly stays luminous cream instead of cool grey!
         const uint16_t rawSh = scBody.litOn ? lit->shadeCol : f3Rgb(38, 82, 114);
         scBody.shadePack = packRgb565(lerp565Fast(rawSh, applyTint(f3Rgb(142, 112, 92), rMap, gMap, bMap), 6u));
-    } else if (id == 20) {
-        // Dreamy storybook icy baby-sky-blue shadow tint matching beluga.png (creamy snow-white + pastel sky-blue belly, ZERO grey stone!)
-        const uint16_t rawSh = scBody.litOn ? lit->shadeCol : f3Rgb(38, 82, 114);
-        scBody.shadePack = packRgb565(lerp565Fast(rawSh, applyTint(f3Rgb(158, 210, 244), rMap, gMap, bMap), 11u));
     }
     const unsigned fogA16 = scBody.fogA16;
     const uint16_t fogCol = scBody.fogCol;
@@ -4610,8 +4326,8 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
     const uint32_t neonGlowPack = packRgb565(f3Rgb(144, 255, 255));
     const uint32_t neonRedPack  = packRgb565(f3Rgb(255, 92, 114));
 
-    const float boundRx = isBoxy ? (boxHalfW + 1.0f) : (rx + fabsf(flexScrX) + (id == 20 ? rx * 0.30f : 0.0f));
-    const float boundRy = ry + fabsf(flexScrY) + (id == 20 ? ry * 0.26f : 0.0f);
+    const float boundRx = isBoxy ? (boxHalfW + 1.0f) : (rx + fabsf(flexScrX));
+    const float boundRy = ry + fabsf(flexScrY);
     const int iBoundX = hasTilt ? (fastCeilI(boundRx * fabsf(cTilt) + boundRy * fabsf(sTilt)) + 2) : (fastCeilI(boundRx) + 1);
     const int iBoundY = hasTilt ? (fastCeilI(boundRx * fabsf(sTilt) + boundRy * fabsf(cTilt)) + 2) : (fastCeilI(boundRy) + 1);
     const float invRx = 1.0f / std::max(1.0f, rx);
@@ -4620,7 +4336,7 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
     static constexpr float bayer2[4] = {0.125f, 0.625f, 0.875f, 0.375f};
 
     const bool hdMode = (lit != nullptr && lit->hdShowcase);
-    if (!hdMode && !isBoxy && id != 20) {
+    if (!hdMode && !isBoxy) {
         Body1xParams bp{};
         bp.skinTex = cache->skinMip[slot]; bp.rMap = rMap; bp.gMap = gMap; bp.bMap = bMap;
         bp.cx = cx; bp.drawY = drawY; bp.iBoundX = iBoundX; bp.iBoundY = iBoundY;
@@ -4654,24 +4370,6 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
         bp.rimPack = rimPack; bp.specPack = specPack; bp.shadePack = shadePack;
         bp.bouncePack = bouncePack; bp.fogPack = fogPack; bp.inkBotPack = inkBotPack; bp.inkTopPack = inkTopPack;
         drawBoxyBody1x(p, bp, zBuf);
-    } else if (!hdMode && id == 20) {
-        Body1xParams bp{};
-        bp.skinTex = cache->skinMip[slot]; bp.rMap = rMap; bp.gMap = gMap; bp.bMap = bMap;
-        bp.cx = cx; bp.drawY = drawY; bp.iBoundX = iBoundX; bp.iBoundY = iBoundY;
-        bp.id = id; bp.fogA16 = fogA16; bp.causticPhaseI = causticPhaseI;
-        bp.hasTilt = hasTilt; bp.hasSpineFlex = hasSpineFlex;
-        bp.cTilt = cTilt; bp.sTilt = sTilt; bp.invRx = invRx; bp.invRy = invRy;
-        bp.ca = ca; bp.sa = sa; bp.cFP = cFP; bp.sFP = sFP;
-        bp.zMulNx = zMulNx; bp.zMulNz = zMulNz;
-        bp.flexScrX = flexScrX; bp.flexScrY = flexScrY; bp.flexWz = flexWz; bp.flexSlopeN = flexSlopeN;
-        bp.rearTaper = 0.0f;
-        bp.Lx = Lx; bp.Ly = Ly; bp.Lz = Lz; bp.Hx = Hx; bp.Hy = Hy; bp.Hz = Hz;
-        bp.keyGain = keyGain; bp.shadeGain = shadeGain; bp.specGain = specGain;
-        bp.bounceGain = bounceGain; bp.causticGain = 0.0f; bp.neonNightGlow = 0.0f;
-        bp.rimPack = rimPack; bp.specPack = specPack; bp.causticPack = causticPack;
-        bp.shadePack = shadePack; bp.bouncePack = bouncePack; bp.fogPack = fogPack;
-        bp.inkBotPack = inkBotPack; bp.inkTopPack = inkTopPack;
-        drawBelugaBody1x(p, bp, cyaw, zBuf);
     } else [&]() __attribute__((noinline)) {
         for (int dy = -iBoundY; dy <= iBoundY; ++dy) {
         const int sy = drawY + dy;
@@ -4821,30 +4519,26 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
                 }
                 nx = lxEval * invRx;
                 const float nx2 = nx * nx;
-                if (nx2 > (id == 20 ? 1.60f : 1.12f)) continue;
+                if (nx2 > 1.12f) continue;
 
                 ny = lyEval * invRy;
                 const float uxApprox = nx * ca;
-                if (id == 20) {
-                    warpBelugaBodyCoords(nx, ny, uxApprox, ca, fabsf(cyaw));
-                } else {
-                    if ((id == 8 && uxApprox > 0.04f) || (id == 4 && uxApprox > 0.16f)) {
-                        // Angelfish (#8) regal diamond beak & Pearl Gourami (#4) sleek horizontal rose-leaf nose taper (ZERO divisions!)
-                        const float uStart = (id == 8) ? 0.04f : 0.16f;
-                        const float st = std::min(1.0f, (uxApprox - uStart) * ((id == 8) ? (1.0f / 0.96f) : (1.0f / 0.84f)));
-                        const float eS = std::min(0.38f, ((id == 8) ? 0.35f : 0.24f) * st * st);
-                        const float yScaleS = 1.0f - eS;
-                        float invYS = 1.0f + eS * (1.0f + eS);
-                        invYS *= (2.0f - yScaleS * invYS);
-                        ny *= invYS;
-                    } else if (rearTaper > 0.01f && uxApprox < -0.10f) {
-                        const float rt = (-uxApprox - 0.10f) * (1.0f / 0.90f);
-                        const float e = std::min(0.45f, rearTaper * rt * rt);
-                        const float yScale = 1.0f - e;
-                        float invY = 1.0f + e * (1.0f + e);
-                        invY *= (2.0f - yScale * invY);
-                        ny *= invY;
-                    }
+                if ((id == 8 && uxApprox > 0.04f) || (id == 4 && uxApprox > 0.16f)) {
+                    // Angelfish (#8) regal diamond beak & Pearl Gourami (#4) sleek horizontal rose-leaf nose taper (ZERO divisions!)
+                    const float uStart = (id == 8) ? 0.04f : 0.16f;
+                    const float st = std::min(1.0f, (uxApprox - uStart) * ((id == 8) ? (1.0f / 0.96f) : (1.0f / 0.84f)));
+                    const float eS = std::min(0.38f, ((id == 8) ? 0.35f : 0.24f) * st * st);
+                    const float yScaleS = 1.0f - eS;
+                    float invYS = 1.0f + eS * (1.0f + eS);
+                    invYS *= (2.0f - yScaleS * invYS);
+                    ny *= invYS;
+                } else if (rearTaper > 0.01f && uxApprox < -0.10f) {
+                    const float rt = (-uxApprox - 0.10f) * (1.0f / 0.90f);
+                    const float e = std::min(0.45f, rearTaper * rt * rt);
+                    const float yScale = 1.0f - e;
+                    float invY = 1.0f + e * (1.0f + e);
+                    invY *= (2.0f - yScale * invY);
+                    ny *= invY;
                 }
                 const float ny2 = ny * ny;
                 if (ny2 > 1.12f) continue;
@@ -4862,8 +4556,8 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
                     if (fogA16 > 0u) ip = ((ip * (16u - fogA16) + fogPack * fogA16 + 0x01004008u) >> 4) & 0x07E0F81Fu;
                     const float cov = clampf((1.08f - rShape) * (1.0f / 0.13f), 0.0f, 1.0f);
                     const bool softPastelHD = (id == 5 || id == 8 || id == 11 || id == 19);
-                    const float rimTopA = (id == 2 || id == 20) ? 9.5f : (softPastelHD ? 10.2f : 12.5f);
-                    const float rimBotA = (id == 20) ? 11.0f : (id == 2 ? 11.5f : (softPastelHD ? 12.2f : 14.2f));
+                    const float rimTopA = (id == 2) ? 9.5f : (softPastelHD ? 10.2f : 12.5f);
+                    const float rimBotA = (id == 2) ? 11.5f : (softPastelHD ? 12.2f : 14.2f);
                     const unsigned edgeA = static_cast<unsigned>(cov * (topEdge ? rimTopA : rimBotA) + 0.5f);
                     if (edgeA > 0u) blendPixel(dstRow[sx], uint16_t(ip | (ip >> 16)), edgeA);
                     continue;
@@ -4966,7 +4660,7 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
                 }
             }
             if (innerRimT > 0.0f) {
-                const unsigned maxIr = (id == 20) ? 4u : 6u;
+                constexpr unsigned maxIr = 6u;
                 const unsigned irA = std::min(maxIr, static_cast<unsigned>(innerRimT * float(maxIr) + 0.5f));
                 if (irA > 0u) {
                     const uint32_t ip = (ny < -0.18f) ? inkTopPack : inkBotPack;
@@ -5011,14 +4705,12 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
     uint16_t eyeInk   = inkCol;
     uint16_t eyeWhite = applyTint(f3Rgb(255, 254, 248), rMap, gMap, bMap);
     uint16_t eyeLidSh = applyTint(f3Rgb(176, 194, 218), rMap, gMap, bMap);
-    const bool coolIris = (id == 1 || id == 7 || id == 8 || id == 9 || id == 20);
+    const bool coolIris = (id == 1 || id == 7 || id == 8 || id == 9);
     uint16_t irisBounce = applyTint(coolIris ? f3Rgb(96, 180, 214) : f3Rgb(186, 142, 88), rMap, gMap, bMap);
     uint16_t starGold = applyTint(f3Rgb(255, 236, 118), rMap, gMap, bMap);
     const bool mega = puffAmt > 1.05f;
-    // Clownfish (#3) has warm golden-yellow cheek dot; Beluga (#20) has soft pastel peach blush per beluga.png!
     uint16_t blushCol = applyTint(
         (id == 3 && !mega) ? f3Rgb(255, 208, 86)
-        : (id == 20) ? f3Rgb(246, 168, 170)
         : (mega ? f3Rgb(255, 114, 134) : f3Rgb(255, 146, 168)),
         rMap, gMap, bMap);
     uint16_t mouthFill = applyTint(f3Rgb(255, 206, 196), rMap, gMap, bMap);
@@ -5066,11 +4758,9 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
             const float cFPBox = cFP2 * invSqrtFast(cFP2);
             rotBoxSurfPx(boxExSurf, eyL, boxEzSurf, ax, by, cz, cFPBox, sFPBox, cyaw, syaw, cTilt, sTilt, wx, wy, wz);
         } else {
-            // Tuck eyes subtly inward on narrow fish (Discus, Angelfish, Betta, Guppy, Tetra) and warmly inside
-            // Baby Beluga's plump snowy cheeks in +90 deg Front view (ZERO bug-eyed outline collision!)
+            // Tuck eyes subtly inward on narrow fish (Discus, Angelfish, Betta, Guppy, Tetra)
             const float rawEz = sqrtf(std::max(0.10f, 1.0f - exL * exL - eyL * eyL));
-            const float ezCap = (id == 20) ? (fs.eyeLz - 0.04f * std::max(0.0f, syaw)) : (fs.eyeLz + 0.16f);
-            const float ezL = float(side) * std::min(rawEz, ezCap);
+            const float ezL = float(side) * std::min(rawEz, fs.eyeLz + 0.16f);
             rotBodyPx(exL, eyL, ezL, wx, wy, wz);
             float enx = 0.0f, eny = 0.0f, enz = 0.0f;
             rotVecPx(exL / ax, eyL / by, ezL / cz, enx, eny, enz);
@@ -5100,22 +4790,20 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
                 rotBoxSurfPx(boxExSurf - 0.04f, clampf(eyL + 0.34f, -0.72f, 0.68f), boxEzSurf,
                              ax, by, cz, cFPBox, sFPBox, cyaw, syaw, cTilt, sTilt, bxW, byW, bzW);
             } else {
-                const float bxL = exL - (id == 20 ? 0.16f : 0.04f);
-                const float byL = clampf(eyL + (id == 20 ? 0.22f : 0.28f), -0.80f, 0.78f);
+                const float bxL = exL - 0.04f;
+                const float byL = clampf(eyL + 0.28f, -0.80f, 0.78f);
                 const float rawBz = sqrtf(std::max(0.10f, 1.0f - bxL * bxL - byL * byL));
-                // Gently tuck Beluga (#20) pastel blush warmly inside the plump cheeks in +90 deg Front view!
-                const float bzL = float(side) * ((id == 20) ? std::min(rawBz, 0.66f - 0.10f * std::max(0.0f, syaw)) : rawBz);
+                const float bzL = float(side) * rawBz;
                 rotBodyPx(bxL, byL, bzL, bxW, byW, bzW);
             }
             const float bCx = float(cx) + (isBoxy ? bxW : (bxW * 0.93f));
             const float bCy = float(drawY) + (isBoxy ? byW : (byW * 0.93f));
-            const float brxF = (inflatedPuffer ? (mega ? 4.0f : 3.2f) : ((id == 20 ? 3.05f : (id == 9 ? 2.4f : 2.1f)) * scale))
+            const float brxF = (inflatedPuffer ? (mega ? 4.0f : 3.2f) : ((id == 9 ? 2.4f : 2.1f) * scale))
                              * (isBoxy ? clampf(0.24f + vis * 0.76f, 0.26f, 1.0f) : clampf(0.45f + vis * 0.55f, 0.45f, 1.0f));
-            const float bryF = inflatedPuffer ? (mega ? 2.6f : 1.9f) : ((id == 20 ? 2.20f : (id == 9 ? 1.55f : 1.25f)) * scale);
-            const float baseBlush = (id == 6 && !inflatedPuffer && !rosyBlush) ? 3.2f
-                                  : (id == 20 ? (8.6f - 2.2f * std::max(0.0f, syaw)) : (id == 9 ? 9.5f : 7.5f));
+            const float bryF = inflatedPuffer ? (mega ? 2.6f : 1.9f) : ((id == 9 ? 1.55f : 1.25f) * scale);
+            const float baseBlush = (id == 6 && !inflatedPuffer && !rosyBlush) ? 3.2f : (id == 9 ? 9.5f : 7.5f);
             const float baF = ((inflatedPuffer || rosyBlush || reaction > 0.25f)
-                ? (id == 20 ? 9.0f : 11.5f) : (baseBlush + (glassPeek ? 2.0f * frontBoost : 0.8f * frontBoost))) * eyeFade;
+                ? 11.5f : (baseBlush + (glassPeek ? 2.0f * frontBoost : 0.8f * frontBoost))) * eyeFade;
             drawSoftEyeEllipse(p, bCx, bCy, brxF, bryF, blushCol, (id == 12 || id == 13) ? (baF * 0.55f) : baF);
             if ((id == 12 || id == 13) && scale >= 0.85f && eyeFade > 0.45f) {
                 // Cute pink /// diagonal hatch blush matching golden-puffer.png & coral-puffer.png!
@@ -5257,8 +4945,7 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
 
     // Continuous 3D Snout Smile / Plump Kissy '3' Lips / Golden Puffer D-Smile / Yawn 'O' / Sulky Pout!
     {
-        const float frontSyM = std::max(0.0f, syaw);
-        const float mLat = (id == 20) ? (0.24f + 0.12f * frontSyM) : (id == 9 ? 0.14f : 0.16f);
+        const float mLat = (id == 9) ? 0.14f : 0.16f;
         const bool yawnOpen = (stretchAmt > 0.28f);
         const bool sipOpen = (sipRem > 0.02f && fastSin(sipRem * 18.0f) > 0.10f);
         const bool isKissySpecies = (id == 18 || id == 6 || id == 11 || id == 13);
@@ -5386,62 +5073,29 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
                 }
             }
         } else {
-            // Soft pastel sky-blue upper-lip contour hint ONLY on near-side profile (0..45 deg) of Beluga (#20) — spotless in +65/+90 deg Front!
-            if (id == 20 && !sulky && fabsf(cyaw) > 0.72f) {
-                uint16_t lipCrease = applyTint(f3Rgb(186, 224, 246), rMap, gMap, bMap);
-                if (fogA16 > 0u) blendPixel(lipCrease, fogCol, fogA16);
-                const float cVis = clampf((fabsf(cyaw) - 0.72f) * (1.0f / 0.25f), 0.0f, 1.0f);
-                const unsigned creaseA = static_cast<unsigned>(cVis * 5.0f + 0.5f);
-                if (creaseA > 0u) {
-                    const float sideSign = (cyaw >= 0.0f) ? 1.0f : -1.0f;
-                    for (int k = 0; k < 4; ++k) {
-                        const float t = float(k) * (1.0f / 3.0f);
-                        const float lx = 0.76f + t * 0.22f;
-                        const float ly = 0.05f - t * (1.0f - t) * 0.08f;
-                        const float lz = sideSign * (0.42f * (1.0f - t * 0.65f));
-                        float cxW = 0.0f, cyW = 0.0f, czW = 0.0f;
-                        rotBodyPx(lx, ly, lz, cxW, cyW, czW);
-                        const int px = cx + int(cxW * 0.96f + 0.5f);
-                        const int py = drawY + int(cyW * 0.96f + 0.5f);
-                        if (px >= 1 && px < W - 1 && py >= 27 && py < H - 1) {
-                            blendPixel(p[py * W + px], lipCrease, creaseA);
-                        }
-                    }
-                }
-            }
-            const int nPts = (id == 20) ? 17 : 5;
-            const float halfAng = (id == 20) ? (0.84f - 0.28f * frontSyM) : 0.42f;
+            constexpr int nPts = 5;
+            constexpr float halfAng = 0.42f;
             int prevX = -999, prevY = -999;
             for (int k = 0; k < nPts; ++k) {
                 const float t = (float(k) / float(nPts - 1)) * 2.0f - 1.0f;
                 const float a = t * halfAng;
-                const float lx = fastCos(a) * (id == 20 ? (0.98f + 0.08f * fabsf(cyaw) * (1.0f - t * t)) : 0.96f);
-                const float lz = fastSin(a) * (id == 20 ? (0.58f - 0.10f * frontSyM) : 0.72f);
-                // SulkyPout flips the mouth curve into a cute downturned pout; Beluga (#20) sweeps in a joyful rounded
-                // crescent grin beneath its soft blunt lip (0 deg beluga.png!) and a sweet wide gentle '◡' smile below eyes at +90 deg!
+                const float lx = fastCos(a) * 0.96f;
+                const float lz = fastSin(a) * 0.72f;
                 const float arcSign = sulky ? -1.0f : 1.0f;
-                const float sideDip = (0.14f * fastSin(fabsf(t) * 2.55f) - 0.03f) * fabsf(cyaw);
-                const float frontU  = 0.075f * (1.0f - t * t) * (1.0f - fabsf(cyaw));
-                const float belSmileCurve = sideDip + frontU - 0.025f * t * t;
-                const float ly = mLat + arcSign * (id == 20 ? belSmileCurve : ((1.0f - t * t) * 0.08f)) + (sulky ? 0.04f : (id == 20 ? 0.04f : -0.05f));
+                const float ly = mLat + arcSign * ((1.0f - t * t) * 0.08f) + (sulky ? 0.04f : -0.05f);
                 float mxW = 0.0f, myW = 0.0f, mzW = 0.0f;
                 rotBodyPx(lx, ly, lz, mxW, myW, mzW);
                 float mnx = 0.0f, mny = 0.0f, mnz = 0.0f;
                 rotVecPx(lx / ax, ly / by, lz / cz, mnx, mny, mnz);
                 const float mNL2 = mnx * mnx + mny * mny + mnz * mnz;
-                const float mFloor = (id == 20) ? -0.06f : 0.02f;
-                const float mFade = clampf(((mNL2 > 1e-8f ? mnz * invSqrtFast(mNL2) : 0.0f) - mFloor) * (1.0f / 0.24f), 0.0f, 1.0f);
+                const float mFade = clampf(((mNL2 > 1e-8f ? mnz * invSqrtFast(mNL2) : 0.0f) - 0.02f) * (1.0f / 0.24f), 0.0f, 1.0f);
                 if (mFade > 0.05f) {
-                    const int mx = cx + int(mxW * (id == 20 ? 0.98f : 0.96f) + 0.5f);
-                    const int my = drawY + int(myW * (id == 20 ? 0.98f : 0.96f) + 0.5f);
+                    const int mx = cx + int(mxW * 0.96f + 0.5f);
+                    const int my = drawY + int(myW * 0.96f + 0.5f);
                     const unsigned ma = static_cast<unsigned>(mFade * 15.0f + 0.5f);
                     if (mx >= 2 && mx < W - 2 && my >= 27 && my < H - 2) {
                         if (mx != prevX || my != prevY) {
                             blendPixel(p[my * W + mx], eyeInk, ma);
-                            if (id == 20 && my + 1 < H - 1 && fabsf(cyaw) > 0.35f) {
-                                const unsigned dropA = static_cast<unsigned>(float(ma) * 0.36f * fabsf(cyaw) + 0.5f);
-                                if (dropA > 0u) blendPixel(p[(my + 1) * W + mx], eyeInk, dropA);
-                            }
                             if (prevX != -999 && std::abs(mx - prevX) <= 4 && std::abs(my - prevY) <= 4 &&
                                 (std::abs(mx - prevX) > 1 || std::abs(my - prevY) > 1)) {
                                 blendPixel(p[((prevY + my) >> 1) * W + ((prevX + mx) >> 1)], eyeInk, (ma * 13u) / 14u);
@@ -5494,7 +5148,6 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
     // Single-Pass Anti-Folding Sculpted 3D UV Tail + 3D Peduncle Cone (Z-Buffered, ZERO hemisphere pop!)
     // ===============================================================================================
     const auto drawSculptedTail3D = [&]() __attribute__((noinline)) {
-        const bool isBeluga = (fs.finKind == FrontFinKind::BelugaNone);
         const bool isGuppy  = (fs.finKind == FrontFinKind::GuppyMosaic);
         const bool isVeil   = (fs.finKind == FrontFinKind::VeilSilk);
         const bool isSoftSilk = (isGuppy || isVeil || id == 8 || id == 7 || id == 9 || id == 11);
@@ -5508,37 +5161,10 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
         const int Nu = tinyFish ? 1 : (farMidTail ? 2 : (isGoldTwin ? (hdMesh ? 4 : 2) : (isCompactTail ? (hdMesh ? 4 : 2) : (hdMesh ? 6 : 3))));
         const int Nv = tinyFish ? 2 : (farMidTail ? 3 : (isGoldTwin ? (hdMesh ? 6 : 4) : (isCompactTail ? (hdMesh ? 5 : 3) : (hdMesh ? 7 : 4))));
         constexpr int MaxNu = 6;
-        const int NbU = hdMesh ? 4 : 3;
-        const int NbV = hdMesh ? 8 : 6;
-
-        // Beluga pitch-safe rear-tail rotation: 100% rigid lockstep with body pitch at 0°/180° (|cyaw|=1),
-        // smoothly moderated in rear views (|cyaw|->0) so steep climbs NEVER collapse the fluke into a 1px needle
-        // and steep dives NEVER detach the fluke above the rump!
-        const float absCyTail = fabsf(cyaw);
-        const float belPitchT = pitchRad * (0.28f + 0.72f * absCyTail * absCyTail);
-        const float belCpT = (fabsf(belPitchT) > 0.005f) ? fastCos(belPitchT) : 1.0f;
-        const float belSpT = (fabsf(belPitchT) > 0.005f) ? fastSin(belPitchT) : 0.0f;
-        const auto rotBelTailPx = [&](float ox, float oy, float oz, float &wxPx, float &wyPx, float &wzPx) {
-            const float px = ox * belCpT + oy * belSpT;
-            const float py = -ox * belSpT + oy * belCpT;
-            const float yx = px * cyaw - oz * syaw;
-            const float yz = px * syaw + oz * cyaw;
-            wxPx = yx * croll - py * sroll;
-            wyPx = yx * sroll + py * croll;
-            wzPx = yz;
-        };
-        // Delayed front-tuck ramps for Beluga: fluke remains lush & clearly visible across 0°..42° (ZERO 20°->38° vanish!),
-        // then smoothly tucks behind the round melon as the whale turns head-on (+52°..+90°).
-        const float belArchT = clampf((syaw - 0.50f) * (1.0f / 0.46f), 0.0f, 1.0f);
-        const float belFrontDrop = belArchT * belArchT * (3.0f - 2.0f * belArchT);
-        const float belLenT = clampf((syaw - 0.52f) * (1.0f / 0.44f), 0.0f, 1.0f);
-        const float belFrontTuck = belLenT * belLenT * (3.0f - 2.0f * belLenT);
-        const float belSpanT = clampf((syaw - 0.28f) * (1.0f / 0.66f), 0.0f, 1.0f);
-        const float belFrontSpan = belSpanT * belSpanT * (3.0f - 2.0f * belSpanT);
 
         // Graceful, phase-locked, non-self-folding traveling 3D S-wave modulated by swimEffort, turnWhip & napPose!
         const float effortMul = (0.78f + 0.52f * swimEffort) * (1.0f - 0.65f * napPose);
-        const float tailFreq = (id == 18) ? 2.40f : (isGuppy ? 1.85f : (isBeluga ? 1.65f : 1.55f));
+        const float tailFreq = (id == 18) ? 2.40f : (isGuppy ? 1.85f : 1.55f);
         const float tailWaveK = isGuppy ? 2.75f
                               : (id == 2) ? 2.50f
                               : (id == 0 || id == 19) ? 2.45f
@@ -5556,13 +5182,11 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
                           : (id == 1 || id == 3 || id == 11) ? 3.8f
                           : (id == 9) ? 3.4f
                           : (id == 18) ? 3.4f
-                          : isBeluga ? 1.4f
                           : 3.6f) * scEff * effortMul;
 
-        const float rootX = (isBeluga ? -0.92f : -0.88f) * ax;
+        const float rootX = -0.88f * ax;
         const float rawSweep = fastSin(phase * tailFreq);
-        const float pedWave0 = isBeluga ? (-belKin.flukeBeat * 1.95f * scEff)
-                                        : (rawSweep * ampZ * 0.20f + turnWhip * 1.1f * scEff);
+        const float pedWave0 = rawSweep * ampZ * 0.20f + turnWhip * 1.1f * scEff;
 
         // S1 Stack Safety: reuse off-stack PSRAM meshScratch (saves ~576 B from loopTask 8 KB stack!)
         auto &vBuf = cache->meshScratch;
@@ -5573,229 +5197,67 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
             const uint16_t rawPedBot = (id == 1) ? f3Rgb(255, 214, 34) : cache->skin[slot][(SkinH * 2 / 3) * SkinW + (SkinW / 16)];
             const uint16_t pedTopC = rMap ? applyTint(rawPedTop, rMap, gMap, bMap) : rawPedTop;
             const uint16_t pedBotC = rMap ? applyTint(rawPedBot, rMap, gMap, bMap) : rawPedBot;
-            // Seamless warm milk-ivory whale tail stock (matches Beluga's snowy rump with ZERO circular ring scar in rear views!)
-            const uint16_t belPedTop = applyTint(f3Rgb(255, 254, 248), rMap, gMap, bMap);
-            const uint16_t belPedBot = applyTint(f3Rgb(238, 250, 255), rMap, gMap, bMap);
-            const float pScale = (isGuppy || id == 7) ? 0.36f : (id == 18 || isPuffer(id) ? 0.34f : (isBeluga ? 0.78f : 0.44f));
+            const float pScale = (isGuppy || id == 7) ? 0.36f : (id == 18 || isPuffer(id) ? 0.34f : 0.44f);
             static constexpr float c4[4] = {1.0f, 0.0f, -1.0f, 0.0f};
             static constexpr float s4[4] = {0.0f, 1.0f,  0.0f, -1.0f};
             static constexpr float c6[6] = {1.0f, 0.5f, -0.5f, -1.0f, -0.5f, 0.5f};
             static constexpr float s6[6] = {0.0f, 0.866025f, 0.866025f, 0.0f, -0.866025f, -0.866025f};
-            static constexpr float c8[8] = {1.0f, 0.707107f, 0.0f, -0.707107f, -1.0f, -0.707107f, 0.0f, 0.707107f};
-            static constexpr float s8[8] = {0.0f, 0.707107f, 1.0f,  0.707107f,  0.0f, -0.707107f, -1.0f, -0.707107f};
 
             TriShaderParams pedSh{};
             pedSh.kind = TriShaderKind::Peduncle;
-            pedSh.colA = isBeluga ? belPedTop : pedTopC;
-            pedSh.colB = isBeluga ? belPedBot : pedBotC;
-            pedSh.specMul = isBeluga ? 0.42f : 0.60f;
+            pedSh.colA = pedTopC;
+            pedSh.colB = pedBotC;
+            pedSh.specMul = 0.60f;
             pedSh.sssBase = 0.0f;
 
-            const bool quadPed = (!isBeluga && (tinyFish || (isCompactTail && !hdMesh)));
-            const int nSides = isBeluga ? 8 : (quadPed ? 4 : 6);
-            const int pedSegs = isBeluga ? 3 : 1;
-            const float *cTbl = isBeluga ? c8 : (quadPed ? c4 : c6);
-            const float *sTbl = isBeluga ? s8 : (quadPed ? s4 : s6);
-            for (int seg = 0; seg < pedSegs; ++seg) {
-                float ringWz[2][8];
-                for (int r = 0; r < 2; ++r) {
-                    const float sf = isBeluga ? (float(seg + r) / float(pedSegs)) : float(r);
-                    const float sf2 = sf * sf;
-                    const float plx = isBeluga ? ((-0.32f - sf * (0.68f - 0.32f * belFrontTuck)) * ax) : ((-0.60f - sf * 0.34f) * ax);
-                    const float uNeg = clampf(-plx / std::max(4.0f, ax), 0.0f, 1.0f);
-                    const float flexC = uNeg * uNeg;
-                    // Smooth organic teardrop taper from streamlined whale waist (sf=0) into slender curved whale wrist (sf=1)!
-                    const float rY = pScale * by * (isBeluga ? (0.94f - 0.56f * sf + 0.04f * sf2) : (0.96f - sf * 0.56f));
-                    const float rZ = pScale * cz * (isBeluga ? (0.86f - 0.48f * sf + 0.04f * sf2) : (0.86f - sf * 0.56f));
-                    // Graceful streamlined whale tail stock flowing seamlessly out of waist (ZERO pinch notch at -45°!)
-                    const float cyOff = (isBeluga ? ((0.03f - 0.10f * sf - 0.21f * sf2) * by * (1.0f - 0.90f * belFrontDrop) - pedWave0 * sf * 0.22f * (1.0f - 0.92f * belFrontDrop)) : 0.0f) + spineFlexY * flexC;
-                    const float czOff = (isBeluga ? 0.0f : (pedWave0 * sf)) + spineFlexZ * flexC;
-                    for (int k = 0; k < nSides; ++k) {
-                        const float lyP = cyOff + sTbl[k] * rY;
-                        const float lzP = czOff + cTbl[k] * rZ;
-                        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
-                        if (isBeluga) rotBelTailPx(plx, lyP, lzP, wx, wy, wz);
-                        else rotVecPx(plx, lyP, lzP, wx, wy, wz);
-                        const float wzN = wz * invRefR;
-                        ringWz[r][k] = wz;
-                        const float persp = clampf(1.0f + wzN * 0.10f, 0.90f, 1.12f);
-                        float wnx = 0.0f, wny = 0.0f, wnz = 0.0f;
-                        // Smooth curved-tube radial normals melting seamlessly into snowy rump with ZERO circular ring scar!
-                        const float belNx = -0.54f + 0.16f * sf;
-                        const float belNy = sTbl[k] * 0.72f - 0.14f;
-                        const float belNz = cTbl[k] * 0.78f;
-                        if (isBeluga) rotBelTailPx(belNx, belNy, belNz, wnx, wny, wnz);
-                        else rotVecPx(-0.42f, sTbl[k] * 0.86f, cTbl[k] * 0.86f, wnx, wny, wnz);
-                        const float smoothAo = isBeluga
-                            ? clampf(0.02f - wzN * 0.04f, 0.0f, 0.06f)
-                            : (clampf(0.06f - wzN * 0.08f, 0.0f, 0.18f) + (1.0f - sf) * 0.16f);
-                        vBuf.cone[r][k] = {float(cx) + wx * persp, float(drawY) + wy * persp,
-                                           sf, sTbl[k], wnx, wny, wnz, smoothAo, wz};
-                    }
-                }
-                int fOrd[8] = {0, 1, 2, 3, 4, 5, 6, 7};
-                float fZ[8];
+            const bool quadPed = (isCompactTail && !hdMesh);
+            const int nSides = quadPed ? 4 : 6;
+            const float *cTbl = quadPed ? c4 : c6;
+            const float *sTbl = quadPed ? s4 : s6;
+            float ringWz[2][6];
+            for (int r = 0; r < 2; ++r) {
+                const float sf = float(r);
+                const float plx = (-0.60f - sf * 0.34f) * ax;
+                const float uNeg = clampf(-plx / std::max(4.0f, ax), 0.0f, 1.0f);
+                const float flexC = uNeg * uNeg;
+                const float rY = pScale * by * (0.96f - sf * 0.56f);
+                const float rZ = pScale * cz * (0.86f - sf * 0.56f);
+                const float czOff = pedWave0 * sf + spineFlexZ * flexC;
                 for (int k = 0; k < nSides; ++k) {
-                    const int kn = (k + 1) % nSides;
-                    fZ[k] = 0.25f * (ringWz[0][k] + ringWz[0][kn] + ringWz[1][k] + ringWz[1][kn]);
-                }
-                for (int a = 1; a < nSides; ++a) {
-                    const int key = fOrd[a];
-                    const float kz = fZ[key];
-                    int b = a - 1;
-                    while (b >= 0 && fZ[fOrd[b]] > kz) { fOrd[b + 1] = fOrd[b]; --b; }
-                    fOrd[b + 1] = key;
-                }
-                // Crisp outer silhouette ink ONLY on side/front-3/4 exposed tail stock (fades cleanly to 0 in rear views so ZERO butt-ring at -65/-90°!):
-                const float rPosP = clampf(-syaw, 0.0f, 1.0f);
-                const float rearHideP = rPosP * rPosP * (3.0f - 2.0f * rPosP);
-                const float sideMaskP = clampf((absCyTail - 0.34f) * (1.0f / 0.42f), 0.0f, 1.0f) * (1.0f - rearHideP) * (1.0f - 0.88f * belFrontTuck);
-                const float pedSilInk = !isBeluga ? 0.0f
-                    : (seg == 0) ? 0.0f
-                    : (seg == 1) ? (0.48f * sideMaskP)
-                    : (0.52f * sideMaskP);
-                const int16_t pedZBias = (isBeluga && seg == 0) ? 10 : 18;
-                for (int fi = 0; fi < nSides; ++fi) {
-                    const int k = fOrd[fi];
-                    const int kn = (k + 1) % nSides;
-                    if (!isBeluga && (vBuf.cone[0][k].nz + vBuf.cone[1][k].nz + vBuf.cone[1][kn].nz + vBuf.cone[0][kn].nz) < -0.50f) continue;
-                    rasterTri3D(p, vBuf.cone[0][k], vBuf.cone[1][k], vBuf.cone[1][kn], scBody, pedSh, &zBuf, true, pedZBias, pedSilInk);
-                    rasterTri3D(p, vBuf.cone[0][k], vBuf.cone[1][kn], vBuf.cone[0][kn], scBody, pedSh, &zBuf, true, pedZBias, pedSilInk);
+                    const float lyP = sTbl[k] * rY;
+                    const float lzP = czOff + cTbl[k] * rZ;
+                    float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+                    rotVecPx(plx, lyP, lzP, wx, wy, wz);
+                    const float wzN = wz * invRefR;
+                    ringWz[r][k] = wz;
+                    const float persp = clampf(1.0f + wzN * 0.10f, 0.90f, 1.12f);
+                    float wnx = 0.0f, wny = 0.0f, wnz = 0.0f;
+                    rotVecPx(-0.42f, sTbl[k] * 0.86f, cTbl[k] * 0.86f, wnx, wny, wnz);
+                    const float smoothAo = clampf(0.06f - wzN * 0.08f, 0.0f, 0.18f) + (1.0f - sf) * 0.16f;
+                    vBuf.cone[r][k] = {float(cx) + wx * persp, float(drawY) + wy * persp,
+                                       sf, sTbl[k], wnx, wny, wnz, smoothAo, wz};
                 }
             }
-        }
-
-        // 1B. Baby Beluga (id == 20): Plump Double-Sided Pillowy Snowy Whale Heart-Fluke!
-        if (isBeluga) {
-            const uint16_t belugaTop = applyTint(f3Rgb(255, 255, 249), rMap, gMap, bMap);
-            const uint16_t belugaMid = applyTint(f3Rgb(250, 254, 255), rMap, gMap, bMap);
-            const uint16_t belugaBot = applyTint(f3Rgb(226, 244, 254), rMap, gMap, bMap);
-            const uint16_t belugaRim = applyTint(f3Rgb(76, 112, 152), rMap, gMap, bMap);
-            const float rPos = clampf(-syaw, 0.0f, 1.0f);
-            const float rearShow = rPos * rPos * (3.0f - 2.0f * rPos);
-            // Phase-locked cetacean fluke beat driven by computeBelugaSwimKinematics (always plump open heart-fluke!)
-            const float beatY = -belKin.flukeBeat * 1.45f * scEff * (1.0f - 0.94f * belFrontDrop);
-            // Graceful broad whale heart-fluke span (+22% enlarged Baby Beluga hero!)
-            const float flukeSpan = (13.4f - 6.4f * belFrontSpan) * scEff;
-            const float flukeChord = (13.6f * (1.0f - 0.42f * belFrontTuck)) * scEff;
-            const float belRootX = (-0.96f + 0.24f * belFrontTuck) * ax;
-            // Smooth C1 side-cant across all 360 deg (lush twin-wing at 0°..38°, gentle horizontal heart at -45°/-90°!)
-            const float sideCant = cyaw * absCyTail * (1.0f - 0.68f * rPos);
-            const float sideOnly = fabsf(sideCant);
-            // Climb counter-cant guard in rear views prevents extreme climbing pitch (-0.46) from tilting the fluke edge-on!
-            const float climbGuard = std::max(0.0f, pitchRad) * (0.16f + 0.30f * rearShow);
-
-            const auto evalBelugaVert = [&](float u, float v, TriVert3D &out, float &outWz) {
-                const float av = fabsf(v);
-                const float av2 = av * av;
-                const float av4 = av2 * av2;
-                // Plump heart-petal span envelope: tapers snugly into the curved whale ankle at u=0, blooms plush & wide at u~0.60!
-                const float uEnv = 0.40f + 0.60f * fastSin(clampf(u * 2.02f, 0.0f, 2.45f));
-                const float halfSpan = flukeSpan * uEnv;
-                const float uRamp = 0.24f + 0.76f * u;
-
-                // Balanced broad whale heart-wing arch (plump beluga.png 0° silhouette + gentle -45°/-90° rear heart!)
-                const float sweepBack = (1.5f + 0.5f * rearShow) * scEff * av2 * u;
-                const float sideChordShift = sideCant * v * 5.8f * scEff * u;
-                const float chordReach = flukeChord * (0.86f - 0.36f * rearShow);
-                const float lx0 = belRootX - u * chordReach - sweepBack + sideChordShift;
-
-                const float sideArchY = -0.27f - 0.36f * u - 0.04f * u * u;
-                const float rearArchY = -0.24f - (0.30f + climbGuard) * u;
-                const float archMix = sideArchY * (1.0f - rearShow) + rearArchY * rearShow;
-                const float sideSpreadY = (-sideCant * 0.44f * v * uRamp - sideOnly * 0.08f * av2 * u) * by;
-                // Gentle joyful butterfly cup at rear views lifts outer rounded petal tips subtly into classic whale heart-wings!
-                const float rearCupY = -0.08f * rearShow * av2 * u * by;
-                const float baseArchY = (archMix * (1.0f - 0.94f * belFrontDrop) + 0.18f * av2 * belFrontDrop) * by;
-                const float ly0 = baseArchY + sideSpreadY + rearCupY + spineFlexY - beatY * (0.34f + 0.66f * u);
-                const float lz0 = v * halfSpan + spineFlexZ;
-
-                const float dPxDu = -chordReach - (1.5f + 0.5f * rearShow) * scEff * av2 + sideCant * v * 5.8f * scEff;
-                const float dArchDu = (-0.36f - 0.08f * u) * (1.0f - rearShow) + (-(0.30f + climbGuard)) * rearShow;
-                const float dPyDu = (dArchDu * (1.0f - 0.94f * belFrontDrop)) * by
-                                  + (-sideCant * 0.44f * v * 0.76f - sideOnly * 0.08f * av2 - 0.08f * rearShow * av2) * by
-                                  - beatY * 0.66f;
-                const float dPzDu = v * flukeSpan * (0.60f * 2.02f * fastCos(clampf(u * 2.02f, 0.0f, 2.45f)));
-                const float dPxDv = -(3.0f + 1.0f * rearShow) * scEff * v * u + sideCant * 5.8f * scEff * u;
-                const float dPyDv = (-sideCant * 0.44f * uRamp - (sideOnly * 0.16f + rearShow * 0.16f) * v * u
-                                   + 0.36f * v * belFrontDrop) * by;
-                const float dPzDv = halfSpan;
-
-                float lnx = dPyDu * dPzDv - dPzDu * dPyDv;
-                float lny = dPzDu * dPxDv - dPxDu * dPzDv;
-                float lnz = dPxDu * dPyDv - dPyDu * dPxDv;
-                if (lny > 0.0f) { lnx = -lnx; lny = -lny; lnz = -lnz; }
-                const float nL2 = lnx * lnx + lny * lny + lnz * lnz;
-                if (nL2 > 1e-6f) { const float iL = invSqrtFast(nL2); lnx *= iL; lny *= iL; lnz *= iL; }
-                else { lnx = -0.32f; lny = -0.94f; lnz = 0.0f; }
-
-                const float petalV = fastSin(clampf(av * 2.55f, 0.0f, 3.1415926f));
-                const float uLimV = std::max(0.46f, (0.60f + 0.40f * petalV) * (1.0f - 0.12f * av4));
-                const float uRel = clampf(u / uLimV, 0.0f, 1.0f);
-                // Generous soft pillowy 3D dome lift makes both lobes read thick & plush across ALL 360° (including +20°/+35°)!
-                const float domeLift = (3.3f + 0.7f * absCyTail) * (1.0f - 0.72f * belFrontDrop) * scEff * (1.0f - 0.20f * u) * (1.0f - uRel * uRel * 0.45f) * (1.0f - av2 * 0.40f);
-
-                const float lx = lx0 + lnx * domeLift;
-                const float ly = ly0 + lny * domeLift;
-                const float lz = lz0 + lnz * domeLift;
-
-                // Bright sunlit upward-and-rearward normal blend so snowy fluke matches Beluga's creamy snow-white body!
-                float bnx = lnx * 0.48f - 0.42f;
-                float bny = lny * 0.60f - 0.48f;
-                float bnz = lnz * 0.55f + v * 0.22f;
-                const float bnL2 = bnx * bnx + bny * bny + bnz * bnz;
-                if (bnL2 > 1e-6f) { const float iB = invSqrtFast(bnL2); bnx *= iB; bny *= iB; bnz *= iB; }
-
-                float wx = 0.0f, wy = 0.0f, wz = 0.0f;
-                rotBelTailPx(lx, ly, lz, wx, wy, wz);
-                float wnx = 0.0f, wny = 0.0f, wnz = 0.0f;
-                rotBelTailPx(bnx, bny, bnz, wnx, wny, wnz);
-                const float wzN = wz * invRefR;
-                const float persp = clampf(1.0f + wzN * 0.10f, 0.90f, 1.12f);
-                const float smoothAo = clampf(0.02f - wzN * 0.04f, 0.0f, 0.07f) + (u < 0.16f ? (0.16f - u) * 0.30f : 0.0f);
-                out = {float(cx) + wx * persp, float(drawY) + wy * persp, u, v, wnx, wny, wnz, smoothAo, wz};
-                outWz = wz;
-            };
-
-            TriShaderParams belSh{};
-            belSh.kind = TriShaderKind::BelugaFluke;
-            belSh.colA = belugaTop;
-            belSh.colB = belugaMid;
-            belSh.colC = belugaBot;
-            belSh.colD = belugaRim;
-            belSh.flags = hdMesh ? 0u : 64u;
-
-            QuadSortKey *const qKeys = vBuf.qKeys;
-            int qCount = 0;
-            for (int iu = 0; iu < NbU; ++iu) {
-                const float uM = (float(iu) + 0.5f) / float(NbU);
-                for (int iv = 0; iv < NbV - 1; ++iv) {
-                    const float vM = -1.0f + 2.0f * (float(iv) + 0.5f) / float(NbV - 1);
-                    TriVert3D tmp{}; float wzM = 0.0f;
-                    evalBelugaVert(uM, vM, tmp, wzM);
-                    qKeys[qCount++] = {uint8_t(iu), uint8_t(iv), wzM};
-                }
+            int fOrd[6] = {0, 1, 2, 3, 4, 5};
+            float fZ[6];
+            for (int k = 0; k < nSides; ++k) {
+                const int kn = (k + 1) % nSides;
+                fZ[k] = 0.25f * (ringWz[0][k] + ringWz[0][kn] + ringWz[1][k] + ringWz[1][kn]);
             }
-            for (int a = 1; a < qCount; ++a) {
-                const QuadSortKey key = qKeys[a];
+            for (int a = 1; a < nSides; ++a) {
+                const int key = fOrd[a];
+                const float kz = fZ[key];
                 int b = a - 1;
-                while (b >= 0 && qKeys[b].z > key.z) { qKeys[b + 1] = qKeys[b]; --b; }
-                qKeys[b + 1] = key;
+                while (b >= 0 && fZ[fOrd[b]] > kz) { fOrd[b + 1] = fOrd[b]; --b; }
+                fOrd[b + 1] = key;
             }
-            for (int qi = 0; qi < qCount; ++qi) {
-                const int iu = qKeys[qi].iu, iv = qKeys[qi].iv;
-                const float u0 = float(iu) / float(NbU), u1 = float(iu + 1) / float(NbU);
-                const float v0 = -1.0f + 2.0f * float(iv) / float(NbV - 1);
-                const float v1 = -1.0f + 2.0f * float(iv + 1) / float(NbV - 1);
-                TriVert3D q00{}, q10{}, q11{}, q01{}; float wzTmp = 0.0f;
-                evalBelugaVert(u0, v0, q00, wzTmp);
-                evalBelugaVert(u1, v0, q10, wzTmp);
-                evalBelugaVert(u1, v1, q11, wzTmp);
-                evalBelugaVert(u0, v1, q01, wzTmp);
-                rasterTri3D(p, q00, q10, q11, scBody, belSh, &zBuf, true, 16);
-                rasterTri3D(p, q00, q11, q01, scBody, belSh, &zBuf, true, 16);
+            for (int fi = 0; fi < nSides; ++fi) {
+                const int k = fOrd[fi];
+                const int kn = (k + 1) % nSides;
+                if ((vBuf.cone[0][k].nz + vBuf.cone[1][k].nz + vBuf.cone[1][kn].nz + vBuf.cone[0][kn].nz) < -0.50f) continue;
+                rasterTri3D(p, vBuf.cone[0][k], vBuf.cone[1][k], vBuf.cone[1][kn], scBody, pedSh, &zBuf, true, 18, 0.0f);
+                rasterTri3D(p, vBuf.cone[0][k], vBuf.cone[1][kn], vBuf.cone[0][kn], scBody, pedSh, &zBuf, true, 18, 0.0f);
             }
-            return;
         }
 
         // 1C. Anti-Folding Smooth 3D S-Wave UV Tail (single back-to-front Z-buffered pass!)
@@ -6173,96 +5635,65 @@ static bool drawCute3DBody(uint16_t *p, unsigned id, int cx, int cy, float scale
             if (isBaby && sideZ[sIdx] < -0.5f) continue; // Skip rear-occluded sub-pixel pectoral on tiny baby fish!
             const int side = sides[sIdx];
             const float sgn = float(side);
-            const bool isBelugaPec = (id == 20);
             const bool isLionPec = (id == 11);
-            const float pFreq = ((id == 18 || isPuffer(id)) ? 5.8f : (isBelugaPec ? 2.1f : (isLionPec ? 1.8f : 3.0f))) * (0.85f + 0.35f * swimEffort);
+            const float pFreq = ((id == 18 || isPuffer(id)) ? 5.8f : (isLionPec ? 1.8f : 3.0f)) * (0.85f + 0.35f * swimEffort);
             const float flapAmp = 1.0f - 0.72f * napPose;
             const float napTuck = 1.0f - 0.18f * napPose;
-            const float flap = isBelugaPec ? (belKin.pecWave * 0.65f) : (fastSin(phase * pFreq + (side < 0 ? 1.5f : 0.0f)) * flapAmp);
-            const float rowSwing = isBelugaPec ? (belKin.pecWave * 0.55f) : (fastCos(phase * pFreq + (side < 0 ? 1.5f : 0.0f)) * flapAmp);
-            const float baseX = isLionPec ? (0.18f * ax) : (isBelugaPec ? (0.08f * ax) : (0.14f * ax));
-            const float baseY = isBelugaPec ? (0.50f * by) : (isLionPec ? (0.18f * by) : (0.28f * by));
-            const float baseZ = sgn * (isBelugaPec ? 0.62f : 0.86f) * cz;
+            const float flap = fastSin(phase * pFreq + (side < 0 ? 1.5f : 0.0f)) * flapAmp;
+            const float rowSwing = fastCos(phase * pFreq + (side < 0 ? 1.5f : 0.0f)) * flapAmp;
+            const float baseX = isLionPec ? (0.18f * ax) : (0.14f * ax);
+            const float baseY = isLionPec ? (0.18f * by) : (0.28f * by);
+            const float baseZ = sgn * 0.86f * cz;
             const float lionPecFlare = (isLionPec && reaction > 0.12f) ? (1.0f + 0.22f * clampf(reaction, 0.0f, 1.0f)) : 1.0f;
             const float pLen = fs.pecLen * scEff * (inflatedPuffer ? 0.72f : lionPecFlare);
             const float pWid = fs.pecH * scEff * (inflatedPuffer ? 0.72f : (1.0f + (lionPecFlare - 1.0f) * 0.65f));
-            // Beluga flippers tuck gracefully downward & swept back along the baby-blue belly like beluga.png (ZERO snowman stick-arms!)
-            const float tipX = isBelugaPec ? (baseX - pLen * (0.56f - 0.10f * rowSwing))
-                             : isLionPec   ? (baseX - pLen * (0.72f - 0.18f * (lionPecFlare - 1.0f) * 4.0f - 0.10f * rowSwing))
+            const float tipX = isLionPec
+                             ? (baseX - pLen * (0.72f - 0.18f * (lionPecFlare - 1.0f) * 4.0f - 0.10f * rowSwing))
                              : (baseX - pLen * (0.58f - 0.16f * rowSwing));
-            const float tipY = isBelugaPec ? (baseY + pLen * (0.64f + 0.09f * flap + 0.12f * napPose))
-                             : isLionPec   ? (baseY + pLen * (0.58f + 0.12f * flap + 0.16f * napPose))
+            const float tipY = isLionPec
+                             ? (baseY + pLen * (0.58f + 0.12f * flap + 0.16f * napPose))
                              : (baseY + pLen * (0.44f + 0.20f * flap + 0.26f * napPose));
-            const float tipZ = isBelugaPec ? (baseZ + sgn * pLen * (0.46f + 0.08f * rowSwing) * napTuck)
-                             : isLionPec   ? (baseZ + sgn * pLen * (0.76f + 0.10f * rowSwing) * napTuck)
+            const float tipZ = isLionPec
+                             ? (baseZ + sgn * pLen * (0.76f + 0.10f * rowSwing) * napTuck)
                              : (baseZ + sgn * pLen * (0.68f + 0.12f * rowSwing) * napTuck);
 
-            if (isBelugaPec || isLionPec) {
+            if (isLionPec) {
                 const float midX = baseX + (tipX - baseX) * 0.54f;
                 const float midY = baseY + (tipY - baseY) * 0.52f;
                 const float midZ = baseZ + (tipZ - baseZ) * 0.58f;
                 const float tipCapX = baseX + (tipX - baseX) * 0.98f;
                 const float tipCapY = baseY + (tipY - baseY) * 0.98f;
                 const float tipCapZ = baseZ + (tipZ - baseZ) * 0.98f;
-                const float belZChord = isBelugaPec ? (-sgn * 0.36f * pWid) : 0.0f;
                 const float bLoc[6][3] = {
-                    {baseX + (isLionPec ? 0.30f : 0.64f) * pWid, baseY - (isLionPec ? 0.42f : 0.16f) * pWid, baseZ + belZChord * 0.65f},
-                    {baseX - (isLionPec ? 0.30f : 0.64f) * pWid, baseY + (isLionPec ? 0.42f : 0.16f) * pWid, baseZ - belZChord * 0.65f},
-                    {midX  + (isLionPec ? 0.36f : 1.18f) * pWid, midY  - (isLionPec ? 0.92f : 0.26f) * pWid, midZ  + belZChord},
-                    {midX  - (isLionPec ? 0.36f : 1.18f) * pWid, midY  + (isLionPec ? 0.92f : 0.26f) * pWid, midZ  - belZChord},
-                    {tipCapX + (isLionPec ? 0.32f : 0.78f) * pWid, tipCapY - (isLionPec ? 0.84f : 0.18f) * pWid, tipCapZ + belZChord * 0.72f},
-                    {tipCapX - (isLionPec ? 0.32f : 0.78f) * pWid, tipCapY + (isLionPec ? 0.84f : 0.18f) * pWid, tipCapZ - belZChord * 0.72f},
+                    {baseX + 0.30f * pWid, baseY - 0.42f * pWid, baseZ},
+                    {baseX - 0.30f * pWid, baseY + 0.42f * pWid, baseZ},
+                    {midX  + 0.36f * pWid, midY  - 0.92f * pWid, midZ},
+                    {midX  - 0.36f * pWid, midY  + 0.92f * pWid, midZ},
+                    {tipCapX + 0.32f * pWid, tipCapY - 0.84f * pWid, tipCapZ},
+                    {tipCapX - 0.32f * pWid, tipCapY + 0.84f * pWid, tipCapZ},
                 };
                 const float bUV[6][2] = {{0.0f, 1.0f}, {0.0f, -1.0f}, {0.55f, 1.0f}, {0.55f, -1.0f}, {1.0f, 1.0f}, {1.0f, -1.0f}};
                 TriVert3D *const bv = cache->meshScratch.cols[0];
                 float wnx = 0.0f, wny = 0.0f, wnz = 0.0f;
-                rotVecPx(0.10f, isLionPec ? -0.42f : -0.52f, sgn * (isLionPec ? 0.90f : 0.84f), wnx, wny, wnz);
+                rotVecPx(0.10f, -0.42f, sgn * 0.90f, wnx, wny, wnz);
                 for (int k = 0; k < 6; ++k) {
                     float wx = 0.0f, wy = 0.0f, wz = 0.0f;
                     rotVecPx(bLoc[k][0], bLoc[k][1], bLoc[k][2], wx, wy, wz);
                     const float wzN = wz * invRefR;
                     const float persp = clampf(1.0f + wzN * 0.10f, 0.90f, 1.12f);
-                    const float smoothAo = clampf(0.08f - wzN * 0.08f, 0.0f, 0.20f) + (1.0f - bUV[k][0]) * (isBelugaPec ? 0.18f : 0.26f);
+                    const float smoothAo = clampf(0.08f - wzN * 0.08f, 0.0f, 0.20f) + (1.0f - bUV[k][0]) * 0.26f;
                     bv[k] = {float(cx) + wx * persp, float(drawY) + wy * persp, bUV[k][0], bUV[k][1], wnx, wny, wnz, smoothAo, wz};
                 }
                 TriShaderParams pecFanSh{};
                 pecFanSh.kind = TriShaderKind::Pectoral;
                 pecFanSh.colA = finColA;
                 pecFanSh.colB = finColB;
-                pecFanSh.colC = isLionPec
-                    ? applyTint(f3Rgb(252, 178, 152), rMap, gMap, bMap)
-                    : applyTint(f3Rgb(88, 122, 158), rMap, gMap, bMap);
-                pecFanSh.flags = (isLionPec ? 32u : 2u) | (hdMode ? 0u : 64u); // Bit5=Lionfish fan, Bit1=Beluga paddle, Bit6=fastLiveIRAM
+                pecFanSh.colC = applyTint(f3Rgb(252, 178, 152), rMap, gMap, bMap);
+                pecFanSh.flags = 32u | (hdMode ? 0u : 64u); // Bit5=Lionfish fan, Bit6=fastLiveIRAM
                 rasterTri3D(p, bv[0], bv[1], bv[3], scBody, pecFanSh, &zBuf, true, 48);
                 rasterTri3D(p, bv[0], bv[3], bv[2], scBody, pecFanSh, &zBuf, true, 48);
                 rasterTri3D(p, bv[2], bv[3], bv[5], scBody, pecFanSh, &zBuf, true, 48);
                 rasterTri3D(p, bv[2], bv[5], bv[4], scBody, pecFanSh, &zBuf, true, 48);
-                // Baby Beluga (#20) second cambered 3D cross-thickness pillow shell: plump rounded mittens at 90°/-90° (ZERO thin pins!)
-                if (isBelugaPec) {
-                    const float tWid = 0.62f * pWid;
-                    const float cLoc[6][3] = {
-                        {baseX + 0.14f * tWid, baseY - 0.42f * tWid, baseZ + sgn * 0.56f * tWid},
-                        {baseX - 0.14f * tWid, baseY + 0.42f * tWid, baseZ - sgn * 0.56f * tWid},
-                        {midX  + 0.22f * tWid, midY  - 0.74f * tWid, midZ  + sgn * 0.96f * tWid},
-                        {midX  - 0.22f * tWid, midY  + 0.74f * tWid, midZ  - sgn * 0.96f * tWid},
-                        {tipCapX + 0.14f * tWid, tipCapY - 0.46f * tWid, tipCapZ + sgn * 0.64f * tWid},
-                        {tipCapX - 0.14f * tWid, tipCapY + 0.46f * tWid, tipCapZ - sgn * 0.64f * tWid},
-                    };
-                    float cnx = 0.0f, cny = 0.0f, cnz = 0.0f;
-                    rotVecPx(0.84f, -0.36f, sgn * 0.40f, cnx, cny, cnz);
-                    for (int k = 0; k < 6; ++k) {
-                        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
-                        rotVecPx(cLoc[k][0], cLoc[k][1], cLoc[k][2], wx, wy, wz);
-                        const float wzN = wz * invRefR;
-                        const float persp = clampf(1.0f + wzN * 0.10f, 0.90f, 1.12f);
-                        const float smoothAo = clampf(0.08f - wzN * 0.08f, 0.0f, 0.20f) + (1.0f - bUV[k][0]) * 0.18f;
-                        bv[k] = {float(cx) + wx * persp, float(drawY) + wy * persp, bUV[k][0], bUV[k][1], cnx, cny, cnz, smoothAo, wz};
-                    }
-                    rasterTri3D(p, bv[0], bv[1], bv[3], scBody, pecFanSh, &zBuf, true, 48);
-                    rasterTri3D(p, bv[0], bv[3], bv[2], scBody, pecFanSh, &zBuf, true, 48);
-                    rasterTri3D(p, bv[2], bv[3], bv[5], scBody, pecFanSh, &zBuf, true, 48);
-                    rasterTri3D(p, bv[2], bv[5], bv[4], scBody, pecFanSh, &zBuf, true, 48);
-                }
                 continue;
             }
 

@@ -78,6 +78,7 @@ add_suite "web_flasher_round9_test" "node tests/web_flasher_round9_test.mjs"
 add_suite "round10_test" "c++ -std=c++17 -O2 -Wall -Wextra -fsanitize=address,undefined host-build/scene_o2_asan.o tests/round10_test.cpp -o host-build/round10_test && env -u LD_PRELOAD ./host-build/round10_test"
 add_suite "web_flasher_round10_test" "node tests/web_flasher_round10_test.mjs"
 add_suite "round11_test" "c++ -std=c++17 -O2 -Wall -Wextra -fsanitize=address,undefined host-build/scene_o2_asan.o tests/round11_test.cpp -o host-build/round11_test && env -u LD_PRELOAD ./host-build/round11_test"
+add_suite "round12_test" "c++ -std=c++17 -O2 -Wall -Wextra -fsanitize=address,undefined host-build/scene_o2_asan.o tests/round12_test.cpp -o host-build/round12_test && env -u LD_PRELOAD ./host-build/round12_test"
 add_suite "web_flasher_round11_test" "node tests/web_flasher_round11_test.mjs"
 
 # Launch bounded worker pool (order-preserving output + strict exit code check for every suite).

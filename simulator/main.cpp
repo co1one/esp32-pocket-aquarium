@@ -441,14 +441,22 @@ int main(int argc, char **argv) {
             const auto tp = guide.touchPosition();
             scene.anticipateFeed(tp.x, tp.y);
         }
-        if (!paused && !screenSleeping) scene.step(dt);
         const bool parkObscured =
             aquarium::park::syncParkWithForeground(park, scene, simInput.parkObscuredByAlarm);
-        if (park.active() && !parkObscured) {
+        const bool parkFgVisible = park.active() && !parkObscured;
+        if (!paused && !screenSleeping) {
+            if (parkFgVisible) scene.stepBackgroundOnly(dt);
+            else scene.step(dt);
+        }
+        if (parkFgVisible) {
             park.imu = true;
             park.tilt.fx = keys[SDL_SCANCODE_RIGHT] - keys[SDL_SCANCODE_LEFT];
             park.tilt.fy = keys[SDL_SCANCODE_DOWN] - keys[SDL_SCANCODE_UP];
             park.tick(dt);
+        } else if (!park.active() && park.consumeTankTreat()) {
+            scene.dropFairyTreat(108.0f, 44.0f);
+            scene.dropFairyTreat(160.0f, 38.0f);
+            scene.dropFairyTreat(212.0f, 46.0f);
         }
         savePark();
         if (scene.unlockedHidden != prevUnlockedHidden) {

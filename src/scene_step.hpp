@@ -909,39 +909,7 @@ void Scene::step(float dt) {
             }
         }
     }
-    // 2.6. Gentle Bedside Sunrise Wake-Up Alarm scheduler & escalating dawn glow!
-    if (alarmEnabled && clockMin >= 0) {
-        const uint32_t todayCode = calDate.valid() ? calDate.code() : 1u;
-        const int targetMin = alarmMinutesOfDay();
-        const bool dismissedToday = (alarmDismissDay == todayCode && alarmDismissMin == targetMin);
-        const int minsUntil = (targetMin - clockMin + 1440) % 1440;
-        if (dismissedToday) {
-            sunriseGlow = std::max(0.0f, sunriseGlow - dt * 0.6f);
-        } else if (minsUntil == 0) {
-            if (!alarmRinging) triggerAlarmNow();
-        } else if (minsUntil >= 1 && minsUntil <= 3) {
-            // Smooth 3-minute pre-sunrise golden dawn glow before alarm rings!
-            const float targetGlow = clampf(float(4 - minsUntil) * 0.28f, 0.22f, 0.86f);
-            sunriseGlow += (targetGlow - sunriseGlow) * std::min(1.0f, dt * 1.2f);
-            for (int i = 0; i < activeFishCount; ++i) {
-                if (fish[i].activity == FishActivity::Hidden) {
-                    fish[i].wakeTime = std::min(fish[i].wakeTime, time + 1.5f + float(i) * 0.6f);
-                }
-            }
-        } else if (!alarmRinging) {
-            sunriseGlow = std::max(0.0f, sunriseGlow - dt * 0.5f);
-        }
-    }
-    if (alarmRinging) {
-        alarmRingElapsed += dt;
-        sunriseGlow = 1.0f;
-        if (alarmRingElapsed >= 120.0f) {
-            dismissAlarm(); // Auto-silence safely after 2 min if nobody is home
-        } else if (alarmRingElapsed >= alarmChimeNext) {
-            emitSound(SoundEvent::SunriseAlarm);
-            alarmChimeNext = alarmRingElapsed + 3.4f;
-        }
-    }
+    stepAlarmAndSunrise(dt);
     // 2.7. Wall-Crawling Golden Mystery Snail (eats glass mist & shyly tucks/drops when tapped!)
     // Outlined as noinline so cold 840-line snail/hideSeek/theater code does not fragment Scene::step's 32 KB I-Cache!
     [&]() __attribute__((noinline)) {
@@ -2412,83 +2380,7 @@ void Scene::step(float dt) {
         charm.y -= 14.0f * dt;
         if (charm.age >= 2.8f) charm.active = false;
     }
-    // Aquarium Pomodoro focus timer countdown & festive pearl/bubble celebration on completion!
-    if (pomoRemaining > 0.0f) [&]() __attribute__((noinline)) {
-        pomoRemaining -= dt;
-        if (pomoRemaining <= 0.0f) {
-            pomoRemaining = 0.0f;
-            pomoTotal = 0.0f;
-            if (pomoIsShort) {
-                pomoIsShort = false;
-                activePomoMinutes = 0;
-                shortDoneUntil = time + 4.8f;
-                emitSound(SoundEvent::ChimeBell);
-                for (int i = 0; i < 5; ++i) {
-                    spawnBigBubble(52.0f + i * 54.0f, 186.0f - (i % 2) * 14.0f, 6.0f, uint8_t(i % 3));
-                }
-            } else {
-                const uint8_t doneMins = activePomoMinutes > 0 ? activePomoMinutes : 25u;
-                pomoDoneUntil = time + 5.5f;
-                ++focusSessions;
-                totalFocusMinutes += doneMins;
-                recordFocusDayMinutes(doneMins);
-                activePomoMinutes = 0;
-                restoreFocusImmersion();
-                if (calDate.valid()) {
-                    const uint32_t dc = calDate.code();
-                    if (todayFocusDate != dc) { todayFocusDate = dc; todayFocusCount = 0; }
-                }
-                if (todayFocusCount < 99) ++todayFocusCount;
-                statsDirty = true;
-                completeDailyGoal(DailyFocusOrClam);
-                checkMilestoneBadges();
-                // Open Giant Pearl Clam celebrating the finished Focus Pearl!
-                clamOpenUntil = std::max(clamOpenUntil, time + 12.0f);
-                clamBounce = 1.0f;
-                emitSound(SoundEvent::PomodoroDone);
-                for (int i = 0; i < 6; ++i) {
-                    spawnBigBubble(46.0f + i * 44.0f, 190.0f - (i % 2) * 18.0f, 6.4f, uint8_t(i % 3));
-                }
-                for (int i = 0; i < activeFishCount; ++i) {
-                    auto &f = fish[i];
-                    if (f.activity == FishActivity::Swim) {
-                        f.reactionUntil = std::max(f.reactionUntil, time + 2.4f);
-                        addAffection(f.species, 5);
-                        spawnHeart(f.x, f.y - 14.0f);
-                    }
-                }
-                // v10.0 Focus >= 15m Grand Reward: Rainbow Fairy Treat + 4s Full-Tank Fireworks + Drift Bottle!
-                if (doneMins >= 15u) {
-                    dropFairyTreat(160.0f, 44.0f);
-                    for (int k = 0; k < 10; ++k) {
-                        const float ang = float(k) * 0.6283f;
-                        spawnPetal(160.0f + fastCos(ang) * 28.0f, 102.0f + fastSin(ang) * 16.0f,
-                                   fastCos(ang) * 18.0f, fastSin(ang) * 12.0f - 10.0f, uint8_t(k & 1));
-                    }
-                    spawnShockWave(92.0f, 102.0f, 46.0f, 0.90f, 1);
-                    spawnShockWave(160.0f, 84.0f, 56.0f, 1.00f, 1);
-                    spawnShockWave(228.0f, 102.0f, 46.0f, 0.90f, 1);
-                    focusRewardBannerUntil = time + 5.2f;
-                    if (wonder.type != WonderType::Bottle) spawnWonder(WonderType::Bottle);
-                    // v13.0 Auto-queue a gentle 5-minute Sea-Break countdown to complete the Pomodoro cycle!
-                    pomoBreakTotal = 300.0f;
-                    pomoBreakRemaining = 300.0f;
-                }
-            }
-        }
-    }();
-    else if (pomoBreakRemaining > 0.0f) {
-        pomoBreakRemaining -= dt;
-        if (pomoBreakRemaining <= 0.0f) {
-            pomoBreakRemaining = 0.0f;
-            pomoBreakTotal = 0.0f;
-            breakDoneUntil = time + 4.8f;
-            emitSound(SoundEvent::ChimeBell);
-            for (int i = 0; i < 5; ++i) {
-                spawnBigBubble(52.0f + float(i) * 54.0f, 186.0f - float(i % 2) * 14.0f, 5.8f, uint8_t(i % 3));
-            }
-        }
-    }
+    stepFocusAndBreakTimers(dt);
     // v43.6 I-Cache fast-path guards: skip cold stepWonder (2.7 KiB) & stepSocialTheater (2.2 KiB) when only timers tick!
     if (wonder.type == WonderType::None && !stirring && nightStirAccum <= 0.0f &&
         nextWonderIn > dt && nextRainIn > dt * 4.0f) {
@@ -5106,6 +4998,120 @@ void Scene::step(float dt) {
         }
         if (begAttentionIdx >= 0 && time >= begAttentionUntil) begAttentionIdx = -1;
     }
+    stepHydrateTimer(dt);
+}
+void Scene::stepAlarmAndSunrise(float dt) {
+    // 2.6. Gentle Bedside Sunrise Wake-Up Alarm scheduler & escalating dawn glow!
+    if (alarmEnabled && clockMin >= 0) {
+        const uint32_t todayCode = calDate.valid() ? calDate.code() : 1u;
+        const int targetMin = alarmMinutesOfDay();
+        const bool dismissedToday = (alarmDismissDay == todayCode && alarmDismissMin == targetMin);
+        const int minsUntil = (targetMin - clockMin + 1440) % 1440;
+        if (dismissedToday) {
+            sunriseGlow = std::max(0.0f, sunriseGlow - dt * 0.6f);
+        } else if (minsUntil == 0) {
+            if (!alarmRinging) triggerAlarmNow();
+        } else if (minsUntil >= 1 && minsUntil <= 3) {
+            // Smooth 3-minute pre-sunrise golden dawn glow before alarm rings!
+            const float targetGlow = clampf(float(4 - minsUntil) * 0.28f, 0.22f, 0.86f);
+            sunriseGlow += (targetGlow - sunriseGlow) * std::min(1.0f, dt * 1.2f);
+            for (int i = 0; i < activeFishCount; ++i) {
+                if (fish[i].activity == FishActivity::Hidden) {
+                    fish[i].wakeTime = std::min(fish[i].wakeTime, time + 1.5f + float(i) * 0.6f);
+                }
+            }
+        } else if (!alarmRinging) {
+            sunriseGlow = std::max(0.0f, sunriseGlow - dt * 0.5f);
+        }
+    }
+    if (alarmRinging) {
+        alarmRingElapsed += dt;
+        sunriseGlow = 1.0f;
+        if (alarmRingElapsed >= 120.0f) {
+            dismissAlarm(); // Auto-silence safely after 2 min if nobody is home
+        } else if (alarmRingElapsed >= alarmChimeNext) {
+            emitSound(SoundEvent::SunriseAlarm);
+            alarmChimeNext = alarmRingElapsed + 3.4f;
+        }
+    }
+}
+void Scene::stepFocusAndBreakTimers(float dt) {
+    // Aquarium Pomodoro focus timer countdown & festive pearl/bubble celebration on completion!
+    if (pomoRemaining > 0.0f) [&]() __attribute__((noinline)) {
+        pomoRemaining -= dt;
+        if (pomoRemaining <= 0.0f) {
+            pomoRemaining = 0.0f;
+            pomoTotal = 0.0f;
+            if (pomoIsShort) {
+                pomoIsShort = false;
+                activePomoMinutes = 0;
+                shortDoneUntil = time + 4.8f;
+                emitSound(SoundEvent::ChimeBell);
+                for (int i = 0; i < 5; ++i) {
+                    spawnBigBubble(52.0f + i * 54.0f, 186.0f - (i % 2) * 14.0f, 6.0f, uint8_t(i % 3));
+                }
+            } else {
+                const uint8_t doneMins = activePomoMinutes > 0 ? activePomoMinutes : 25u;
+                pomoDoneUntil = time + 5.5f;
+                ++focusSessions;
+                totalFocusMinutes += doneMins;
+                recordFocusDayMinutes(doneMins);
+                activePomoMinutes = 0;
+                restoreFocusImmersion();
+                if (calDate.valid()) {
+                    const uint32_t dc = calDate.code();
+                    if (todayFocusDate != dc) { todayFocusDate = dc; todayFocusCount = 0; }
+                }
+                if (todayFocusCount < 99) ++todayFocusCount;
+                statsDirty = true;
+                completeDailyGoal(DailyFocusOrClam);
+                checkMilestoneBadges();
+                clamOpenUntil = std::max(clamOpenUntil, time + 12.0f);
+                clamBounce = 1.0f;
+                emitSound(SoundEvent::PomodoroDone);
+                for (int i = 0; i < 6; ++i) {
+                    spawnBigBubble(46.0f + i * 44.0f, 190.0f - (i % 2) * 18.0f, 6.4f, uint8_t(i % 3));
+                }
+                for (int i = 0; i < activeFishCount; ++i) {
+                    auto &f = fish[i];
+                    if (f.activity == FishActivity::Swim) {
+                        f.reactionUntil = std::max(f.reactionUntil, time + 2.4f);
+                        addAffection(f.species, 5);
+                        spawnHeart(f.x, f.y - 14.0f);
+                    }
+                }
+                if (doneMins >= 15u) {
+                    dropFairyTreat(160.0f, 44.0f);
+                    for (int k = 0; k < 10; ++k) {
+                        const float ang = float(k) * 0.6283f;
+                        spawnPetal(160.0f + fastCos(ang) * 28.0f, 102.0f + fastSin(ang) * 16.0f,
+                                   fastCos(ang) * 18.0f, fastSin(ang) * 12.0f - 10.0f, uint8_t(k & 1));
+                    }
+                    spawnShockWave(92.0f, 102.0f, 46.0f, 0.90f, 1);
+                    spawnShockWave(160.0f, 84.0f, 56.0f, 1.00f, 1);
+                    spawnShockWave(228.0f, 102.0f, 46.0f, 0.90f, 1);
+                    focusRewardBannerUntil = time + 5.2f;
+                    if (wonder.type != WonderType::Bottle) spawnWonder(WonderType::Bottle);
+                    pomoBreakTotal = 300.0f;
+                    pomoBreakRemaining = 300.0f;
+                }
+            }
+        }
+    }();
+    else if (pomoBreakRemaining > 0.0f) {
+        pomoBreakRemaining -= dt;
+        if (pomoBreakRemaining <= 0.0f) {
+            pomoBreakRemaining = 0.0f;
+            pomoBreakTotal = 0.0f;
+            breakDoneUntil = time + 4.8f;
+            emitSound(SoundEvent::ChimeBell);
+            for (int i = 0; i < 5; ++i) {
+                spawnBigBubble(52.0f + float(i) * 54.0f, 186.0f - float(i % 2) * 14.0f, 5.8f, uint8_t(i % 3));
+            }
+        }
+    }
+}
+void Scene::stepHydrateTimer(float dt) {
     // Gentle desk-companion hydrate / stretch reminder timer (configurable 45m / 60m in Settings).
     if (hydrateIntervalMin > 0 && !quiet) {
         if (!hydratePrompt) {
@@ -5122,6 +5128,16 @@ void Scene::step(float dt) {
             }
         }
     }
+}
+void Scene::stepBackgroundOnly(float dt) {
+    // Lightweight timer-only tick used while fullscreen Underwater Park obscures the tank.
+    if (!isfinite(dt) || dt <= 0.0f) return;
+    dt = clampf(dt, 0.0f, 0.1f);
+    if (time >= 86400.0f) rebaseTimeClock(86400.0f);
+    time += dt;
+    stepAlarmAndSunrise(dt);
+    stepFocusAndBreakTimers(dt);
+    stepHydrateTimer(dt);
 }
 void Scene::stepWonder(float dt) {
     // Hidden night summon cue: gentle sustained water stirring invites the little mermaid!

@@ -8,6 +8,7 @@
 #include <atomic>
 #ifdef ARDUINO
 #include <FFat.h>
+#include <esp_heap_caps.h>
 #include "storage_manager.h"
 #include "ffat_file_probe.h"
 #endif
@@ -333,7 +334,7 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
         }
     };
 
-    // Heap-allocate ~8.6 KB working reverb/string bank so ESP32-S3 FreeRTOS tasks need only a tiny 4 KB stack!
+    // Allocate ~8.4 KB working reverb/string bank in PSRAM (with DRAM fallback) so internal SRAM & 4 KB stack stay lean!
     constexpr uint32_t RevLen = 2048u;
     constexpr uint32_t RevMask = RevLen - 1u;
     struct BakerWork {
@@ -341,8 +342,26 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
         KsString ks[4]{};
         ModalVoice mv[4]{};
     };
+#ifdef ARDUINO
+    void *rawWk = heap_caps_calloc(1, sizeof(BakerWork), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!rawWk) rawWk = heap_caps_calloc(1, sizeof(BakerWork), MALLOC_CAP_8BIT);
+    BakerWork *wk = rawWk ? new (rawWk) BakerWork{} : nullptr;
+#else
     BakerWork *wk = new (std::nothrow) BakerWork{};
+#endif
     if (!wk) return 0;
+    struct BakerWorkGuard {
+        BakerWork *p;
+        ~BakerWorkGuard() {
+            if (!p) return;
+#ifdef ARDUINO
+            p->~BakerWork();
+            heap_caps_free(p);
+#else
+            delete p;
+#endif
+        }
+    } wkGuard{wk};
     auto &rev = wk->rev;
     auto &ks = wk->ks;
     auto &mv = wk->mv;
@@ -397,7 +416,6 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
     for (uint32_t i = 0; i < total; ++i) {
         if ((i & 4095u) == 0u) {
             if (stopReq && stopReq->load(std::memory_order_acquire)) {
-                delete wk;
                 return 0;
             }
             if (yieldCb && (i & 8191u) == 0u) yieldCb();
@@ -598,7 +616,6 @@ inline size_t bakeBuiltinAdpTrack(BuiltinAudioTrack tr, uint8_t *outAdp, size_t 
             dst[i >> 1] = uint8_t(pendingLo | (nib << 4));
         }
     }
-    delete wk;
     return needed;
 }
 

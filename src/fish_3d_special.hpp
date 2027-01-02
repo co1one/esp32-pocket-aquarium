@@ -3077,10 +3077,21 @@ struct BelugaV1Mesh {
     BelugaV3 blushR, blushL;
 };
 
-static const BelugaV1Mesh &getBelugaV1Mesh() __attribute__((noinline));
-static const BelugaV1Mesh &getBelugaV1Mesh() {
-    static BelugaV1Mesh m{};
-    if (__builtin_expect(m.ready, 1)) return m;
+static const BelugaV1Mesh *getBelugaV1Mesh() __attribute__((noinline));
+static const BelugaV1Mesh *getBelugaV1Mesh() {
+    static BelugaV1Mesh *mp = nullptr;
+    if (__builtin_expect(mp != nullptr && mp->ready, 1)) return mp;
+    if (!mp) {
+#ifdef ARDUINO
+        mp = static_cast<BelugaV1Mesh *>(heap_caps_calloc(1, sizeof(BelugaV1Mesh), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!mp) mp = static_cast<BelugaV1Mesh *>(heap_caps_calloc(1, sizeof(BelugaV1Mesh), MALLOC_CAP_8BIT));
+#else
+        static BelugaV1Mesh hostMesh{};
+        mp = &hostMesh;
+#endif
+        if (!mp) return nullptr;
+    }
+    BelugaV1Mesh &m = *mp;
     constexpr int kRadSegs = BelugaV1Mesh::kRadSegs;
     constexpr int kFlkSpan = BelugaV1Mesh::kFlkSpan;
     constexpr int kFlpSpan = BelugaV1Mesh::kFlpSpan;
@@ -3266,7 +3277,7 @@ static const BelugaV1Mesh &getBelugaV1Mesh() {
     m.blushR = projSurf({0.615f, 0.087f, 0.232f}, 6);
     m.blushL = {m.blushR.x, m.blushR.y, -m.blushR.z};
     m.ready = true;
-    return m;
+    return mp;
 }
 
 static bool drawBabyBeluga3D(uint16_t *p, int cx, int cy, float scale,
@@ -3292,7 +3303,9 @@ static bool drawBabyBeluga3D(uint16_t *p, int cx, int cy, float scale,
     int16_t *const zRaw = activeZBufPtr(cache);
     if (!p || !zRaw) return false;
 
-    const BelugaV1Mesh &mesh = getBelugaV1Mesh();
+    const BelugaV1Mesh *meshPtr = getBelugaV1Mesh();
+    if (!meshPtr) return false;
+    const BelugaV1Mesh &mesh = *meshPtr;
     const float scEff = clampf(scale * (isBaby ? 0.64f : 1.0f), 0.35f, 1.55f);
     const float unitScale = 31.2f * scEff;
 

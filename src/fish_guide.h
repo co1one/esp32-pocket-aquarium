@@ -37,11 +37,12 @@ public:
     bool guideGridOpened() const { return open && guideGrid; }
     void closeGuideGrid() { guideGrid = false; }
     bool albumOpened() const { return albumOpen; }
-    void setAlbumOpened(bool v) { albumOpen = v; albumConfirmDel = false; if (!v) albumSlide = false; }
+    void setAlbumOpened(bool v) { albumOpen = v; albumConfirmDel = false; albumDelTimer = 0.0f; if (!v) albumSlide = false; }
     bool albumSlideshow() const { return albumOpen && albumSlide; }
     void setAlbumSlideshow(bool v) { albumSlide = albumOpen && v; }
     bool albumDeleteArmed() const { return albumConfirmDel; }
-    void resetAlbumDelete() { albumConfirmDel = false; }
+    void resetAlbumDelete() { albumConfirmDel = false; albumDelTimer = 0.0f; }
+    void setAlbumCountHint(uint8_t n) { albumCountHint = n; if (n == 0u) resetAlbumDelete(); if (n <= 1u) albumSlide = false; }
     bool settingsOpened() const { return settingsOpen; }
     bool diagnosticsOpened() const { return diagOpen; }
     void closeDiagnostics() { diagOpen = false; }
@@ -91,7 +92,7 @@ public:
     uint8_t chosenSceneryProp() const { return scnPropIdx; }
     int8_t selectedWonderSlot() const { return wonderSlot; }
     void clearSelectedWonder() { wonderSlot = -1; }
-    void close() { open = false; guideGrid = false; bookBtnPress = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; diagOpen = false; resetClearCacheConfirm(); resetStorageRepairConfirm(); resetTouchShutdown(); resetPreviewSpin(); popup = Popup::None; popupTimer = 0; visual = selected; }
+    void close() { open = false; guideGrid = false; bookBtnPress = false; settingsOpen = false; albumOpen = false; albumSlide = false; albumConfirmDel = false; albumDelTimer = 0.0f; diagOpen = false; resetClearCacheConfirm(); resetStorageRepairConfirm(); resetTouchShutdown(); resetPreviewSpin(); popup = Popup::None; popupTimer = 0; visual = selected; }
     void closePopup() { popup = Popup::None; popupTimer = 0; }
     void openPopup(Popup p) {
         if (open || settingsOpen) return;
@@ -160,6 +161,10 @@ public:
         if (storageRepairArmed && dt > 0) {
             storageRepairTimer -= dt;
             if (storageRepairTimer <= 0.0f) resetStorageRepairConfirm();
+        }
+        if (albumConfirmDel && dt > 0) {
+            albumDelTimer -= dt;
+            if (albumDelTimer <= 0.0f) resetAlbumDelete();
         }
         if (popup != Popup::None && dt > 0) {
             if (popupAnim < 1.0f) popupAnim = std::min(1.0f, popupAnim + dt / 0.115f);
@@ -708,6 +713,8 @@ private:
     bool previewSpinPress = false, previewSpinActive = false, previewResetActive = false, turntableTickPending = false;
     bool dragging = false, moved = false;
     bool open = false, guideGrid = false, settingsOpen = false, albumOpen = false, albumSlide = false, albumConfirmDel = false, diagOpen = false;
+    float albumDelTimer = 0.0f;
+    uint8_t albumCountHint = 0xFF; // 0xFF = unspecified (back-compat for standalone tests)
     bool held = false, startedInGuide = false, startedInSettings = false, startedInAlbum = false, startedInDiag = false;
     bool curPageUnlocked = true, curCanCycleHat = true, curClockUncalibrated = false;
 
@@ -716,7 +723,7 @@ private:
         const int dx = end.x - start.x;
         const int dy = end.y - start.y;
         if (std::abs(dx) >= 34 && std::abs(dx) > std::abs(dy)) {
-            albumConfirmDel = false;
+            resetAlbumDelete();
             return dx < 0 ? Action::AlbumNext : Action::AlbumPrev;
         }
         if (moved || std::abs(dx) >= 14 || std::abs(dy) >= 14) return Action::None;
@@ -727,23 +734,26 @@ private:
         if (start.x < 53 && start.y < 40) {
             albumOpen = false;
             albumSlide = false;
-            albumConfirmDel = false;
+            resetAlbumDelete();
             return Action::AlbumClose;
         }
         if (start.x >= 53 && start.x <= 112 && start.y < 40) {
-            albumConfirmDel = false;
+            resetAlbumDelete();
+            if (albumCountHint <= 1u) return Action::None;
             albumSlide = true;
             return Action::AlbumToggleSlideshow;
         }
         if (start.x > 246 && start.y < 40) {
+            if (albumCountHint == 0u) return Action::None;
             if (!albumConfirmDel) {
                 albumConfirmDel = true;
+                albumDelTimer = 4.0f;
                 return Action::None;
             }
-            albumConfirmDel = false;
+            resetAlbumDelete();
             return Action::AlbumDelete;
         }
-        albumConfirmDel = false;
+        resetAlbumDelete();
         if (start.x < 72 && start.y >= 46) return Action::AlbumPrev;
         if (start.x > W - 72 && start.y >= 46) return Action::AlbumNext;
         return Action::None;

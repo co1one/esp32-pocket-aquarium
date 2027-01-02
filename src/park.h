@@ -30,7 +30,10 @@ enum NoticeKind : uint8_t {
     NoticeLowPearls,
     NoticeRecalibrated,
     NoticeReadOnly,
-    NoticePartialRecovery
+    NoticePartialRecovery,
+    NoticeUnlockLevel,
+    NoticeUnlockSkin,
+    NoticeTankTreat
 };
 enum UnlockBanner : uint8_t {
     BannerNone = 0,
@@ -261,6 +264,7 @@ struct Round {
     int count() const {
         if (game == Feed) return level < 2 ? 1 : level < 4 ? 2 : 3;
         if (game == Claw) return 6;
+        if (game == Guard) return (level >= 2 ? 4 : 3) + level;
         return (game == Grow ? 4 : 2) + level;
     }
     int moveCap() const { return 3 * target() + 1; }
@@ -309,6 +313,7 @@ struct Round {
     static constexpr float ClawUpSpeed = 139.f;
     static constexpr float ClawSlotOriginX = 31.f;
     static constexpr float ClawSlotStepX = 51.f;
+    static constexpr float ClawGrabRadius = 17.5f;
     static constexpr float FeedMinX = 15.f;
     static constexpr float FeedMaxX = 305.f;
     static constexpr float FeedSpawnY = 56.f;
@@ -644,7 +649,7 @@ struct Save {
                 if (r.item >= 0) {
                     if (r.item != nearest || r.miss != 0) return false;
                 } else {
-                    if (r.miss != 1 || fabsf(r.a[nearest].x - r.x) <= 20.5f) return false;
+                    if (r.miss != 1 || fabsf(r.a[nearest].x - r.x) <= Round::ClawGrabRadius - 0.5f) return false;
                 }
             }
             const float phaseMin =
@@ -1509,12 +1514,14 @@ struct Park {
     SoundEvent pendingSound = SoundEvent::None;
     PopFx popFx[MaxPopFx]{};
     uint8_t rewardFirst = 0, rewardReplay = 0, rewardStreak = 0, rewardDaily = 0, rewardAch = 0;
-    int8_t shopInspect = -1, cabinetInspect = -1;
+    int8_t shopInspect = -1, cabinetInspect = -1, lastClawToy = -1;
     bool held = false, waitForRelease = false, steer = false, feedTapCandidate = false, won = false,
          dirty = false, settingOnlyDirty = false, saveError = false, saveReadOnly = false,
          loadRetryNeeded = false, migrationPending = false, roundRecoveredDropped = false,
          imu = false, goalDaily = false, resultNewBest = false, purpleThemeOff = false,
-         purpleThemeDirty = false, clawLastNew = false, clawLastMissed = false, feedBarrierHit = false;
+         purpleThemeDirty = false, universalFoodOff = false, universalFoodDirty = false,
+         pendingTankTreat = false, clawLastNew = false, clawLastMissed = false, lastClawToyNew = false,
+         feedBarrierHit = false, mazePortalShield = false, mazeIntroDone = false;
     float clock = 0, checkpoint = 0, notice = 0, holdAge = 0, imuFailHint = 0, damageFlash = 0, clawOpenAnim = 1.f;
     uint32_t today = 0;
     uint16_t detectedFutureVersion = 0;
@@ -1522,6 +1529,21 @@ struct Park {
     unsigned equipAfterSave = 0;
 
     bool purpleThemeActive() const { return (data.owned & 8u) != 0u && !purpleThemeOff; }
+    bool universalFoodActive() const { return (data.owned & 2u) != 0u && !universalFoodOff; }
+    bool consumeTankTreat() {
+        const bool v = pendingTankTreat;
+        pendingTankTreat = false;
+        return v;
+    }
+    bool refundTankTreat() {
+        if (!pendingTankTreat) return false;
+        pendingTankTreat = false;
+        if (!saveReadOnly && data.spent >= 5u) {
+            data.spent -= 5u;
+            mark();
+        }
+        return true;
+    }
     void clearPopFx() {
         for (auto &fx : popFx) fx = {};
     }
@@ -2284,7 +2306,7 @@ struct Park {
         if (r.game == Coins) {
             a.kind = random(l == 0 ? 6 : l < 2 ? 9 : 10);
             a.v = 52 + 8 * l + random(25);
-            a.y = 44 - i * 43 - (initial ? 0 : random(45));
+            a.y = initial ? (44 - i * 43) : (40 - random(52));
         } else if (r.game == Grow || r.game == Guard) {
             a.v = (36 + random(24) + l * 9) * (random(2) ? 1 : -1);
             a.x = a.v > 0 ? -19 : 339;
@@ -2352,7 +2374,11 @@ struct Park {
         resultNewBest = false;
         clawLastNew = false;
         clawLastMissed = false;
+        lastClawToy = -1;
+        lastClawToyNew = false;
         feedBarrierHit = false;
+        mazePortalShield = false;
+        mazeIntroDone = false;
         damageFlash = 0.f;
         clawOpenAnim = 1.f;
         clearPopFx();
@@ -2386,9 +2412,9 @@ struct Park {
                 resultNewBest = true;
                 best = score;
             }
-        } else {
-            if (success && score > best) resultNewBest = true;
-            best = std::max(best, score);
+        } else if (success && score > best) {
+            resultNewBest = true;
+            best = score;
         }
         if (!success) {
             data.streak = 0;
@@ -2429,6 +2455,7 @@ struct Park {
         if (first && g == Feed && l == 1) unlockBanner = BannerPinkFood;
         if (first && g == Feed && l == 3) unlockBanner = BannerGreenFood;
         if (first && g == Guard && l == 1) {
+            data.owned |= 4;
             if (data.skin == 0) data.skin = 1;
             unlockBanner = BannerGoldPuffer;
         }
@@ -2462,15 +2489,28 @@ struct Park {
     void tapCard(int x, int y) {
         if (saveReadOnly) return;
         auto &r = data.r;
-        if (r.second >= 0 || y < 42 || y >= 234) return;
+        if (y < 42 || y >= 234) return;
         int i = (y - 42) * r.rows() / 192 * r.columns() + x * r.columns() / 320;
-        if (i < 0 || i >= 2 * r.target() || i == r.first || (r.matched & (1 << i))) return;
+        if (i < 0 || i >= 2 * r.target() || (r.matched & (1 << i))) return;
+        if (r.second >= 0) {
+            // Allow snappy next-card flip after viewing a mismatch >= 0.22s without bypassing moveCap or match pop.
+            if (r.cards[r.first] == r.cards[r.second] || r.fx > .30f) return;
+            r.first = r.second = -1;
+            r.fx = 0.f;
+            if (r.moves >= r.moveCap()) {
+                // Immediately settle final-move loss so data.r NEVER sits in an invalid (moves==moveCap && second<0) state!
+                playSound(SoundEvent::SandDrop);
+                finish(false);
+                return;
+            }
+        }
+        if (i == r.first) return;
         if (r.first < 0) {
             r.first = i;
             playSound(SoundEvent::TurntableTick);
         } else {
             r.second = i;
-            r.fx = .52f;
+            r.fx = (r.cards[r.first] == r.cards[r.second]) ? .36f : .52f;
             r.moves++;
             playSound(SoundEvent::TurntableTick);
         }
@@ -2482,12 +2522,15 @@ struct Park {
         r.shield = 1.4f;
         r.fx = .55f;
         r.last = -1;
+        mazePortalShield = false;
         damageFlash = .42f;
         spawnPopFx(PopFxKind::Ring, r.x, r.y, 0xFC71u, .45f);
         playSound(r.game == Guard ? SoundEvent::PufferPuff : SoundEvent::HuffPout);
         if (r.game == Guard && r.hp > 0)
-            for (auto &a : r.a)
+            for (int i = 0; i < r.count(); ++i) {
+                auto &a = r.a[i];
                 if (a.kind < 3 && near(a.x, a.y, r.x, r.y, 69)) a.x += a.x < r.x ? -80 : 80;
+            }
     }
     void feed(float dt) {
         auto &r = data.r;
@@ -2511,7 +2554,7 @@ struct Park {
         if (!missed) {
             for (int i = 0; i < r.count(); i++) {
                 if (near(r.x, r.y, r.a[i].x, 187, 24)) {
-                    const bool ok = (r.food == i) || ((data.owned & 2) != 0);
+                    const bool ok = (r.food == i) || universalFoodActive();
                     if (!ok)
                         wrongFlavor = true;
                     else if (matchedIdx < 0)
@@ -2536,6 +2579,7 @@ struct Park {
             data.combo = std::max(data.combo, r.combo);
             r.fx = .52f;
             spawnPopFx(PopFxKind::Plus1, r.a[matchedIdx].x, 162.f, 0xFE8Du, .68f);
+            if (r.combo >= 3) spawnPopFx(PopFxKind::Ring, r.a[matchedIdx].x, 188.f, 0xFE8Du, .55f);
             playSound(r.combo >= 3 ? SoundEvent::LuckyPearl : SoundEvent::FeedEat);
         }
         if (r.fx > 0) {
@@ -2551,6 +2595,10 @@ struct Park {
         if (r.t < .9f) {
             r.vx = r.vy = 0;
             return;
+        }
+        if (!mazeIntroDone) {
+            mazeIntroDone = true;
+            if (r.t < 1.15f) playSound(SoundEvent::TapWater);
         }
         float mx = limit(r.x + dx, Round::MazeMinX, Round::MazeMaxX),
               my = limit(r.y + dy, Round::MazeMinY, Round::MazeMaxY);
@@ -2572,6 +2620,7 @@ struct Park {
             r.vx = r.vy = 0;
             r.shield = std::max(r.shield, .7f);
             r.fx = .35f;
+            mazePortalShield = true;
             spawnPopFx(PopFxKind::Ring, 94.f, 142.f, 0xD41Fu, .45f);
             spawnPopFx(PopFxKind::Ring, 224.f, 62.f, 0x7E7Fu, .55f);
             playSound(SoundEvent::VortexSwirl);
@@ -2633,6 +2682,12 @@ struct Park {
         // Phase 2: Resolve ALL original hazards first (fatal damage immediately stops rewards & buffs).
         for (int h = 0; h < hitCnt; h++) {
             if (!hits[h].hazard) continue;
+            if (r.shield > 0.f) {
+                const auto &ha = r.a[hits[h].index];
+                spawnPopFx(PopFxKind::Ring, ha.x, ha.y, 0x8F7Au, .42f);
+                playSound(SoundEvent::KeepyBoop);
+                continue;
+            }
             hit();
             if (r.hp <= 0) return;
         }
@@ -2693,7 +2748,7 @@ struct Park {
             r.y += dt * Round::ClawDownSpeed;
             if (r.y >= Round::ClawBottomY) {
                 int i = r.clawNearestItem();
-                if (fabsf(r.a[i].x - r.x) <= 21 || r.miss >= 1) {
+                if (fabsf(r.a[i].x - r.x) <= Round::ClawGrabRadius || r.miss >= 1) {
                     r.item = i;
                     r.miss = 0;
                     clawLastMissed = false;
@@ -2719,11 +2774,18 @@ struct Park {
                 r.fx = .8f;
                 clawLastNew = wasNew;
                 clawLastMissed = false;
+                lastClawToy = int8_t(id);
+                lastClawToyNew = wasNew;
                 spawnPopFx(wasNew ? PopFxKind::NewToy : PopFxKind::Plus1,
                            r.x, r.y + 18.f, wasNew ? 0xFE8Du : 0x8F7Au, .95f);
                 playSound(id >= 6 ? SoundEvent::LuckyPearl : SoundEvent::BubblePop);
-                int roll = random(10);
-                r.a[r.item].kind = roll < 6 ? random(6) : roll < 9 ? 6 + random(4) : 10 + random(2);
+                auto rollToy = [&]() {
+                    const int roll = random(10);
+                    return roll < 6 ? random(6) : roll < 9 ? 6 + random(4) : 10 + random(2);
+                };
+                int nextToy = rollToy();
+                if ((data.toys & (1u << nextToy)) != 0u) nextToy = rollToy();
+                r.a[r.item].kind = nextToy;
                 r.item = -1;
             }
         }
@@ -2742,11 +2804,13 @@ struct Park {
             r.t += dt;
         r.fx = std::max(0.f, r.fx - dt);
         r.shield = std::max(0.f, r.shield - dt);
+        if (r.shield <= 0.f) mazePortalShield = false;
         r.slow = std::max(0.f, r.slow - dt);
         float x = tilt.fx, y = tilt.fy;
-        if (steer && held && !waitForRelease && ty >= 40) {
+        if (steer && held && !waitForRelease && !(r.game == Feed && feedTapCandidate)) {
+            const int steerY = std::max(40, ty);
             x = limit((tx - r.x) / 30, -1, 1);
-            y = limit((ty - r.y) / 30, -1, 1);
+            y = limit((steerY - r.y) / 30, -1, 1);
         }
         float speed = r.game == Maze ? 99 : 155, k = dt * (r.game == Maze ? 7 : 14);
         if (r.game == Maze && r.t < .9f) {
@@ -2776,8 +2840,14 @@ struct Park {
         case Pairs:
             if (r.second >= 0 && r.fx <= 0) {
                 if (r.cards[r.first] == r.cards[r.second]) {
+                    const int c2 = r.second;
+                    const int cw = 320 / r.columns(), ch = 192 / r.rows();
+                    const float cx = float((c2 % r.columns()) * cw + cw / 2);
+                    const float cy = float(42 + (c2 / r.columns()) * ch + ch / 2);
                     r.matched |= (1 << r.first) | (1 << r.second);
                     r.score++;
+                    spawnPopFx(PopFxKind::Ring, cx, cy, 0x8F7Au, .42f);
+                    spawnPopFx(PopFxKind::Plus1, cx, cy - 10.f, 0xFE8Du, .62f);
                     playSound(SoundEvent::BubblePop);
                 } else {
                     playSound(SoundEvent::SandDrop);
@@ -2791,7 +2861,11 @@ struct Park {
             if (near(r.x, r.y, r.nestX(), r.nestY(), 37 - r.level * 2)) r.hold += dt;
             const int prevScore = r.score;
             r.score = int(r.hold);
-            if (r.score > prevScore) playSound(SoundEvent::MusicNote2);
+            if (r.score > prevScore) {
+                spawnPopFx(PopFxKind::Plus1, r.x, r.y - 14.f, 0xFE8Du, .62f);
+                spawnPopFx(PopFxKind::Ring, r.nestX(), r.nestY(), 0x8F7Au, .45f);
+                playSound(SoundEvent::MusicNote2);
+            }
             break;
         }
         default:
@@ -2825,7 +2899,7 @@ struct Park {
         }
         if (held && !waitForRelease) {
             holdAge += dt;
-            if (holdAge >= .24f) feedTapCandidate = false;
+            if (holdAge >= .20f) feedTapCandidate = false;
         }
         if (!playing() || saveReadOnly) return;
         checkpoint += dt;

@@ -15,12 +15,15 @@ const api = await import("data:text/javascript;base64," + Buffer.from(src).toStr
 function makeMockPort({
   failOpenTimes = 0,
   ackOnWriteAttempt = 1,
+  ackDelayMs = 5,
+  closeStreamAfterMs = 0,
   ackLine = "rtc date synced 2027-01-01 13:45:22 ok=1 days=12 quiet=0\n",
 } = {}) {
   let openAttempts = 0;
   let closeCalls = 0;
   let isOpen = false;
   let writeCount = 0;
+  let streamClosed = false;
   const writes = [];
   const encoder = new TextEncoder();
   const pendingChunks = [];
@@ -36,6 +39,14 @@ function makeMockPort({
       pendingChunks.push(bytes);
     }
   };
+  const closeStream = () => {
+    streamClosed = true;
+    if (waitResolver) {
+      const r = waitResolver;
+      waitResolver = null;
+      r({ value: undefined, done: true });
+    }
+  };
 
   const port = {
     get readable() {
@@ -45,6 +56,7 @@ function makeMockPort({
           return {
             async read() {
               if (pendingChunks.length > 0) return { value: pendingChunks.shift(), done: false };
+              if (streamClosed) return { value: undefined, done: true };
               return await new Promise((resolve) => { waitResolver = resolve; });
             },
             async cancel() {
@@ -69,7 +81,7 @@ function makeMockPort({
               writes.push(s);
               writeCount++;
               if (ackOnWriteAttempt > 0 && writeCount === ackOnWriteAttempt) {
-                setTimeout(() => pushChunk(ackLine), 5);
+                setTimeout(() => pushChunk(ackLine), ackDelayMs);
               }
             },
             releaseLock() {},
@@ -83,6 +95,10 @@ function makeMockPort({
         throw new Error("Failed to open serial port (USB-CDC re-enumerating)");
       }
       isOpen = true;
+      streamClosed = false;
+      if (closeStreamAfterMs > 0) {
+        setTimeout(closeStream, closeStreamAfterMs);
+      }
     },
     async setSignals() {},
     async close() {
@@ -169,6 +185,52 @@ function makeMockPort({
   assert.equal(res.synced, false);
   assert.equal(port.stats().isOpen, false);
   assert.ok(port.stats().writes.length >= 1);
+}
+
+// 6b. Delayed first-boot auto-format ack on 5th T-command still succeeds with default maxSendAttempts=5!
+{
+  const port = makeMockPort({ failOpenTimes: 3, ackOnWriteAttempt: 5 });
+  const res = await api.autoSyncTimeAfterFlash(port, {
+    waitBootMs: 5, openRetryMs: 5, maxWindowMs: 600, sendIntervalMs: 35,
+    log: () => {},
+  });
+  assert.equal(res.synced, true);
+  assert.equal(port.stats().openAttempts, 4);
+  assert.equal(port.stats().writes.length, 5);
+  assert.equal(port.stats().isOpen, false);
+}
+
+// 6c. Full maxWindowMs tail is honored even after maxSendAttempts finishes (no premature 1s truncation!),
+//     and timeout vs early serial disconnect are distinguished accurately in logs!
+{
+  // Late ACK arrives 110ms after final attempt #2 (attempts finish at ~60ms, window=280ms -> MUST succeed!)
+  const portLate = makeMockPort({ ackOnWriteAttempt: 2, ackDelayMs: 110 });
+  const resLate = await api.autoSyncTimeAfterFlash(portLate, {
+    waitBootMs: 5, openRetryMs: 5, maxSendAttempts: 2, sendIntervalMs: 30, maxWindowMs: 280,
+    log: () => {},
+  });
+  assert.equal(resLate.synced, true);
+
+  // Full timeout without stream disconnect MUST log "等待超时" (NEVER falsely "串口已断开"!)
+  const portTo = makeMockPort({ ackOnWriteAttempt: 0 });
+  const logsTo = [];
+  const resTo = await api.autoSyncTimeAfterFlash(portTo, {
+    waitBootMs: 5, openRetryMs: 5, maxSendAttempts: 2, sendIntervalMs: 25, maxWindowMs: 140,
+    log: (m) => logsTo.push(m),
+  });
+  assert.equal(resTo.synced, false);
+  assert.match(logsTo.join("\n"), /等待超时/);
+  assert.doesNotMatch(logsTo.join("\n"), /串口已断开/);
+
+  // Genuine early stream disconnect logs "串口已断开"
+  const portDisc = makeMockPort({ ackOnWriteAttempt: 0, closeStreamAfterMs: 30 });
+  const logsDisc = [];
+  const resDisc = await api.autoSyncTimeAfterFlash(portDisc, {
+    waitBootMs: 5, openRetryMs: 5, maxSendAttempts: 3, sendIntervalMs: 40, maxWindowMs: 300,
+    log: (m) => logsDisc.push(m),
+  });
+  assert.equal(resDisc.synced, false);
+  assert.match(logsDisc.join("\n"), /串口已断开/);
 }
 
 // 7. Step 5 label, hidden developer notes, and streamlined end-user UI checks

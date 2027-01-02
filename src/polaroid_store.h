@@ -31,6 +31,8 @@ struct PolaroidAlbumView {
     bool confirmDelete = false;       // 2-tap delete confirmation active
     bool slideshow = false;           // Desk Polaroid Slideshow Mode (auto-advances every 15s!)
     int clockMinutes = -1;            // Live RTC minutes-of-day for subtle slideshow mini clock
+    bool toastActive = false;         // Active PolaroidTxNotice banner (e.g., DeletedOk / DeleteFailed)
+    uint8_t toastNotice = 0;          // Cast from Scene::PolaroidTxNotice
 };
 
 struct HardwareDiagView {

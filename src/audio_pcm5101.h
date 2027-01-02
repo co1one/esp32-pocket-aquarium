@@ -125,22 +125,16 @@ public:
         idleAck.store(false, std::memory_order_release);
         stopped.store(true, std::memory_order_release);
         desiredMuted.store(true, std::memory_order_release);
-        head.store(tail.load(std::memory_order_acquire), std::memory_order_release); // drop pending events
-        // Wait for Core 0 audio task to exit any in-flight i2s_channel_write(..., 50ms) cleanly before disabling DMA!
+        // Wait for Core 0 audio task to exit any in-flight i2s_channel_write(..., 50ms),
+        // drain queued events, and disable I2S DMA solely on Core 0 (single-owner I2S DMA)!
         for (int w = 0; w < 24 && !idleAck.load(std::memory_order_acquire); ++w) {
             vTaskDelay(pdMS_TO_TICKS(5));
-        }
-        if (txChan && !i2sIdlePaused.load(std::memory_order_acquire)) {
-            if (i2s_channel_disable(txChan) == ESP_OK) {
-                i2sIdlePaused.store(true, std::memory_order_release);
-            }
         }
     }
 
     void resume(bool muted) {
         if (!ready || !stopped.load(std::memory_order_acquire)) return;
         desiredMuted.store(muted, std::memory_order_release);
-        idleSilentTicks = 0;
         idleAck.store(false, std::memory_order_release);
         stopped.store(false, std::memory_order_release);
     }
@@ -200,6 +194,14 @@ private:
         int16_t sfxMono[SubFrames]{};
         for (;;) {
             if (stopped.load(std::memory_order_acquire)) {
+                // Drain queued events & disable I2S DMA strictly on Core 0 (single-owner DMA + idleSilentTicks)!
+                tail.store(head.load(std::memory_order_acquire), std::memory_order_release);
+                idleSilentTicks = 0;
+                if (txChan && !i2sIdlePaused.load(std::memory_order_acquire)) {
+                    if (i2s_channel_disable(txChan) == ESP_OK) {
+                        i2sIdlePaused.store(true, std::memory_order_release);
+                    }
+                }
                 idleAck.store(true, std::memory_order_release);
                 vTaskDelay(pdMS_TO_TICKS(25));
                 continue;

@@ -12,12 +12,16 @@ static void roundedCard(uint16_t *p, int x, int y, int w, int h, int radius, uin
 }
 
 static void drawLabel(uint16_t *p, int x, int y, const guide_text::Label &label, uint16_t color) {
-    for (unsigned row = 0; row < label.h; ++row) {
+    for (unsigned row = 0; row < label.rows; ++row) {
+        const int py = y + int(label.yOff) + int(row);
+        if (unsigned(py) >= unsigned(H)) continue;
+        uint16_t *dstRow = p + py * W;
+        const unsigned rowBit = row * label.w;
         for (unsigned col = 0; col < label.w; ++col) {
-            const unsigned bit = row * label.w + col;
+            const unsigned bit = rowBit + col;
             if (label.bits[bit >> 3] & (128 >> (bit & 7))) {
-                const int px = x + int(col), py = y + int(row);
-                if (px >= 0 && px < W && py >= 0 && py < H) p[py * W + px] = color;
+                const int px = x + int(col);
+                if (unsigned(px) < unsigned(W)) dstRow[px] = color;
             }
         }
     }
@@ -1126,32 +1130,18 @@ void drawAquarium(uint16_t *pixels, const Scene &scene, const PowerStatus *power
                 drawToast(guide_text::bannerStorageNeedInit, dotCoral);
             } else if (notice == Scene::PolaroidTxNotice::StorageRecovered) {
                 drawToast(guide_text::bannerStorageReady, dotMint);
+            } else if (notice == Scene::PolaroidTxNotice::SaveIndeterminate) {
+                drawToast(guide_text::bannerSnapVerifying, dotGold);
+            } else if (notice == Scene::PolaroidTxNotice::AlbumRecovering) {
+                drawToast(guide_text::bannerAlbumRecovering, dotGold);
+            } else if (notice == Scene::PolaroidTxNotice::DeletedOk) {
+                drawToast(guide_text::bannerPhotoDeleted, dotMint);
+            } else if (notice == Scene::PolaroidTxNotice::DeleteIndeterminate) {
+                drawToast(guide_text::bannerDeleteUncertain, dotGold);
+            } else if (notice == Scene::PolaroidTxNotice::SaveFailed) {
+                drawToast(guide_text::bannerSnapSaveFail, dotCoral);
             } else {
-                const bool isAmber = (notice == Scene::PolaroidTxNotice::SaveIndeterminate ||
-                                      notice == Scene::PolaroidTxNotice::DeleteIndeterminate ||
-                                      notice == Scene::PolaroidTxNotice::AlbumRecovering);
-                const bool isOk = (notice == Scene::PolaroidTxNotice::DeletedOk);
-                const char *msg = notice == Scene::PolaroidTxNotice::SaveFailed          ? "SAVE FAIL - RETRY"
-                                : notice == Scene::PolaroidTxNotice::SaveIndeterminate   ? "VERIFYING ALBUM..."
-                                : notice == Scene::PolaroidTxNotice::AlbumRecovering     ? "ALBUM RECOVERING"
-                                : notice == Scene::PolaroidTxNotice::DeletedOk           ? "PHOTO DELETED"
-                                : notice == Scene::PolaroidTxNotice::DeleteIndeterminate ? "DELETE UNCERTAIN"
-                                : "DELETE FAILED";
-                const int bh = 19;
-                const int bw = std::min(W - 16, asciiTextWidth(msg, 1) + 24);
-                const int bx = bannerX(bw);
-                const int by = bannerY;
-                const uint16_t bgCol = isOk ? (darkGlass ? rgb(24, 62, 56) : rgb(224, 250, 240))
-                                     : isAmber ? (darkGlass ? rgb(74, 54, 20) : rgb(255, 244, 214))
-                                               : (darkGlass ? rgb(78, 26, 32) : rgb(255, 232, 228));
-                const uint16_t rimCol = isOk ? rgb(76, 188, 152) : isAmber ? rgb(224, 168, 56) : rgb(224, 96, 86);
-                const uint16_t txtCol = isOk ? (darkGlass ? rgb(198, 248, 230) : rgb(28, 118, 92))
-                                      : isAmber ? (darkGlass ? rgb(255, 232, 164) : rgb(148, 92, 16))
-                                                : (darkGlass ? rgb(255, 214, 206) : rgb(176, 44, 44));
-                const uint16_t dotCol = isOk ? dotMint : isAmber ? dotGold : rgb(232, 68, 68);
-                drawFrostedPill(bx, by, bw, bh, bgCol, rimCol, darkGlass ? 11u : 12u, darkGlass ? 6u : 7u);
-                ellipse(pixels, bx + 9, by + bh / 2, 2, 2, dotCol);
-                drawAsciiText(pixels, bx + 16, by + (bh - 7) / 2, msg, txtCol, 1);
+                drawToast(guide_text::bannerDeleteFailed, dotCoral);
             }
         } else if (scene.breakDoneBannerActive()) {
             drawToast(guide_text::bannerBreakDone, dotMint);
@@ -1368,8 +1358,8 @@ void drawSettingsMenu(uint16_t *p, const Scene &scene, const PowerStatus &power,
             const int lx0 = 240 + (62 - int(lbl.w)) / 2;
             const int ly0 = 90 + (23 - int(lbl.h)) / 2;
             const uint16_t rubyTxt = rgb(146, 30, 38);
-            for (int row = 0; row < int(lbl.h); ++row) {
-                const int py = ly0 + row;
+            for (int row = 0; row < int(lbl.rows); ++row) {
+                const int py = ly0 + int(lbl.yOff) + row;
                 if (py < 0 || py >= H) continue;
                 for (int col = 0; col < int(lbl.w); ++col) {
                     const int idx = row * int(lbl.w) + col;
@@ -3792,14 +3782,14 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
     roundedCard(p, 10, 7, 38, 21, 6, cream);
     chevron(p, 24, 17, -1, ink);
     line(p, 20, 17, 36, 17, ink);
-    if (view.count > 0) {
-        // Compact [▶ 轮播] Desk Slideshow toggle right next to Back button (x=56..106, y=5..30)!
+    if (view.count > 1) {
+        // Compact [▶ 轮播] Desk Slideshow toggle right next to Back button (x=56..106, y=5..30) — only when >=2 photos!
         roundedCard(p, 56, 5, 50, 25, 8, ink);
         roundedCard(p, 58, 7, 46, 21, 6, rgb(255, 240, 186));
         triangle(p, {63, 13}, {63, 21}, {69, 17}, ink);
         drawLabel(p, 73, 7 + (21 - int(guide_text::btnSlideshow.h)) / 2, guide_text::btnSlideshow, ink);
     }
-    const int titleX = view.count > 0
+    const int titleX = view.count > 1
         ? (106 + (W - 64 - 106 - int(guide_text::albumTitle.w)) / 2)
         : (W - int(guide_text::albumTitle.w)) / 2;
     drawLabel(p, titleX, 7 + (21 - int(guide_text::albumTitle.h)) / 2,
@@ -3812,7 +3802,29 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
                   dLbl, view.confirmDelete ? cream : ink);
     }
 
-    if (view.count == 0 || !view.pixels) {
+    auto drawAlbumToast = [&]() {
+        if (!view.toastActive) return;
+        const auto notice = static_cast<Scene::PolaroidTxNotice>(view.toastNotice);
+        const guide_text::Label *lbl = &guide_text::bannerDeleteFailed;
+        uint16_t dotCol = coral;
+        if (notice == Scene::PolaroidTxNotice::SavedOk) { lbl = &guide_text::bannerSnapSaved; dotCol = rgb(255, 206, 92); }
+        else if (notice == Scene::PolaroidTxNotice::StorageNotReady) { lbl = &guide_text::bannerStorageNeedInit; dotCol = coral; }
+        else if (notice == Scene::PolaroidTxNotice::StorageRecovered) { lbl = &guide_text::bannerStorageReady; dotCol = rgb(104, 214, 178); }
+        else if (notice == Scene::PolaroidTxNotice::SaveIndeterminate) { lbl = &guide_text::bannerSnapVerifying; dotCol = rgb(255, 206, 92); }
+        else if (notice == Scene::PolaroidTxNotice::AlbumRecovering) { lbl = &guide_text::bannerAlbumRecovering; dotCol = rgb(255, 206, 92); }
+        else if (notice == Scene::PolaroidTxNotice::DeletedOk) { lbl = &guide_text::bannerPhotoDeleted; dotCol = rgb(104, 214, 178); }
+        else if (notice == Scene::PolaroidTxNotice::DeleteIndeterminate) { lbl = &guide_text::bannerDeleteUncertain; dotCol = rgb(255, 206, 92); }
+        else if (notice == Scene::PolaroidTxNotice::SaveFailed) { lbl = &guide_text::bannerSnapSaveFail; dotCol = coral; }
+        const int pw = std::min(W - 24, int(lbl->w) + 28);
+        const int px = (W - pw) / 2;
+        const int py = 40;
+        roundedCard(p, px, py, pw, 22, 9, ink);
+        roundedCard(p, px + 2, py + 2, pw - 4, 18, 7, cream);
+        ellipse(p, px + 11, py + 11, 3, 3, dotCol);
+        drawLabel(p, px + 19, py + (22 - int(lbl->h)) / 2, *lbl, ink);
+    };
+
+    if (view.count == 0) {
         roundedCard(p, 36, 56, 248, 138, 14, ink);
         roundedCard(p, 38, 58, 244, 134, 12, cream);
         const int cx = W / 2, cy = 104 + int(fastSin(time * 2.2f) * 2.0f);
@@ -3826,6 +3838,7 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
         ellipse(p, cx + 14, cy - 6, 3, 3, coral);
         drawLabel(p, (W - int(guide_text::albumEmpty.w)) / 2, 152, guide_text::albumEmpty, teal);
         drawLabel(p, (W - int(guide_text::albumHint.w)) / 2, 224, guide_text::albumHint, teal);
+        drawAlbumToast();
         return;
     }
 
@@ -3836,13 +3849,25 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
 
     const int vx = cardX + 8, vy = cardY + 8, vw = 216, vh = 133;
     rect(p, vx - 1, vy - 1, vw + 2, vh + 2, rgb(198, 212, 216));
-    for (int dy = 0; dy < vh; ++dy) {
-        const int srcY = (dy * H) / vh;
-        const uint16_t *srcRow = view.pixels + srcY * W;
-        uint16_t *dstRow = p + (vy + dy) * W + vx;
-        for (int dx = 0; dx < vw; ++dx) {
-            dstRow[dx] = srcRow[(dx * W) / vw];
+    if (view.pixels) {
+        for (int dy = 0; dy < vh; ++dy) {
+            const int srcY = (dy * H) / vh;
+            const uint16_t *srcRow = view.pixels + srcY * W;
+            uint16_t *dstRow = p + (vy + dy) * W + vx;
+            for (int dx = 0; dx < vw; ++dx) {
+                dstRow[dx] = srcRow[(dx * W) / vw];
+            }
         }
+    } else {
+        // Explicit corrupt/unreadable photo placeholder card (never misleads user as an empty album!).
+        rect(p, vx, vy, vw, vh, rgb(250, 236, 232));
+        const int cx = vx + vw / 2, cy = vy + 42;
+        ellipse(p, cx, cy, 17, 17, ink);
+        ellipse(p, cx, cy, 15, 15, coral);
+        rect(p, cx - 2, cy - 9, 4, 11, cream);
+        rect(p, cx - 2, cy + 5, 4, 4, cream);
+        drawLabel(p, vx + (vw - int(guide_text::albumBadTitle.w)) / 2, vy + 74, guide_text::albumBadTitle, ink);
+        drawLabel(p, vx + (vw - int(guide_text::albumBadHint.w)) / 2, vy + 98, guide_text::albumBadHint, teal);
     }
 
     const int capY = vy + vh + 11;
@@ -3887,6 +3912,7 @@ void drawPolaroidAlbum(uint16_t *p, const PolaroidAlbumView &view, float time) {
         }
     }
     drawLabel(p, (W - int(guide_text::albumHint.w)) / 2, 222, guide_text::albumHint, teal);
+    drawAlbumToast();
 }
 
 // v10.0 Geek Hardware Diagnostics Dashboard (tap anywhere to return cleanly to Settings!)

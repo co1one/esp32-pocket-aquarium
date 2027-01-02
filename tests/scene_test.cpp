@@ -10501,8 +10501,7 @@ static void testV381DeepDetailPolish() {
             int cnt = 0;
             for (int y = std::max(0, y0); y <= std::min(int(lbl.h) - 1, y1); ++y) {
                 for (int x = std::max(0, x0); x <= std::min(int(lbl.w) - 1, x1); ++x) {
-                    const int bi = y * int(lbl.w) + x;
-                    if ((lbl.bits[bi >> 3] >> (7 - (bi & 7))) & 1u) ++cnt;
+                    if (lbl.bitAt(x, y)) ++cnt;
                 }
             }
             return cnt;

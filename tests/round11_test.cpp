@@ -86,15 +86,22 @@ static void testParkResultsBreakdownNewBestAndShopToggle() {
     p.finish(true);
     assert(p.won && !p.resultNewBest && p.data.best[Maze][0] == 72);
 
-    // 4. Purple Night Shop purchase & free Blue/Purple theme toggle (no extra pearl cost!)
+    // 4. Purple Night Shop 2-step purchase & free Blue/Purple theme toggle (no extra pearl cost!)
     (void)p.consumeSound();
     p.data.earned = 100;
     p.data.spent = 0;
     p.page = Shop;
+    p.shopInspect = -1;
     p.waitForRelease = false;
     p.held = false;
     assert(!p.purpleThemeActive());
     // Item 3 ("紫夜海景", price 22) is at shopButtons[3] = {164, 106, 150, 44}
+    // 1st tap selects & previews description without spending pearls
+    p.touch(true, 220, 120, scene);
+    p.touch(false, 220, 120, scene);
+    assert((p.data.owned & 8u) == 0u && p.data.spent == 0u && p.shopInspect == 3);
+    assert(p.consumeSound() == SoundEvent::TurntableTick);
+    // 2nd tap confirms purchase!
     p.touch(true, 220, 120, scene);
     p.touch(false, 220, 120, scene);
     assert((p.data.owned & 8u) != 0u);

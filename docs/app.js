@@ -934,10 +934,11 @@ async function autoSyncTimeAfterFlash(port, options = {}) {
     return { synced: false, display: "", reason: "串口对象不可重连" };
   }
   const waitBootMs = Number.isFinite(options.waitBootMs) ? options.waitBootMs : 1200;
-  const openRetries = Number.isFinite(options.openRetries) ? options.openRetries : 3;
-  const openRetryMs = Number.isFinite(options.openRetryMs) ? options.openRetryMs : 400;
-  const maxWindowMs = Number.isFinite(options.maxWindowMs) ? options.maxWindowMs : 4200;
+  const openRetries = Number.isFinite(options.openRetries) ? options.openRetries : 4;
+  const openRetryMs = Number.isFinite(options.openRetryMs) ? options.openRetryMs : 450;
+  const maxWindowMs = Number.isFinite(options.maxWindowMs) ? options.maxWindowMs : 6500;
   const sendIntervalMs = Number.isFinite(options.sendIntervalMs) ? options.sendIntervalMs : 1100;
+  const maxSendAttempts = Number.isFinite(options.maxSendAttempts) ? options.maxSendAttempts : 5;
   const log = typeof options.log === "function" ? options.log : appendFlashLog;
 
   if (waitBootMs > 0) await sleep(waitBootMs);
@@ -970,6 +971,7 @@ async function autoSyncTimeAfterFlash(port, options = {}) {
   let lastDisplay = "";
   let ackLine = "";
   let timedOut = false;
+  let streamEnded = false;
 
   try {
     try {
@@ -1000,7 +1002,10 @@ async function autoSyncTimeAfterFlash(port, options = {}) {
             timedOut = true;
             break;
           }
-          if (chunk?.done) break;
+          if (chunk?.done) {
+            if (!doneReading) streamEnded = true;
+            break;
+          }
           if (chunk?.value) {
             pending += decoder.decode(chunk.value, { stream: true });
             const lines = pending.split(/\r?\n/);
@@ -1024,24 +1029,34 @@ async function autoSyncTimeAfterFlash(port, options = {}) {
             }
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        if (!doneReading) streamEnded = true;
+      }
     })();
 
     const encoder = new TextEncoder();
-    for (let attempt = 0; attempt < 3 && !synced && !hwFailed && Date.now() < deadline; attempt++) {
+    for (let attempt = 0; attempt < maxSendAttempts && !synced && !hwFailed && !streamEnded && Date.now() < deadline; attempt++) {
       const { cmd, display } = formatNowClockCommand();
       lastDisplay = display;
       try {
         await writer.write(encoder.encode(cmd));
         log(`[校时] 已发送电脑时间 (${display})，等待设备确认...`);
       } catch (writeErr) {
+        streamEnded = true;
         log(`[校时] 发送时间指令失败：${writeErr?.message || writeErr}`);
         break;
       }
       const waitEnd = Math.min(deadline, Date.now() + sendIntervalMs);
-      while (!synced && !hwFailed && Date.now() < waitEnd) {
+      while (!synced && !hwFailed && !streamEnded && Date.now() < waitEnd) {
         await sleep(Math.min(50, Math.max(10, waitEnd - Date.now())));
       }
+    }
+    // Honor the full maxWindowMs deadline after the last send attempt instead of truncating the final window!
+    while (!synced && !hwFailed && !streamEnded && Date.now() < deadline) {
+      await sleep(Math.min(50, Math.max(10, deadline - Date.now())));
+    }
+    if (!synced && !hwFailed && !streamEnded && Date.now() >= deadline) {
+      timedOut = true;
     }
 
     doneReading = true;
@@ -1058,7 +1073,7 @@ async function autoSyncTimeAfterFlash(port, options = {}) {
       log(`[校时] 设备硬件时钟写入未确认（${ackLine}），不影响固件烧录。`);
       return { synced: false, display: lastDisplay, reason: "设备硬件时钟写入未确认" };
     }
-    log(`[校时] 未在等待窗口内收到校时确认（${timedOut ? "等待超时" : "串口已断开"}），不影响固件烧录。`);
+    log(`[校时] 未在等待窗口内收到校时确认（${streamEnded ? "串口已断开" : "等待超时"}），不影响固件烧录。`);
     return { synced: false, display: lastDisplay, reason: "未收到设备校时回显" };
   } finally {
     if (reader) {

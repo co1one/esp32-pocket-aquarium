@@ -240,13 +240,19 @@ static void progress() {
         assert(tank.isUnlocked(speciesForHiddenSlot(i)));
 
     a.page = Shop;
-    tap(a, 199, 69); // Universal food (14 pearls)
+    a.shopInspect = -1;
+    // 1st tap selects & previews description without spending pearls; 2nd tap confirms purchase!
+    tap(a, 199, 69);
+    assert(a.shopInspect == 1 && a.data.spent == 0 && !a.dirty);
+    tap(a, 199, 69); // Confirm Universal food (14 pearls)
     auto paid = a.data.spent;
     assert(a.dirty);
     assert(a.saveEncoded(write, bufA, sizeof(bufA)));
-    // Tapping already-owned non-equippable shop item must not dirty Flash.
+    // Tapping already-owned Universal food toggles runtime mode without dirtying PK02 Flash save.
     tap(a, 199, 69);
-    assert(paid == 14 && a.data.spent == paid && !a.dirty);
+    assert(paid == 14 && a.data.spent == paid && !a.dirty && a.universalFoodOff && a.universalFoodDirty);
+    tap(a, 199, 69);
+    assert(!a.universalFoodOff && !a.dirty);
 
     Scene restored(55);
     Park b;

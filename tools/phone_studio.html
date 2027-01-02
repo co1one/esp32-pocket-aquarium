@@ -45,14 +45,14 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <div class="msg" id="hmsg"></div>
 </div>
 <div class="card">
-<h2>🎮 鱼缸一键遥控台</h2>
+<h2>🎮 鱼缸快捷遥控</h2>
 <button class="btn gold" style="margin-top:0" onclick="remoteAct('feed',0)">🍤 远程撒一把鱼粮</button>
 <p style="margin-top:8px">切换场景主题：</p>
 <div class="pills" id="rm_th">
-<button class="chip" id="rth0" onclick="remoteAct('theme',0)">☀️ 阳光海湾</button>
-<button class="chip" id="rth1" onclick="remoteAct('theme',1)">🌸 樱花浅海</button>
-<button class="chip" id="rth2" onclick="remoteAct('theme',2)">🌌 极光冰海</button>
-<button class="chip" id="rth3" onclick="remoteAct('theme',3)">☕ 琥珀暖礁</button>
+<button class="chip" id="rth0" onclick="remoteAct('theme',0)">☀️ 阳光浅海</button>
+<button class="chip" id="rth1" onclick="remoteAct('theme',1)">🌸 樱花春海</button>
+<button class="chip" id="rth2" onclick="remoteAct('theme',2)">🌌 极光深海</button>
+<button class="chip" id="rth3" onclick="remoteAct('theme',3)">☕ 琥珀夕海</button>
 </div>
 <p style="margin-top:8px">切换大钟表盘样式：</p>
 <div class="pills" id="rm_ck">
@@ -60,15 +60,6 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="chip" id="rck1" onclick="remoteAct('clock',1)">🧭 复古表盘</button>
 <button class="chip" id="rck2" onclick="remoteAct('clock',2)">📅 翻页钟</button>
 <button class="chip" id="rck3" onclick="remoteAct('clock',3)">✨ 暖金极简</button>
-</div>
-<p style="margin-top:8px">一键召唤深海奇观：</p>
-<div class="pills" id="rm_wd">
-<button class="chip sky" onclick="remoteAct('wonder',0)">🐋 蓝鲸</button>
-<button class="chip sky" onclick="remoteAct('wonder',1)">🦈 魔鬼鱼</button>
-<button class="chip sky" onclick="remoteAct('wonder',2)">🌈 雨后彩虹</button>
-<button class="chip sky" onclick="remoteAct('wonder',3)">✨ 蓝眼泪</button>
-<button class="chip sky" onclick="remoteAct('wonder',4)">🪼 月光水母</button>
-<button class="chip sky" onclick="remoteAct('wonder',5)">🚤 迷你潜艇</button>
 </div>
 <button class="btn mint" style="margin-top:8px" onclick="remoteAct('exit',0)">🚪 退出小屋 · 立即看实时鱼缸</button>
 <div class="msg" id="rmmsg"></div>
@@ -148,8 +139,8 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <div class="msg" id="smsg"></div>
 </div>
 <div class="card">
-<h2>🎬 手机一键遥控展示台</h2>
-<p>拍视频/给朋友展示鱼缸超顺手！点击立即下发指令：</p>
+<h2>🎬 深海奇观与趣味演示台</h2>
+<p>拍视频/给朋友展示鱼缸超顺手！点击立即召唤奇观或特效：</p>
 <label class="chk"><input id="autoex" type="checkbox" checked> 点按奇遇/特效后自动退屏播放</label>
 <div class="grid">
 <button class="chip sky" onclick="rem('wonder',0)">🐳 蓝鲸</button>
@@ -164,7 +155,6 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="chip peach" onclick="rem('meteor',0)">🌠 流星许愿</button>
 </div>
 <div class="grid2">
-<button class="chip gold" onclick="rem('sprinkle',0)">🍤 撒一把鱼粮</button>
 <button class="chip peach" onclick="rem('fairy',0)">🌟 撒彩虹仙女饵</button>
 <button class="chip mint" onclick="rem('airstone',0)">🫧 切换氧气石</button>
 <button class="chip gold" onclick="rem('snap',0)">📷 即时抓拍</button>
@@ -179,12 +169,6 @@ label.chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6p
 <button class="chip peach" onclick="rem('nltone',0)">🎨 切换夜灯光色</button>
 <button class="chip peach" onclick="rem('lotus',0)">🪷 绽放水面睡莲</button>
 <button class="chip mint" onclick="rem('resetlayout',0)">🪨 恢复清爽默认造景</button>
-</div>
-<div class="grid2">
-<button class="chip" onclick="rem('theme',0)">☀ 阳光浅海</button>
-<button class="chip peach" onclick="rem('theme',1)">🌸 樱花春海</button>
-<button class="chip sky" onclick="rem('theme',2)">🌌 极光深海</button>
-<button class="chip gold" onclick="rem('theme',3)">☕ 琥珀夕海</button>
 </div>
 <div class="msg" id="rmsg"></div>
 </div>
@@ -336,9 +320,10 @@ async function scnAct(act,id){
     else m.textContent='更新失败';
   }catch(e){m.textContent='连接已断开';}
 }
+let lastGalKey='',lastGalGen=0;
 function selPhoto(s){
   curSlot=s;
-  const u=s<0?'/photo.bmp':'/photo.bmp?slot='+s;
+  const u=s<0?'/photo.bmp':(`/photo.bmp?slot=${s}&g=${lastGalGen}`);
   document.getElementById('pic').src=u+(u.includes('?')?'&t=':'?t=')+Date.now();
   const dl=document.getElementById('dlpic');dl.href=u;dl.download='aquarium_snap_'+(s<0?'live':(s+1))+'.bmp';
   document.querySelectorAll('.thumb').forEach(el=>el.classList.toggle('sel',Number(el.dataset.s)===s));
@@ -569,15 +554,22 @@ async function refreshStatus(){
       }
     }
     if(j.alarm){document.getElementById('altm').value=j.alarm;document.getElementById('alon').value=j.alarmOn?'1':'0';}
-    const g=document.getElementById('gal');g.innerHTML='';
+    const g=document.getElementById('gal');
     const ge=document.getElementById('galempty'),da=document.getElementById('dlall');
-    const cnt=j.gallery||0;
+    const cnt=j.gallery||0,galGen=Number(j.galGen||0);
+    lastGalGen=galGen;
+    const gKey=`${cnt}:${galGen}`;
     if(ge)ge.style.display=cnt===0?'block':'none';
     if(da)da.disabled=(cnt===0);
-    for(let i=0;i<cnt;i++){
-      const d=document.createElement('div');d.className='thumb'+(i===curSlot?' sel':'');d.dataset.s=i;
-      d.innerHTML=`<img src="/photo.bmp?slot=${i}" loading="lazy">#${i+1}`;
-      d.onclick=()=>selPhoto(i);g.appendChild(d);
+    if(gKey!==lastGalKey){
+      lastGalKey=gKey;
+      g.innerHTML='';
+      for(let i=0;i<cnt;i++){
+        const d=document.createElement('div');d.className='thumb'+(i===curSlot?' sel':'');d.dataset.s=i;
+        d.innerHTML=`<img src="/photo.bmp?slot=${i}&g=${galGen}" loading="lazy">#${i+1}`;
+        d.onclick=()=>selPhoto(i);g.appendChild(d);
+      }
+      if(curSlot>=cnt)curSlot=cnt>0?0:-1;
     }
     if(cnt>0&&curSlot===-1)selPhoto(0);
   }catch(e){}

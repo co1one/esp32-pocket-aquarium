@@ -32,13 +32,13 @@ static const char *const tips[] = {"倾斜对准同色嘴  短按加速落食", 
 static const int hero[] = {3, 17, 0, 1, 12, 16, 5, 14};
 static const int prices[] = {8, 14, 18, 22, 28, 36};
 static const char *const goods[] = {"粉嫩扇贝", "万能鱼食", "金色河豚", "紫夜海景", "小漂流瓶", "星光水母"};
-static const char *const shopDesc[] = {"粉嫩扇贝：鱼缸贝壳挂饰",     "万能鱼食：不挑口味都能吃",
-                                       "金色河豚：河豚保卫战外观",   "紫夜海景：点按切紫夜或蓝海",
+static const char *const shopDesc[] = {"粉嫩扇贝：鱼缸贝壳挂饰",     "万能鱼食：点按切换万能或原味",
+                                       "金色河豚：点按切换河豚外观", "紫夜海景：点按切紫夜或蓝海",
                                        "小漂流瓶：鱼缸漂流瓶挂饰",   "星光水母：解锁隐藏星光水母"};
 static const char *const failTips[] = {"看准箭头短按加速落食",     "慢速微倾贴墙更稳",
                                        "先躲灰罐再追宝箱",         "先吃小鱼满2分再吃中鱼",
                                        "善用黄星护盾和蓝珠减速",   "对准下方阴影再点按落爪",
-                                       "记住翻过的鱼卡位置",       "顺着水流方向轻拉回圈"};
+                                       "记住翻过的鱼卡位置",       "逆着水流方向稳住光环"};
 static const char *const toyNames[] = {"金鱼",     "小丑鱼",     "蓝倒吊",     "孔雀鱼",
                                        "金色海星", "粉嫩扇贝",   "金斑河豚",   "小绿海龟",
                                        "珊瑚章鱼", "红白丹顶鲤", "微笑小白鲸", "冰海叶海龙"};
@@ -64,7 +64,8 @@ static int tile(int x, int y, int top, int h, int rows) {
 void Park::touch(bool down, int x, int y, Scene &scene) {
     if (!down) {
         const bool canFeedDrop = held && !waitForRelease && page == Play && data.r.game == Feed &&
-                                 feedTapCandidate && holdAge < .24f && data.r.fx <= 0;
+                                 feedTapCandidate && holdAge < .20f && data.r.fx <= 0 &&
+                                 data.r.vy < Round::FeedFastSpeed;
         if (canFeedDrop) {
             data.r.hold = 0;
             data.r.vy = Round::FeedFastSpeed;
@@ -82,7 +83,7 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
     ty = y;
     if (waitForRelease || held) {
         if (!waitForRelease && feedTapCandidate &&
-            (std::abs(x - pressX) >= 14 || std::abs(y - pressY) >= 14))
+            (std::abs(x - pressX) >= 10 || std::abs(y - pressY) >= 10))
             feedTapCandidate = false;
         return;
     }
@@ -144,16 +145,23 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
     if (notice > 0) {
         if (noticeKind == NoticeRecalibrated &&
             ((page == Pause && feedbackButtons[1].contains(x, y)) ||
-             (page == Lobby && feedbackButtons[0].contains(x, y))))
+             (page == Lobby && feedbackButtons[0].contains(x, y)))) {
+            clearNotice();
+            playSound(SoundEvent::TurntableTick);
+            armReleaseGuard();
             return;
-        if (page == Lobby && (noticeKind == NoticeUnlockGames || noticeKind == NoticePartialRecovery) &&
+        }
+        if (((page == Lobby && (noticeKind == NoticeUnlockGames || noticeKind == NoticePartialRecovery)) ||
+             (page == Levels && (noticeKind == NoticeUnlockLevel || noticeKind == NoticeUnlockSkin))) &&
             feedbackButtons[2].contains(x, y)) {
             clearNotice();
+            playSound(SoundEvent::TurntableTick);
             armReleaseGuard();
             return;
         }
         if (noticeKind == NoticeReadOnly && feedbackButtons[3].contains(x, y)) {
             clearNotice();
+            playSound(SoundEvent::TurntableTick);
             armReleaseGuard();
             return;
         }
@@ -214,6 +222,9 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
                 armReleaseGuard();
             } else
                 start(selected, i);
+        } else if (i >= 0) {
+            showNotice(NoticeUnlockLevel, 1.5f);
+            playSound(SoundEvent::HuffPout);
         } else if (y >= 196) {
             if (selected == Claw) {
                 back = Levels;
@@ -228,12 +239,15 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
                     playSound(SoundEvent::HuffPout);
                     break;
                 }
-                int skins = 1 + int(bool(data.owned & 4 || data.completed[Guard] & 2)) +
+                int skins = 1 + int(bool((data.owned & 4) || (data.completed[Guard] & 2))) +
                             int(bool(data.completed[Guard] & 32));
                 if (skins > 1) {
                     data.skin = (data.skin + 1) % skins;
                     playSound(SoundEvent::TurntableTick);
                     mark();
+                } else {
+                    showNotice(NoticeUnlockSkin, 1.6f);
+                    playSound(SoundEvent::HuffPout);
                 }
             }
         }
@@ -247,6 +261,7 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
         }
         if ((col = hitButton(replaceButtons, x, y)) >= 0) {
             clearNotice();
+            playSound(SoundEvent::TurntableTick);
             if (col == 0) {
                 selected = r.game;
                 page = Pause;
@@ -266,6 +281,7 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
         col = hitButton(pauseButtons, x, y);
         if (col == 0 || col == 1) {
             clearNotice();
+            playSound(SoundEvent::TurntableTick);
             if (col == 0)
                 resume();
             else {
@@ -274,6 +290,7 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
             }
         } else if (col >= 2) {
             clearNotice();
+            playSound(SoundEvent::TurntableTick);
             if (col == 2) {
                 back = Pause;
                 page = Controls;
@@ -290,6 +307,7 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
         }
         if ((col = hitButton(exitButtons, x, y)) >= 0) {
             clearNotice();
+            playSound(SoundEvent::TurntableTick);
             if (col == 2) {
                 page = Pause;
                 armReleaseGuard();
@@ -308,15 +326,20 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
         if ((col = hitButton(resultButtons, x, y)) >= 0) {
             clearNotice();
             if (col == 0) {
+                playSound(SoundEvent::TurntableTick);
                 page = Lobby;
                 armReleaseGuard();
             } else if (saveReadOnly) {
                 showNotice(NoticeReadOnly, 1.5f);
-            } else if (col == 1)
+                playSound(SoundEvent::HuffPout);
+            } else if (col == 1) {
+                playSound(SoundEvent::TurntableTick);
                 start(r.game, r.level);
-            else if (won && r.level + 1 < Stages)
+            } else if (won && r.level + 1 < Stages) {
+                playSound(SoundEvent::TurntableTick);
                 start(r.game, r.level + 1);
-            else {
+            } else {
+                playSound(SoundEvent::TurntableTick);
                 page = Levels;
                 armReleaseGuard();
             }
@@ -339,6 +362,12 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
             if (x >= 7 && cCol >= 0 && cCol < 6 && cRow >= 0 && cRow < 2) {
                 int idx = cRow * 6 + cCol;
                 cabinetInspect = int8_t(idx);
+                playSound(SoundEvent::TurntableTick);
+            }
+        } else if (y >= 178 && y < 236) {
+            int rCol = (x - 7) / 51;
+            if (x >= 7 && rCol >= 0 && rCol < 6 && data.recent[rCol] >= 1 && data.recent[rCol] <= 12) {
+                cabinetInspect = int8_t(data.recent[rCol] - 1);
                 playSound(SoundEvent::TurntableTick);
             }
         }
@@ -369,41 +398,107 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
         }
         break;
     case Shop: {
+        auto shopItemGot = [&](int idx) -> bool {
+            return (data.owned & (1 << idx)) || (idx == 0 && scene.isCharmUnlocked(1)) ||
+                   (idx == 4 && scene.isCharmUnlocked(3)) || (idx == 2 && (data.completed[Guard] & 2)) ||
+                   (idx == 5 && ((data.fish & 1) || scene.isUnlocked(14)));
+        };
+        bool allShopGot = true;
+        for (int k = 0; k < 6; ++k) allShopGot = allShopGot && shopItemGot(k);
+        const bool showTreatBtn =
+            allShopGot && !saveReadOnly && shopInspect < 0 && !(notice > 0 && noticeKind == NoticeLowPearls);
+        if (y >= 205 && y < 237 && x >= 24 && x < 296) {
+            if (showTreatBtn) {
+                if (pendingTankTreat) {
+                    showNotice(NoticeTankTreat, 1.6f);
+                    playSound(SoundEvent::TurntableTick);
+                } else if (data.pearls() < 5) {
+                    showNotice(NoticeLowPearls, 1.5f);
+                    playSound(SoundEvent::HuffPout);
+                } else {
+                    data.spent += 5;
+                    pendingTankTreat = true;
+                    shopInspect = -1;
+                    showNotice(NoticeTankTreat, 1.8f);
+                    playSound(SoundEvent::ChimeConcert);
+                    mark();
+                }
+            } else if (shopInspect >= 0) {
+                shopInspect = -1;
+                clearNotice();
+                playSound(SoundEvent::TurntableTick);
+            }
+            break;
+        }
         int i = hitButton(shopButtons, x, y);
-        if (i < 0) break;
-        shopInspect = int8_t(i);
+        if (i < 0) {
+            if (shopInspect >= 0) {
+                shopInspect = -1;
+                clearNotice();
+                playSound(SoundEvent::TurntableTick);
+            }
+            break;
+        }
         if (saveReadOnly) {
+            shopInspect = int8_t(i);
             showNotice(NoticeReadOnly, 1.5f);
             playSound(SoundEvent::HuffPout);
             break;
         }
         bool changed = false;
+        bool skinCycled = false;
         const bool alreadyOwned = (data.owned & (1 << i)) != 0;
+        const bool freeUnlocked = (i == 0 && scene.isCharmUnlocked(1)) || (i == 4 && scene.isCharmUnlocked(3)) ||
+                                  (i == 5 && ((data.fish & 1) || scene.isUnlocked(14))) ||
+                                  (i == 2 && (data.completed[Guard] & 2));
         if (!alreadyOwned) {
-            if ((i == 0 && scene.isCharmUnlocked(1)) || (i == 4 && scene.isCharmUnlocked(3)) ||
-                (i == 5 && ((data.fish & 1) || scene.isUnlocked(14))) ||
-                (i == 2 && (data.completed[Guard] & 2))) {
+            if (freeUnlocked) {
                 data.owned |= 1 << i;
+                if (i == 2) skinCycled = true; // Preserve existing skin (e.g. skin=2) on legacy save claim, use click SFX
                 changed = true;
             } else if (data.pearls() < prices[i]) {
+                shopInspect = int8_t(i);
                 showNotice(NoticeLowPearls, 1.5f);
                 playSound(SoundEvent::HuffPout);
+                break;
+            } else if (shopInspect != i) {
+                // 1st tap selects & previews description; 2nd tap confirms pearl purchase!
+                shopInspect = int8_t(i);
+                clearNotice();
+                playSound(SoundEvent::TurntableTick);
                 break;
             } else {
                 data.spent += prices[i];
                 data.owned |= 1 << i;
+                if (i == 1) {
+                    universalFoodOff = false;
+                    universalFoodDirty = true;
+                }
                 if (i == 3) {
                     purpleThemeOff = false;
                     purpleThemeDirty = true;
                 }
                 changed = true;
             }
+        } else if (i == 1) {
+            universalFoodOff = !universalFoodOff;
+            universalFoodDirty = true;
+            playSound(SoundEvent::TurntableTick);
         } else if (i == 3) {
             purpleThemeOff = !purpleThemeOff;
             purpleThemeDirty = true;
             playSound(SoundEvent::TurntableTick);
+        } else if (i == 2) {
+            int skins = 1 + int(bool((data.owned & 4) || (data.completed[Guard] & 2))) +
+                        int(bool(data.completed[Guard] & 32));
+            if (skins > 1) {
+                data.skin = (data.skin + 1) % skins;
+                skinCycled = true;
+                changed = true;
+            }
         }
-        if (i == 2 && data.skin == 0) {
+        shopInspect = int8_t(i);
+        if (!alreadyOwned && !freeUnlocked && i == 2 && data.skin == 0) {
             data.skin = 1;
             changed = true;
         }
@@ -419,9 +514,9 @@ void Park::touch(bool down, int x, int y, Scene &scene) {
             }
         }
         if (changed) {
-            playSound(SoundEvent::LuckyPearl);
+            playSound(skinCycled ? SoundEvent::TurntableTick : SoundEvent::LuckyPearl);
             mark();
-        } else if (alreadyOwned && i != 3) {
+        } else if (alreadyOwned && i != 1 && i != 3) {
             playSound(SoundEvent::TurntableTick);
         }
         break;
@@ -511,11 +606,17 @@ static void ring(uint16_t *p, int cx, int cy, int r, uint16_t c) {
     }
 }
 static void star(uint16_t *p, int x, int y, uint16_t c) {
+    // Precomputed 5-point star triangle offsets (eliminates 30 libm sinf/cosf calls per star!).
+    static constexpr int8_t kStarPts[5][6] = {
+        { 0, -10, -4, -2,  4, -2},
+        { 9,  -3,  0, -4,  3,  3},
+        { 5,   8,  4,  0, -2,  4},
+        {-5,   8,  2,  4, -4,  0},
+        {-9,  -3, -3,  3,  0, -4},
+    };
     for (int i = 0; i < 5; i++) {
-        float a = 1.25664f * i;
-        triangle(p, {x + int(10 * sinf(a)), y - int(10 * cosf(a))},
-                 {x + int(5 * sinf(a - 1.1f)), y - int(5 * cosf(a - 1.1f))},
-                 {x + int(5 * sinf(a + 1.1f)), y - int(5 * cosf(a + 1.1f))}, c);
+        const auto &v = kStarPts[i];
+        triangle(p, {x + v[0], y + v[1]}, {x + v[2], y + v[3]}, {x + v[4], y + v[5]}, c);
     }
     ellipse(p, x - 1, y - 2, 2, 1, milk);
 }
@@ -534,11 +635,16 @@ static void blendPx(uint16_t *p, int x, int y, uint16_t c, unsigned a16) {
         p[y * W + x] = mixRgb565(p[y * W + x], c, a16);
 }
 static void blendSpan(uint16_t *p, int y, int l, int r, uint16_t c, unsigned a16) {
-    if (unsigned(y) >= unsigned(H)) return;
+    if (unsigned(y) >= unsigned(H) || a16 == 0u) return;
     l = std::max(0, l);
     r = std::min(W, r);
-    uint16_t *row = p + y * W;
-    for (int x = l; x < r; ++x) row[x] = mixRgb565(row[x], c, a16);
+    if (l >= r) return;
+    if (a16 >= 16u) {
+        span(p, y, l, r, c);
+        return;
+    }
+    // Delegate directly to zero-wait IRAM 32-bit SWAR blendSpanFast (inclusive end = r - 1).
+    blendSpanFast(p + y * W, l, r - 1, packRgb565(c) * a16 + 0x01004008u, 16u - a16);
 }
 static void blendRing(uint16_t *p, int cx, int cy, int r, uint16_t c, unsigned a16) {
     if (r <= 0) return;
@@ -604,14 +710,14 @@ static __attribute__((noinline)) void drawArcProgress(uint16_t *p, int cx, int c
     const int steps = int(frac * 36.f + 0.5f);
     for (int i = 0; i < steps; ++i) {
         const float a = -1.5707963f + (6.2831853f * float(i)) / 36.f;
-        const int px = cx + int(float(r) * cosf(a));
-        const int py = cy + int(float(r) * sinf(a));
+        const int px = cx + int(float(r) * fastCos(a));
+        const int py = cy + int(float(r) * fastSin(a));
         rect(p, px - 1, py - 1, 3, 3, c);
     }
 }
 static __attribute__((noinline)) void drawCrayonShark(uint16_t *p, int x, int y, int dir, float t) {
     const uint16_t body = rgb(104, 152, 198), dark = rgb(58, 96, 138), belly = milk;
-    const int wag = int(2.5f * sinf(t * 10.f));
+    const int wag = int(2.5f * fastSin(t * 10.f));
     // Tail fin
     triangle(p, {x - dir * 13, y}, {x - dir * 22, y - 7 + wag}, {x - dir * 19, y + wag}, dark);
     triangle(p, {x - dir * 13, y}, {x - dir * 21, y + 6 + wag}, {x - dir * 19, y + wag}, body);
@@ -633,7 +739,7 @@ static __attribute__((noinline)) void drawCrayonShark(uint16_t *p, int x, int y,
 }
 static __attribute__((noinline)) void drawSeaNet(uint16_t *p, int x, int y, float t) {
     const uint16_t rope = rgb(232, 224, 198), cork = rgb(224, 156, 98);
-    const int sway = int(2.f * sinf(t * 6.f));
+    const int sway = int(2.f * fastSin(t * 6.f));
     // Cork float bar along top of net
     line(p, x - 11, y - 11, x + 11, y - 11, rope);
     for (int j = -8; j <= 8; j += 8) {
@@ -651,7 +757,7 @@ static __attribute__((noinline)) void drawSeaNet(uint16_t *p, int x, int y, floa
 }
 static __attribute__((noinline)) void drawTrashCan(uint16_t *p, int x, int y, float t) {
     const uint16_t tin = rgb(134, 150, 168), rim = rgb(188, 204, 218), stripe = pink;
-    const int tilt = int(1.5f * sinf(t * 7.f));
+    const int tilt = int(1.5f * fastSin(t * 7.f));
     // Cute tilted crumpled tin can with red hazard stripe
     roundedCard(p, x - 8 + tilt, y - 9, 16, 19, 4, ink);
     roundedCard(p, x - 6 + tilt, y - 7, 12, 15, 3, tin);
@@ -673,8 +779,8 @@ static __attribute__((noinline)) void drawSwirlPortal(uint16_t *p, int cx, int c
         for (int s = 1; s <= 4; ++s) {
             const float rad = float(r - 2) * (float(s) * 0.23f);
             const float a = base + float(s) * (isEntry ? 0.52f : -0.45f);
-            const int px = cx + int(rad * cosf(a));
-            const int py = cy + int(rad * sinf(a));
+            const int px = cx + int(rad * fastCos(a));
+            const int py = cy + int(rad * fastSin(a));
             rect(p, px - 1, py - 1, 2, 2, (s >= 3) ? outer : milk);
         }
     }
@@ -730,6 +836,14 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
     };
     if (r.game == Feed) {
         if (l >= 3) {
+            // Soft underwater slow-current band visualizing the 0.64x cushion zone below y=142
+            for (int sy = 142; sy <= 152; ++sy)
+                blendSpan(p, sy, 0, W, sky, (sy == 142 || sy == 152) ? 4u : 2u);
+            for (int bIdx = 0; bIdx < 6; ++bIdx) {
+                const int bx = (bIdx * 54 + int(t * 22.f)) % W;
+                const int by = 147 + int(2.f * fastSin(t * 4.f + float(bIdx)));
+                blendRing(p, bx, by, 2 + (bIdx & 1), milk, 6);
+            }
             pill(p, r.barrierX() - 17, 127, 34, 9, "", pink);
             blendSpan(p, 129, r.barrierX() - 13, r.barrierX() + 13, milk, 7);
         }
@@ -738,10 +852,10 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
         for (int i = 0; i < r.count(); i++) {
             int xx = int(r.a[i].x);
             bool happy = r.fx > 0 && r.last == i;
-            const bool wantFood = !r.fx && (r.food == i || (d.owned & 2) != 0);
-            if (r.fx > 0 && (r.last == -2 || r.last == -3)) xx += int(6 * sinf(t * 40));
+            const bool wantFood = !r.fx && (r.food == i || pk.universalFoodActive());
+            if (r.fx > 0 && (r.last == -2 || r.last == -3)) xx += int(6 * fastSin(t * 40));
             if (wantFood) {
-                const int bob = int(3.f * sinf(t * 8.f));
+                const int bob = int(3.f * fastSin(t * 8.f));
                 blendRing(p, xx, 171, 10 + (bob > 0 ? 1 : 0), flavor[i], 10);
                 triangle(p, {xx - 5, 152 + bob}, {xx + 5, 152 + bob}, {xx, 159 + bob}, flavor[i]);
             }
@@ -751,8 +865,8 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
             if (happy) {
                 for (int j = 0; j < 3; j++)
                     ring(p, xx + 9 * j - 8, 133 + int(r.fx * 60) - 7 * j, 3 + j, milk);
-                yy -= int(10 * sinf(r.fx * 6));
-                if (i == 2) xx += int(12 * cosf(r.fx * 12));
+                yy -= int(10 * fastSin(r.fx * 6));
+                if (i == 2) xx += int(12 * fastCos(r.fx * 12));
             }
             fish(i == 2 ? 12
                  : i    ? 3
@@ -768,11 +882,11 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
         if (r.fx > 0 && r.last == -3) label(p, 160, 85, pk.feedBarrierHit ? "撞到挡板" : "差一点", pink);
         if (r.fx > 0 && r.last == 2) star(p, int(r.a[2].x) - 24, 152, gold);
         if (!r.fx) {
-            const int wob = (r.vy == 0.f && r.hold > 0.f) ? int(2.f * sinf(t * 24.f)) : 0;
+            const int wob = (r.vy == 0.f && r.hold > 0.f) ? int(2.f * fastSin(t * 24.f)) : 0;
             ellipse(p, x + wob, y, 8, 8, ink);
             ellipse(p, x + wob, y, 6, 6, flavor[r.food]);
             ellipse(p, x + wob - 2, y - 2, 2, 2, milk);
-            if (d.owned & 2) ring(p, x + wob, y, 10, milk);
+            if (pk.universalFoodActive()) ring(p, x + wob, y, 10, milk);
         }
     } else if (r.game == Maze) {
         for (int i = 0; i < r.walls(); i++) {
@@ -795,11 +909,11 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
         if (l == 5 && !r.hold) {
             rect(p, 265, 40, 4, 200, pink);
             for (int sy = 48 + (int(t * 28) % 16); sy < 236; sy += 16) rect(p, 265, sy, 4, 5, milk);
-            blendRing(p, 221, 199, 13 + int(2.f * sinf(t * 7.f)), gold, 10);
+            blendRing(p, 221, 199, 13 + int(2.f * fastSin(t * 7.f)), gold, 10);
             star(p, 221, 199, gold);
         }
         // Warm glowing pearl-shell goal nest
-        blendRing(p, 295, 134, 19 + int(2.f * sinf(t * 5.f)), gold, 9);
+        blendRing(p, 295, 134, 19 + int(2.f * fastSin(t * 5.f)), gold, 9);
         ring(p, 295, 134, 16, gold);
         ellipse(p, 295, 142, 14, 5, gold);
         ellipse(p, 295, 141, 10, 3, milk);
@@ -811,9 +925,14 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
             for (int dIdx = 0; dIdx < 3; ++dIdx)
                 ellipse(p, x - 12 + dIdx * 12, y - 16, 3, 3, dIdx < lit ? gold : ink);
         }
-        const bool blinkOff = (r.shield > 0.f && (int(t * 16) & 1) && r.fx > 0.f);
+        const bool portalShield = (r.shield > 0.f && pk.mazePortalShield);
+        const bool blinkOff = (r.shield > 0.f && !portalShield && (int(t * 16) & 1) && r.fx > 0.f);
+        if (portalShield) {
+            ring(p, x, y, 12, mint);
+            blendRing(p, x, y, 14, sky, 8);
+        }
         if (!blinkOff) {
-            ellipse(p, x, y, 8, 9, r.shield ? pink : milk);
+            ellipse(p, x, y, 8, 9, (r.shield > 0.f && !portalShield) ? pink : milk);
             ellipse(p, x + 2, y, 4, 4, gold);
             ellipse(p, x - 2, y - 4, 2, 2, sky);
         }
@@ -821,16 +940,25 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
         int w = 320 / r.columns(), h = 192 / r.rows();
         const bool pairOpen = (r.first >= 0 && r.second >= 0);
         const bool pairMatch = pairOpen && (r.cards[r.first] == r.cards[r.second]);
-        for (int i = 0; i < r.target() * 2; i++) {
+        const int totalCells = r.columns() * r.rows();
+        for (int i = 0; i < totalCells; i++) {
             int xx = i % r.columns() * w, yy = 42 + i / r.columns() * h;
+            if (i >= r.target() * 2) {
+                // Soft decorative non-clickable ocean emblem filling trailing cells on L4/L6
+                blendSpan(p, yy + h / 2, xx + 12, xx + w - 12, sky, 3);
+                blendRing(p, xx + w / 2, yy + h / 2, 11, sky, 5);
+                blendRing(p, xx + w / 2, yy + h / 2, 6, milk, 5);
+                continue;
+            }
             if (r.matched & (1 << i)) {
-                blendRing(p, xx + w / 2, yy + h / 2, 12 + int(2.f * sinf(t * 4.f + float(i))), mint, 7);
+                blendRing(p, xx + w / 2, yy + h / 2, 12 + int(2.f * fastSin(t * 4.f + float(i))), mint, 7);
                 star(p, xx + w / 2, yy + h / 2, mint);
                 continue;
             }
             bool face = i == r.first || i == r.second;
-            int shakeX = (pairOpen && !pairMatch && face && r.fx > 0.f) ? int(3.f * sinf(r.fx * 48.f)) : 0;
+            int shakeX = (pairOpen && !pairMatch && face && r.fx > 0.f) ? int(3.f * fastSin(r.fx * 48.f)) : 0;
             uint16_t cardBg = face ? (pairMatch ? gold : milk) : sky;
+            if (i == r.first && !pairOpen) roundedCard(p, xx + 2, yy + 1, w - 4, h - 5, 9, gold);
             pill(p, xx + 4 + shakeX, yy + 3, w - 8, h - 9, face ? "" : "?", cardBg);
             if (!face) {
                 // Subtle storybook inner frame on card back
@@ -852,9 +980,14 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
         }
         for (int i = 0; i < 6; i++) {
             const auto &a = r.a[i];
-            int xx = r.item == i ? x : int(a.x), yy = r.item == i ? y + 14 : int(a.y);
+            int xx = int(a.x), yy = int(a.y);
+            if (r.item == i) {
+                const float lift = limit((Round::ClawBottomY - r.y) / 22.f, 0.f, 1.f);
+                xx = int(a.x + (float(x) - a.x) * lift);
+                yy = int(a.y + (float(y + 14) - a.y) * lift);
+            }
             const uint16_t tierC = a.kind >= 10 ? pink : a.kind >= 6 ? gold : sky;
-            if (a.kind >= 6) blendRing(p, xx, yy, 22 + int(sinf(t * 6.f + float(i))), tierC, 8);
+            if (a.kind >= 6) blendRing(p, xx, yy, 22 + int(fastSin(t * 6.f + float(i))), tierC, 8);
             ring(p, xx, yy, 20, tierC);
             toy(p, a.kind, xx, yy, t);
         }
@@ -872,11 +1005,14 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
                                                               : "点按落爪";
         label(p, 160, 221, clawHint, (r.fx > 0.f && pk.clawLastNew) ? gold : milk);
     } else if (r.game == Balance) {
-        // Visualize actual ambient drift current direction with clear flowing water streaks
-        const float flowX = cosf(r.t * 1.6f), flowY = sinf(r.t);
+        // Analytically integrated current displacement (d/dt == exact drift velocity; zero clock-stroboscope bug!)
+        const float flowX = fastCos(r.t * 1.6f), flowY = fastSin(r.t);
+        const float dispX = ((24.f + 6.f * float(l)) / 1.6f) * fastSin(r.t * 1.6f) * 1.8f;
+        const float dispY = -24.f * fastCos(r.t) * 1.8f;
         for (int i = 0; i < 10; ++i) {
-            int bx = (int(i * 67 + t * flowX * 36.f) % 320 + 320) % 320;
-            int by = 46 + ((int(i * 37 + t * flowY * 26.f) % 176 + 176) % 176);
+            int bx = (int(float(i * 67) + dispX) % 320 + 320) % 320;
+            int by = 46 + ((int(float(i * 37) + dispY) % 176 + 176) % 176);
+            int headX = bx, headY = by;
             for (int s = 0; s <= 5; ++s) {
                 const float frac = float(s) * 0.20f;
                 const int px = bx + int(flowX * 18.f * frac);
@@ -885,7 +1021,10 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
                 const uint16_t c = (s >= 4) ? milk : mint;
                 blendPx(p, px, py, c, a);
                 blendPx(p, px, py + 1, c, a > 2u ? a - 2u : 2u);
+                if (s == 5) { headX = px; headY = py; }
             }
+            blendPx(p, headX, headY - 1, milk, 10);
+            blendPx(p, headX + (flowX >= 0.f ? 1 : -1), headY, milk, 10);
         }
         const int nx = int(r.nestX()), ny = int(r.nestY());
         const int nr = 37 - 2 * l;
@@ -898,8 +1037,10 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
             // Tiny charging sparkle dots
             for (int k = 0; k < 3; ++k) {
                 const float a = t * 4.5f + float(k) * 2.094f;
-                blendPx(p, x + int(15.f * cosf(a)), y + int(15.f * sinf(a)), gold, 13);
+                blendPx(p, x + int(15.f * fastCos(a)), y + int(15.f * fastSin(a)), gold, 13);
             }
+        } else {
+            dottedLine(p, x, y, nx, ny, 14, gold, 7);
         }
         ring(p, nx, ny, nr, inside ? milk : gold);
         ring(p, nx, ny, nr + 3, mint);
@@ -908,6 +1049,18 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
         for (int i = 0; i < r.count(); i++) {
             auto &a = r.a[i];
             int xx = int(a.x), yy = int(a.y), k = a.kind;
+            // Edge warning '!' for approaching off-screen hazards in Grow/Guard
+            if ((r.game == Grow || r.game == Guard) && yy >= 43 && yy < 236) {
+                const bool isHaz = (r.game == Grow) ? (k == 2 || (k == 1 && r.score < 2)) : (k < 3);
+                const bool warnLeft = isHaz && a.v > 0.f && a.x < 0.f && a.x > -52.f;
+                const bool warnRight = isHaz && a.v < 0.f && a.x > 320.f && a.x < 372.f;
+                if ((warnLeft || warnRight) && (int(t * 14) & 1)) {
+                    const int wx = warnLeft ? 3 : 303;
+                    const int wy = std::max(42, std::min(218, yy - 8));
+                    roundedCard(p, wx, wy, 14, 16, 4, pink);
+                    label(p, wx + 7, wy, "!", ink);
+                }
+            }
             if (yy < 43 || xx < -24 || xx >= 344) continue;
             if (r.game == Coins) {
                 if (!k) {
@@ -969,10 +1122,12 @@ static __attribute__((noinline)) void field(uint16_t *p, const Park &pk, float t
         }
     }
     // Soft touch-steering cue when dragging to steer motion games
-    if (pk.steer && pk.held && !pk.waitForRelease && pk.ty >= 40 && r.game != Claw && r.game != Pairs) {
-        blendRing(p, pk.tx, pk.ty, 10, milk, 9);
-        blendRing(p, pk.tx, pk.ty, 6, gold, 8);
-        dottedLine(p, x, y, pk.tx, pk.ty, 12, milk, 7);
+    if (pk.steer && pk.held && !pk.waitForRelease && !(r.game == Feed && pk.feedTapCandidate) &&
+        r.game != Claw && r.game != Pairs) {
+        const int sy = std::max(40, pk.ty);
+        blendRing(p, pk.tx, sy, 10, milk, 9);
+        blendRing(p, pk.tx, sy, 6, gold, 8);
+        dottedLine(p, x, y, pk.tx, sy, 12, milk, 7);
     }
     drawPopFx(p, pk.popFx);
     drawDamageVignette(p, pk.damageFlash);
@@ -991,7 +1146,7 @@ void Park::draw(uint16_t *p, const Scene &s) const {
     // Smooth slanted translucent caustic light shafts (continuous rows -> zero scanline banding!)
     const uint16_t shaftC = purpleBg ? rgb(186, 168, 245) : rgb(180, 244, 244);
     for (int i = 0; i < 3; ++i) {
-        const int baseX = 46 + i * 104 + int(8.f * sinf(t * 0.7f + float(i) * 1.9f));
+        const int baseX = 46 + i * 104 + int(8.f * fastSin(t * 0.7f + float(i) * 1.9f));
         for (int y = 36; y < 206; ++y) {
             const int dy = y - 36;
             const int cx = baseX + dy / 5;
@@ -1124,6 +1279,10 @@ void Park::draw(uint16_t *p, const Scene &s) const {
                      : selected == Feed                            ? "金粉绿依次配对  拖动也能玩"
                      : selected == Pairs                           ? "每次翻两张算一步"
                                                                    : "倾斜或按住目标移动");
+            if (notice > 0 && noticeKind == NoticeUnlockLevel)
+                drawButton(feedbackButtons[2], "先过前一关解锁", gold);
+            else if (notice > 0 && noticeKind == NoticeUnlockSkin)
+                drawButton(feedbackButtons[2], "过第2关或小铺解锁外观", gold);
         } else if (page == Pause) {
             text(160, 50, names[r.game]);
             drawButton(pauseButtons[0], "继续", mint);
@@ -1149,8 +1308,18 @@ void Park::draw(uint16_t *p, const Scene &s) const {
             text(resultNewBest ? 150 : 176, 52, b);
             if (resultNewBest) button(236, 48, 76, 24, "新纪录!", gold);
             const int tenths = std::max(0, int(r.t * 10));
-            snprintf(b, sizeof b, "%d/%d  %d.%ds  珍珠+%d", r.score, r.target(), tenths / 10,
-                     tenths % 10, reward);
+            if (r.game == Pairs) {
+                snprintf(b, sizeof b, "用%d/%d步  珍珠+%d", r.moves, r.moveCap(), reward);
+            } else if (r.game == Maze) {
+                snprintf(b, sizeof b, "%s  %d.%ds  珍珠+%d", won ? "通关" : "未到巢",
+                         tenths / 10, tenths % 10, reward);
+            } else if (r.game == Guard) {
+                snprintf(b, sizeof b, "坚守%d.%ds  剩%d心  珍珠+%d", tenths / 10, tenths % 10,
+                         std::max(0, r.hp), reward);
+            } else {
+                snprintf(b, sizeof b, "%d/%d  %d.%ds  珍珠+%d", r.score, r.target(), tenths / 10,
+                         tenths % 10, reward);
+            }
             text(160, 82, b, gold);
             if (won && reward > 0) {
                 char bd[96]{};
@@ -1175,12 +1344,20 @@ void Park::draw(uint16_t *p, const Scene &s) const {
                 text(160, 132, unlockBanner == BannerPinkFood ? "解锁粉色鱼食" : "解锁绿色鱼食", mint);
             else if (unlockBanner == BannerGoldPuffer || unlockBanner == BannerSpottedPuffer)
                 text(160, 132, unlockBanner == BannerGoldPuffer ? "金色河豚已解锁" : "隐藏斑点河豚已解锁", mint);
-            else
-                text(160, 132,
-                     goalDaily ? "每日挑战完成"
-                     : won     ? "连续三关加3珍珠"
-                               : failTips[r.game],
-                     mint);
+            else if (r.game == Claw && won && lastClawToy >= 0 && lastClawToy < 12) {
+                toy(p, lastClawToy, 56, 140, t);
+                snprintf(b, sizeof b, "%s  %s", lastClawToyNew ? "新藏品" : "抓到", toyNames[lastClawToy]);
+                text(181, 132, b, lastClawToyNew ? gold : mint);
+            } else {
+                const char *streakHint =
+                    goalDaily          ? "每日挑战完成"
+                    : !won             ? failTips[r.game]
+                    : rewardStreak > 0 ? "三连胜达成! 额外+3珍珠"
+                    : data.streak == 2 ? "连胜2/3  再赢1关+3珍珠"
+                    : data.streak == 1 ? "连胜1/3  连续三关+3珍珠"
+                                       : "连续三关加3珍珠";
+                text(160, 132, streakHint, (won && rewardStreak > 0) ? gold : mint);
+            }
             drawButton(resultButtons[0], "乐园");
             drawButton(resultButtons[1], "再玩一次", sky);
             drawButton(resultButtons[2], won && r.level + 1 < Stages ? "下一关" : "选关", gold);
@@ -1192,14 +1369,32 @@ void Park::draw(uint16_t *p, const Scene &s) const {
                      unsigned(data.coins), data.combo, unsigned(data.pairWins));
             text(160, 59, b, gold);
             for (int i = 0; i < Games; i++) {
-                int v = 0;
-                for (int n : data.best[i])
-                    if (n && (!v || (i == Pairs || i == Maze ? n < v : n > v))) v = n;
+                int v = 0, bestStage = 0;
+                if (i == Maze || i == Pairs) {
+                    // Show highest cleared stage's best instead of Stage 1 always dominating min()
+                    for (int lv = Stages - 1; lv >= 0; --lv) {
+                        if (data.best[i][lv]) {
+                            v = data.best[i][lv];
+                            bestStage = lv + 1;
+                            break;
+                        }
+                    }
+                } else {
+                    for (int n : data.best[i])
+                        if (n > v) v = n;
+                }
                 int x = 79 + (i % 2) * 160, y = 81 + i / 2 * 21;
-                if (i == Maze || i == Guard)
+                if (i == Maze) {
+                    if (bestStage > 0) snprintf(b, sizeof b, "%s %d关%d.%ds", names[i], bestStage, v / 10, v % 10);
+                    else snprintf(b, sizeof b, "%s --", names[i]);
+                } else if (i == Pairs) {
+                    if (bestStage > 0) snprintf(b, sizeof b, "%s %d关%d步", names[i], bestStage, v);
+                    else snprintf(b, sizeof b, "%s --", names[i]);
+                } else if (i == Guard) {
                     snprintf(b, sizeof b, "%s %d.%ds", names[i], v / 10, v % 10);
-                else
+                } else {
                     snprintf(b, sizeof b, "%s %d", names[i], v);
+                }
                 text(x, y, b);
             }
             const char *ach[] = {"连喂5", "金币50", "收藏6", "过关24"};
@@ -1243,26 +1438,44 @@ void Park::draw(uint16_t *p, const Scene &s) const {
                     text(32 + 51 * i, 216, b);
                 }
         } else if (page == Shop) {
+            bool allShopGot = true;
             for (int i = 0; i < 6; i++) {
                 bool got = (data.owned & (1 << i)) || (i == 0 && s.isCharmUnlocked(1)) ||
                            (i == 4 && s.isCharmUnlocked(3)) || (i == 2 && (data.completed[Guard] & 2)) ||
                            (i == 5 && ((data.fish & 1) || s.isUnlocked(14)));
-                uint16_t btnColor = got ? mint : (saveReadOnly ? 0x9d77 : milk);
-                if (got && i == 3) {
+                allShopGot = allShopGot && got;
+                const bool confirming = !got && !saveReadOnly && shopInspect == i && data.pearls() >= prices[i];
+                uint16_t btnColor = got ? mint : (saveReadOnly ? 0x9d77 : (confirming ? gold : milk));
+                if (got && i == 1) {
+                    snprintf(b, sizeof b, "%s %s", goods[i], universalFoodActive() ? "万能" : "原味");
+                    btnColor = universalFoodActive() ? mint : sky;
+                } else if (got && i == 2) {
+                    snprintf(b, sizeof b, "%s %s", goods[i],
+                             data.skin == 2 ? "斑点" : data.skin ? "金色" : "珊瑚");
+                } else if (got && i == 3) {
                     snprintf(b, sizeof b, "%s %s", goods[i], purpleThemeActive() ? "紫夜" : "蓝海");
                     btnColor = purpleThemeActive() ? mint : sky;
-                } else if (got)
+                } else if (got) {
                     snprintf(b, sizeof b, "%s 已有", goods[i]);
-                else
+                } else if (confirming) {
+                    snprintf(b, sizeof b, "确认兑换 %d", prices[i]);
+                } else {
                     snprintf(b, sizeof b, "%s %d", goods[i], prices[i]);
+                }
                 drawButton(shopButtons[i], b, btnColor);
             }
-            const char *shopHint =
-                saveReadOnly                                     ? readOnlyHint(loadStatus)
-                : (notice > 0 && noticeKind == NoticeLowPearls)  ? "珍珠不足"
-                : (shopInspect >= 0 && shopInspect < 6)          ? shopDesc[shopInspect]
-                                                                 : "点按兑换  已有项点按看说明";
-            text(160, 213, shopHint, saveReadOnly ? pink : gold);
+            if (allShopGot && !saveReadOnly && !(notice > 0 && noticeKind == NoticeLowPearls) && shopInspect < 0) {
+                button(28, 206, 264, 28,
+                       pendingTankTreat ? "已备好仙女饵! 回鱼缸生效" : "5珍珠  回鱼缸撒彩虹仙女饵",
+                       pendingTankTreat ? mint : gold);
+            } else {
+                const char *shopHint =
+                    saveReadOnly                                    ? readOnlyHint(loadStatus)
+                    : (notice > 0 && noticeKind == NoticeLowPearls) ? "珍珠不足"
+                    : (shopInspect >= 0 && shopInspect < 6)         ? shopDesc[shopInspect]
+                                                                    : "点按看说明  再点确认兑换";
+                text(160, 213, shopHint, saveReadOnly ? pink : gold);
+            }
         } else if (page == Controls) {
             text(160, 44, "倾斜灵敏度");
             button(6, 70, 98, 44, "柔和", data.sensitivity == 0 ? gold : (saveReadOnly ? 0x9d77 : milk));

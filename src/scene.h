@@ -361,6 +361,7 @@ public:
     void setActiveFishSramCache(uint32_t *buffer, size_t capacityPixels);
     void setHotPropSramCache(uint32_t *buffer, size_t capacityPixels);
     void step(float dt);
+    void stepBackgroundOnly(float dt);
     void rebaseTimeClock(float shift = 86400.0f);
     uint32_t clockRebaseCount() const { return clockRebases; }
     void draw(uint16_t *pixels, bool includeHearts = true, bool cleanSnapshot = false) const;
@@ -1324,6 +1325,9 @@ private:
     int pickEcoAttractedGuest();
     void performDayNightShift(bool enteringNight);
     bool petFishAt(float x, float y);
+    void stepAlarmAndSunrise(float dt);
+    void stepFocusAndBreakTimers(float dt);
+    void stepHydrateTimer(float dt);
     void stepWonder(float dt);
     void stepSocialTheater(float dt);
     void syncBabies();

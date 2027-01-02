@@ -71,10 +71,20 @@ const uint32_t *ensureV4SpritesSlab() {
 }
 } // namespace v4_sprites
 static void span(uint16_t *pixels, int y, int left, int right, uint16_t color) {
-    if (y < 0 || y >= H) return;
+    if (unsigned(y) >= unsigned(H)) return;
     left = std::max(0, left);
     right = std::min(W, right);
-    if (left < right) std::fill(pixels + y * W + left, pixels + y * W + right, color);
+    if (left >= right) return;
+    uint16_t *row = pixels + y * W;
+    int x = left;
+    if ((reinterpret_cast<uintptr_t>(row + x) & 2u) != 0u) {
+        row[x++] = color;
+    }
+    const uint32_t pair = uint32_t(color) | (uint32_t(color) << 16);
+    for (; x + 1 < right; x += 2) {
+        std::memcpy(row + x, &pair, 4);
+    }
+    if (x < right) row[x] = color;
 }
 
 static void rect(uint16_t *pixels, int x, int y, int width, int height, uint16_t color) {
@@ -144,14 +154,22 @@ static AQ_INLINE void blendPixel(uint16_t &dst, uint16_t src, unsigned alpha16) 
     dst = uint16_t(res | (res >> 16));
 }
 static AQ_IRAM __attribute__((noinline)) void blendSpanFast(uint16_t *row, int x0, int x1, uint32_t sMulRound, unsigned inv16) {
+    if (x0 > x1) return;
     int x = x0;
+    if ((reinterpret_cast<uintptr_t>(row + x) & 2u) != 0u) {
+        const uint32_t d = packRgb565(row[x]);
+        const uint32_t res = ((sMulRound + d * inv16) >> 4) & 0x07E0F81Fu;
+        row[x++] = uint16_t(res | (res >> 16));
+    }
     for (; x + 1 <= x1; x += 2) {
-        const uint32_t d0 = packRgb565(row[x]);
-        const uint32_t d1 = packRgb565(row[x + 1]);
+        uint32_t pair = 0;
+        std::memcpy(&pair, row + x, 4);
+        const uint32_t d0 = packRgb565(uint16_t(pair & 0xFFFFu));
+        const uint32_t d1 = packRgb565(uint16_t(pair >> 16));
         const uint32_t r0 = ((sMulRound + d0 * inv16) >> 4) & 0x07E0F81Fu;
         const uint32_t r1 = ((sMulRound + d1 * inv16) >> 4) & 0x07E0F81Fu;
-        row[x] = uint16_t(r0 | (r0 >> 16));
-        row[x + 1] = uint16_t(r1 | (r1 >> 16));
+        const uint32_t out = uint32_t(uint16_t(r0 | (r0 >> 16))) | (uint32_t(uint16_t(r1 | (r1 >> 16))) << 16);
+        std::memcpy(row + x, &out, 4);
     }
     if (x <= x1) {
         const uint32_t d = packRgb565(row[x]);
